@@ -1,0 +1,262 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using GrevOS.Agent;
+using GrevOS.Agent.Data;
+using GrevOS.Agent.Online;
+using GrevOS.Agent.SystemServices;
+using Microsoft.Extensions.FileProviders;
+
+var options = AgentOptions.FromEnvironment();
+var app = AgentHost.Build(args, options);
+app.Run();
+
+public static partial class AgentHost
+{
+    public const string TokenHeader = "X-GrevOS-Token";
+    private const string TokenPlaceholder = "__GREVOS_TOKEN__";
+
+    public static WebApplication Build(string[] args, AgentOptions options, Action<IServiceCollection>? configureServices = null)
+    {
+        var builder = WebApplication.CreateSlimBuilder(args);
+        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, options.Port));
+        builder.Logging.SetMinimumLevel(LogLevel.Information);
+        builder.Services.ConfigureHttpJsonOptions(json =>
+            json.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase);
+
+        // A new token every start. Only the Grev Home app page (served below) receives it, so other web
+        // pages - including videos or apps embedded in frames - cannot call the agent.
+        var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+
+        builder.Services.AddSingleton(options);
+        builder.Services.AddSingleton<HomeStore>();
+        builder.Services.AddSingleton<SystemInfoService>();
+        builder.Services.AddSingleton<DisplayService>();
+        builder.Services.AddSingleton<ICommandRunner, ProcessCommandRunner>();
+        builder.Services.AddSingleton<WifiService>();
+        builder.Services.AddHttpClient<WeatherService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.1");
+        });
+        configureServices?.Invoke(builder.Services);
+
+        var app = builder.Build();
+        app.Services.GetRequiredService<HomeStore>(); // create/migrate the database at start
+
+        // Only answer requests addressed to this machine by name or loopback address (blocks DNS rebinding).
+        app.Use(async (context, next) =>
+        {
+            var host = context.Request.Host.Host;
+            if (host is not ("127.0.0.1" or "localhost" or "[::1]" or "::1"))
+            {
+                context.Response.StatusCode = StatusCodes.Status421MisdirectedRequest;
+                return;
+            }
+            await next();
+        });
+
+        // Every API call needs this start's token.
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path.StartsWithSegments("/api") &&
+                !context.Request.Path.StartsWithSegments("/api/health") &&
+                !CryptographicOperations.FixedTimeEquals(
+                    System.Text.Encoding.UTF8.GetBytes(context.Request.Headers[TokenHeader].ToString()),
+                    System.Text.Encoding.UTF8.GetBytes(token)))
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+            await next();
+        });
+
+        // The Grev Home app's page, with the token written in.
+        app.MapGet("/", () =>
+        {
+            var index = Path.Combine(options.WebRoot, "index.html");
+            if (!File.Exists(index)) return Results.Text("Grev Home app is not installed.", "text/plain", statusCode: 503);
+            var html = File.ReadAllText(index).Replace(TokenPlaceholder, token, StringComparison.Ordinal);
+            return Results.Content(html, "text/html; charset=utf-8");
+        });
+
+        if (Directory.Exists(options.WebRoot))
+        {
+            app.UseStaticFiles(new StaticFileOptions
+            {
+                FileProvider = new PhysicalFileProvider(Path.GetFullPath(options.WebRoot)),
+                OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
+            });
+        }
+
+        MapApi(app, options);
+        return app;
+    }
+
+    private static void MapApi(WebApplication app, AgentOptions options)
+    {
+        var api = app.MapGroup("/api");
+
+        api.MapGet("/health", () => Results.Ok(new { ok = true }));
+
+        api.MapGet("/status", (HomeStore store) => Results.Ok(new
+        {
+            setupComplete = store.SetupComplete,
+            household = store.HouseholdName,
+            location = store.Location,
+            members = store.GetMembers(),
+            timeFormat = store.GetSetting("display.timeFormat") ?? "24h",
+        }));
+
+        api.MapGet("/system", (SystemInfoService info) => Results.Ok(info.Read()));
+
+        // ---- first-run setup ------------------------------------------------------------------------
+
+        api.MapPost("/setup", (SetupRequest request, HomeStore store) =>
+        {
+            if (store.SetupComplete) return Problem("Setup has already been completed.", StatusCodes.Status409Conflict);
+            var error = ValidateName(request.HouseholdName, "Household name") ?? ValidateName(request.MemberName, "Your name")
+                        ?? ValidateColour(request.Colour) ?? ValidatePin(request.Pin);
+            if (error is not null) return Problem(error);
+
+            store.SetSetting("household.name", request.HouseholdName!.Trim());
+            if (request.Location is not null) store.SetLocation(request.Location);
+            var member = store.AddMember(request.MemberName!, request.Colour!, EmptyToNull(request.Pin), isAdmin: true);
+            store.SetSetting("setup.complete", "true");
+            return Results.Ok(member);
+        });
+
+        // ---- members --------------------------------------------------------------------------------
+
+        api.MapGet("/members", (HomeStore store) => Results.Ok(store.GetMembers()));
+
+        api.MapPost("/members", (MemberRequest request, HomeStore store) =>
+        {
+            var error = ValidateName(request.Name, "Name") ?? ValidateColour(request.Colour) ?? ValidatePin(request.Pin);
+            if (error is not null) return Problem(error);
+            if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
+            {
+                return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            }
+            return Results.Ok(store.AddMember(request.Name!, request.Colour!, EmptyToNull(request.Pin), request.IsAdmin));
+        });
+
+        api.MapPost("/members/{grevId}/unlock", (string grevId, UnlockRequest request, HomeStore store) =>
+            store.GetMember(grevId) is null
+                ? Results.NotFound()
+                : store.VerifyPin(grevId, request.Pin)
+                    ? Results.Ok(new { unlocked = true })
+                    : Problem("That PIN is not right.", StatusCodes.Status403Forbidden));
+
+        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store) =>
+        {
+            if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
+            {
+                return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            }
+            var admins = store.GetMembers().Where(m => m.IsAdmin).ToList();
+            if (admins.Count == 1 && admins[0].GrevId == grevId) return Problem("The last admin cannot be removed.");
+            return store.RemoveMember(grevId) ? Results.Ok(new { removed = true }) : Results.NotFound();
+        });
+
+        // ---- settings -------------------------------------------------------------------------------
+
+        api.MapPut("/settings/location", (Place place, HomeStore store) =>
+        {
+            if (string.IsNullOrWhiteSpace(place.Name) || Math.Abs(place.Latitude) > 90 || Math.Abs(place.Longitude) > 180)
+            {
+                return Problem("That place is not valid.");
+            }
+            store.SetLocation(place);
+            return Results.Ok(store.Location);
+        });
+
+        api.MapPut("/settings/time-format", (TimeFormatRequest request, HomeStore store) =>
+        {
+            if (request.Format is not ("12h" or "24h")) return Problem("Time format must be 12h or 24h.");
+            store.SetSetting("display.timeFormat", request.Format);
+            return Results.Ok(new { format = request.Format });
+        });
+
+        // ---- display --------------------------------------------------------------------------------
+
+        api.MapGet("/display/brightness", (DisplayService display) => Results.Ok(display.Get()));
+
+        api.MapPut("/display/brightness", (BrightnessRequest request, DisplayService display) =>
+        {
+            try { return Results.Ok(display.Set(request.Percent)); }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                return Problem(ex.Message, StatusCodes.Status503ServiceUnavailable);
+            }
+        });
+
+        // ---- Wi-Fi ----------------------------------------------------------------------------------
+
+        api.MapGet("/wifi/status", async (WifiService wifi, CancellationToken ct) => Results.Ok(await wifi.GetStatusAsync(ct)));
+
+        api.MapGet("/wifi/networks", async (WifiService wifi, CancellationToken ct) =>
+        {
+            try { return Results.Ok(await wifi.ScanAsync(ct)); }
+            catch (InvalidOperationException ex) { return Problem(ex.Message, StatusCodes.Status503ServiceUnavailable); }
+        });
+
+        api.MapPost("/wifi/connect", async (WifiConnectRequest request, WifiService wifi, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.Ssid)) return Problem("Choose a network.");
+            try
+            {
+                await wifi.ConnectAsync(request.Ssid, request.Password, ct);
+                return Results.Ok(await wifi.GetStatusAsync(ct));
+            }
+            catch (InvalidOperationException ex) { return Problem(ex.Message); }
+        });
+
+        // ---- weather --------------------------------------------------------------------------------
+
+        api.MapGet("/weather", async (WeatherService weather, CancellationToken ct) =>
+            await weather.GetAsync(ct) is { } report ? Results.Ok(report) : Results.NoContent());
+
+        api.MapGet("/places", async (string q, WeatherService weather, CancellationToken ct) =>
+        {
+            try { return Results.Ok(await weather.SearchPlacesAsync(q, ct)); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                return Problem("Place search needs the internet.", StatusCodes.Status503ServiceUnavailable);
+            }
+        });
+    }
+
+    private static bool IsAdminApproved(HomeStore store, string? adminGrevId, string? adminPin) =>
+        adminGrevId is not null && store.GetMember(adminGrevId) is { IsAdmin: true } && store.VerifyPin(adminGrevId, adminPin);
+
+    private static IResult Problem(string message, int status = StatusCodes.Status400BadRequest) =>
+        Results.Json(new { error = message }, statusCode: status);
+
+    private static string? EmptyToNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+
+    private static string? ValidateName(string? value, string label) =>
+        string.IsNullOrWhiteSpace(value) ? $"{label} is needed."
+        : value.Trim().Length > 40 ? $"{label} must be 40 characters or fewer."
+        : null;
+
+    private static string? ValidateColour(string? value) =>
+        value is not null && ColourPattern().IsMatch(value) ? null : "Choose a colour.";
+
+    private static string? ValidatePin(string? value) =>
+        string.IsNullOrEmpty(value) || PinPattern().IsMatch(value) ? null : "A PIN must be 4 to 8 digits.";
+
+    [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
+    private static partial Regex ColourPattern();
+
+    [GeneratedRegex("^[0-9]{4,8}$")]
+    private static partial Regex PinPattern();
+}
+
+public sealed record SetupRequest(string? HouseholdName, string? MemberName, string? Colour, string? Pin, Place? Location);
+public sealed record MemberRequest(string? Name, string? Colour, string? Pin, bool IsAdmin, string? AdminGrevId, string? AdminPin);
+public sealed record AdminApproval(string? AdminGrevId, string? AdminPin);
+public sealed record UnlockRequest(string? Pin);
+public sealed record BrightnessRequest(int Percent);
+public sealed record WifiConnectRequest(string? Ssid, string? Password);
+public sealed record TimeFormatRequest(string? Format);

@@ -1,0 +1,196 @@
+using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
+
+namespace GrevOS.Agent.Data;
+
+public sealed record Member(string GrevId, string Name, string Colour, bool HasPin, bool IsAdmin, DateTimeOffset Created);
+
+public sealed record Place(string Name, double Latitude, double Longitude, string? Timezone);
+
+/// <summary>
+/// Local household data: settings, members and their PINs. SQLite in the agent's data folder is the
+/// source of truth on the device; nothing here needs the internet.
+/// </summary>
+public sealed class HomeStore
+{
+    private readonly string _connectionString;
+
+    public HomeStore(AgentOptions options)
+    {
+        Directory.CreateDirectory(options.DataDirectory);
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(options.DataDirectory, "grevos.db"),
+            Pooling = false,
+        }.ToString();
+        Migrate();
+    }
+
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        return connection;
+    }
+
+    private void Migrate()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            PRAGMA journal_mode = WAL;
+            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS members (
+                grev_id  TEXT PRIMARY KEY,
+                name     TEXT NOT NULL,
+                colour   TEXT NOT NULL,
+                pin_hash TEXT NULL,
+                is_admin INTEGER NOT NULL DEFAULT 0,
+                created  TEXT NOT NULL
+            );
+            """;
+        command.ExecuteNonQuery();
+    }
+
+    // ---- settings -------------------------------------------------------------------------------
+
+    public string? GetSetting(string key)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT value FROM settings WHERE key = $key";
+        command.Parameters.AddWithValue("$key", key);
+        return command.ExecuteScalar() as string;
+    }
+
+    public void SetSetting(string key, string? value)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        if (value is null)
+        {
+            command.CommandText = "DELETE FROM settings WHERE key = $key";
+        }
+        else
+        {
+            command.CommandText = "INSERT INTO settings(key, value) VALUES($key, $value) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
+            command.Parameters.AddWithValue("$value", value);
+        }
+        command.Parameters.AddWithValue("$key", key);
+        command.ExecuteNonQuery();
+    }
+
+    public bool SetupComplete => GetSetting("setup.complete") == "true";
+
+    public string? HouseholdName => GetSetting("household.name");
+
+    public Place? Location
+    {
+        get
+        {
+            var name = GetSetting("location.name");
+            if (name is null ||
+                !double.TryParse(GetSetting("location.latitude"), System.Globalization.CultureInfo.InvariantCulture, out var lat) ||
+                !double.TryParse(GetSetting("location.longitude"), System.Globalization.CultureInfo.InvariantCulture, out var lon))
+            {
+                return null;
+            }
+            return new Place(name, lat, lon, GetSetting("location.timezone"));
+        }
+    }
+
+    public void SetLocation(Place place)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        SetSetting("location.name", place.Name);
+        SetSetting("location.latitude", place.Latitude.ToString(inv));
+        SetSetting("location.longitude", place.Longitude.ToString(inv));
+        SetSetting("location.timezone", place.Timezone);
+    }
+
+    // ---- members --------------------------------------------------------------------------------
+
+    public IReadOnlyList<Member> GetMembers()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT grev_id, name, colour, pin_hash IS NOT NULL, is_admin, created FROM members ORDER BY created";
+        using var reader = command.ExecuteReader();
+        var members = new List<Member>();
+        while (reader.Read())
+        {
+            members.Add(new Member(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetBoolean(3),
+                reader.GetBoolean(4),
+                DateTimeOffset.Parse(reader.GetString(5), System.Globalization.CultureInfo.InvariantCulture)));
+        }
+        return members;
+    }
+
+    public Member? GetMember(string grevId) => GetMembers().FirstOrDefault(m => m.GrevId == grevId);
+
+    public Member AddMember(string name, string colour, string? pin, bool isAdmin)
+    {
+        var member = new Member(NewGrevId(), name.Trim(), colour, pin is not null, isAdmin, DateTimeOffset.UtcNow);
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO members(grev_id, name, colour, pin_hash, is_admin, created) VALUES($id, $name, $colour, $pin, $admin, $created)";
+        command.Parameters.AddWithValue("$id", member.GrevId);
+        command.Parameters.AddWithValue("$name", member.Name);
+        command.Parameters.AddWithValue("$colour", member.Colour);
+        command.Parameters.AddWithValue("$pin", pin is null ? DBNull.Value : PinHasher.Hash(pin));
+        command.Parameters.AddWithValue("$admin", isAdmin ? 1 : 0);
+        command.Parameters.AddWithValue("$created", member.Created.ToString("O"));
+        command.ExecuteNonQuery();
+        return member;
+    }
+
+    public bool VerifyPin(string grevId, string? pin)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT pin_hash FROM members WHERE grev_id = $id";
+        command.Parameters.AddWithValue("$id", grevId);
+        var result = command.ExecuteScalar();
+        if (result is null) return false;               // no such member
+        if (result is DBNull) return true;              // member has no PIN
+        return pin is not null && PinHasher.Verify(pin, (string)result);
+    }
+
+    public bool RemoveMember(string grevId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM members WHERE grev_id = $id";
+        command.Parameters.AddWithValue("$id", grevId);
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>A permanent local identity, in the same spirit as Grevstation's GrevID.</summary>
+    private static string NewGrevId() => "GH-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(6));
+}
+
+public static class PinHasher
+{
+    private const int Iterations = 120_000;
+
+    public static string Hash(string pin)
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var hash = Rfc2898DeriveBytes.Pbkdf2(pin, salt, Iterations, HashAlgorithmName.SHA256, 32);
+        return $"pbkdf2-sha256${Iterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
+    }
+
+    public static bool Verify(string pin, string stored)
+    {
+        var parts = stored.Split('$');
+        if (parts.Length != 4 || parts[0] != "pbkdf2-sha256" || !int.TryParse(parts[1], out var iterations)) return false;
+        var salt = Convert.FromBase64String(parts[2]);
+        var expected = Convert.FromBase64String(parts[3]);
+        var actual = Rfc2898DeriveBytes.Pbkdf2(pin, salt, iterations, HashAlgorithmName.SHA256, expected.Length);
+        return CryptographicOperations.FixedTimeEquals(actual, expected);
+    }
+}

@@ -1,0 +1,51 @@
+namespace GrevOS.Agent;
+
+/// <summary>
+/// Where the agent listens and keeps its files. Every value can be overridden with an environment
+/// variable so tests and development machines never touch a real GrevOS system.
+/// </summary>
+public sealed class AgentOptions
+{
+    /// <summary>TCP port on 127.0.0.1 (GREVOS_PORT). The agent never listens on other interfaces.</summary>
+    public int Port { get; init; } = 8470;
+
+    /// <summary>Persistent data folder (GREVOS_DATA).</summary>
+    public string DataDirectory { get; init; } = "/var/lib/grevos";
+
+    /// <summary>Folder holding the Grev Home app's web files (GREVOS_WEBROOT).</summary>
+    public string WebRoot { get; init; } = "/usr/share/grev-home";
+
+    /// <summary>
+    /// Prefix for system paths such as /sys and /etc (GREVOS_SYSROOT). Empty on a real device; tests point
+    /// it at a fake tree.
+    /// </summary>
+    public string SystemRoot { get; init; } = string.Empty;
+
+    /// <summary>When false, Wi-Fi and other commands are not executed (GREVOS_COMMANDS=off).</summary>
+    public bool RunCommands { get; init; } = true;
+
+    /// <summary>Base URL for weather (GREVOS_WEATHER_URL).</summary>
+    public string WeatherBaseUrl { get; init; } = "https://api.open-meteo.com";
+
+    /// <summary>Base URL for place search (GREVOS_GEOCODING_URL).</summary>
+    public string GeocodingBaseUrl { get; init; } = "https://geocoding-api.open-meteo.com";
+
+    public string SystemPath(string absolutePath) =>
+        string.IsNullOrEmpty(SystemRoot) ? absolutePath : Path.Combine(SystemRoot, absolutePath.TrimStart('/'));
+
+    public static AgentOptions FromEnvironment()
+    {
+        string? Env(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
+        var defaults = new AgentOptions();
+        return new AgentOptions
+        {
+            Port = int.TryParse(Env("GREVOS_PORT"), out var port) ? port : defaults.Port,
+            DataDirectory = Env("GREVOS_DATA") ?? defaults.DataDirectory,
+            WebRoot = Env("GREVOS_WEBROOT") ?? defaults.WebRoot,
+            SystemRoot = Env("GREVOS_SYSROOT") ?? defaults.SystemRoot,
+            RunCommands = !string.Equals(Env("GREVOS_COMMANDS"), "off", StringComparison.OrdinalIgnoreCase),
+            WeatherBaseUrl = Env("GREVOS_WEATHER_URL") ?? defaults.WeatherBaseUrl,
+            GeocodingBaseUrl = Env("GREVOS_GEOCODING_URL") ?? defaults.GeocodingBaseUrl,
+        };
+    }
+}

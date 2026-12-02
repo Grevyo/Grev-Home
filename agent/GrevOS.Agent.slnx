@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="GrevOS.Agent.Tests/GrevOS.Agent.Tests.csproj" />
+  <Project Path="GrevOS.Agent/GrevOS.Agent.csproj" />
+</Solution>
