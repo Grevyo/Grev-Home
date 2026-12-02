@@ -20,6 +20,7 @@ public sealed class AgentFixture : IAsyncLifetime
     public string Token { get; private set; } = string.Empty;
     public string SysRoot => Path.Combine(Root, "sys");
     public const string UpdateFeedUrl = "https://updates.test/api/grevos/latest";
+    public const string GrevDadUrl = "https://grevdad.test";
     private WebApplication _app = null!;
 
     public async Task InitializeAsync()
@@ -50,6 +51,7 @@ public sealed class AgentFixture : IAsyncLifetime
             WeatherBaseUrl = "http://127.0.0.1:9",
             GeocodingBaseUrl = "http://127.0.0.1:9",
             UpdateFeedUrl = UpdateFeedUrl,
+            GrevDadUrl = GrevDadUrl,
         };
         _app = AgentHost.Build([], options, services =>
         {
@@ -61,6 +63,9 @@ public sealed class AgentFixture : IAsyncLifetime
                 .ConfigurePrimaryHttpMessageHandler(() => Feeds)
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
             services.AddHttpClient(UpdateService.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => Feeds)
+                .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            services.AddHttpClient(GrevOS.Agent.Online.GrevDadLinkService.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => Feeds)
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         });
@@ -107,12 +112,18 @@ public sealed class FakeFeedHandler : HttpMessageHandler
 {
     public Dictionary<string, (HttpStatusCode Status, string Body)> Responses { get; } = [];
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    /// <summary>Every request seen: method, address, Authorization header, X-GrevOS-Version header and body.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<(string Method, string Url, string? Auth, string? Version, string Body)> Seen { get; } = new();
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var url = request.RequestUri!.ToString();
+        var sent = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+        Seen.Enqueue((request.Method.Method, url, request.Headers.Authorization?.ToString(),
+            request.Headers.TryGetValues("X-GrevOS-Version", out var v) ? string.Join(",", v) : null, sent));
         var (status, body) = Responses.TryGetValue(url, out var r) ? r : (HttpStatusCode.NotFound, "");
         if (status == 0) throw new HttpRequestException("offline");
-        return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+        return new HttpResponseMessage(status) { Content = new StringContent(body) };
     }
 }
 

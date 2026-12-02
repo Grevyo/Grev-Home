@@ -36,11 +36,28 @@ So the new Grev Home must **not** use the `grev-home` names. Plan:
    Grevstation build uses it, then is retired. This is a separate change in the Grevstation and grev.dad
    repos and is not needed to build Grev Home.
 
-## grev.dad work needed (Stage 4)
+## Screen linking (built)
+
+- **On the screen:** Settings → grev.dad → *Link this screen* (needs an admin). The screen shows a code
+  such as `ABCD-2345` and the address `grev.dad/link`.
+- **On grev.dad:** a signed-in member opens `grev.dad/link` (or the **GrevOS** tab), types the code and
+  presses *Link this screen*. The screen notices within a few seconds and collects its device token once.
+  grev.dad keeps only a SHA-256 hash of the token.
+- **Sending videos:** the GrevOS page on grev.dad lists the family's screens (online, last seen, GrevOS
+  version) and has a *Send to screen* box for YouTube links. The screen checks every minute and adds what
+  was sent to its YouTube Kitchen, then confirms it, so nothing is lost while the screen is off.
+- **Removing:** *Remove link* on the screen, or *Remove* on grev.dad. Either side stops the token working;
+  local data on the screen is never deleted.
+- grev.dad API (in `src/grevos-devices.ts`): `POST /api/grevos/link/start` and `/link/status` for the
+  screen; `GET /api/grevos/device`, `/device/inbox`, `POST /device/inbox/ack` and `/device/unlink` with the
+  device token; the website uses `/api/grevos/link/code/{code}`, `/api/grevos/devices` and
+  `/api/grevos/devices/{id}/send|remove`.
+- On the device: the GrevOS Agent's `GrevDadLinkService` (`/api/grevdad*`), set to another site with
+  `GREVOS_GREVDAD_URL` for testing.
+
+## grev.dad work still needed
 
 - Household and household-member tables (D1 migration).
-- Device link flow: the screen shows a short code, the admin approves it on grev.dad, the device receives
-  its credential.
 - Member link flow, reusing the existing GrevID <-> grev.dad UUID link rules.
 - `api/home/*` endpoints for household, members, lists, chores and meals sync.
 - A Grev Home page on grev.dad (`/home`) with the household, devices and shared lists.

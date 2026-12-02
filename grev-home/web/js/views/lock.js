@@ -55,7 +55,7 @@ export function renderLock(root) {
       upcoming.replaceChildren(
         ...[...allDay, ...next].map((e) => h('span', { class: 'lock-chip' },
           h('span', { class: 'dot', style: { background: eventColour(e, status.members) } }), `${timeLabel(e, status.timeFormat, today)}  ${e.title}`)),
-        dinner ? h('span', { class: 'lock-chip' }, `🍽️  ${dinner.text}`) : null);
+        dinner ? h('span', { class: 'lock-chip' }, `🍽️  ${dinner.text}`) : '');
     } catch { upcoming.replaceChildren(); }
   };
   const loadWeather = async () => {

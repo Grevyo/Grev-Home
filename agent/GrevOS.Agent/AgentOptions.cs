@@ -33,6 +33,9 @@ public sealed class AgentOptions
     /// <summary>Where to ask which GrevOS release is newest (GREVOS_UPDATE_URL).</summary>
     public string UpdateFeedUrl { get; init; } = "https://grev.dad/api/grevos/latest";
 
+    /// <summary>The grev.dad site this screen links to and collects sent videos from (GREVOS_GREVDAD_URL).</summary>
+    public string GrevDadUrl { get; init; } = "https://grev.dad";
+
     /// <summary>Progress file written by the root-side updater, grevos-update (under GREVOS_SYSROOT).</summary>
     public string UpdateStatusPath { get; init; } = "/var/lib/grevos-update/status.json";
 
@@ -53,6 +56,7 @@ public sealed class AgentOptions
             WeatherBaseUrl = Env("GREVOS_WEATHER_URL") ?? defaults.WeatherBaseUrl,
             GeocodingBaseUrl = Env("GREVOS_GEOCODING_URL") ?? defaults.GeocodingBaseUrl,
             UpdateFeedUrl = Env("GREVOS_UPDATE_URL") ?? defaults.UpdateFeedUrl,
+            GrevDadUrl = Env("GREVOS_GREVDAD_URL") ?? defaults.GrevDadUrl,
         };
     }
 }

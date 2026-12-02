@@ -69,7 +69,7 @@ export function renderVideos(root) {
     body.replaceChildren(grid,
       h('p', { class: 'muted small-text' }, videos.length
         ? 'Tap a video to play it. Press and hold to remove it.'
-        : 'Save your family’s favourite cooking videos here: tap “Add a video” and enter its YouTube link.'));
+        : 'Save your family’s favourite cooking videos here: tap “Add a video” and enter its YouTube link, or link this screen to grev.dad (Settings → grev.dad) and send videos from your phone.'));
   }
 
   /** @param {Video} v */

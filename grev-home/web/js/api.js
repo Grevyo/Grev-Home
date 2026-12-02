@@ -41,6 +41,13 @@ export const api = {
   updates: () => request('GET', '/api/updates'),
   checkUpdates: () => request('POST', '/api/updates/check'),
   installUpdate: () => request('POST', '/api/updates/install'),
+  grevdad: () => request('GET', '/api/grevdad'),
+  /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  linkGrevdad: (approval) => request('POST', '/api/grevdad/link', approval),
+  cancelGrevdadLink: () => request('POST', '/api/grevdad/cancel', {}),
+  syncGrevdad: () => request('POST', '/api/grevdad/sync', {}),
+  /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  removeGrevdad: (approval) => request('POST', '/api/grevdad/remove', approval),
   videos: () => request('GET', '/api/videos'),
   /** @param {string} link */
   addVideo: (link) => request('POST', '/api/videos', { link }),

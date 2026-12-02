@@ -13,6 +13,7 @@ export function renderSettings(root) {
     ['family', '👪  Family'],
     ['calendars', '📅  Calendars'],
     ['location', '📍  Location'],
+    ['grevdad', '🔗  grev.dad'],
     ['updates', '⬆️  Updates'],
     ['about', 'ℹ️  About'],
   ];
@@ -174,6 +175,67 @@ export function renderSettings(root) {
         return [h('div', { class: 'card' }, h('h2', null, 'Location'),
           h('p', { class: 'muted' }, status.location ? `Current: ${status.location.name}` : 'No location set. It is used for the weather.'),
           field.el, results)];
+      }
+
+      case 'grevdad': {
+        const card = h('div', { class: 'card' }, h('h2', null, 'grev.dad'), h('p', { class: 'muted' }, 'Loading…'));
+        let timer = 0;
+        let stopped = false;
+        paneCleanup = () => { stopped = true; clearTimeout(timer); };
+        /** @param {any} info */
+        const paint = (info) => {
+          clearTimeout(timer);
+          const message = info.message ? h('p', { class: 'error-text' }, info.message) : '';
+          if (info.linked) {
+            const who = info.displayName ? `${info.displayName}${info.username ? ` (@${info.username})` : ''}` : 'a grev.dad account';
+            card.replaceChildren(h('h2', null, 'grev.dad'),
+              h('div', { class: 'kv' },
+                h('span', null, 'Linked to'), h('span', null, who),
+                h('span', null, 'Last checked'), h('span', null, info.lastSync ? new Date(info.lastSync).toLocaleString() : 'Not yet')),
+              h('p', { class: 'muted small-text' }, 'Anyone in the family can send cooking videos to this screen from grev.dad/grevos on their phone. They appear in the YouTube Kitchen within a minute.'),
+              h('div', { class: 'row' },
+                h('button', { onClick: async () => {
+                  try { const r = await api.syncGrevdad(); paint(r.info); toast(r.added ? `${r.added} new video${r.added === 1 ? '' : 's'} added.` : 'Nothing new.'); }
+                  catch (e) { toast(/** @type {Error} */ (e).message); }
+                } }, 'Check now'),
+                h('span', { class: 'spacer' }),
+                h('button', { class: 'danger', onClick: async () => {
+                  const approval = await adminApproval();
+                  if (!approval) return;
+                  try { paint(await api.removeGrevdad(approval)); toast('This screen is no longer linked.'); } catch (e) { toast(/** @type {Error} */ (e).message); }
+                } }, 'Remove link')));
+            return;
+          }
+          if (info.pending) {
+            const p = info.pending;
+            card.replaceChildren(h('h2', null, 'Link this screen'),
+              h('p', null, 'On your phone or computer, go to'),
+              h('p', { class: 'link-url' }, p.verificationUri.replace(/^https?:\/\//, '')),
+              h('p', null, 'sign in, and enter this code:'),
+              h('p', { class: 'link-code' }, p.userCode),
+              h('p', { class: 'muted small-text' }, `Waiting for you to approve it… The code works until ${new Date(p.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`),
+              h('div', { class: 'row' }, h('button', { onClick: async () => { try { paint(await api.cancelGrevdadLink()); } catch (e) { toast(/** @type {Error} */ (e).message); } } }, 'Cancel')));
+            timer = setTimeout(async () => {
+              if (stopped) return;
+              try {
+                const next = await api.grevdad();
+                if (next.linked) toast('Linked to grev.dad.');
+                paint(next);
+              } catch { paint(info); }
+            }, 3000);
+            return;
+          }
+          card.replaceChildren(h('h2', null, 'grev.dad'),
+            h('p', null, 'Link this screen to your family’s grev.dad account. Then you can send cooking videos to the YouTube Kitchen from your phone.'),
+            message,
+            h('div', { class: 'row' }, h('button', { class: 'primary', onClick: async () => {
+              const approval = await adminApproval();
+              if (!approval) return;
+              try { paint(await api.linkGrevdad(approval)); } catch (e) { toast(/** @type {Error} */ (e).message); }
+            } }, 'Link this screen')));
+        };
+        api.grevdad().then(paint).catch((e) => card.replaceChildren(h('h2', null, 'grev.dad'), h('p', { class: 'muted' }, e.message)));
+        return [card];
       }
 
       case 'updates': {
