@@ -3,6 +3,9 @@
 This guide turns a Surface Pro 7 running Windows into a Debian machine with working touch, ready for Stage 2
 (GrevOS kiosk). Follow it on the device. It takes about an hour.
 
+This manual setup is only for the first development device. Once Stage 10 is done, everyone else installs
+GrevOS with the one-press installer USB instead (see [INSTALLER.md](INSTALLER.md)).
+
 > **This wipes Windows completely.** Back up anything you want first. Getting Windows back later means
 > reinstalling it from Microsoft's Surface recovery image.
 

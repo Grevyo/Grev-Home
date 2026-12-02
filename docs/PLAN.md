@@ -44,10 +44,12 @@ Hands-on steps on the device, written up step by step in [DEVICE_SETUP.md](DEVIC
 
 - Dedicated `grevhome` user with auto-login, no desktop environment.
 - `cage` (single-app Wayland compositor) runs one full-screen browser showing the Grev Home app.
-- Plymouth **boot screen** with the Grev Home logo; kernel text hidden.
+- Plymouth **boot screen** with the GrevOS logo; kernel text hidden.
 - systemd services: restart the Grev Home app if it crashes, watchdog, nightly screen off/on schedule.
 - On-screen keyboard for the rare text entry (Wi-Fi password, search).
-- Setup scripts in `os/` that turn a fresh Debian install into GrevOS in one command.
+- Everything shipped as **Debian packages** (`grevos-kiosk`, `grevos-branding`, ...) built by CI, plus a signed
+  GrevOS apt repository. On a fresh Debian install, `sudo apt install grevos` turns it into GrevOS
+  (see [INSTALLER.md](INSTALLER.md)).
 
 **Done when:** power on goes GrevOS boot screen -> Grev Home app with no Linux text or desktop visible, and killing the
 Grev Home app brings it straight back.
@@ -123,15 +125,19 @@ screen sleeps and wakes on its schedule.
 **Done when:** lights and heating can be controlled from front page tiles with Home Assistant reachable only
 on the local network.
 
-## Stage 10 - Install image and updates
+## Stage 10 - One-press GrevOS installer and updates
 
-- GitHub Actions builds a complete GrevOS image (Debian + linux-surface + GrevOS Agent + Grev Home app + built-in apps).
-- One USB flash installs a new or replacement screen.
+- GitHub Actions builds a complete GrevOS system image (Debian + linux-surface + the GrevOS packages:
+  GrevOS Agent, Grev Home app, built-in apps) and wraps it in a **GrevOS installer USB image**.
+- One-press install for anyone: write the file to a USB stick, boot it, press **Install GrevOS**; the device
+  restarts into the Grev Home first-run setup. Touch works in the installer. Details in
+  [INSTALLER.md](INSTALLER.md).
+- Installer download published on Releases and on grev.dad once tested.
 - Over-the-air updates for the OS packages, the GrevOS Agent, the Grev Home app and store apps, with rollback if an update
   fails to boot.
 
-**Done when:** a blank Surface Pro 7 becomes a working Grev Home from one USB stick, and a bad update rolls
-itself back.
+**Done when:** someone else can turn a blank Surface Pro 7 into a working Grev Home from one USB stick and
+one button press, and a bad update rolls itself back.
 
 ## Stage 11 - Hardware finish
 

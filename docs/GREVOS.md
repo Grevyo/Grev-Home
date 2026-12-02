@@ -63,12 +63,13 @@ The full comparison of base systems, every project GrevOS uses and the ideas beh
 
 Two steps, in order:
 
-1. **Setup scripts (Stage 2):** `os/install.sh` turns a fresh Debian minimal install into GrevOS:
-   adds the linux-surface repo and kernel, installs the packages above, creates the `grevhome` user, installs
-   the Plymouth theme and systemd units, and installs the agent and the Grev Home app.
-2. **Image build (Stage 10):** GitHub Actions builds a complete disk image with the same configuration
-   (using a reproducible image builder such as `mkosi` or `debos`), published as a release. Flashing it to a
-   USB stick installs GrevOS on a new screen.
+1. **Debian packages (from Stage 2):** every part of GrevOS is a `.deb` (`grevos-agent`, `grev-home`,
+   `grevos-kiosk`, `grevos-branding`, ...) published to a signed GrevOS apt repository. On a fresh Debian
+   minimal install, adding the repository and running `sudo apt install grevos` turns it into GrevOS.
+2. **One-press installer (Stage 10):** GitHub Actions builds a complete GrevOS system image with `mkosi`
+   and wraps it in a GrevOS installer USB image. Boot it, press **Install GrevOS**, done.
+
+Full details in [INSTALLER.md](INSTALLER.md).
 
 ## Updates
 
