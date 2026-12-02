@@ -3,7 +3,7 @@ set -e
 if [ "$1" = "configure" ]; then
     getent group grevos >/dev/null || addgroup --system grevos
     getent passwd grevos >/dev/null || adduser --system --ingroup grevos --home /var/lib/grevos --no-create-home --shell /usr/sbin/nologin grevos
-    for group in video netdev; do
+    for group in video netdev input; do
         if getent group "$group" >/dev/null; then adduser grevos "$group" >/dev/null 2>&1 || true; fi
     done
     mkdir -p /var/lib/grevos
@@ -20,6 +20,8 @@ systemctl enable grevos-update.timer >/dev/null 2>&1 || true
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
     systemctl restart grevos-agent.service || true
+    # Power button: tap locks, hold turns off (logind.conf.d/90-grevos.conf).
+    systemctl reload systemd-logind >/dev/null 2>&1 || systemctl kill -s HUP systemd-logind >/dev/null 2>&1 || true
     systemctl start grevos-update.timer || true
 fi
 exit 0

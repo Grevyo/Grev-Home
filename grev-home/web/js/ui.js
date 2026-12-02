@@ -12,7 +12,10 @@ export function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs || {})) {
     if (value === null || value === undefined || value === false) continue;
-    if (key.startsWith('on') && typeof value === 'function') el.addEventListener(key.slice(2).toLowerCase(), value);
+    if (key.startsWith('on') && typeof value === 'function') {
+      el.addEventListener(key.slice(2).toLowerCase(), value);
+      if (key === 'onClick') el.dataset.press = '';
+    }
     else if (key === 'class') el.className = value;
     else if (key === 'style' && typeof value === 'object') Object.assign(el.style, value);
     else el.setAttribute(key, value === true ? '' : String(value));
@@ -23,6 +26,23 @@ export function h(tag, attrs, ...children) {
   }
   return el;
 }
+
+// Touch feedback: whatever is pressed lights up straight away and stays lit long enough to see, even on a quick
+// tap (the browser's own :active state is too brief on a touchscreen).
+const PRESS_MIN_MS = 140;
+window.addEventListener('pointerdown', (e) => {
+  const target = /** @type {HTMLElement | null} */ (e.target instanceof Element ? e.target.closest('button, a, [data-press]') : null);
+  if (!target || (target instanceof HTMLButtonElement && target.disabled)) return;
+  const since = performance.now();
+  target.classList.add('pressed');
+  const release = () => {
+    window.removeEventListener('pointerup', release);
+    window.removeEventListener('pointercancel', release);
+    setTimeout(() => target.classList.remove('pressed'), Math.max(0, PRESS_MIN_MS - (performance.now() - since)));
+  };
+  window.addEventListener('pointerup', release);
+  window.addEventListener('pointercancel', release);
+}, { passive: true });
 
 /** @param {string} message */
 export function toast(message) {

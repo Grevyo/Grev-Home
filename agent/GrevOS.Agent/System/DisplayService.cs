@@ -29,6 +29,40 @@ public sealed class DisplayService(AgentOptions options)
         return new BrightnessInfo(true, clamped);
     }
 
+    private int? _beforeSleep;
+
+    /// <summary>Turns the backlight off (power button tap). Returns false when there is no backlight to turn off.</summary>
+    public bool Sleep()
+    {
+        var device = FindBacklight();
+        if (device is null) return false;
+        var (current, _) = Read(device);
+        lock (this)
+        {
+            if (current > 0) _beforeSleep = current;
+            File.WriteAllText(Path.Combine(device, "brightness"), "0");
+        }
+        return true;
+    }
+
+    /// <summary>Turns the backlight back on at the brightness it had before <see cref="Sleep"/>.</summary>
+    public bool Wake()
+    {
+        var device = FindBacklight();
+        if (device is null) return false;
+        var (current, max) = Read(device);
+        lock (this)
+        {
+            if (current == 0)
+            {
+                var raw = _beforeSleep ?? max;
+                File.WriteAllText(Path.Combine(device, "brightness"), raw.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            _beforeSleep = null;
+        }
+        return true;
+    }
+
     private string? FindBacklight()
     {
         var root = options.SystemPath("/sys/class/backlight");

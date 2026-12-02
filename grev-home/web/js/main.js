@@ -70,6 +70,37 @@ function resetIdle() {
 }
 ['pointerdown', 'keydown'].forEach((type) => window.addEventListener(type, resetIdle, { passive: true }));
 
+// Power button: a tap locks Grev Home and turns the screen off; touching the screen or another tap wakes it.
+// (Holding the button for a few seconds turns the device off; systemd-logind does that.)
+const sleepLayer = /** @type {HTMLElement} */ (document.getElementById('sleep'));
+function sleepScreen() {
+  if (state.screen !== 'setup' && state.screen !== 'loading') lock();
+  sleepLayer.classList.add('on');
+  api.sleepDisplay().catch(() => {});
+}
+function wakeScreen() {
+  sleepLayer.classList.remove('on');
+  api.wakeDisplay().catch(() => {});
+  resetIdle();
+}
+sleepLayer.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); wakeScreen(); });
+async function watchPowerButton() {
+  let seen = -1;
+  for (;;) {
+    try {
+      if (seen < 0) { seen = (await api.powerButton()).presses; continue; }
+      const { presses } = await api.powerButton(seen);
+      if (presses > seen) {
+        seen = presses;
+        if (state.screen === 'installer') continue; // the installer has its own Turn off button
+        if (sleepLayer.classList.contains('on')) wakeScreen(); else sleepScreen();
+      }
+    } catch {
+      await new Promise((r) => setTimeout(r, 3000)); // the agent is restarting
+    }
+  }
+}
+
 // Block the browser's own long-press menu and pinch zoom on the wall screen.
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -81,6 +112,7 @@ async function start() {
       // On the Grevbian USB stick, Grev Home is the installer.
       go(status.installer ? 'installer' : status.setupComplete ? 'lock' : 'setup');
       resetIdle();
+      watchPowerButton();
       return;
     } catch {
       root.textContent = attempt < 3 ? '' : 'Waiting for Grevbian…';

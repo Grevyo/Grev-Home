@@ -36,6 +36,13 @@ button {
   transition: transform 0.08s ease, background 0.2s ease;
 }
 button:active { transform: scale(0.97); }
+/* Touch feedback (ui.js adds .pressed on touch): a clear flash on whatever was tapped. */
+.pressed { transform: scale(0.94); filter: brightness(1.35); box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.25); transition: none; }
+button.pressed:not(.primary):not(.danger) { background: rgba(255, 255, 255, 0.16); }
+.keyboard .keys button.pressed { background: var(--accent); color: #fff; transform: scale(1.08) translateY(-4px); box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45); }
+/* Power button tap: the screen goes dark until it is touched or the button is tapped again. */
+#sleep { position: fixed; inset: 0; z-index: 1000; background: #000; display: none; }
+#sleep.on { display: block; }
 button.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border: none; font-weight: 600; }
 button.danger { border-color: rgba(255, 92, 122, 0.5); color: var(--danger); }
 button.ghost { background: transparent; }

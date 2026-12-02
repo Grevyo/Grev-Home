@@ -67,6 +67,10 @@ export const api = {
   /** @param {string} id @param {string | null} pin */
   unlock: (id, pin) => request('POST', `/api/members/${encodeURIComponent(id)}/unlock`, { pin }),
   brightness: () => request('GET', '/api/display/brightness'),
+  sleepDisplay: () => request('POST', '/api/display/sleep', {}),
+  wakeDisplay: () => request('POST', '/api/display/wake', {}),
+  /** Waits (up to 25 s) for a power button tap; without `after`, answers with the current count straight away. @param {number} [after] */
+  powerButton: (after) => request('GET', after === undefined ? '/api/power/button' : `/api/power/button?after=${after}`),
   /** @param {number} percent */
   setBrightness: (percent) => request('PUT', '/api/display/brightness', { percent }),
   wifiStatus: () => request('GET', '/api/wifi/status'),

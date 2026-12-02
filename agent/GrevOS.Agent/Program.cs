@@ -35,6 +35,8 @@ public static partial class AgentHost
         builder.Services.AddSingleton<HomeStore>();
         builder.Services.AddSingleton<SystemInfoService>();
         builder.Services.AddSingleton<DisplayService>();
+        builder.Services.AddSingleton<PowerButtonService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<PowerButtonService>());
         builder.Services.AddSingleton<ICommandRunner, ProcessCommandRunner>();
         builder.Services.AddSingleton<WifiService>();
         builder.Services.AddHttpClient<WeatherService>(client =>
@@ -219,6 +221,12 @@ public static partial class AgentHost
         // ---- display --------------------------------------------------------------------------------
 
         api.MapGet("/display/brightness", (DisplayService display) => Results.Ok(display.Get()));
+        api.MapPost("/display/sleep", (DisplayService display) => Results.Ok(new { off = display.Sleep() }));
+        api.MapPost("/display/wake", (DisplayService display) => Results.Ok(new { on = display.Wake() }));
+        // Long poll: answers when the power button has been tapped more than `after` times (or after 25 s).
+        // Without `after` it answers straight away with the current count.
+        api.MapGet("/power/button", async (long? after, PowerButtonService button, CancellationToken ct) =>
+            Results.Ok(new { presses = after is { } a ? await button.WaitAsync(a, TimeSpan.FromSeconds(25), ct) : button.Presses }));
 
         api.MapPut("/display/brightness", (BrightnessRequest request, DisplayService display) =>
         {
@@ -260,7 +268,7 @@ public static partial class AgentHost
             try { return Results.Ok(await weather.SearchPlacesAsync(q, ct)); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
-                return Problem("Place search needs the internet.", StatusCodes.Status503ServiceUnavailable);
+                return Problem(OnlineProblem.Describe("Place search", ex), StatusCodes.Status503ServiceUnavailable);
             }
         });
 

@@ -8,6 +8,8 @@ Wants=NetworkManager.service
 Type=simple
 User=grevos
 Group=grevos
+# input: read the power button (a tap locks the screen; see PowerButtonService).
+SupplementaryGroups=input
 ExecStart=/usr/lib/grevos/agent/grevos-agent
 Environment=GREVOS_DATA=/var/lib/grevos
 Environment=GREVOS_WEBROOT=/usr/share/grev-home

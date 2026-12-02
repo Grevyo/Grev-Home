@@ -91,6 +91,12 @@ check "boots with UEFI" 'test -d /sys/firmware/efi'
 check "has its own machine id" 'test -s /etc/machine-id'
 check "uses Debian's kernel on a non-Surface device" 'uname -r | grep -qv surface'
 check "NetworkManager manages the network" 'nmcli -t -f STATE general | grep -q "^connected"'
+check "can look up web addresses (DNS)" 'getent hosts geocoding-api.open-meteo.com'
+check "reaches the internet over HTTPS" 'curl -fsS -m 20 -o /dev/null "https://geocoding-api.open-meteo.com/v1/search?name=London&count=1"'
+check "place search works through Grev Home" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
+    curl -fs -m 30 -H "X-GrevOS-Token: $t" "http://127.0.0.1:8470/api/places?q=London" | grep -q latitude'
+check "power button: tap locks, hold turns off" 'grep -q "^HandlePowerKey=ignore" /usr/lib/systemd/logind.conf.d/90-grevos.conf'
+check "GrevOS Agent can read the power button" 'id -nG grevos | grep -qw input'
 check "nightly updates are switched on" 'systemctl is-enabled --quiet grevos-update.timer'
 check "Grev Home can start the updater" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
     curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/updates/install >/dev/null || exit 1
@@ -106,5 +112,8 @@ if [ -f "$work/screen.ppm" ]; then
     echo "Saved a screenshot of the installed system."
 fi
 
+echo "==> Network details"
+ssh_vm 'ls -l /etc/resolv.conf; cat /etc/resolv.conf; date -u; nmcli -t -f DEVICE,STATE,CONNECTION device' 2>&1 | sed 's/^/    /' || true
+ssh_vm 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1); curl -s -m 30 -H "X-GrevOS-Token: $t" "http://127.0.0.1:8470/api/places?q=London" | head -c 300; echo' 2>&1 | sed 's/^/    places: /' || true
 [ "$status" -eq 0 ] && echo "GrevOS installed and started correctly."
 exit "$status"
