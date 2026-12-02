@@ -14,6 +14,44 @@ grev.dad, and extended through the same **Grev Store** model as Grevstation.
 The first device is a Microsoft Surface Pro 7 running GrevOS (minimal Linux + the linux-surface kernel),
 booting straight into the Grev Home app with no desktop, no Windows and no login prompt.
 
+## Install
+
+There are two ways to get Grev Home. Both end in the same Grev Home screen; they differ in who sets up
+the operating system.
+
+### Option 1: GrevOS (recommended)
+
+GrevOS is the complete system: Debian 13 with Grev Home built in, the GrevOS boot screen and touch support
+for the Surface. It is one download and one install.
+
+1. Download **https://grev.dad/download/grevos** (`GrevOS-installer-amd64.iso`).
+2. Write it to a USB stick with Rufus (DD image mode) or balenaEtcher.
+3. Boot the device from the USB stick and choose **Install GrevOS (erases this device)**.
+4. Answer the Wi-Fi, admin password and "write changes" questions. The device restarts into Grev Home.
+
+Full guide for the Surface Pro 7, including the UEFI settings: [docs/DEVICE_SETUP.md](docs/DEVICE_SETUP.md).
+
+### Option 2: Debian first, then the Grev Home app
+
+For a machine where you want to install Debian yourself (your own partitions, dual boot, a device GrevOS
+does not support yet), or for developers.
+
+1. Install **Debian 13** from the official netinst image, https://www.debian.org/distrib/netinst.
+   In "Software selection", untick the desktop environments and tick only **SSH server** and
+   **standard system utilities**.
+2. Log in and install Grev Home:
+
+   ```sh
+   sudo apt install -y curl
+   curl -fLO https://github.com/Grevyo/Grev-Home/releases/latest/download/install.sh
+   sudo bash install.sh
+   sudo reboot
+   ```
+
+`install.sh` installs the same GrevOS packages the GrevOS installer uses (Grev Home app, GrevOS Agent, kiosk
+session and boot screen), so the machine ends up the same as Option 1. On a Surface it also adds the
+linux-surface kernel.
+
 ## Part of the Grev family
 
 | Product | What it is | Runs on |
@@ -32,7 +70,7 @@ grev.dad, one trusted Grev Store, and the same app lifecycle. A family member sh
 - [GrevOS](docs/GREVOS.md) - the operating system image for the Surface Pro 7
 - [What GrevOS is built on](docs/GREVOS_FOUNDATIONS.md) - base system choice, open-source projects used, and the ideas behind it
 - [Packages and one-press installer](docs/INSTALLER.md) - GrevOS as Debian packages and the USB installer for other users
-- [Stage 1 device setup](docs/DEVICE_SETUP.md) - step-by-step guide to prepare the Surface Pro 7
+- [Install GrevOS](docs/DEVICE_SETUP.md) - step-by-step guide to install GrevOS on the Surface Pro 7
 - [Grev Home app, tiles and apps](docs/GREV_HOME_APP.md) - lock screen, front page, tiles, store and the app model
 - [Grev Store](docs/GREV_STORE.md) - the shared store for Grevstation and Grev Home
 - [grev.dad](docs/GREV_DAD.md) - accounts, household devices and the API namespace

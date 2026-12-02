@@ -18,6 +18,7 @@ password="grevos-test"
 ovmf_code=/usr/share/OVMF/OVMF_CODE_4M.fd
 ovmf_vars=/usr/share/OVMF/OVMF_VARS_4M.fd
 
+# shellcheck disable=SC2329 # called by the EXIT trap
 cleanup() {
     if [ -n "${vm_pid:-}" ]; then kill "$vm_pid" 2>/dev/null || true; fi
     rm -rf "$work"
@@ -76,6 +77,7 @@ check "starts in graphical mode" 'test "$(systemctl get-default)" = graphical.ta
 check "Grev Home kiosk is running" 'systemctl is-active --quiet grevos-kiosk'
 check "GrevOS boot screen is the default" 'grep -q grevos /etc/plymouth/plymouthd.conf'
 check "boots with UEFI" 'test -d /sys/firmware/efi'
+check "NetworkManager manages the network" 'nmcli -t -f STATE general | grep -q "^connected"'
 ssh_vm 'cat /etc/grevos-release; systemctl --no-pager status grevos-kiosk | head -n 12' || true
 
 sleep 20 # let Chromium draw the page

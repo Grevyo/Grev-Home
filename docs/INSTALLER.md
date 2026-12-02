@@ -7,6 +7,31 @@ Debian installer questions, no terminal, no extra downloads.
 Two pieces make that work: GrevOS is shipped as **Debian packages**, and those packages are baked into a
 **GrevOS installer USB image** built by GitHub Actions.
 
+## Today: the GrevOS installer image (from 0.2.0)
+
+**Download:** https://grev.dad/download/grevos (the latest `GrevOS-installer-amd64.iso` from this repo's
+Releases). Step-by-step guide: [DEVICE_SETUP.md](DEVICE_SETUP.md).
+
+GrevOS already has its own installer. CI (`iso` job, [os/iso/build-iso.sh](../os/iso/build-iso.sh)) takes the
+official Debian 13 netinst image and adds:
+
+- `/grevos/debs/`: the GrevOS packages from the same build;
+- `/grevos/preseed.cfg`: answers for every Debian installer question except Wi-Fi, the admin password,
+  the disk (only if there is more than one) and the final "write changes" check;
+- a GrevOS boot menu, with **Install GrevOS (erases this device)** first and no timeout;
+- a last install step (`late-install.sh`) that runs `install.sh --from /grevos/debs` inside the new system,
+  so it boots straight into Grev Home.
+
+Before every release, CI (`install-test` job, [os/iso/test-install.sh](../os/iso/test-install.sh)) installs
+GrevOS from the image into a UEFI virtual machine, boots it and checks the agent, kiosk, boot screen and
+network, and saves a screenshot.
+
+Limits of this first installer, which the Stage 10 installer below removes:
+
+- it uses the Debian installer screens, so it needs a keyboard (no touch in the installer);
+- it downloads Debian's packages during install, so it needs internet;
+- on a Surface, Secure Boot must be set to **None**.
+
 ## 1. GrevOS as Debian packages
 
 Every part of GrevOS is a normal `.deb` package, built by CI from this repo. That means the installer,
@@ -34,7 +59,11 @@ updates and manual installs all use the same thing.
 
 ## 2. The GrevOS installer USB
 
-### What the user sees
+### Stage 10: the touch installer
+
+The installer image above is replaced by a fully offline, touch-friendly one.
+
+#### What the user sees
 
 1. Download `GrevOS-Installer-<version>.img` from this repo's Releases (or from grev.dad).
 2. Write it to a USB stick with balenaEtcher or Rufus.
@@ -50,7 +79,7 @@ updates and manual installs all use the same thing.
 Touch works in the installer because the installer itself runs GrevOS (with the linux-surface kernel),
 unlike the standard Debian installer.
 
-### How it works
+#### How it works
 
 The approach is the same as console and Chromebook recovery drives:
 
@@ -96,6 +125,6 @@ The installer screen and the download page remind the user to:
 |---|---|
 | Debian packages for each GrevOS part, and the signed apt repository | From **Stage 2**: each stage ships its work as packages |
 | `sudo apt install grevos` on a Debian machine | **Stage 3** onwards |
+| GrevOS installer image (Debian installer + GrevOS packages) and the grev.dad download | **Done** (0.2.0) |
 | GrevOS system image build in CI | **Stage 10** |
 | GrevOS installer USB with the one-press **Install GrevOS** screen | **Stage 10** |
-| Download on grev.dad | **Stage 10**, after the installer is tested on the Surface Pro 7 |

@@ -23,7 +23,7 @@ once the earlier ones are in use.
 | Stage | Status |
 |---|---|
 | 0 - Groundwork | Done |
-| 1 - Prepare the Surface Pro 7 | Guide and hardware check ready ([DEVICE_SETUP.md](DEVICE_SETUP.md)); waiting for the device |
+| 1 - Prepare the Surface Pro 7 | GrevOS installer image built and tested in a virtual machine; download from https://grev.dad/download/grevos, guide in [DEVICE_SETUP.md](DEVICE_SETUP.md); waiting for the device |
 | 2 - GrevOS kiosk | Built: Debian packages, kiosk session, boot screen. Tested in CI on Debian 13; needs a test on the Surface |
 | 3 - GrevOS Agent and Grev Home app | Built: agent, first-run setup, lock screen, front page tiles, settings. Tested in CI and in a browser; needs a test on the Surface |
 | 4 onwards | Not started |
