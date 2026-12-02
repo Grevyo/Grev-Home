@@ -91,6 +91,7 @@ check "keeps the clock right (NTP)" 'systemctl is-active --quiet systemd-timesyn
 check "GrevOS boot screen is the default" 'grep -q grevos /etc/plymouth/plymouthd.conf'
 check "boots with UEFI" 'test -d /sys/firmware/efi'
 check "panel self refresh is off (Surface screen freezes)" 'grep -qw i915.enable_psr=0 /proc/cmdline'
+check "Intel graphics firmware is installed" 'ls /lib/firmware/i915/icl_dmc_ver1_09.bin* >/dev/null'
 check "has its own machine id" 'test -s /etc/machine-id'
 check "uses Debian's kernel on a non-Surface device" 'uname -r | grep -qv surface'
 check "NetworkManager manages the network" 'nmcli -t -f STATE general | grep -q "^connected"'

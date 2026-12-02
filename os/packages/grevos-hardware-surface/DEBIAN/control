@@ -4,8 +4,9 @@ Architecture: all
 Maintainer: Grevyo <127150029+Grevyo@users.noreply.github.com>
 Section: kernel
 Priority: optional
-Depends: linux-image-surface, iptsd, libwacom-surface
+Depends: linux-image-surface, iptsd, libwacom-surface, firmware-intel-graphics, firmware-intel-misc, wireless-regdb
 Homepage: https://github.com/Grevyo/Grev-Home
 Description: GrevOS support for Microsoft Surface devices
- Pulls in the linux-surface kernel and the iptsd touch daemon. Needs the
+ Pulls in the linux-surface kernel, the iptsd touch daemon and the Intel graphics
+ firmware (display power management; without it the screen can freeze). Needs the
  linux-surface package repository (os/install.sh adds it on Surface devices).
