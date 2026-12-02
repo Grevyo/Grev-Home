@@ -41,6 +41,11 @@ export const api = {
   updates: () => request('GET', '/api/updates'),
   checkUpdates: () => request('POST', '/api/updates/check'),
   installUpdate: () => request('POST', '/api/updates/install'),
+  videos: () => request('GET', '/api/videos'),
+  /** @param {string} link */
+  addVideo: (link) => request('POST', '/api/videos', { link }),
+  /** @param {string} id */
+  removeVideo: (id) => request('DELETE', `/api/videos/${encodeURIComponent(id)}`),
   /** @param {object} body */
   setup: (body) => request('POST', '/api/setup', body),
   /** @param {object} body */

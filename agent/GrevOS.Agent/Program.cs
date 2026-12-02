@@ -5,6 +5,7 @@ using GrevOS.Agent;
 using GrevOS.Agent.Calendar;
 using GrevOS.Agent.Organiser;
 using GrevOS.Agent.Data;
+using GrevOS.Agent.Kitchen;
 using GrevOS.Agent.Online;
 using GrevOS.Agent.SystemServices;
 using Microsoft.Extensions.FileProviders;
@@ -52,6 +53,12 @@ public static partial class AgentHost
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.2");
         });
         builder.Services.AddSingleton<UpdateService>();
+        builder.Services.AddHttpClient(VideoService.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(10);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.2");
+        });
+        builder.Services.AddSingleton<VideoService>();
         builder.Services.AddSingleton<CalendarService>();
         builder.Services.AddSingleton<OrganiserService>();
         builder.Services.AddHostedService<CalendarSyncWorker>();
@@ -61,6 +68,7 @@ public static partial class AgentHost
         app.Services.GetRequiredService<HomeStore>(); // create/migrate the database at start
         app.Services.GetRequiredService<CalendarService>();
         app.Services.GetRequiredService<OrganiserService>();
+        app.Services.GetRequiredService<VideoService>();
 
         // Only answer requests addressed to this machine by name or loopback address (blocks DNS rebinding).
         app.Use(async (context, next) =>
@@ -250,6 +258,7 @@ public static partial class AgentHost
         MapCalendarApi(api);
         MapOrganiserApi(api);
         MapUpdateApi(api);
+        MapKitchenApi(api);
     }
 
     private static bool IsAdminApproved(HomeStore store, string? adminGrevId, string? adminPin) =>

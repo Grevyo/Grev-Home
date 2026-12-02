@@ -1,0 +1,105 @@
+// @ts-check
+// YouTube Kitchen: the family's saved cooking videos, played in YouTube's official embed, with the kitchen
+// timers alongside so they can be set and watched without leaving the video.
+import { api } from '../api.js';
+import { h, toast, openKeyboard } from '../ui.js';
+import { go } from '../main.js';
+import { startTimer, stopTimer, timerSummaries } from './kitchen.js';
+
+/** @typedef {{ id: string, kind: 'video' | 'playlist', youtubeId: string, title: string, channel: string | null, thumbnail: string }} Video */
+
+let playing = false;
+/** True while a video is open, so the screen doesn't lock in the middle of a recipe. */
+export function videoPlaying() { return playing; }
+
+/** @param {Video} v */
+function embedUrl(v) {
+  const params = new URLSearchParams({ autoplay: '1', rel: '0', modestbranding: '1', playsinline: '1', iv_load_policy: '3', origin: location.origin });
+  if (v.kind === 'playlist') {
+    params.set('list', v.youtubeId);
+    return `https://www.youtube-nocookie.com/embed/videoseries?${params}`;
+  }
+  return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.youtubeId)}?${params}`;
+}
+
+/** @param {HTMLElement} root */
+export function renderVideos(root) {
+  const body = h('div', { class: 'videos-body' });
+  const title = h('span', { class: 'title' }, 'YouTube Kitchen');
+  const back = h('button', { onClick: () => (playing ? showList() : go('home')) }, '← Home');
+  let panelTimer = 0;
+
+  const addVideo = () => openKeyboard({
+    title: 'Paste or type the YouTube link',
+    maxLength: 300,
+    onDone: async (link) => {
+      if (!link.trim()) return;
+      try { const v = await api.addVideo(link); toast(`Saved: ${v.title}`); showList(); }
+      catch (e) { toast(/** @type {Error} */ (e).message); }
+    },
+  });
+
+  async function showList() {
+    playing = false;
+    clearInterval(panelTimer);
+    back.textContent = '← Home';
+    title.textContent = 'YouTube Kitchen';
+    body.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
+    /** @type {Video[]} */
+    let videos;
+    try { videos = await api.videos(); } catch (e) { body.replaceChildren(h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); return; }
+    const grid = h('div', { class: 'video-grid' },
+      h('button', { class: 'video-card add', onClick: addVideo }, h('div', { class: 'video-thumb' }, '＋'), h('div', { class: 'video-title' }, 'Add a video')),
+      ...videos.map((v) => {
+        let held = false;
+        let holdTimer = 0;
+        const card = h('button', { class: 'video-card',
+          onClick: () => { if (!held) play(v); },
+          onPointerdown: () => { held = false; holdTimer = setTimeout(async () => {
+            held = true;
+            try { await api.removeVideo(v.id); toast(`Removed ${v.title}`); showList(); } catch (e) { toast(/** @type {Error} */ (e).message); }
+          }, 900); },
+          onPointerup: () => clearTimeout(holdTimer),
+          onPointerleave: () => clearTimeout(holdTimer) },
+          h('div', { class: 'video-thumb' }, v.thumbnail ? h('img', { src: v.thumbnail, alt: '', loading: 'lazy' }) : '▶', v.kind === 'playlist' ? h('span', { class: 'video-badge' }, 'Playlist') : null),
+          h('div', { class: 'video-title' }, v.title),
+          v.channel ? h('div', { class: 'video-channel muted' }, v.channel) : null);
+        return card;
+      }));
+    body.replaceChildren(grid,
+      h('p', { class: 'muted small-text' }, videos.length
+        ? 'Tap a video to play it. Press and hold to remove it.'
+        : 'Save your family’s favourite cooking videos here: tap “Add a video” and enter its YouTube link.'));
+  }
+
+  /** @param {Video} v */
+  function play(v) {
+    playing = true;
+    back.textContent = '← Videos';
+    title.textContent = v.title;
+    const frame = h('iframe', {
+      class: 'video-frame', src: embedUrl(v), title: v.title, allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen',
+      allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin',
+    });
+    const timerList = h('div', { class: 'video-timers' });
+    const paintTimers = () => {
+      const running = timerSummaries();
+      timerList.replaceChildren(...(running.length ? running.map((t) => h('div', { class: t.done ? 'video-timer ringing' : 'video-timer' },
+        h('span', { class: 'video-timer-label' }, t.label), h('b', null, t.text),
+        h('button', { class: t.done ? 'primary' : '', onClick: () => { stopTimer(t.id); paintTimers(); } }, t.done ? 'Stop' : '✕')))
+        : [h('p', { class: 'muted small-text' }, 'No timers running.')]));
+    };
+    paintTimers();
+    clearInterval(panelTimer);
+    panelTimer = setInterval(paintTimers, 1000);
+    body.replaceChildren(h('div', { class: 'video-player' }, frame,
+      h('aside', { class: 'card video-side' }, h('h2', null, '⏲️ Timers'), timerList,
+        h('div', { class: 'choices presets' }, ...[1, 3, 5, 10, 15, 20].map((m) =>
+          h('button', { class: 'choice', onClick: () => { startTimer(m); paintTimers(); } }, `${m} min`))),
+        h('button', { onClick: () => go('kitchen') }, 'More timers…'))));
+  }
+
+  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, back, title), body));
+  showList();
+  return () => { playing = false; clearInterval(panelTimer); };
+}

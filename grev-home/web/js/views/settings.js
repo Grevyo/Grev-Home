@@ -206,7 +206,7 @@ export function renderSettings(root) {
               h('span', null, 'This screen'), h('span', null, `GrevOS ${info.current}`),
               h('span', null, 'Newest'), h('span', null, info.latest ? `GrevOS ${info.latest.version}` : '—'),
               h('span', null, 'Status'), h('span', { class: u && u.state === 'failed' && !busy ? 'error-text' : '' }, statusLine)),
-            info.available && info.latest.notes ? h('p', { class: 'muted small-text' }, info.latest.notes.slice(0, 400)) : null,
+            info.available && info.latest.notes ? h('p', { class: 'muted small-text' }, info.latest.notes.slice(0, 400)) : '',
             h('p', { class: 'muted small-text' }, 'GrevOS checks grev.dad every night and installs updates by itself.'),
             h('div', { class: 'row' }, checkButton, h('span', { class: 'spacer' }), installButton));
           if (busy) poll(2000);

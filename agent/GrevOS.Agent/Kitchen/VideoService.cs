@@ -1,0 +1,151 @@
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Data.Sqlite;
+
+namespace GrevOS.Agent.Kitchen;
+
+/// <summary>A saved YouTube video or playlist for the YouTube Kitchen.</summary>
+public sealed record KitchenVideo(string Id, string Kind, string YoutubeId, string Title, string? Channel, string Thumbnail, DateTimeOffset Added);
+
+/// <summary>
+/// The family's saved cooking videos. Videos play in YouTube's official embed in the app; the agent only
+/// keeps the list and looks up titles through YouTube's public oEmbed endpoint (no account or API key).
+/// </summary>
+public sealed partial class VideoService
+{
+    public const string HttpClientName = "videos";
+    public const int MaxVideos = 200;
+    private readonly string _connectionString;
+    private readonly IHttpClientFactory _httpClients;
+
+    public VideoService(AgentOptions options, IHttpClientFactory httpClients)
+    {
+        _httpClients = httpClients;
+        Directory.CreateDirectory(options.DataDirectory);
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = false }.ToString();
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE IF NOT EXISTS kitchen_videos (
+                id TEXT PRIMARY KEY, kind TEXT NOT NULL, youtube_id TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
+                channel TEXT NULL, thumbnail TEXT NOT NULL, added TEXT NOT NULL);
+            """;
+        command.ExecuteNonQuery();
+    }
+
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        return connection;
+    }
+
+    /// <summary>Finds the video or playlist in a YouTube link (watch, youtu.be, shorts, embed, live, playlist) or a bare video id.</summary>
+    public static (string Kind, string YoutubeId)? ParseLink(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        text = text.Trim();
+        if (VideoIdPattern().IsMatch(text)) return ("video", text);
+        if (!text.Contains("://", StringComparison.Ordinal)) text = "https://" + text;
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri)) return null;
+        var host = uri.Host.ToLowerInvariant();
+        if (host.StartsWith("www.", StringComparison.Ordinal)) host = host[4..];
+        if (host.StartsWith("m.", StringComparison.Ordinal)) host = host[2..];
+        if (host.StartsWith("music.", StringComparison.Ordinal)) host = host[6..];
+        var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+        var segments = uri.AbsolutePath.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+        string? video = null;
+        if (host == "youtu.be" && segments.Length >= 1) video = segments[0];
+        else if (host is "youtube.com" or "youtube-nocookie.com")
+        {
+            if (segments is ["watch", ..]) video = query["v"];
+            else if (segments is [("shorts" or "embed" or "live" or "v"), var id, ..]) video = id;
+            else if (segments is ["playlist", ..] && query["list"] is { } listOnly && PlaylistIdPattern().IsMatch(listOnly)) return ("playlist", listOnly);
+        }
+        else return null;
+
+        if (video is not null && VideoIdPattern().IsMatch(video)) return ("video", video);
+        if (query["list"] is { } list && PlaylistIdPattern().IsMatch(list)) return ("playlist", list);
+        return null;
+    }
+
+    public IReadOnlyList<KitchenVideo> GetVideos()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id, kind, youtube_id, title, channel, thumbnail, added FROM kitchen_videos ORDER BY added DESC";
+        using var reader = command.ExecuteReader();
+        var videos = new List<KitchenVideo>();
+        while (reader.Read())
+        {
+            videos.Add(new KitchenVideo(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                reader.IsDBNull(4) ? null : reader.GetString(4), reader.GetString(5), DateTimeOffset.Parse(reader.GetString(6), System.Globalization.CultureInfo.InvariantCulture)));
+        }
+        return videos;
+    }
+
+    /// <summary>Saves a video (or returns the one already saved). Works offline too, with a plain title.</summary>
+    public async Task<(KitchenVideo? Video, string? Error)> AddAsync(string? link, CancellationToken cancellationToken)
+    {
+        if (ParseLink(link) is not var (kind, youtubeId)) return (null, "That doesn't look like a YouTube link. Copy the address of the video and try again.");
+        if (GetVideos().FirstOrDefault(v => v.YoutubeId == youtubeId) is { } existing) return (existing, null);
+        if (GetVideos().Count >= MaxVideos) return (null, $"The YouTube Kitchen holds up to {MaxVideos} videos. Remove some first.");
+
+        var (title, channel, thumbnail) = await LookUpAsync(kind, youtubeId, cancellationToken);
+        var video = new KitchenVideo(Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant(), kind, youtubeId,
+            title, channel, thumbnail, DateTimeOffset.UtcNow);
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO kitchen_videos (id, kind, youtube_id, title, channel, thumbnail, added) VALUES ($id, $kind, $yt, $title, $channel, $thumb, $added)";
+        command.Parameters.AddWithValue("$id", video.Id);
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$yt", youtubeId);
+        command.Parameters.AddWithValue("$title", title);
+        command.Parameters.AddWithValue("$channel", (object?)channel ?? DBNull.Value);
+        command.Parameters.AddWithValue("$thumb", thumbnail);
+        command.Parameters.AddWithValue("$added", video.Added.ToString("O"));
+        command.ExecuteNonQuery();
+        return (video, null);
+    }
+
+    public bool Remove(string id)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM kitchen_videos WHERE id = $id";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    private async Task<(string Title, string? Channel, string Thumbnail)> LookUpAsync(string kind, string youtubeId, CancellationToken cancellationToken)
+    {
+        var page = kind == "playlist" ? $"https://www.youtube.com/playlist?list={youtubeId}" : $"https://www.youtube.com/watch?v={youtubeId}";
+        var fallbackThumb = kind == "video" ? $"https://i.ytimg.com/vi/{youtubeId}/hqdefault.jpg" : "";
+        var fallbackTitle = kind == "playlist" ? "YouTube playlist" : "YouTube video";
+        try
+        {
+            var client = _httpClients.CreateClient(HttpClientName);
+            using var response = await client.GetAsync($"https://www.youtube.com/oembed?format=json&url={Uri.EscapeDataString(page)}", cancellationToken);
+            if (!response.IsSuccessStatusCode) return (fallbackTitle, null, fallbackThumb);
+            var data = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+            var title = data.TryGetProperty("title", out var t) && t.GetString() is { Length: > 0 } tt ? tt : fallbackTitle;
+            var channel = data.TryGetProperty("author_name", out var a) ? a.GetString() : null;
+            var thumb = data.TryGetProperty("thumbnail_url", out var th) && th.GetString() is { } u
+                        && u.StartsWith("https://i.ytimg.com/", StringComparison.Ordinal) ? u : fallbackThumb;
+            return (title.Length > 200 ? title[..200] : title, channel, thumb);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return (fallbackTitle, null, fallbackThumb);
+        }
+    }
+
+    [GeneratedRegex("^[A-Za-z0-9_-]{11}$")]
+    private static partial Regex VideoIdPattern();
+
+    [GeneratedRegex("^[A-Za-z0-9_-]{10,64}$")]
+    private static partial Regex PlaylistIdPattern();
+}

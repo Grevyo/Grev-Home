@@ -9,6 +9,7 @@ import { renderSettings } from './views/settings.js';
 import { renderCalendar } from './views/calendar.js';
 import { renderOrganiser } from './views/organiser.js';
 import { renderKitchen, activeTimers } from './views/kitchen.js';
+import { renderVideos, videoPlaying } from './views/videos.js';
 
 const IDLE_LOCK_MS = 2 * 60 * 1000;
 
@@ -34,14 +35,14 @@ export async function refreshStatus() {
   return state.status;
 }
 
-/** @param {'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen'} screen */
+/** @param {'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos'} screen */
 export function go(screen) {
   if (cleanup) { cleanup(); cleanup = null; }
   closeOverlay();
   state.screen = screen;
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
   root.replaceChildren();
-  const views = { setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen };
+  const views = { setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos };
   cleanup = views[screen](root) || null;
 }
 
@@ -62,6 +63,7 @@ function resetIdle() {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
     if (state.screen === 'kitchen' && activeTimers() > 0) { resetIdle(); return; } // keep running timers in view
+    if (state.screen === 'videos' && videoPlaying()) { resetIdle(); return; } // don't lock in the middle of a recipe
     if (state.screen !== 'lock' && state.screen !== 'setup' && state.screen !== 'loading') lock();
   }, IDLE_LOCK_MS);
 }

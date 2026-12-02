@@ -2,7 +2,7 @@
 // Kitchen: big countdown timers with an alarm, readable from across the room.
 // Timers live in the page, so they keep running while you use other screens (until the app restarts).
 import { h, toast, openKeyboard } from '../ui.js';
-import { go } from '../main.js';
+import { go, state } from '../main.js';
 
 /** @typedef {{ id: number, label: string, total: number, endsAt: number, pausedLeft: number | null, rang: boolean }} Timer */
 
@@ -53,8 +53,38 @@ function ensureTicker() {
     ringing.forEach((t) => { if (!t.rang) { t.rang = true; toast(`⏰ ${t.label} is done!`); } });
     if (ringing.length && Math.floor(Date.now() / 1000) % 2 === 0) beep();
     document.body.classList.toggle('timer-ringing', ringing.length > 0);
+    paintChip();
     if (!timers.length) { clearInterval(ticker); ticker = 0; }
   }, 1000);
+}
+
+/** A small floating chip with the running timers, on every screen except the timers screen itself. */
+function paintChip() {
+  let chip = document.getElementById('timer-chip');
+  if (!timers.length || state.screen === 'kitchen' || state.screen === 'videos') { chip?.remove(); return; }
+  if (!chip) {
+    chip = h('button', { id: 'timer-chip', onClick: () => go('kitchen') });
+    document.body.append(chip);
+  }
+  const shown = timerSummaries().slice(0, 2);
+  chip.classList.toggle('ringing', shown.some((t) => t.done));
+  chip.replaceChildren(...shown.map((t) => h('span', null, `⏲️ ${t.label} `, h('b', null, t.text))),
+    timers.length > 2 ? h('span', { class: 'muted' }, `+${timers.length - 2}`) : '');
+}
+
+/** Running timers, soonest first, for other screens to show. */
+export function timerSummaries() {
+  return [...timers].sort((a, b) => left(a) - left(b)).map((t) => {
+    const done = t.pausedLeft === null && left(t) === 0;
+    return { id: t.id, label: t.label, text: done ? 'Done!' : t.pausedLeft !== null ? `${clock(left(t))} ⏸` : clock(left(t)), done };
+  });
+}
+
+/** Stops a timer (e.g. from the YouTube Kitchen's timer panel). @param {number} id */
+export function stopTimer(id) {
+  const index = timers.findIndex((t) => t.id === id);
+  if (index >= 0) timers.splice(index, 1);
+  paintChip();
 }
 
 /** @param {number} minutes @param {string} [label] */

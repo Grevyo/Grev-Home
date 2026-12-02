@@ -25,6 +25,7 @@ export function renderHome(root) {
     add(dinnerTile(() => organiserScreen('meals'))),
     add(launchTile('🛒', 'Lists', 'Shopping and to-dos', () => organiserScreen('lists'))),
     add(launchTile('⏲️', 'Kitchen timers', 'Countdowns with an alarm', () => go('kitchen'))),
+    add(launchTile('▶️', 'YouTube Kitchen', 'Cooking videos, with timers', () => go('videos'))),
     add(launchTile('💡', 'Smart Home', 'Coming in Stage 9', null)));
 
   root.append(h('div', { class: 'screen' },

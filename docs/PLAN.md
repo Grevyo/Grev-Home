@@ -23,14 +23,14 @@ once the earlier ones are in use.
 | Stage | Status |
 |---|---|
 | 0 - Groundwork | Done |
-| 1 - Prepare the Surface Pro 7 | GrevOS installer image built and tested in a virtual machine; download from https://grev.dad/download/grevos, guide in [DEVICE_SETUP.md](DEVICE_SETUP.md); waiting for the device |
+| 1 - Prepare the Surface Pro 7 | GrevOS 0.2.0 installer image built and tested in a virtual machine (installs with no extra questions, boots into Grev Home); download from https://grev.dad/projects/grevos, guide in [DEVICE_SETUP.md](DEVICE_SETUP.md); waiting for the device |
 | 2 - GrevOS kiosk | Built: Debian packages, kiosk session, boot screen. Tested in CI on Debian 13; needs a test on the Surface |
 | 3 - GrevOS Agent and Grev Home app | Built: agent, first-run setup, lock screen, front page tiles, settings. Tested in CI and in a browser; needs a test on the Surface |
-| 4 - grev.dad link | Download link done (grev.dad/download/grevos); account linking not started |
+| 4 - grev.dad link | Done: GrevOS project page and downloads on grev.dad/projects, and updates through grev.dad (nightly and from Settings, see [UPDATES.md](UPDATES.md)). Account linking not started |
 | 5 - Smart calendar | Built: family calendar (agenda, week, month), touch editor with repeats, Google/Outlook/iCloud calendar links (iCal, read-only, every 15 minutes, kept offline), "Coming up" tile. Two-way sync with Google/Outlook (OAuth) still to do |
 | 6 - Grev Store | Not started |
 | 7 - Family organising | Built: shared lists (shopping quick-add, tick, clear), chores with points and a weekly leaderboard, weekly meal plan; front page Chores, Dinner and Lists tiles |
-| 8 - Lock, idle and kitchen | Started: kitchen timers (several at once, alarm, keep the screen awake while running). lock screen shows the next events and tonight's dinner; night mode (22:00-06:30) dims the lock screen and backlight. Kitchen YouTube player still to do |
+| 8 - Lock, idle and kitchen | Started: kitchen timers (several at once, alarm, keep the screen awake while running). lock screen shows the next events and tonight's dinner; night mode (22:00-06:30) dims the lock screen and backlight; YouTube Kitchen (saved cooking videos in the official embed, with a timers panel beside the video; the screen stays awake while a video plays); running timers show on every screen. Photo slideshow still to do |
 | 9 onwards | Not started |
 
 ## Stage 0 - Groundwork
