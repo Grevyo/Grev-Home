@@ -1,12 +1,12 @@
-# Shell, tiles and apps
+# Grev Home app, tiles and apps
 
-The shell is everything the family sees on Grev Home outside of an individual app. It is touch-first,
+The Grev Home app is what the family sees and uses on top of GrevOS: everything outside an individual app. It is touch-first,
 readable from across a kitchen, and fully themeable.
 
 ## Screens
 
 ### Boot screen
-Shown by the OS (Plymouth) from power-on until the shell is ready. Grev Home logo, themeable.
+Part of GrevOS, not the app: shown by Plymouth from power-on until the Grev Home app is ready. GrevOS logo, themeable.
 
 ### First-run setup
 Shown once on a new device: language, Wi-Fi, household name, the first family member, optional grev.dad
@@ -29,7 +29,7 @@ The home screen after unlocking: a grid of tiles.
 - A dock or edge swipe for the app switcher, timers and settings.
 
 ### App view
-An app opens full-screen inside the shell. Swipe or tap Home to go back. Timers and notifications still
+An app opens full-screen inside the Grev Home app. Swipe or tap Home to go back. Timers and notifications still
 show on top.
 
 ### Store
@@ -93,7 +93,7 @@ Example manifest:
 
 ### Rules
 
-- Apps run in sandboxed frames inside the shell and only reach data through the agent API.
+- Apps run in sandboxed frames inside the Grev Home app and only reach data through the agent API.
 - An app can only use the permissions in its manifest (calendar, lists, photos, smart home, network,
   notifications, timers, profiles).
 - App data is stored by the agent per app, and per member where the app is member-scoped.

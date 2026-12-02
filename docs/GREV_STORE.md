@@ -33,7 +33,7 @@ These rules come straight from Grevstation's `docs/GREV_STORE.md` and `docs/APP_
 | | Grevstation | Grev Home |
 |---|---|---|
 | Package contents | Windows installer, run by a package-specific trusted installer | Signed app bundle (web UI + manifest + tiles) or a theme |
-| Installed by | Grevstation's trusted installer registry | Grev Home Agent |
+| Installed by | Grevstation's trusted installer registry | GrevOS Agent |
 | Categories | Gaming, Emulators, Apps, Media, Tools | Family, Kitchen, Home, Media, Themes, Tools |
 | Input | Controller first | Touch first |
 

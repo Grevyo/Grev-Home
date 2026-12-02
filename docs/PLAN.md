@@ -1,6 +1,7 @@
-# Grev Home plan
+# Grev Home / GrevOS plan
 
-This is the roadmap for Grev Home and GrevOS. Each stage ends in something that works on the real
+This is the roadmap for the Grev Home / GrevOS project: GrevOS is the operating system, Grev Home is the
+app the family uses on it. Each stage ends in something that works on the real
 Surface Pro 7, and each has a clear "done" check. Stages are built in order; later stages may be reordered
 once the earlier ones are in use.
 
@@ -8,14 +9,14 @@ once the earlier ones are in use.
 
 | Topic | Decision |
 |---|---|
-| Name | **Grev Home** (the product), **GrevOS** (its operating system) |
+| Name | Project **Grev Home / GrevOS**: **GrevOS** is the operating system, **Grev Home** is the app on it |
 | First device | Microsoft Surface Pro 7 (Intel 10th gen), wall mounted, touch only |
 | Operating system | Custom minimal Linux: Debian base + linux-surface kernel, no desktop. Not Windows, not Android (Android builds lack the Surface touch driver) |
 | Battery | Kept in, with UEFI **Battery Limit** mode on (holds charge around 50% for 24/7 use). Removal only revisited if the battery shows wear |
 | Accounts | grev.dad, using the same model as Grevstation: local profiles with a permanent GrevID, optionally linked to grev.dad |
 | Apps | Everything is an app with tiles, installed through the **Grev Store**, same lifecycle as Grevstation |
 | Offline | Works without internet. Local data is the source of truth; grev.dad and calendar providers sync when online |
-| Repo | Everything lives in `Grevyo/Grev-Home`: OS build, system agent, shell, apps, CI |
+| Repo | Everything lives in `Grevyo/Grev-Home`: GrevOS build, GrevOS Agent, Grev Home app, apps, CI |
 
 ## Stage 0 - Groundwork
 
@@ -23,7 +24,7 @@ once the earlier ones are in use.
 - These plan documents committed.
 - grev.dad namespace decided (see [GREV_DAD.md](GREV_DAD.md)): Grev Home uses `api/home/*`, never the existing
   `api/grev-home/*` paths, which belong to Grevstation.
-- Repo skeleton: `os/`, `agent/`, `shell/`, `apps/`, `store/`, `docs/`, `.github/workflows/`.
+- Repo skeleton: `os/`, `agent/`, `grev-home/`, `apps/`, `store/`, `docs/`, `.github/workflows/`.
 
 **Done when:** the repo exists with the plan, skeleton folders and a CI workflow that runs on every push.
 
@@ -42,20 +43,20 @@ Hands-on steps on the device, written up as a checklist in `docs/DEVICE_SETUP.md
 ## Stage 2 - GrevOS kiosk
 
 - Dedicated `grevhome` user with auto-login, no desktop environment.
-- `cage` (single-app Wayland compositor) runs one full-screen browser showing the Grev Home shell.
+- `cage` (single-app Wayland compositor) runs one full-screen browser showing the Grev Home app.
 - Plymouth **boot screen** with the Grev Home logo; kernel text hidden.
-- systemd services: restart the shell if it crashes, watchdog, nightly screen off/on schedule.
+- systemd services: restart the Grev Home app if it crashes, watchdog, nightly screen off/on schedule.
 - On-screen keyboard for the rare text entry (Wi-Fi password, search).
 - Setup scripts in `os/` that turn a fresh Debian install into GrevOS in one command.
 
-**Done when:** power on goes logo -> Grev Home shell with no Linux text or desktop visible, and killing the
-shell brings it straight back.
+**Done when:** power on goes GrevOS boot screen -> Grev Home app with no Linux text or desktop visible, and killing the
+Grev Home app brings it straight back.
 
-## Stage 3 - System agent and shell foundation
+## Stage 3 - GrevOS Agent and Grev Home app foundation
 
-- **Grev Home Agent** (C# / .NET, runs as a system service): Wi-Fi, brightness, volume, power, screen
-  schedule, updates, app installs, local data storage. Exposes a local-only API to the shell.
-- **Shell** (TypeScript web app): front page with tiles, lock screen, settings, app switching.
+- **GrevOS Agent** (C# / .NET, runs as a system service): Wi-Fi, brightness, volume, power, screen
+  schedule, updates, app installs, local data storage. Exposes a local-only API to the Grev Home app.
+- **Grev Home app** (TypeScript web app): front page with tiles, lock screen, settings, app switching.
 - First built-in tiles: clock, date, weather.
 - Local profiles: create the household and family members (GrevID per member, like Grevstation).
 - First-run setup on the device: language, Wi-Fi, household name, first member.
@@ -124,9 +125,9 @@ on the local network.
 
 ## Stage 10 - Install image and updates
 
-- GitHub Actions builds a complete GrevOS image (Debian + linux-surface + agent + shell + built-in apps).
+- GitHub Actions builds a complete GrevOS image (Debian + linux-surface + GrevOS Agent + Grev Home app + built-in apps).
 - One USB flash installs a new or replacement screen.
-- Over-the-air updates for the OS packages, the agent, the shell and store apps, with rollback if an update
+- Over-the-air updates for the OS packages, the GrevOS Agent, the Grev Home app and store apps, with rollback if an update
   fails to boot.
 
 **Done when:** a blank Surface Pro 7 becomes a working Grev Home from one USB stick, and a bad update rolls
