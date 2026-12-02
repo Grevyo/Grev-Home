@@ -1,7 +1,7 @@
-# Install GrevOS on the Surface Pro 7
+# Install Grevbian on the Surface Pro 7
 
-This guide wipes a Surface Pro 7 and installs **GrevOS**: Debian 13 with the Grev Home app built in. You
-download one file from grev.dad, write it to a USB stick and start the Surface from it. The GrevOS
+This guide wipes a Surface Pro 7 and installs **Grevbian**, the Debian 13 edition of GrevOS, with the Grev Home app built in. You
+download one file from grev.dad, write it to a USB stick and start the Surface from it. The Grevbian
 installer works by touch and needs no keyboard and no internet. Installing takes about 10 minutes.
 
 > **This wipes Windows completely.** Back up anything you want first. Getting Windows back later means
@@ -23,17 +23,17 @@ the stick. (GrevOS 0.2.1 and older used the Debian installer screens, which need
 3. If BitLocker / device encryption is on, nothing is needed since the disk will be wiped, but note the
    recovery key from https://account.microsoft.com/devices/recoverykey in case you ever restore Windows.
 
-## 2. Make the GrevOS USB stick (on another computer)
+## 2. Make the Grevbian USB stick (on another computer)
 
-1. Download GrevOS: open **https://grev.dad/projects/grevos** and press **Download GrevOS**
-   (`GrevOS-installer-amd64.iso`, the latest release from
+1. Download Grevbian: open **https://grev.dad/projects/grevos** and press **Download Grevbian**
+   (`Grevbian-installer-amd64.iso`, the latest release from
    [GitHub](https://github.com/Grevyo/Grev-Home/releases/latest)). The direct link is
    https://grev.dad/download/grevos.iso.
 2. Write it to the USB stick with **Rufus** (Windows; either **ISO image** or **DD image** mode works) or
-   **balenaEtcher** (any OS). Rufus names the stick **GrevOS v<version>**.
+   **balenaEtcher** (any OS). Rufus names the stick **Grevbian v<version>**.
 
 To check the download, compare its SHA256 with https://grev.dad/download/grevos.sha256
-(in PowerShell: `Get-FileHash GrevOS-installer-amd64.iso`).
+(in PowerShell: `Get-FileHash Grevbian-installer-amd64.iso`).
 
 ## 3. Set up the Surface firmware (UEFI)
 
@@ -44,7 +44,7 @@ To check the download, compare its SHA256 with https://grev.dad/download/grevos.
    **Enable Battery Limit Mode**. This keeps the battery at about 50% while plugged in, which protects it
    on a screen that is always on.
 4. **Secure Boot:** go to **Security -> Secure Boot -> Change configuration** and choose **None**.
-   GrevOS uses the linux-surface kernel for touch and pen support, and that kernel is not signed by
+   Grevbian uses the linux-surface kernel for touch and pen support, and that kernel is not signed by
    Microsoft, so it will not start with Secure Boot on.
 5. **Boot order:** go to **Boot configuration** and drag **USB Storage** to the top.
 6. Choose **Exit -> Restart now**.
@@ -52,29 +52,29 @@ To check the download, compare its SHA256 with https://grev.dad/download/grevos.
 If a menu name differs on your firmware version, look for the same setting nearby; note any differences
 in the "Notes from our install" section at the bottom of this page.
 
-## 4. Install GrevOS
+## 4. Install Grevbian
 
 Plug in the USB stick. If the Surface does not start from the stick on its own, shut it down, hold
 **Volume Down**, press **Power**, and release Volume Down when the Surface logo appears.
 
-1. A boot menu in large text appears for a few seconds and starts **Install GrevOS** by itself. (The second
+1. A boot menu in large text appears for a few seconds and starts **Install Grevbian** by itself. (The second
    entry, "other devices, safe graphics", is for computers where the screen stays black.)
-2. The GrevOS boot screen, then the **Install GrevOS** screen. Everything here works by touch:
+2. The GrevOS boot screen, then the **Install Grevbian** screen. Everything here works by touch:
    - the Surface's built-in drive is already chosen (if there is more than one drive, tap the right one;
      the USB stick is never offered);
    - **Admin password (optional):** tap it to type with the on-screen keyboard. It is only for looking
      after the Surface from a computer (SSH, user `grev`); the family never needs it. Leave it empty to
      skip, and SSH log-in stays off;
    - if the battery is low it says so: plug in the charger.
-3. Tap **Install GrevOS**, then **Erase and install** on the "Erase this device?" screen. This is where
+3. Tap **Install Grevbian**, then **Erase and install** on the "Erase this device?" screen. This is where
    Windows is erased.
-4. A progress bar shows each step (preparing the drive, copying GrevOS, setting up the bootloader). It
+4. A progress bar shows each step (preparing the drive, copying Grevbian, setting up the bootloader). It
    takes about 10 minutes and downloads nothing.
-5. **GrevOS is installed:** tap **Restart now**, and take the USB stick out when the screen goes dark. The
-   Surface starts the installed GrevOS next even if the stick is still in.
+5. **Grevbian is installed:** tap **Restart now**, and take the USB stick out when the screen goes dark. The
+   Surface starts the installed Grevbian next even if the stick is still in.
 
 What the installer sets for you: English (UK), British keyboard, London time zone, computer name `grevos`,
-the whole drive for GrevOS, no root log-in (the `grev` account uses `sudo`), the linux-surface kernel with
+the whole drive for Grevbian, no root log-in (the `grev` account uses `sudo`), the linux-surface kernel with
 touch on a Surface (Debian's kernel on other devices).
 
 ## 5. First start
@@ -98,7 +98,7 @@ ssh grev@grevos.local
 ```
 
 (or use the IP address: on the Surface press **Ctrl + Alt + F2**, log in as `grev` and run
-`ip -brief address`). Then run the GrevOS hardware check:
+`ip -brief address`). Then run the Grevbian hardware check:
 
 ```sh
 uname -r    # should end in "-surface"
@@ -128,7 +128,7 @@ holding it near 50%), sound and free disk space, and prints PASS / WARN / FAIL f
 - **Touch doesn't respond in the installer:** wait a few seconds after the screen appears (the touch
   service starts just after it). A USB mouse or the Type Cover's touchpad also works.
 - **The screen stays black after the boot menu (not a Surface):** start again and choose
-  **Install GrevOS (other devices, safe graphics)**.
+  **Install Grevbian (other devices, safe graphics)**.
 
 Write anything unexpected in "Notes from our install" below.
 
@@ -140,11 +140,11 @@ Write anything unexpected in "Notes from our install" below.
 - [ ] `uname -r` ends in `-surface`
 - [ ] `sudo ./Grev-Home/os/check-hardware.sh` shows PASS for kernel, touch, Wi-Fi, brightness and battery
 - [ ] You can SSH in from another computer (if you set an admin password)
-- [ ] Settings → Updates says GrevOS is up to date (updates arrive by themselves from then on: [UPDATES.md](UPDATES.md))
+- [ ] Settings → Updates says Grevbian is up to date (updates arrive by themselves from then on: [UPDATES.md](UPDATES.md))
 
-## For developers: GrevOS on an existing Debian 13 install
+## For developers: Grevbian on an existing Debian 13 install
 
-A machine already running Debian 13 (minimal, no desktop) can be turned into GrevOS without the USB:
+A machine already running Debian 13 (minimal, no desktop) can be turned into Grevbian without the USB:
 
 ```sh
 curl -fLO https://github.com/Grevyo/Grev-Home/releases/latest/download/install.sh

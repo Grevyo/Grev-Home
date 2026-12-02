@@ -78,12 +78,12 @@ async function start() {
   for (let attempt = 0; ; attempt++) {
     try {
       const status = await refreshStatus();
-      // On the GrevOS USB stick, Grev Home is the installer.
+      // On the Grevbian USB stick, Grev Home is the installer.
       go(status.installer ? 'installer' : status.setupComplete ? 'lock' : 'setup');
       resetIdle();
       return;
     } catch {
-      root.textContent = attempt < 3 ? '' : 'Waiting for GrevOS…';
+      root.textContent = attempt < 3 ? '' : 'Waiting for Grevbian…';
       await new Promise((r) => setTimeout(r, 1500));
     }
   }

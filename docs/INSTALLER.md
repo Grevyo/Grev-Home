@@ -9,7 +9,7 @@ Two pieces make that work: GrevOS is shipped as **Debian packages**, and those p
 
 ## Today: the GrevOS touch installer (from 0.2.2)
 
-**Download:** https://grev.dad/download/grevos (the latest `GrevOS-installer-amd64.iso` from this repo's
+**Download:** https://grev.dad/download/grevbian (the latest `Grevbian-installer-amd64.iso` from this repo's
 Releases). Step-by-step guide: [DEVICE_SETUP.md](DEVICE_SETUP.md).
 
 The USB stick is a complete GrevOS system that installs itself:

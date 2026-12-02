@@ -1,5 +1,5 @@
 // @ts-check
-// The GrevOS installer, shown when Grev Home runs from the GrevOS USB stick: pick the disk (usually done for you),
+// The Grevbian installer, shown when Grev Home runs from the Grevbian USB stick: pick the disk (usually done for you),
 // an optional admin password, one clear "this erases the device" check, then progress and restart.
 import { api } from '../api.js';
 import { h, toast, textField } from '../ui.js';
@@ -45,12 +45,12 @@ export function renderInstaller(root) {
       const lowBattery = battery && battery.percent >= 0 && battery.percent < 30 && /discharging/i.test(battery.status);
       const pw = textField({ placeholder: 'Admin password (optional)', password: true, maxLength: 64, value: password, onChange: (v) => { password = v; } });
       return [
-        h('img', { class: 'logo', src: 'assets/grevos-logo.png', alt: 'GrevOS' }),
+        h('img', { class: 'logo', src: 'assets/grevbian-logo.png', alt: 'Grevbian' }),
         card(
-          h('h1', null, `Install GrevOS ${info.version}`),
+          h('h1', null, `Install Grevbian ${info.version}`),
           h('p', { class: 'lead' }, info.model && info.model !== 'unknown' ? `on this ${info.model}` : 'on this device'),
           disks.length === 0
-            ? h('p', { class: 'error-text big-text' }, 'No drive was found to install GrevOS on.')
+            ? h('p', { class: 'error-text big-text' }, 'No drive was found to install Grevbian on.')
             : disks.length === 1
               ? h('div', { class: 'choice on static' }, '💾  ', diskName(disks[0]))
               : h('div', { class: 'stack' }, h('p', { class: 'muted' }, 'Install on:'),
@@ -65,7 +65,7 @@ export function renderInstaller(root) {
             h('button', { class: 'primary big', disabled: !disk, onClick: () => {
               if (password && password.length < 8) { toast('The admin password needs at least 8 characters, or leave it empty.'); return; }
               step = 'confirm'; paint();
-            } }, 'Install GrevOS'))),
+            } }, 'Install Grevbian'))),
       ];
     },
 
@@ -87,19 +87,19 @@ export function renderInstaller(root) {
     installing: () => {
       const status = info.status || { message: 'Starting', percent: 0 };
       return [
-        h('img', { class: 'logo', src: 'assets/grevos-logo.png', alt: 'GrevOS' }),
+        h('img', { class: 'logo', src: 'assets/grevbian-logo.png', alt: 'Grevbian' }),
         card(
-          h('h1', null, 'Installing GrevOS…'),
+          h('h1', null, 'Installing Grevbian…'),
           h('div', { class: 'install-bar' }, h('i', { style: { width: `${Math.max(2, Math.min(100, status.percent || 0))}%` } })),
           h('p', { class: 'lead' }, `${status.message}…`),
           h('p', { class: 'muted small-text' }, 'This takes a few minutes. Keep the USB stick in and the charger plugged in.'))];
     },
 
     done: () => [
-      h('img', { class: 'logo', src: 'assets/grevos-logo.png', alt: 'GrevOS' }),
+      h('img', { class: 'logo', src: 'assets/grevbian-logo.png', alt: 'Grevbian' }),
       card(
         h('div', { class: 'warning-icon' }, '✅'),
-        h('h1', null, 'GrevOS is installed'),
+        h('h1', null, 'Grevbian is installed'),
         h('p', { class: 'lead' }, 'Restart to start Grev Home. You can take the USB stick out when the screen goes dark.'),
         h('div', { class: 'row' },
           h('span', { class: 'spacer' }),
@@ -107,7 +107,7 @@ export function renderInstaller(root) {
 
     failed: () => [card(
       h('div', { class: 'warning-icon' }, '❌'),
-      h('h1', null, 'GrevOS could not be installed'),
+      h('h1', null, 'Grevbian could not be installed'),
       h('p', { class: 'lead' }, info.status ? info.status.message : 'Something went wrong.'),
       h('p', { class: 'muted small-text' }, 'Nothing else has changed on the USB stick. Try again, or take a photo of this screen and ask for help.'),
       h('div', { class: 'row' },

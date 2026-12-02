@@ -3,7 +3,7 @@
 # Installs GrevOS from the installer USB image into a UEFI virtual machine, boots the installed system and
 # checks Grev Home is running. Used by CI before a release.
 #
-#   os/live/test-install.sh <GrevOS-installer.iso> <output-dir>
+#   os/live/test-install.sh <Grevbian-installer.iso> <output-dir>
 #
 # Nobody can touch the screen in CI, so the installer is started with grevos.autoinstall=/dev/vda on the
 # kernel command line: it presses "Erase and install" through the GrevOS Agent's API, exactly like the
@@ -76,7 +76,7 @@ check() { # description, remote command
     if ssh_vm "$2" >/dev/null 2>&1; then echo "PASS  $1"; else echo "FAIL  $1"; status=1; fi
 }
 for _ in $(seq 1 24); do ssh_vm 'curl -fs http://127.0.0.1:8470/api/health' >/dev/null 2>&1 && break; sleep 5; done
-check "GrevOS release file is installed" 'grep -q "^NAME=\"GrevOS\"" /etc/grevos-release'
+check "Grevbian release file is installed" 'grep -q "^NAME=\"Grevbian\"" /etc/grevos-release'
 check "installed by the GrevOS installer" 'test -s /etc/grevos-installer-version'
 check "the installer parts were removed" '! test -e /usr/lib/grevos/installer && ! systemctl cat grevos-install.service && ! test -e /etc/systemd/system/grevos-agent.service.d/installer.conf'
 check "not running from the USB stick any more" '! grep -qw grevos.installer /proc/cmdline && ! test -d /run/live'

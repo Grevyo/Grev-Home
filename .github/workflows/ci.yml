@@ -119,7 +119,7 @@ jobs:
         run: docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/dist:ro" debian:trixie bash /src/os/smoke-test.sh /dist
 
   iso:
-    name: Build GrevOS installer image
+    name: Build Grevbian installer image
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -140,29 +140,29 @@ jobs:
           apt-get install -y -qq --no-install-recommends mmdebstrap squashfs-tools xorriso grub-efi-amd64-bin grub-common \
             mtools dosfstools curl gpg ca-certificates fonts-dejavu-core >/dev/null
 
-      - name: Build GrevOS-installer-amd64.iso
+      - name: Build Grevbian-installer-amd64.iso
         run: |
           base=$(tr -d '[:space:]' < os/VERSION)
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export GREVOS_VERSION="${GITHUB_REF#refs/tags/v}"; else export GREVOS_VERSION="${base}~ci${GITHUB_RUN_NUMBER}"; fi
-          bash os/live/build-live.sh dist iso/GrevOS-installer-amd64.iso
+          bash os/live/build-live.sh dist iso/Grevbian-installer-amd64.iso
         shell: bash
 
       - name: Check the image
         shell: bash
         run: |
-          iso=iso/GrevOS-installer-amd64.iso
+          iso=iso/Grevbian-installer-amd64.iso
           contents=$(xorriso -indev "$iso" -find / -type f 2>/dev/null)
           for file in /live/vmlinuz /live/initrd.img /live/vmlinuz-debian /live/initrd-debian.img /live/filesystem.squashfs /boot/grub/grub.cfg /boot/grub/fonts/grevos.pf2 /EFI/BOOT/BOOTX64.EFI /.disk/grevos-installer; do
             grep -q "'$file'" <<<"$contents" || { echo "Missing $file"; exit 1; }
           done
           xorriso -osirrox on -indev "$iso" -extract /boot/grub/grub.cfg /tmp/grub.cfg >/dev/null 2>&1
-          grep -q "Install GrevOS" /tmp/grub.cfg
+          grep -q "Install Grevbian" /tmp/grub.cfg
           grep -q "grevos.installer" /tmp/grub.cfg
           xorriso -indev "$iso" -report_el_torito plain 2>/dev/null | tee /tmp/boot.txt
           grep -qi "efi" /tmp/boot.txt || { echo "No UEFI boot image"; exit 1; }
           size=$(stat -c %s "$iso"); echo "Size: $((size / 1024 / 1024)) MB"
           [ "$size" -lt 2000000000 ] || { echo "The image is too big for a GitHub release (2 GB)"; exit 1; }
-          (cd iso && sha256sum GrevOS-installer-amd64.iso | tee GrevOS-installer-amd64.iso.sha256)
+          (cd iso && sha256sum Grevbian-installer-amd64.iso | tee Grevbian-installer-amd64.iso.sha256)
 
       - uses: actions/upload-artifact@v4
         with:
@@ -172,7 +172,7 @@ jobs:
           compression-level: 0
 
   install-test:
-    name: Install GrevOS in a virtual machine
+    name: Install Grevbian in a virtual machine
     needs: iso
     runs-on: ubuntu-latest
     timeout-minutes: 100
@@ -190,8 +190,8 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 
-      - name: Install from GrevOS-installer-amd64.iso and boot it
-        run: bash os/live/test-install.sh iso/GrevOS-installer-amd64.iso install-test
+      - name: Install from Grevbian-installer-amd64.iso and boot it
+        run: bash os/live/test-install.sh iso/Grevbian-installer-amd64.iso install-test
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -223,7 +223,7 @@ jobs:
         run: |
           tag="${GITHUB_REF#refs/tags/}"
           cp os/install.sh dist/install.sh
-          gh release create "$tag" iso/GrevOS-installer-amd64.iso iso/GrevOS-installer-amd64.iso.sha256 \
+          gh release create "$tag" iso/Grevbian-installer-amd64.iso iso/Grevbian-installer-amd64.iso.sha256 \
             dist/*.deb dist/grevos-packages.tar.gz dist/grevos-packages.tar.gz.sha256 dist/install.sh \
-            --title "GrevOS ${tag#v}" \
-            --notes "**Install GrevOS:** download GrevOS-installer-amd64.iso (or use https://grev.dad/download/grevos), write it to a USB stick with Rufus or balenaEtcher and start the device from it. The GrevOS installer opens by itself: it works by touch, needs no internet, and asks only to confirm erasing the device (plus an optional admin password). Wi-Fi and your family are set up on the screen afterwards. On a Surface, set Secure Boot to None in the UEFI first. Developers on an existing Debian 13 install can run \`sudo bash install.sh\` instead."
+            --title "Grevbian ${tag#v}" \
+            --notes "**Grevbian** is the Debian 13 edition of GrevOS, with Grev Home built in. **Install it:** download Grevbian-installer-amd64.iso (or use https://grev.dad/download/grevbian), write it to a USB stick with Rufus or balenaEtcher and start the device from it. The Grevbian installer opens by itself: it works by touch, needs no internet, and asks only to confirm erasing the device (plus an optional admin password). Wi-Fi and your family are set up on the screen afterwards. On a Surface, set Secure Boot to None in the UEFI first. Developers on an existing Debian 13 install can run \`sudo bash install.sh\` instead."

@@ -1,5 +1,6 @@
-NAME="GrevOS"
+NAME="Grevbian"
 VERSION="@VERSION@"
 ID=grevos
 ID_LIKE=debian
+VARIANT="GrevOS for Debian 13"
 HOME_URL="https://github.com/Grevyo/Grev-Home"

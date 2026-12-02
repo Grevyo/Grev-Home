@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the GrevOS installer USB image: a complete GrevOS system that starts from a USB stick, shows the
+# Builds the Grevbian installer USB image (Grevbian is the Debian edition of GrevOS): a complete system that starts from a USB stick, shows the
 # touch installer (Grev Home in installer mode) and copies itself onto the device. Nothing is downloaded
 # while installing.
 #
@@ -13,8 +13,8 @@ here="$(cd "$(dirname "$0")" && pwd)"
 debs="$(cd "$1" && pwd)"
 out="$2"
 version="${GREVOS_VERSION:-$(tr -d '[:space:]' < "$here/../VERSION")}"
-# The label Rufus and Windows show for the USB stick, e.g. "GrevOS v0.2.2" (ISO 9660 allows 32 characters).
-volume="GrevOS v$version"
+# The label Rufus and Windows show for the USB stick, e.g. "Grevbian v0.2.7" (ISO 9660 allows 32 characters).
+volume="Grevbian v$version"
 suite=trixie
 mirror=http://deb.debian.org/debian
 
@@ -111,8 +111,8 @@ mksquashfs "$rootfs" "$iso/live/filesystem.squashfs" -comp zstd -Xcompression-le
 du -h "$iso/live/filesystem.squashfs"
 
 echo "==> Boot menu"
-echo "GrevOS $version installer" > "$iso/.disk/grevos-installer"
-echo "GrevOS $version installer" > "$iso/.disk/info"
+echo "Grevbian $version installer" > "$iso/.disk/grevos-installer"
+echo "Grevbian $version installer" > "$iso/.disk/info"
 # Large menu text: the Surface screen is 2736x1824, where GRUB's normal font is tiny.
 grub-mkfont -s 48 -o "$iso/boot/grub/fonts/grevos.pf2" /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
 sed "s|@VERSION@|$version|g" "$here/grub.cfg" > "$iso/boot/grub/grub.cfg"

@@ -252,8 +252,8 @@ export function renderSettings(root) {
             : u && u.state === 'failed' ? u.message
             : u && u.state === 'done' ? `Last update: ${u.message}`
             : info.checkError ? info.checkError
-            : info.available ? `GrevOS ${info.latest.version} is ready to install.`
-            : info.latest ? 'GrevOS is up to date.'
+            : info.available ? `Grevbian ${info.latest.version} is ready to install.`
+            : info.latest ? 'Grevbian is up to date.'
             : 'Not checked yet.';
           const checkButton = h('button', { disabled: busy, onClick: async () => {
             checkButton.textContent = 'Checking…';
@@ -265,11 +265,11 @@ export function renderSettings(root) {
           } }, `Update to ${info.latest.version}`) : null;
           card.replaceChildren(h('h2', null, 'Software update'),
             h('div', { class: 'kv' },
-              h('span', null, 'This screen'), h('span', null, `GrevOS ${info.current}`),
-              h('span', null, 'Newest'), h('span', null, info.latest ? `GrevOS ${info.latest.version}` : '—'),
+              h('span', null, 'This screen'), h('span', null, `Grevbian ${info.current}`),
+              h('span', null, 'Newest'), h('span', null, info.latest ? `Grevbian ${info.latest.version}` : '—'),
               h('span', null, 'Status'), h('span', { class: u && u.state === 'failed' && !busy ? 'error-text' : '' }, statusLine)),
             info.available && info.latest.notes ? h('p', { class: 'muted small-text' }, info.latest.notes.slice(0, 400)) : '',
-            h('p', { class: 'muted small-text' }, 'GrevOS checks grev.dad every night and installs updates by itself.'),
+            h('p', { class: 'muted small-text' }, 'Grevbian checks grev.dad every night and installs updates by itself.'),
             h('div', { class: 'row' }, checkButton, h('span', { class: 'spacer' }), installButton));
           if (busy) poll(2000);
         };
@@ -301,8 +301,8 @@ export function renderSettings(root) {
           ['Up for', `${Math.floor(s.uptimeSeconds / 3600)} h ${Math.floor((s.uptimeSeconds % 3600) / 60)} min`],
         ].flatMap(([k, v]) => [h('span', null, k), h('span', null, v)]))).catch((e) => kv.replaceChildren(h('span', null, e.message)));
         return [h('div', { class: 'card', style: { alignItems: 'flex-start' } },
-          h('img', { src: 'assets/grevos-logo.png', alt: 'GrevOS', style: { height: '90px' } }),
-          h('p', { class: 'muted' }, 'Grev Home app on GrevOS'), kv)];
+          h('img', { src: 'assets/grevbian-logo.png', alt: 'Grevbian', style: { height: '90px' } }),
+          h('p', { class: 'muted' }, 'Grev Home on Grevbian, a GrevOS edition'), kv)];
       }
       default:
         return [];

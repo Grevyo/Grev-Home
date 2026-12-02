@@ -76,7 +76,7 @@ cleanup_mounts
 for part in $(lsblk -lno PATH "$disk" | tail -n +2); do umount -l "$part" 2>/dev/null || true; swapoff "$part" 2>/dev/null || true; done
 wipefs -a -f "$disk" >/dev/null
 sgdisk --zap-all "$disk" >/dev/null
-sgdisk -n 1:0:+512M -t 1:EF00 -c 1:"EFI system" -n 2:0:0 -t 2:8304 -c 2:"GrevOS" "$disk" >/dev/null
+sgdisk -n 1:0:+512M -t 1:EF00 -c 1:"EFI system" -n 2:0:0 -t 2:8304 -c 2:"Grevbian" "$disk" >/dev/null
 partprobe "$disk" || true
 udevadm settle
 case "$disk" in

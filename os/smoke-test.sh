@@ -27,7 +27,7 @@ check "chromium is installed" command -v chromium
 check "kiosk start script is executable" test -x /usr/lib/grevos/kiosk/start-kiosk
 check "plymouth script plugin is available" sh -c 'ls /usr/lib/*/plymouth/script.so >/dev/null 2>&1'
 check "GrevOS boot screen is the default theme" sh -c 'plymouth-set-default-theme | grep -qx grevos'
-check "grevos-release names GrevOS" grep -q '^NAME="GrevOS"' /etc/grevos-release
+check "grevos-release names Grevbian" grep -q '^NAME="Grevbian"' /etc/grevos-release
 check "Grev Home app files installed" test -f /usr/share/grev-home/index.html
 
 step "Starting the GrevOS Agent as its service user"
@@ -46,7 +46,7 @@ check "API refuses calls without the token" test "$no_token_code" = 401
 status="$(curl -fs -H "X-GrevOS-Token: $token" http://127.0.0.1:8470/api/status)"
 check "status reports first-run setup pending" sh -c "printf '%s' '$status' | grep -q '\"setupComplete\":false'"
 system="$(curl -fs -H "X-GrevOS-Token: $token" http://127.0.0.1:8470/api/system)"
-check "system info reports GrevOS on Debian" sh -c "printf '%s' '$system' | grep -q '\"osName\":\"GrevOS\"'"
+check "system info reports Grevbian" sh -c "printf '%s' '$system' | grep -q '\"osName\":\"Grevbian\"'"
 setup="$(curl -fs -H "X-GrevOS-Token: $token" -H 'Content-Type: application/json' \
     -d '{"householdName":"Smoke Test","memberName":"Grev","colour":"#2FC7FF"}' http://127.0.0.1:8470/api/setup)"
 check "first-run setup completes" sh -c "printf '%s' '$setup' | grep -q '\"isAdmin\":true'"
