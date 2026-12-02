@@ -87,7 +87,7 @@ chmod +x "$work/customize.sh"
 
 echo "==> Building the GrevOS system ($suite)"
 mmdebstrap --variant=important --components="main contrib non-free non-free-firmware" \
-    --include="systemd-sysv,udev,dbus,polkitd,locales,tzdata,keyboard-configuration,console-setup,ca-certificates,curl,gpg,jq,sudo,openssh-server,network-manager,wpasupplicant,initramfs-tools,live-boot,live-boot-initramfs-tools,linux-image-amd64,firmware-linux-free,firmware-misc-nonfree,firmware-iwlwifi,firmware-intel-sound,firmware-sof-signed,firmware-realtek,intel-microcode,amd64-microcode,grub-efi-amd64,efibootmgr,gdisk,parted,dosfstools,e2fsprogs,squashfs-tools,plymouth" \
+    --include="systemd-sysv,udev,dbus,polkitd,locales,tzdata,keyboard-configuration,console-setup,ca-certificates,curl,gpg,jq,sudo,openssh-server,network-manager,wpasupplicant,initramfs-tools,live-boot,live-boot-initramfs-tools,linux-image-amd64,firmware-linux-free,firmware-misc-nonfree,firmware-iwlwifi,firmware-intel-sound,firmware-sof-signed,firmware-realtek,intel-microcode,amd64-microcode,grub-efi-amd64,efibootmgr,gdisk,parted,dosfstools,e2fsprogs,squashfs-tools,zstd,plymouth,plymouth-label" \
     --customize-hook="$work/customize.sh \"\$1\" $work $here/rootfs" \
     "$suite" "$rootfs" \
     "deb $mirror $suite main contrib non-free non-free-firmware" \
@@ -125,7 +125,9 @@ EOF
 grub-mkstandalone -O x86_64-efi -o "$iso/EFI/BOOT/BOOTX64.EFI" \
     --modules="part_gpt part_msdos fat iso9660 search search_fs_file configfile normal linux all_video gfxterm font echo test reboot" \
     "boot/grub/grub.cfg=$work/embedded.cfg"
-dd if=/dev/zero of="$work/efiboot.img" bs=1M count=10 status=none
+# The FAT boot image for the El Torito / GPT boot entry: the loader plus room to spare.
+efi_mb=$(( $(stat -c %s "$iso/EFI/BOOT/BOOTX64.EFI") / 1048576 + 4 ))
+dd if=/dev/zero of="$work/efiboot.img" bs=1M count="$efi_mb" status=none
 mkfs.vfat -n GREVOS-EFI "$work/efiboot.img" >/dev/null
 mmd -i "$work/efiboot.img" ::/EFI ::/EFI/BOOT
 mcopy -i "$work/efiboot.img" "$iso/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/
