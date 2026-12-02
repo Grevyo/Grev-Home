@@ -121,6 +121,7 @@ input[type=range] { width: 100%; height: 60px; accent-color: var(--accent); }
 .setup { max-width: 920px; margin: 0 auto; width: 100%; justify-content: safe center; overflow-y: auto; }
 .setup .logo { width: 360px; align-self: center; }
 /* GrevOS installer (on the USB stick): extra large, one thing per screen. */
+.installer .logo { width: auto; height: 170px; }
 .installer h1 { font-size: 56px; }
 .installer .lead { font-size: 28px; margin: 0; line-height: 1.35; }
 .installer .big-text { font-size: 26px; }
