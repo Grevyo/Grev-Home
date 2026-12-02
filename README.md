@@ -25,9 +25,10 @@ GrevOS is the complete system: Debian 13 with Grev Home built in, the GrevOS boo
 for the Surface. It is one download and one install.
 
 1. Open **https://grev.dad/projects/grevos** and press **Download GrevOS** (`GrevOS-installer-amd64.iso`).
-2. Write it to a USB stick with Rufus (DD image mode) or balenaEtcher.
-3. Boot the device from the USB stick and choose **Install GrevOS (erases this device)**.
-4. Answer the Wi-Fi, admin password and "write changes" questions. The device restarts into Grev Home.
+2. Write it to a USB stick with Rufus or balenaEtcher.
+3. Start the device from the USB stick. The GrevOS installer opens by itself and works by touch: tap
+   **Install GrevOS**, then **Erase and install**. No keyboard or internet needed.
+4. Tap **Restart now**. The device starts Grev Home, where you set up Wi-Fi and your family.
 
 Full guide for the Surface Pro 7, including the UEFI settings: [docs/DEVICE_SETUP.md](docs/DEVICE_SETUP.md).
 

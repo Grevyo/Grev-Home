@@ -7,30 +7,44 @@ Debian installer questions, no terminal, no extra downloads.
 Two pieces make that work: GrevOS is shipped as **Debian packages**, and those packages are baked into a
 **GrevOS installer USB image** built by GitHub Actions.
 
-## Today: the GrevOS installer image (from 0.2.0)
+## Today: the GrevOS touch installer (from 0.2.2)
 
 **Download:** https://grev.dad/download/grevos (the latest `GrevOS-installer-amd64.iso` from this repo's
 Releases). Step-by-step guide: [DEVICE_SETUP.md](DEVICE_SETUP.md).
 
-GrevOS already has its own installer. CI (`iso` job, [os/iso/build-iso.sh](../os/iso/build-iso.sh)) takes the
-official Debian 13 netinst image and adds:
+The USB stick is a complete GrevOS system that installs itself:
 
-- `/grevos/debs/`: the GrevOS packages from the same build;
-- `/grevos/preseed.cfg`: answers for every Debian installer question except Wi-Fi, the admin password,
-  the disk (only if there is more than one) and the final "write changes" check;
-- a GrevOS boot menu, with **Install GrevOS (erases this device)** first and no timeout;
-- a last install step (`late-install.sh`) that runs `install.sh --from /grevos/debs` inside the new system,
-  so it boots straight into Grev Home.
+- **Build** (CI `iso` job, [os/live/build-live.sh](../os/live/build-live.sh), in a `debian:trixie`
+  container): `mmdebstrap` builds Debian 13 with the linux-surface kernel and `iptsd` (touch), Debian's
+  kernel as a fallback, firmware, and the GrevOS packages from the same build. It is compressed into
+  `/live/filesystem.squashfs` and wrapped in a UEFI image with a large-font GRUB menu. The EFI loader
+  finds the stick by the file `/.disk/grevos-installer`, so the image works written with Rufus (ISO or
+  DD mode) or balenaEtcher. Volume label: `GrevOS v<version>`.
+- **Start:** the menu boots `boot=live grevos.installer`. The system runs from the stick (`live-boot`),
+  the kiosk starts as usual, and because of `grevos.installer` the GrevOS Agent reports installer mode, so
+  Grev Home shows the installer instead of the first-run setup.
+- **Install screen** ([installer.js](../grev-home/web/js/views/installer.js), `/api/installer`): device
+  model, the drive (the built-in one chosen; the stick it started from is never offered), optional admin
+  password with the on-screen keyboard, battery warning, one "Erase this device?" check, progress, Restart.
+- **Install** ([grevos-install](../os/live/rootfs/usr/lib/grevos/installer/grevos-install), run as root by
+  `grevos-install.service`, which a polkit rule on the stick lets the agent start): GPT with a 512 MB EFI
+  partition and an ext4 system partition; copies the squashfs onto it; new machine id and SSH host keys;
+  removes the installer parts and `live-boot`; keeps the linux-surface kernel on a Surface and Debian's
+  elsewhere; sets the `grev` password or locks the account; installs GRUB (boot entry "GrevOS" plus the
+  fallback `EFI/BOOT/BOOTX64.EFI`) and sets it as the next boot. Progress goes to
+  `/run/grevos-install/status.json`, the log to `/var/log/grevos-install.log` (copied to the installed
+  system).
+- **Unattended:** `grevos.autoinstall=/dev/DISK [grevos.autoinstall.password=…]
+  [grevos.autoinstall.then=poweroff|reboot|stay]` on the kernel command line runs the same install with no
+  one at the screen.
 
-Before every release, CI (`install-test` job, [os/iso/test-install.sh](../os/iso/test-install.sh)) installs
-GrevOS from the image into a UEFI virtual machine, boots it and checks the agent, kiosk, boot screen and
-network, and saves a screenshot.
+Before every release, CI (`install-test` job, [os/live/test-install.sh](../os/live/test-install.sh)) installs
+GrevOS from the image into a UEFI virtual machine with `grevos.autoinstall`, boots the installed system and
+checks the agent, kiosk, boot screen, network, updates, that the installer parts are gone and that Grev Home
+shows the first-run setup, and saves a screenshot.
 
-Limits of this first installer, which the Stage 10 installer below removes:
-
-- it uses the Debian installer screens, so it needs a keyboard (no touch in the installer);
-- it downloads Debian's packages during install, so it needs internet;
-- on a Surface, Secure Boot must be set to **None**.
+Still to do from the plan below: Secure Boot (today: set it to **None** on a Surface), and rollback if an
+update fails to start.
 
 ## 1. GrevOS as Debian packages
 
@@ -125,6 +139,6 @@ The installer screen and the download page remind the user to:
 |---|---|
 | Debian packages for each GrevOS part, and the signed apt repository | From **Stage 2**: each stage ships its work as packages |
 | `sudo apt install grevos` on a Debian machine | **Stage 3** onwards |
-| GrevOS installer image (Debian installer + GrevOS packages) and the grev.dad download | **Done** (0.2.0) |
-| GrevOS system image build in CI | **Stage 10** |
-| GrevOS installer USB with the one-press **Install GrevOS** screen | **Stage 10** |
+| GrevOS installer image (Debian installer + GrevOS packages) and the grev.dad download | **Done** (0.2.0), replaced in 0.2.2 |
+| GrevOS system image build in CI | **Done** (0.2.2) |
+| GrevOS installer USB with the one-press **Install GrevOS** screen | **Done** (0.2.2): touch, offline |

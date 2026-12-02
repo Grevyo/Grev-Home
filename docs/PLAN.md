@@ -31,7 +31,9 @@ once the earlier ones are in use.
 | 6 - Grev Store | Not started |
 | 7 - Family organising | Built: shared lists (shopping quick-add, tick, clear), chores with points and a weekly leaderboard, weekly meal plan; front page Chores, Dinner and Lists tiles |
 | 8 - Lock, idle and kitchen | Started: kitchen timers (several at once, alarm, keep the screen awake while running). lock screen shows the next events and tonight's dinner; night mode (22:00-06:30) dims the lock screen and backlight; YouTube Kitchen (saved cooking videos in the official embed, with a timers panel beside the video; the screen stays awake while a video plays); running timers show on every screen. Photo slideshow still to do |
-| 9 onwards | Not started |
+| 9 - Smart home | Not started |
+| 10 - One-press installer and updates | Built: touch installer on the USB stick (works by touch, no keyboard or internet, one "Erase and install" check; from 0.2.2, see [INSTALLER.md](INSTALLER.md)) and updates through grev.dad. Secure Boot and rollback of a failed update still to do |
+| 11 onwards | Not started |
 
 ## Stage 0 - Groundwork
 
