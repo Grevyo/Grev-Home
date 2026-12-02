@@ -30,7 +30,8 @@ once the earlier ones are in use.
 | 5 - Smart calendar | Built: family calendar (agenda, week, month), touch editor with repeats, Google/Outlook/iCloud calendar links (iCal, read-only, every 15 minutes, kept offline), "Coming up" tile. Two-way sync with Google/Outlook (OAuth) still to do |
 | 6 - Grev Store | Not started |
 | 7 - Family organising | Built: shared lists (shopping quick-add, tick, clear), chores with points and a weekly leaderboard, weekly meal plan; front page Chores, Dinner and Lists tiles |
-| 8 onwards | Not started |
+| 8 - Lock, idle and kitchen | Started: kitchen timers (several at once, alarm, keep the screen awake while running). Kitchen YouTube player, night dimming and lock-screen agenda still to do |
+| 9 onwards | Not started |
 
 ## Stage 0 - Groundwork
 

@@ -24,7 +24,7 @@ export function renderHome(root) {
     add(choresTile(status.members, () => organiserScreen('chores'))),
     add(dinnerTile(() => organiserScreen('meals'))),
     add(launchTile('🛒', 'Lists', 'Shopping and to-dos', () => organiserScreen('lists'))),
-    add(launchTile('🍳', 'Kitchen', 'Timers and YouTube, Stage 8', null)),
+    add(launchTile('⏲️', 'Kitchen timers', 'Countdowns with an alarm', () => go('kitchen'))),
     add(launchTile('💡', 'Smart Home', 'Coming in Stage 9', null)));
 
   root.append(h('div', { class: 'screen' },
