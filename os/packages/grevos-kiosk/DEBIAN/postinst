@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+    if ! getent passwd grevhome >/dev/null; then
+        adduser --disabled-password --gecos "Grev Home kiosk" grevhome >/dev/null
+    fi
+    for group in video render input audio; do
+        if getent group "$group" >/dev/null; then adduser grevhome "$group" >/dev/null 2>&1 || true; fi
+    done
+fi
+systemctl enable grevos-kiosk.service >/dev/null 2>&1 || true
+systemctl set-default graphical.target >/dev/null 2>&1 || true
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    systemctl restart grevos-kiosk.service || true
+fi
+exit 0

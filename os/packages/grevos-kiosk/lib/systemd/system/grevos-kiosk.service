@@ -1,0 +1,28 @@
+[Unit]
+Description=Grev Home kiosk (cage + Chromium)
+Documentation=https://github.com/Grevyo/Grev-Home
+After=systemd-user-sessions.service plymouth-quit-wait.service grevos-agent.service dbus.socket systemd-logind.service getty@tty1.service
+Wants=grevos-agent.service dbus.socket systemd-logind.service
+Conflicts=getty@tty1.service
+Before=graphical.target
+ConditionPathExists=/dev/tty0
+
+[Service]
+Type=simple
+User=grevhome
+PAMName=grevos-kiosk
+ExecStart=/usr/lib/grevos/kiosk/start-kiosk
+Restart=always
+RestartSec=2
+UtmpIdentifier=tty1
+UtmpMode=user
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=graphical.target

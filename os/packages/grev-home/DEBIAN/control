@@ -1,0 +1,11 @@
+Package: grev-home
+Version: @VERSION@
+Architecture: all
+Maintainer: Grevyo <127150029+Grevyo@users.noreply.github.com>
+Section: misc
+Priority: optional
+Depends: grevos-agent (>= @VERSION@)
+Homepage: https://github.com/Grevyo/Grev-Home
+Description: Grev Home - the family smart screen app for GrevOS
+ Lock screen, front page and tiles, first-run setup and settings, served by
+ the GrevOS Agent and shown full screen by grevos-kiosk.

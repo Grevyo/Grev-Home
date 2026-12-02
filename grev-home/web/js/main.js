@@ -1,0 +1,84 @@
+// @ts-check
+// Grev Home app entry: loads state from the GrevOS Agent and switches between screens.
+import { api } from './api.js';
+import { closeOverlay } from './ui.js';
+import { renderSetup } from './views/setup.js';
+import { renderLock } from './views/lock.js';
+import { renderHome } from './views/home.js';
+import { renderSettings } from './views/settings.js';
+
+const IDLE_LOCK_MS = 2 * 60 * 1000;
+
+/**
+ * Shared app state.
+ * @typedef {{ grevId: string, name: string, colour: string, hasPin: boolean, isAdmin: boolean }} Member
+ * @typedef {{ setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string }} Status
+ */
+export const state = {
+  /** @type {Status | null} */
+  status: null,
+  /** @type {Member | null} the member who unlocked, or null for family mode */
+  member: null,
+  /** @type {string} */
+  screen: 'loading',
+};
+
+/** @type {(() => void) | null} */
+let cleanup = null;
+
+export async function refreshStatus() {
+  state.status = await api.status();
+  return state.status;
+}
+
+/** @param {'setup' | 'lock' | 'home' | 'settings'} screen */
+export function go(screen) {
+  if (cleanup) { cleanup(); cleanup = null; }
+  closeOverlay();
+  state.screen = screen;
+  const root = /** @type {HTMLElement} */ (document.getElementById('app'));
+  root.replaceChildren();
+  const views = { setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings };
+  cleanup = views[screen](root) || null;
+}
+
+/** @param {Member | null} member */
+export function unlockAs(member) {
+  state.member = member;
+  go('home');
+}
+
+export function lock() {
+  state.member = null;
+  go('lock');
+}
+
+// Return to the lock screen after a while without touches.
+let idleTimer = 0;
+function resetIdle() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (state.screen === 'home' || state.screen === 'settings') lock();
+  }, IDLE_LOCK_MS);
+}
+['pointerdown', 'keydown'].forEach((type) => window.addEventListener(type, resetIdle, { passive: true }));
+
+// Block the browser's own long-press menu and pinch zoom on the wall screen.
+window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+async function start() {
+  const root = /** @type {HTMLElement} */ (document.getElementById('app'));
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const status = await refreshStatus();
+      go(status.setupComplete ? 'lock' : 'setup');
+      resetIdle();
+      return;
+    } catch {
+      root.textContent = attempt < 3 ? '' : 'Waiting for GrevOS…';
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+}
+
+start();

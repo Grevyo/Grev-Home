@@ -1,0 +1,5 @@
+# PAM session for the GrevOS kiosk (cage + Chromium on tty1).
+auth     required  pam_unix.so nullok
+account  required  pam_unix.so
+session  required  pam_unix.so
+session  required  pam_systemd.so

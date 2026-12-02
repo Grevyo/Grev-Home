@@ -3,10 +3,15 @@ name: CI
 on:
   push:
     branches: [main, 'stage/**', 'feature/**']
+    tags: ['v*']
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  check:
+  docs:
+    name: Docs and scripts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +34,11 @@ jobs:
           done
           exit $status
 
+      - name: Check shell scripts
+        run: |
+          scripts=$(git ls-files '*.sh' os/packages/grevos-kiosk/usr/lib/grevos/kiosk/start-kiosk 'os/packages/*/DEBIAN/postinst' 'os/packages/*/DEBIAN/prerm')
+          shellcheck $scripts
+
       - name: Check app manifests
         run: |
           status=0
@@ -38,7 +48,90 @@ jobs:
           done
           exit $status
 
-      - name: Check shell scripts
+  build:
+    name: Build, test and package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Version
         run: |
-          scripts=$(git ls-files '*.sh')
-          [ -z "$scripts" ] || shellcheck $scripts
+          base=$(tr -d '[:space:]' < os/VERSION)
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF#refs/tags/v}"
+            [ "$version" = "$base" ] || { echo "Tag v$version does not match os/VERSION ($base)"; exit 1; }
+          else
+            version="${base}~ci${GITHUB_RUN_NUMBER}"
+          fi
+          echo "GREVOS_VERSION=$version" >> "$GITHUB_ENV"
+          echo "Building $version"
+
+      - name: Test GrevOS Agent
+        run: dotnet test agent/GrevOS.Agent.slnx --configuration Release
+
+      - name: Type-check Grev Home app
+        run: npx --yes -p typescript@5.9.3 tsc -p grev-home/jsconfig.json
+
+      - name: Publish GrevOS Agent for Linux
+        run: |
+          dotnet publish agent/GrevOS.Agent/GrevOS.Agent.csproj --configuration Release \
+            --runtime linux-x64 --self-contained true -p:PublishSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none \
+            -p:Version="$(tr -d '[:space:]' < os/VERSION)" --output build/agent
+
+      - name: Build Debian packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq dpkg-dev apt-utils >/dev/null
+          bash os/build-packages.sh build/agent grev-home/web dist
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grevos-packages
+          path: dist/
+          retention-days: 30
+
+  smoke:
+    name: Install on Debian 13
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: grevos-packages
+          path: dist
+      - name: Install GrevOS packages in a clean Debian 13 container
+        run: docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/dist:ro" debian:trixie bash /src/os/smoke-test.sh /dist
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [docs, build, smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: grevos-packages
+          path: dist
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          cp os/install.sh dist/install.sh
+          gh release create "$tag" dist/*.deb dist/grevos-packages.tar.gz dist/install.sh \
+            --title "GrevOS ${tag#v}" \
+            --notes "GrevOS ${tag#v} packages. On Debian 13, clone the repo and run \`sudo ./os/install.sh\`, or download install.sh from this release and run \`sudo bash install.sh\`."

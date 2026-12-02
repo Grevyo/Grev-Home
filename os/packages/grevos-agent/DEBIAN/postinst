@@ -1,0 +1,22 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+    getent group grevos >/dev/null || addgroup --system grevos
+    getent passwd grevos >/dev/null || adduser --system --ingroup grevos --home /var/lib/grevos --no-create-home --shell /usr/sbin/nologin grevos
+    for group in video netdev; do
+        if getent group "$group" >/dev/null; then adduser grevos "$group" >/dev/null 2>&1 || true; fi
+    done
+    mkdir -p /var/lib/grevos
+    chown grevos:grevos /var/lib/grevos
+    chmod 0750 /var/lib/grevos
+    if command -v udevadm >/dev/null 2>&1; then
+        udevadm control --reload >/dev/null 2>&1 || true
+        udevadm trigger --subsystem-match=backlight >/dev/null 2>&1 || true
+    fi
+fi
+systemctl enable grevos-agent.service >/dev/null 2>&1 || true
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    systemctl restart grevos-agent.service || true
+fi
+exit 0

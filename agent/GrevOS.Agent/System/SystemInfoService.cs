@@ -17,10 +17,15 @@ public sealed class SystemInfoService(AgentOptions options)
 {
     public SystemInfo Read()
     {
+        // /etc/grevos-release (from grevos-branding) names the product; /etc/os-release is the Debian base.
+        var grevos = ParseOsRelease(ReadText("/etc/grevos-release"));
         var osRelease = ParseOsRelease(ReadText("/etc/os-release"));
+        var baseName = osRelease.GetValueOrDefault("PRETTY_NAME", osRelease.GetValueOrDefault("NAME", "unknown"));
         return new SystemInfo(
-            osRelease.GetValueOrDefault("NAME", "GrevOS"),
-            osRelease.GetValueOrDefault("VERSION", osRelease.GetValueOrDefault("VERSION_ID", "unknown")),
+            grevos.GetValueOrDefault("NAME", osRelease.GetValueOrDefault("NAME", "GrevOS")),
+            grevos.TryGetValue("VERSION", out var grevosVersion)
+                ? $"{grevosVersion} ({baseName})"
+                : osRelease.GetValueOrDefault("VERSION", osRelease.GetValueOrDefault("VERSION_ID", "unknown")),
             typeof(SystemInfoService).Assembly.GetName().Version?.ToString(3) ?? "0.0.0",
             ReadText("/proc/sys/kernel/osrelease")?.Trim() ?? Environment.OSVersion.VersionString,
             ReadText("/sys/class/dmi/id/product_name")?.Trim() ?? "unknown",

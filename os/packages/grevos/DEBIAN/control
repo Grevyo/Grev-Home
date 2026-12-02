@@ -1,0 +1,12 @@
+Package: grevos
+Version: @VERSION@
+Architecture: all
+Maintainer: Grevyo <127150029+Grevyo@users.noreply.github.com>
+Section: metapackages
+Priority: optional
+Depends: grevos-agent (= @VERSION@), grev-home (= @VERSION@), grevos-kiosk (= @VERSION@), grevos-branding (= @VERSION@)
+Recommends: grevos-hardware-surface (= @VERSION@)
+Homepage: https://github.com/Grevyo/Grev-Home
+Description: GrevOS - turns Debian into a Grev Home smart screen
+ Installs the GrevOS Agent, the Grev Home app, the kiosk session and the GrevOS
+ boot screen. On a Surface, grevos-hardware-surface adds touch support.

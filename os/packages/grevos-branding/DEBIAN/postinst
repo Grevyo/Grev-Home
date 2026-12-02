@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+    in_container=no
+    if command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt --container --quiet; then in_container=yes; fi
+    if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+        plymouth-set-default-theme grevos || true
+    fi
+    if [ "$in_container" = "no" ]; then
+        if command -v update-initramfs >/dev/null 2>&1 && ls /boot/vmlinuz-* >/dev/null 2>&1; then update-initramfs -u || true; fi
+        if command -v update-grub >/dev/null 2>&1 && [ -d /boot/grub ]; then update-grub || true; fi
+    fi
+fi
+exit 0

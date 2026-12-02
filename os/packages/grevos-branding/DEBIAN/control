@@ -1,0 +1,11 @@
+Package: grevos-branding
+Version: @VERSION@
+Architecture: all
+Maintainer: Grevyo <127150029+Grevyo@users.noreply.github.com>
+Section: misc
+Priority: optional
+Depends: plymouth
+Homepage: https://github.com/Grevyo/Grev-Home
+Description: GrevOS branding - boot screen and system name
+ GrevOS Plymouth boot screen, a hidden boot menu and quiet boot so no Linux
+ text is shown, and /etc/grevos-release.

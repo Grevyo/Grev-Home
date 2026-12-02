@@ -1,0 +1,11 @@
+Package: grevos-hardware-surface
+Version: @VERSION@
+Architecture: all
+Maintainer: Grevyo <127150029+Grevyo@users.noreply.github.com>
+Section: kernel
+Priority: optional
+Depends: linux-image-surface, iptsd, libwacom-surface
+Homepage: https://github.com/Grevyo/Grev-Home
+Description: GrevOS support for Microsoft Surface devices
+ Pulls in the linux-surface kernel and the iptsd touch daemon. Needs the
+ linux-surface package repository (os/install.sh adds it on Surface devices).

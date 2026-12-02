@@ -1,0 +1,12 @@
+Package: grevos-kiosk
+Version: @VERSION@
+Architecture: all
+Maintainer: Grevyo <127150029+Grevyo@users.noreply.github.com>
+Section: x11
+Priority: optional
+Depends: adduser, cage, chromium, curl, dbus, libpam-systemd, systemd, fonts-noto-core, fonts-noto-color-emoji, grev-home (>= @VERSION@)
+Homepage: https://github.com/Grevyo/Grev-Home
+Description: GrevOS kiosk - boots straight into the Grev Home app
+ Creates the grevhome kiosk user and a systemd service that runs the cage
+ Wayland compositor with one full-screen Chromium window showing Grev Home.
+ No desktop environment or login screen.
