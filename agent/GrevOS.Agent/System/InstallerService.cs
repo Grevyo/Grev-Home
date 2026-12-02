@@ -97,13 +97,18 @@ public sealed class InstallerService(AgentOptions options, ICommandRunner runner
         if (password is not null && password.Any(char.IsControl)) return "The admin password can't contain that character.";
 
         var directory = options.SystemPath(options.InstallerRunDirectory);
-        Directory.CreateDirectory(directory);
         var requestPath = Path.Combine(directory, RequestFile);
         var request = JsonSerializer.Serialize(new { disk = target.Path, password = password ?? "" }, Json);
-        await using (var stream = new FileStream(requestPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        try
         {
+            Directory.CreateDirectory(directory);
+            await using var stream = new FileStream(requestPath, FileMode.Create, FileAccess.Write, FileShare.None);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(requestPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(request), cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"The installer could not be started ({ex.Message}). Nothing has been erased.";
         }
         var started = await runner.RunAsync("systemctl", ["start", "--no-block", "grevos-install.service"], cancellationToken);
         if (started.ExitCode != 0)

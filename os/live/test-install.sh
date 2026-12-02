@@ -6,7 +6,8 @@
 #   os/live/test-install.sh <GrevOS-installer.iso> <output-dir>
 #
 # Nobody can touch the screen in CI, so the installer is started with grevos.autoinstall=/dev/vda on the
-# kernel command line: it runs the same install as the "Erase and install" button, then turns the VM off.
+# kernel command line: it presses "Erase and install" through the GrevOS Agent's API, exactly like the
+# installer screen, waits for the install, then turns the VM off.
 # Needs: qemu-system-x86, ovmf, xorriso, sshpass, socat, KVM.
 set -euo pipefail
 
@@ -54,7 +55,7 @@ if ! grep -q "GrevOS autoinstall finished" "$out/install.log"; then
     readable "$out/install.log" | tail -n 120
     exit 1
 fi
-readable "$out/install.log" | grep -E '^\[(preparing|copying|configuring|done|failed) ' | awk '!seen[$0]++' | tail -n 12 || true
+readable "$out/install.log" | grep -oE 'GrevOS autoinstall: .*' | awk '!seen[$0]++' | tail -n 15 || true
 echo "Installer finished."
 
 echo "==> Booting the installed system"
@@ -77,7 +78,7 @@ check() { # description, remote command
 for _ in $(seq 1 24); do ssh_vm 'curl -fs http://127.0.0.1:8470/api/health' >/dev/null 2>&1 && break; sleep 5; done
 check "GrevOS release file is installed" 'grep -q "^NAME=\"GrevOS\"" /etc/grevos-release'
 check "installed by the GrevOS installer" 'test -s /etc/grevos-installer-version'
-check "the installer parts were removed" '! test -e /usr/lib/grevos/installer && ! systemctl cat grevos-install.service'
+check "the installer parts were removed" '! test -e /usr/lib/grevos/installer && ! systemctl cat grevos-install.service && ! test -e /etc/systemd/system/grevos-agent.service.d/installer.conf'
 check "not running from the USB stick any more" '! grep -qw grevos.installer /proc/cmdline && ! test -d /run/live'
 check "GrevOS Agent is running" 'systemctl is-active --quiet grevos-agent'
 check "GrevOS Agent answers" 'curl -fs http://127.0.0.1:8470/api/health'

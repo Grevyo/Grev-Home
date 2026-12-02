@@ -1,7 +1,10 @@
 #!/bin/sh
 # Installs GrevOS without anyone touching the screen, when the USB stick is started with
-#   grevos.autoinstall=/dev/DISK [grevos.autoinstall.password=PASSWORD] [grevos.autoinstall.then=poweroff|reboot]
+#   grevos.autoinstall=/dev/DISK [grevos.autoinstall.password=PASSWORD] [grevos.autoinstall.then=poweroff|reboot|stay]
 # on the kernel command line. Used by the CI install test, and useful for setting up many devices.
+#
+# It presses "Erase and install" the same way the installer screen does: through the GrevOS Agent's API, which
+# starts grevos-install.service. So the test covers the agent, its sandbox, polkit and the installer together.
 set -eu
 disk="" password="" then="poweroff"
 read -r cmdline < /proc/cmdline
@@ -14,13 +17,37 @@ for word in $cmdline; do
     esac
 done
 [ -n "$disk" ] || exit 0
-mkdir -p /run/grevos-install
-jq -n --arg disk "$disk" --arg password "$password" '{disk: $disk, password: $password}' > /run/grevos-install/request.json
-if /usr/lib/grevos/installer/grevos-install; then
-    echo "GrevOS autoinstall finished" > /dev/console
-    case "$then" in reboot) systemctl reboot ;; stay) ;; *) systemctl poweroff ;; esac
-else
-    echo "GrevOS autoinstall FAILED" > /dev/console
-    tail -n 40 /var/log/grevos-install.log > /dev/console || true
-    exit 1
+say() { echo "GrevOS autoinstall: $*" > /dev/console; echo "GrevOS autoinstall: $*"; }
+agent=http://127.0.0.1:8470
+status=/run/grevos-install/status.json
+
+i=0
+until curl -fs "$agent/api/health" >/dev/null 2>&1; do
+    i=$((i + 1)); [ "$i" -lt 180 ] || { say "FAILED: the GrevOS Agent did not start"; exit 1; }
+    sleep 1
+done
+token="$(curl -fs "$agent/" | grep -o '[0-9A-F]\{48\}' | head -n1)"
+say "installing on $disk"
+body="$(jq -n --arg disk "$disk" --arg password "$password" '{disk: $disk, password: (if $password == "" then null else $password end)}')"
+if ! answer="$(curl -sS -w '\n%{http_code}' -X POST -H "X-GrevOS-Token: $token" -H 'Content-Type: application/json' -d "$body" "$agent/api/installer/start")"; then
+    say "FAILED: could not ask the GrevOS Agent to install"; exit 1
 fi
+code="$(printf '%s' "$answer" | tail -n1)"
+if [ "$code" != "202" ]; then
+    say "FAILED: the GrevOS Agent answered $code: $(printf '%s' "$answer" | head -n -1)"; exit 1
+fi
+
+last=""
+while :; do
+    sleep 3
+    state="$(jq -r '.state // ""' "$status" 2>/dev/null || true)"
+    line="$(jq -r '"[\(.state) \(.percent)%] \(.message)"' "$status" 2>/dev/null || true)"
+    if [ -n "$line" ] && [ "$line" != "$last" ]; then say "$line"; last="$line"; fi
+    case "$state" in
+        done) break ;;
+        failed) say "FAILED"; tail -n 40 /var/log/grevos-install.log > /dev/console 2>/dev/null || true; exit 1 ;;
+    esac
+done
+say "finished"
+echo "GrevOS autoinstall finished" > /dev/console
+case "$then" in reboot) systemctl reboot ;; stay) ;; *) systemctl poweroff ;; esac
