@@ -1,0 +1,4 @@
+#!/bin/sh
+# The program cage runs: keeps the picture on the built-in screen, then becomes the browser ("$@").
+/usr/lib/grevos/kiosk/internal-display-only &
+exec "$@"

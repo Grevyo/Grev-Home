@@ -25,6 +25,7 @@ check "kiosk service is enabled" test -L /etc/systemd/system/graphical.target.wa
 check "cage is installed" command -v cage
 check "chromium is installed" command -v chromium
 check "kiosk start script is executable" test -x /usr/lib/grevos/kiosk/start-kiosk
+check "built-in screen watcher is executable" test -x /usr/lib/grevos/kiosk/internal-display-only
 check "plymouth script plugin is available" sh -c 'ls /usr/lib/*/plymouth/script.so >/dev/null 2>&1'
 check "GrevOS boot screen is the default theme" sh -c 'plymouth-set-default-theme | grep -qx grevos'
 check "grevos-release names Grevbian" grep -q '^NAME="Grevbian"' /etc/grevos-release

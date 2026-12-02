@@ -86,6 +86,8 @@ check "Grev Home shows the first-run setup, not the installer" 't=$(curl -s http
     curl -fs -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/status | grep -q "\"installer\":false"'
 check "starts in graphical mode" 'test "$(systemctl get-default)" = graphical.target'
 check "Grev Home kiosk is running" 'systemctl is-active --quiet grevos-kiosk'
+check "keeps the picture on the built-in screen" 'pgrep -f internal-display-only'
+check "keeps the clock right (NTP)" 'systemctl is-active --quiet systemd-timesyncd'
 check "GrevOS boot screen is the default" 'grep -q grevos /etc/plymouth/plymouthd.conf'
 check "boots with UEFI" 'test -d /sys/firmware/efi'
 check "has its own machine id" 'test -s /etc/machine-id'
@@ -115,5 +117,14 @@ fi
 echo "==> Network details"
 ssh_vm 'ls -l /etc/resolv.conf; cat /etc/resolv.conf; date -u; nmcli -t -f DEVICE,STATE,CONNECTION device' 2>&1 | sed 's/^/    /' || true
 ssh_vm 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1); curl -s -m 30 -H "X-GrevOS-Token: $t" "http://127.0.0.1:8470/api/places?q=London" | head -c 300; echo' 2>&1 | sed 's/^/    places: /' || true
+echo "==> Restarting the installed system (it must start every time, not only the first)"
+ssh_vm "echo '$password' | sudo -S -p '' systemctl reboot" >/dev/null 2>&1 || true
+sleep 20
+for _ in $(seq 1 60); do ssh_vm true 2>/dev/null && break; sleep 5; done
+check "starts again after a restart" 'true'
+for _ in $(seq 1 24); do ssh_vm 'curl -fs http://127.0.0.1:8470/api/health' >/dev/null 2>&1 && break; sleep 5; done
+check "GrevOS Agent answers after a restart" 'curl -fs http://127.0.0.1:8470/api/health'
+check "Grev Home kiosk is running after a restart" 'systemctl is-active --quiet grevos-kiosk'
+ssh_vm 'systemctl --failed --no-pager; journalctl -b -p warning --no-pager | tail -n 25' 2>&1 | sed 's/^/    /' || true
 [ "$status" -eq 0 ] && echo "GrevOS installed and started correctly."
 exit "$status"

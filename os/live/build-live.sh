@@ -87,7 +87,7 @@ chmod +x "$work/customize.sh"
 
 echo "==> Building the GrevOS system ($suite)"
 mmdebstrap --variant=important --components="main contrib non-free non-free-firmware" \
-    --include="systemd-sysv,udev,dbus,polkitd,locales,tzdata,keyboard-configuration,console-setup,ca-certificates,curl,gpg,jq,sudo,openssh-server,network-manager,wpasupplicant,initramfs-tools,live-boot,live-boot-initramfs-tools,linux-image-amd64,firmware-linux-free,firmware-misc-nonfree,firmware-iwlwifi,firmware-intel-sound,firmware-sof-signed,firmware-realtek,intel-microcode,amd64-microcode,grub-efi-amd64,efibootmgr,gdisk,parted,dosfstools,e2fsprogs,squashfs-tools,zstd,plymouth,plymouth-label" \
+    --include="systemd-sysv,systemd-timesyncd,udev,dbus,polkitd,locales,tzdata,keyboard-configuration,console-setup,ca-certificates,curl,gpg,jq,sudo,openssh-server,network-manager,wpasupplicant,initramfs-tools,live-boot,live-boot-initramfs-tools,linux-image-amd64,firmware-linux-free,firmware-misc-nonfree,firmware-iwlwifi,firmware-intel-sound,firmware-sof-signed,firmware-realtek,intel-microcode,amd64-microcode,grub-efi-amd64,efibootmgr,gdisk,parted,dosfstools,e2fsprogs,squashfs-tools,zstd,plymouth,plymouth-label" \
     --customize-hook="$work/customize.sh \"\$1\" $work $here/rootfs" \
     "$suite" "$rootfs" \
     "deb $mirror $suite main contrib non-free non-free-firmware" \

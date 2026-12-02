@@ -41,7 +41,7 @@ jobs:
 
       - name: Check shell scripts
         run: |
-          scripts=$(git ls-files '*.sh' os/packages/grevos-kiosk/usr/lib/grevos/kiosk/start-kiosk os/packages/grevos-agent/usr/lib/grevos/update/grevos-update 'os/live/rootfs/usr/lib/grevos/installer/*' 'os/packages/*/DEBIAN/postinst' 'os/packages/*/DEBIAN/prerm')
+          scripts=$(git ls-files '*.sh' 'os/packages/grevos-kiosk/usr/lib/grevos/kiosk/*' os/packages/grevos-agent/usr/lib/grevos/update/grevos-update 'os/live/rootfs/usr/lib/grevos/installer/*' 'os/packages/*/DEBIAN/postinst' 'os/packages/*/DEBIAN/prerm')
           shellcheck $scripts
 
       - name: Check app manifests

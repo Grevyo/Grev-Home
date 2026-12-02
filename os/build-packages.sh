@@ -46,7 +46,7 @@ build() { # package-name
     for script in postinst prerm postrm preinst; do
         [ -f "$root/DEBIAN/$script" ] && chmod 0755 "$root/DEBIAN/$script"
     done
-    [ -f "$root/usr/lib/grevos/kiosk/start-kiosk" ] && chmod 0755 "$root/usr/lib/grevos/kiosk/start-kiosk"
+    [ -f "$root/usr/lib/grevos/kiosk/start-kiosk" ] && chmod 0755 "$root/usr/lib/grevos/kiosk/start-kiosk" "$root/usr/lib/grevos/kiosk/kiosk-session" "$root/usr/lib/grevos/kiosk/internal-display-only"
     [ -f "$root/usr/lib/grevos/agent/grevos-agent" ] && chmod 0755 "$root/usr/lib/grevos/agent/grevos-agent"
     [ -f "$root/usr/lib/grevos/update/grevos-update" ] && chmod 0755 "$root/usr/lib/grevos/update/grevos-update"
 
