@@ -13,7 +13,7 @@ jobs:
 
       - name: Check repo layout
         run: |
-          for path in README.md docs/PLAN.md docs/ARCHITECTURE.md docs/GREVOS.md docs/GREV_HOME_APP.md docs/GREV_STORE.md docs/GREV_DAD.md os agent grev-home apps store; do
+          for path in README.md docs/PLAN.md docs/ARCHITECTURE.md docs/GREVOS.md docs/GREVOS_FOUNDATIONS.md docs/DEVICE_SETUP.md docs/GREV_HOME_APP.md docs/GREV_STORE.md docs/GREV_DAD.md os agent grev-home apps store; do
             test -e "$path" || { echo "Missing: $path"; exit 1; }
           done
 
@@ -37,3 +37,8 @@ jobs:
               || { echo "Invalid manifest: $manifest"; status=1; }
           done
           exit $status
+
+      - name: Check shell scripts
+        run: |
+          scripts=$(git ls-files '*.sh')
+          [ -z "$scripts" ] || shellcheck $scripts

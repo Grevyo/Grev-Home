@@ -30,6 +30,8 @@ grev.dad, one trusted Grev Store, and the same app lifecycle. A family member sh
 - [Plan and stages](docs/PLAN.md) - the roadmap, stage by stage, with what "done" means for each
 - [Architecture](docs/ARCHITECTURE.md) - how GrevOS, the GrevOS Agent, the Grev Home app and the apps fit together
 - [GrevOS](docs/GREVOS.md) - the operating system image for the Surface Pro 7
+- [What GrevOS is built on](docs/GREVOS_FOUNDATIONS.md) - base system choice, open-source projects used, and the ideas behind it
+- [Stage 1 device setup](docs/DEVICE_SETUP.md) - step-by-step guide to prepare the Surface Pro 7
 - [Grev Home app, tiles and apps](docs/GREV_HOME_APP.md) - lock screen, front page, tiles, store and the app model
 - [Grev Store](docs/GREV_STORE.md) - the shared store for Grevstation and Grev Home
 - [grev.dad](docs/GREV_DAD.md) - accounts, household devices and the API namespace

@@ -16,7 +16,7 @@ feels like an appliance: power on shows the GrevOS boot screen, then the Grev Ho
 | Battery care | UEFI Battery Limit mode on, battery kept in |
 
 Hardware support is confirmed against the linux-surface project's current feature matrix during Stage 1
-and recorded in `docs/DEVICE_SETUP.md`.
+and recorded in [DEVICE_SETUP.md](DEVICE_SETUP.md).
 
 ## Why this OS
 
@@ -25,6 +25,9 @@ and recorded in `docs/DEVICE_SETUP.md`.
   touch would be broken or unreliable.
 - **Minimal Debian + linux-surface:** stable base, the best Surface hardware support, and full control over
   what runs and what is shown.
+
+The full comparison of base systems, every project GrevOS uses and the ideas behind it are in
+[GREVOS_FOUNDATIONS.md](GREVOS_FOUNDATIONS.md).
 
 ## What is on the system
 

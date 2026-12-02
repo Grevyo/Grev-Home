@@ -11,7 +11,7 @@ once the earlier ones are in use.
 |---|---|
 | Name | Project **Grev Home / GrevOS**: **GrevOS** is the operating system, **Grev Home** is the app on it |
 | First device | Microsoft Surface Pro 7 (Intel 10th gen), wall mounted, touch only |
-| Operating system | Custom minimal Linux: Debian base + linux-surface kernel, no desktop. Not Windows, not Android (Android builds lack the Surface touch driver) |
+| Operating system | **GrevOS**, a custom minimal Linux: Debian stable base (recommended, see [GREVOS_FOUNDATIONS.md](GREVOS_FOUNDATIONS.md)) + linux-surface kernel, no desktop. Not Windows, not Android (Android builds lack the Surface touch driver) |
 | Battery | Kept in, with UEFI **Battery Limit** mode on (holds charge around 50% for 24/7 use). Removal only revisited if the battery shows wear |
 | Accounts | grev.dad, using the same model as Grevstation: local profiles with a permanent GrevID, optionally linked to grev.dad |
 | Apps | Everything is an app with tiles, installed through the **Grev Store**, same lifecycle as Grevstation |
@@ -30,7 +30,7 @@ once the earlier ones are in use.
 
 ## Stage 1 - Prepare the Surface Pro 7
 
-Hands-on steps on the device, written up as a checklist in `docs/DEVICE_SETUP.md`.
+Hands-on steps on the device, written up step by step in [DEVICE_SETUP.md](DEVICE_SETUP.md).
 
 - Back up anything wanted from Windows; note the Windows product key is stored in firmware.
 - UEFI (Volume Up + Power): turn on **Battery Limit**, set boot order to USB first.
