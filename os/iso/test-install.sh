@@ -37,16 +37,32 @@ machine=(-enable-kvm -machine q35 -cpu host -m 4096 -smp 2
     -drive "file=$work/disk.qcow2,if=virtio")
 
 echo "==> Installing GrevOS (the installer log is saved as install.log)"
-append="auto=true priority=high preseed/file=/cdrom/grevos/preseed.cfg locale=en_GB.UTF-8 keymap=gb"
+append="auto=true priority=high preseed/file=/cdrom/grevos/preseed.cfg language=en country=GB locale=en_GB.UTF-8 keymap=gb"
 append+=" DEBIAN_FRONTEND=text console=ttyS0,115200n8"
 append+=" passwd/user-password=$password passwd/user-password-again=$password"
 append+=" partman/confirm=true partman/confirm_nooverwrite=true finish-install/reboot_in_progress=note"
-if ! timeout 75m qemu-system-x86_64 "${machine[@]}" \
+readable_log() { sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' "$out/install.log" | tr -cd '\11\12\15\40-\176' | tr '\r' '\n' | grep -v '\*installer\|(0\*start)\|^\s*$'; }
+
+timeout 75m qemu-system-x86_64 "${machine[@]}" \
     -cdrom "$iso" -kernel "$work/vmlinuz" -initrd "$work/initrd.gz" -append "$append" \
     -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
-    -display none -serial "file:$out/install.log" -no-reboot; then
+    -display none -serial "file:$out/install.log" -no-reboot &
+installer_pid=$!
+# The text installer prints "Prompt: '?' for help" whenever it stops to ask something. Every
+# question should be answered already, so a prompt means the answers file is missing one: stop early.
+while kill -0 "$installer_pid" 2>/dev/null; do
+    sleep 15
+    if [ -f "$out/install.log" ] && grep -q "Prompt: '?' for help" "$out/install.log"; then
+        sleep 5
+        kill "$installer_pid" 2>/dev/null || true
+        echo "The installer stopped to ask a question that the answers file does not cover:"
+        readable_log | tail -n 30
+        exit 1
+    fi
+done
+if ! wait "$installer_pid"; then
     echo "The installer did not finish. Last lines of install.log:"
-    tail -c 4000 "$out/install.log" | tr -cd '\11\12\15\40-\176'
+    readable_log | tail -n 40
     exit 1
 fi
 echo "Installer finished."
