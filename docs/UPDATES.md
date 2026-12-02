@@ -1,6 +1,6 @@
 # GrevOS updates
 
-From GrevOS 0.2.0, a GrevOS device keeps itself up to date through grev.dad. There's no need to reinstall
+From GrevOS 0.2.1, a GrevOS device keeps itself up to date through grev.dad. There's no need to reinstall
 from USB to get a new version.
 
 ## How a release reaches a device
