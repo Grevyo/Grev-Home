@@ -41,7 +41,8 @@ check "agent answers /api/health" curl -fs http://127.0.0.1:8470/api/health
 page="$(curl -fs http://127.0.0.1:8470/)"
 token="$(printf '%s' "$page" | sed -n 's/.*name="grevos-token" content="\([0-9A-F]*\)".*/\1/p')"
 check "Grev Home page is served with a token" test -n "$token"
-check "API refuses calls without the token" sh -c '[ "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8470/api/status)" = 401 ]'
+no_token_code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8470/api/status)"
+check "API refuses calls without the token" test "$no_token_code" = 401
 status="$(curl -fs -H "X-GrevOS-Token: $token" http://127.0.0.1:8470/api/status)"
 check "status reports first-run setup pending" sh -c "printf '%s' '$status' | grep -q '\"setupComplete\":false'"
 system="$(curl -fs -H "X-GrevOS-Token: $token" http://127.0.0.1:8470/api/system)"
