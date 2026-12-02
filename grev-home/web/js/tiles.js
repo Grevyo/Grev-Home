@@ -2,6 +2,7 @@
 // Built-in front page tiles. Each returns { el, stop } so timers end when the page changes.
 import { api } from './api.js';
 import { h, formatTime } from './ui.js';
+import { startOfDay, addDays, sameDay, eventStart, eventEnd, eventColour, timeLabel, loadEvents } from './cal.js';
 
 /** @param {string} format */
 export function clockTile(format) {
@@ -56,6 +57,35 @@ export function weatherTile() {
   load();
   const timer = setInterval(load, 10 * 60 * 1000);
   return { el: h('div', { class: 'tile wide' }, h('div', { class: 'label' }, 'Weather'), body), stop: () => clearInterval(timer) };
+}
+
+/**
+ * "Coming up": what is left today and what is on tomorrow. Tap to open the calendar.
+ * @param {import('./cal.js').CalMember[]} members @param {string} format @param {() => void} open
+ */
+export function agendaTile(members, format, open) {
+  const body = h('div', { class: 'agenda-tile' }, h('div', { class: 'small' }, 'Loading…'));
+  const load = async () => {
+    const today = startOfDay(new Date());
+    try {
+      const now = Date.now();
+      const events = (await loadEvents(today, addDays(today, 2))).filter((e) => eventEnd(e).getTime() > now || e.allDay);
+      /** @param {Date} day @param {string} label */
+      const group = (day, label) => {
+        const list = events.filter((e) => sameDay(eventStart(e), day) || (eventStart(e) < day && eventEnd(e) > day)).slice(0, 4);
+        return list.length ? [h('div', { class: 'label' }, label), ...list.map((e) => h('div', { class: 'agenda-line' },
+          h('span', { class: 'dot', style: { background: eventColour(e, members) } }),
+          h('span', { class: 'when' }, timeLabel(e, format, day)), h('span', { class: 'what' }, e.title)))] : [];
+      };
+      const lines = [...group(today, 'Today'), ...group(addDays(today, 1), 'Tomorrow')];
+      body.replaceChildren(...(lines.length ? lines : [h('div', { class: 'medium' }, 'Nothing coming up'), h('div', { class: 'small' }, 'Tap to add something to the family calendar.')]));
+    } catch (e) {
+      body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message));
+    }
+  };
+  load();
+  const timer = setInterval(load, 5 * 60 * 1000);
+  return { el: h('button', { class: 'tile wide', onClick: open }, h('div', { class: 'label' }, 'Coming up'), body), stop: () => clearInterval(timer) };
 }
 
 /**

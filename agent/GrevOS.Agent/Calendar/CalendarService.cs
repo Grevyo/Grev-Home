@@ -1,0 +1,432 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
+
+namespace GrevOS.Agent.Calendar;
+
+/// <summary>An event as the Grev Home app sees it: one occurrence, times as UTC instants or whole days.</summary>
+public sealed record CalendarEvent(
+    string Id,
+    string EventId,
+    string Title,
+    string Start,
+    string End,
+    bool AllDay,
+    string? MemberId,
+    string? Location,
+    string? Notes,
+    string? Repeat,
+    string? SourceId,
+    string? SourceName,
+    bool Editable);
+
+/// <summary>A calendar link (iCal / ICS address) from Google, Outlook, iCloud or anywhere else.</summary>
+public sealed record CalendarSource(
+    string Id,
+    string Name,
+    string Host,
+    string? MemberId,
+    DateTimeOffset? LastSync,
+    string? LastError,
+    int EventCount);
+
+/// <summary>A family event made on the screen. Times: UTC instants, or whole days (end is the day after).</summary>
+public sealed record LocalEvent(
+    string Id,
+    string Title,
+    bool AllDay,
+    DateTime Start,
+    DateTime End,
+    string? MemberId,
+    string? Location,
+    string? Notes,
+    string? Repeat);
+
+/// <summary>
+/// The family calendar: events made on the screen (stored in SQLite) plus calendar links, which are
+/// downloaded every 15 minutes and kept as .ics files so the calendar still shows without internet.
+/// </summary>
+public sealed class CalendarService
+{
+    public const string HttpClientName = "calendar";
+    public const long MaxFeedBytes = 5 * 1024 * 1024;
+    public static readonly string[] RepeatOptions = ["daily", "weekly", "monthly", "yearly"];
+
+    private readonly string _connectionString;
+    private readonly string _feedDirectory;
+    private readonly IHttpClientFactory _http;
+    private readonly ILogger<CalendarService> _log;
+    private readonly Dictionary<string, (DateTime Written, List<CalendarItem> Items)> _feedCache = [];
+    private readonly Lock _cacheLock = new();
+
+    public CalendarService(AgentOptions options, IHttpClientFactory http, ILogger<CalendarService> log)
+    {
+        _http = http;
+        _log = log;
+        Directory.CreateDirectory(options.DataDirectory);
+        _feedDirectory = Path.Combine(options.DataDirectory, "calendars");
+        Directory.CreateDirectory(_feedDirectory);
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(options.DataDirectory, "grevos.db"),
+            Pooling = false,
+        }.ToString();
+        Migrate();
+    }
+
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        return connection;
+    }
+
+    private void Migrate()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE IF NOT EXISTS calendar_events (
+                id        TEXT PRIMARY KEY,
+                title     TEXT NOT NULL,
+                all_day   INTEGER NOT NULL,
+                start_at  TEXT NOT NULL,
+                end_at    TEXT NOT NULL,
+                member_id TEXT NULL,
+                location  TEXT NULL,
+                notes     TEXT NULL,
+                repeat    TEXT NULL,
+                created   TEXT NOT NULL,
+                updated   TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS calendar_sources (
+                id         TEXT PRIMARY KEY,
+                name       TEXT NOT NULL,
+                url        TEXT NOT NULL,
+                member_id  TEXT NULL,
+                created    TEXT NOT NULL,
+                last_sync  TEXT NULL,
+                last_error TEXT NULL
+            );
+            """;
+        command.ExecuteNonQuery();
+    }
+
+    // ---- events on the screen -------------------------------------------------------------------
+
+    public IReadOnlyList<LocalEvent> GetLocalEvents()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id, title, all_day, start_at, end_at, member_id, location, notes, repeat FROM calendar_events";
+        using var reader = command.ExecuteReader();
+        var events = new List<LocalEvent>();
+        while (reader.Read())
+        {
+            events.Add(new LocalEvent(
+                reader.GetString(0), reader.GetString(1), reader.GetBoolean(2),
+                ParseStored(reader.GetString(3)), ParseStored(reader.GetString(4)),
+                reader.IsDBNull(5) ? null : reader.GetString(5),
+                reader.IsDBNull(6) ? null : reader.GetString(6),
+                reader.IsDBNull(7) ? null : reader.GetString(7),
+                reader.IsDBNull(8) ? null : reader.GetString(8)));
+        }
+        return events;
+    }
+
+    public LocalEvent? GetLocalEvent(string id) => GetLocalEvents().FirstOrDefault(e => e.Id == id);
+
+    public LocalEvent SaveLocalEvent(LocalEvent ev)
+    {
+        var saved = ev with { Id = string.IsNullOrEmpty(ev.Id) ? NewId() : ev.Id };
+        var now = DateTimeOffset.UtcNow.ToString("O");
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO calendar_events(id, title, all_day, start_at, end_at, member_id, location, notes, repeat, created, updated)
+            VALUES($id, $title, $allDay, $start, $end, $member, $location, $notes, $repeat, $now, $now)
+            ON CONFLICT(id) DO UPDATE SET title = excluded.title, all_day = excluded.all_day, start_at = excluded.start_at,
+                end_at = excluded.end_at, member_id = excluded.member_id, location = excluded.location, notes = excluded.notes,
+                repeat = excluded.repeat, updated = excluded.updated
+            """;
+        command.Parameters.AddWithValue("$id", saved.Id);
+        command.Parameters.AddWithValue("$title", saved.Title);
+        command.Parameters.AddWithValue("$allDay", saved.AllDay ? 1 : 0);
+        command.Parameters.AddWithValue("$start", Store(saved.Start, saved.AllDay));
+        command.Parameters.AddWithValue("$end", Store(saved.End, saved.AllDay));
+        command.Parameters.AddWithValue("$member", (object?)saved.MemberId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$location", (object?)saved.Location ?? DBNull.Value);
+        command.Parameters.AddWithValue("$notes", (object?)saved.Notes ?? DBNull.Value);
+        command.Parameters.AddWithValue("$repeat", (object?)saved.Repeat ?? DBNull.Value);
+        command.Parameters.AddWithValue("$now", now);
+        command.ExecuteNonQuery();
+        return saved;
+    }
+
+    public bool DeleteLocalEvent(string id)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM calendar_events WHERE id = $id";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>A member was removed: their screen events become family events, their links stay.</summary>
+    public void ForgetMember(string memberId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE calendar_events SET member_id = NULL WHERE member_id = $id; UPDATE calendar_sources SET member_id = NULL WHERE member_id = $id;";
+        command.Parameters.AddWithValue("$id", memberId);
+        command.ExecuteNonQuery();
+    }
+
+    private static string Store(DateTime value, bool allDay) => allDay
+        ? value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+        : DateTime.SpecifyKind(value, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture);
+
+    private static DateTime ParseStored(string value) => value.Length == 10
+        ? DateTime.ParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture)
+        : DateTime.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
+
+    private static CalendarItem ToItem(LocalEvent ev)
+    {
+        // Screen events repeat on the household's wall clock, so "every Monday at 9" stays at 9 across summer time.
+        var start = ev.AllDay ? CalTime.Day(ev.Start) : CalTime.FromUtc(ev.Start, TimeZoneInfo.Local);
+        var end = ev.AllDay ? CalTime.Day(ev.End) : CalTime.FromUtc(ev.End, TimeZoneInfo.Local);
+        var rule = ev.Repeat switch
+        {
+            "daily" => RecurrenceRule.Simple(Frequency.Daily),
+            "weekly" => RecurrenceRule.Simple(Frequency.Weekly),
+            "monthly" => RecurrenceRule.Simple(Frequency.Monthly),
+            "yearly" => RecurrenceRule.Simple(Frequency.Yearly),
+            _ => null,
+        };
+        return new CalendarItem(ev.Id, ev.Title, start, end, ev.Location, ev.Notes, rule, [], null, false);
+    }
+
+    // ---- calendar links -------------------------------------------------------------------------
+
+    private sealed record SourceRow(string Id, string Name, string Url, string? MemberId, DateTimeOffset? LastSync, string? LastError);
+
+    private List<SourceRow> GetSourceRows()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id, name, url, member_id, last_sync, last_error FROM calendar_sources ORDER BY created";
+        using var reader = command.ExecuteReader();
+        var rows = new List<SourceRow>();
+        while (reader.Read())
+        {
+            rows.Add(new SourceRow(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3),
+                reader.IsDBNull(4) ? null : DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture),
+                reader.IsDBNull(5) ? null : reader.GetString(5)));
+        }
+        return rows;
+    }
+
+    /// <summary>The links, without their full addresses: those are secret (anyone with one can read the calendar).</summary>
+    public IReadOnlyList<CalendarSource> GetSources() => GetSourceRows()
+        .Select(r => new CalendarSource(r.Id, r.Name, new Uri(r.Url).Host, r.MemberId, r.LastSync, r.LastError, LoadFeed(r.Id).Count))
+        .ToList();
+
+    /// <summary>Accepts https:// and webcal:// addresses; returns the https address, or null if not usable.</summary>
+    public static string? NormaliseUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        var text = url.Trim();
+        if (text.StartsWith("webcal://", StringComparison.OrdinalIgnoreCase)) text = "https://" + text["webcal://".Length..];
+        return Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && !string.IsNullOrEmpty(uri.Host)
+            ? uri.ToString() : null;
+    }
+
+    public async Task<CalendarSource> AddSourceAsync(string name, string url, string? memberId, CancellationToken ct)
+    {
+        var id = NewId();
+        using (var connection = Open())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "INSERT INTO calendar_sources(id, name, url, member_id, created) VALUES($id, $name, $url, $member, $now)";
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$name", name);
+            command.Parameters.AddWithValue("$url", url);
+            command.Parameters.AddWithValue("$member", (object?)memberId ?? DBNull.Value);
+            command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+            command.ExecuteNonQuery();
+        }
+        await SyncAsync(id, ct);
+        return GetSources().First(s => s.Id == id);
+    }
+
+    public bool RemoveSource(string id)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM calendar_sources WHERE id = $id";
+        command.Parameters.AddWithValue("$id", id);
+        var removed = command.ExecuteNonQuery() > 0;
+        if (removed)
+        {
+            File.Delete(FeedPath(id));
+            lock (_cacheLock) _feedCache.Remove(id);
+        }
+        return removed;
+    }
+
+    /// <summary>Downloads one calendar link. Failures are recorded on the source; the last good copy stays.</summary>
+    public async Task<bool> SyncAsync(string id, CancellationToken ct)
+    {
+        var source = GetSourceRows().FirstOrDefault(s => s.Id == id);
+        if (source is null) return false;
+        string? error = null;
+        try
+        {
+            var client = _http.CreateClient(HttpClientName);
+            using var response = await client.GetAsync(source.Url, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                error = $"The calendar link answered {(int)response.StatusCode}. Check the address is still shared.";
+            }
+            else if (response.Content.Headers.ContentLength > MaxFeedBytes)
+            {
+                error = "That calendar is too big (over 5 MB).";
+            }
+            else
+            {
+                await using var stream = await response.Content.ReadAsStreamAsync(ct);
+                using var limited = new MemoryStream();
+                var buffer = new byte[81920];
+                int read;
+                while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+                {
+                    limited.Write(buffer, 0, read);
+                    if (limited.Length > MaxFeedBytes) { error = "That calendar is too big (over 5 MB)."; break; }
+                }
+                if (error is null)
+                {
+                    var text = System.Text.Encoding.UTF8.GetString(limited.ToArray());
+                    if (!text.Contains("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase))
+                    {
+                        error = "That address is not a calendar (iCal) link.";
+                    }
+                    else
+                    {
+                        var path = FeedPath(id);
+                        await File.WriteAllTextAsync(path + ".tmp", text, ct);
+                        File.Move(path + ".tmp", path, overwrite: true);
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        {
+            if (ct.IsCancellationRequested) throw;
+            error = "Could not download the calendar (no internet?). Showing the last copy.";
+            _log.LogInformation("Calendar {Id} sync failed: {Message}", id, ex.Message);
+        }
+
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = error is null
+            ? "UPDATE calendar_sources SET last_sync = $now, last_error = NULL WHERE id = $id"
+            : "UPDATE calendar_sources SET last_error = $error WHERE id = $id";
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        command.Parameters.AddWithValue("$error", (object?)error ?? DBNull.Value);
+        command.ExecuteNonQuery();
+        return error is null;
+    }
+
+    public async Task SyncAllAsync(CancellationToken ct)
+    {
+        foreach (var source in GetSourceRows()) await SyncAsync(source.Id, ct);
+    }
+
+    private string FeedPath(string id) => Path.Combine(_feedDirectory, id + ".ics");
+
+    private List<CalendarItem> LoadFeed(string id)
+    {
+        var path = FeedPath(id);
+        if (!File.Exists(path)) return [];
+        var written = File.GetLastWriteTimeUtc(path);
+        lock (_cacheLock)
+        {
+            if (_feedCache.TryGetValue(id, out var cached) && cached.Written == written) return cached.Items;
+        }
+        List<CalendarItem> items;
+        try { items = Ics.Parse(File.ReadAllText(path)); }
+        catch (IOException) { items = []; }
+        lock (_cacheLock) _feedCache[id] = (written, items);
+        return items;
+    }
+
+    // ---- the calendar -----------------------------------------------------------------------------
+
+    public IReadOnlyList<CalendarEvent> GetEvents(DateTime fromUtc, DateTime toUtc)
+    {
+        var events = new List<CalendarEvent>();
+
+        var local = GetLocalEvents().ToDictionary(e => e.Id);
+        foreach (var o in Ics.Occurrences(local.Values.Select(ToItem).ToList(), fromUtc, toUtc))
+        {
+            var ev = local[o.Item.Uid];
+            events.Add(ToEvent(o, $"local:{ev.Id}:{Stamp(o.Start)}", ev.Id, ev.MemberId, ev.Repeat, null, null, editable: true));
+        }
+
+        foreach (var source in GetSourceRows())
+        {
+            foreach (var o in Ics.Occurrences(LoadFeed(source.Id), fromUtc, toUtc))
+            {
+                events.Add(ToEvent(o, $"{source.Id}:{o.Item.Uid}:{Stamp(o.Start)}", o.Item.Uid, source.MemberId,
+                    o.Item.Rule is null ? null : "repeats", source.Id, source.Name, editable: false));
+            }
+        }
+
+        return events
+            .OrderBy(e => e.AllDay
+                ? CalTime.Day(DateTime.ParseExact(e.Start, "yyyy-MM-dd", CultureInfo.InvariantCulture)).ToUtc()
+                : DateTime.Parse(e.Start, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal))
+            .ThenBy(e => e.AllDay ? 0 : 1)
+            .ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static CalendarEvent ToEvent(Occurrence o, string id, string eventId, string? memberId, string? repeat,
+        string? sourceId, string? sourceName, bool editable) => new(
+            id, eventId, o.Item.Title,
+            Format(o.Start), Format(o.End.DateOnly || o.End.Wall >= o.Start.Wall ? o.End : o.Start),
+            o.Item.AllDay, memberId, o.Item.Location, o.Item.Notes, repeat, sourceId, sourceName, editable);
+
+    private static string Format(CalTime t) => t.DateOnly
+        ? t.Wall.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+        : t.ToUtc().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+
+    private static string Stamp(CalTime t) => t.DateOnly
+        ? t.Wall.ToString("yyyyMMdd", CultureInfo.InvariantCulture)
+        : t.ToUtc().ToString("yyyyMMddTHHmm", CultureInfo.InvariantCulture);
+
+    private static string NewId() => Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
+}
+
+/// <summary>Refreshes calendar links in the background: shortly after start, then every 15 minutes.</summary>
+public sealed class CalendarSyncWorker(CalendarService calendar, ILogger<CalendarSyncWorker> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(20), stoppingToken);
+            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(15));
+            do
+            {
+                try { await calendar.SyncAllAsync(stoppingToken); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "Calendar sync failed"); }
+            }
+            while (await timer.WaitForNextTickAsync(stoppingToken));
+        }
+        catch (OperationCanceledException) { }
+    }
+}

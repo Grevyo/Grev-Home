@@ -11,6 +11,7 @@ export function renderSettings(root) {
     ['display', '🔆  Display'],
     ['wifi', '📶  Wi-Fi'],
     ['family', '👪  Family'],
+    ['calendars', '📅  Calendars'],
     ['location', '📍  Location'],
     ['about', 'ℹ️  About'],
   ];
@@ -110,6 +111,51 @@ export function renderSettings(root) {
                 show();
               } catch (e) { toast(/** @type {Error} */ (e).message); }
             } }, 'Add')));
+        return [list, addCard];
+      }
+
+      case 'calendars': {
+        const list = h('div', { class: 'card' }, h('h2', null, 'Calendar links'), h('p', { class: 'muted' }, 'Loading…'));
+        const paintList = async () => {
+          try {
+            const sources = await api.calendarSources();
+            const who = (/** @type {string | null} */ id) => (status.members.find((m) => m.grevId === id) || { name: 'Family' }).name;
+            list.replaceChildren(h('h2', null, 'Calendar links'),
+              ...(sources.length ? sources.map((/** @type {any} */ s) => h('div', { class: 'list-item' },
+                h('span', { style: { flex: '1' } }, s.name, h('span', { class: 'muted' }, `  · ${who(s.memberId)} · ${s.eventCount} events · ${s.host}`),
+                  h('div', { class: s.lastError ? 'error-text' : 'muted small-text' },
+                    s.lastError || (s.lastSync ? `Updated ${new Date(s.lastSync).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not downloaded yet'))),
+                h('button', { onClick: async () => { try { await api.syncCalendarSource(s.id); toast('Updated'); } catch (e) { toast(/** @type {Error} */ (e).message); } paintList(); } }, 'Update'),
+                h('button', { class: 'danger', onClick: async () => { await api.removeCalendarSource(s.id); toast(`${s.name} removed`); paintList(); } }, 'Remove')))
+                : [h('p', { class: 'muted' }, 'No calendar links yet. Events added on this screen are kept on this screen.')]));
+          } catch (e) { list.replaceChildren(h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); }
+        };
+        paintList();
+
+        const data = { name: '', url: '', memberId: /** @type {string | null} */ (state.member ? state.member.grevId : null) };
+        const name = textField({ placeholder: 'Name, e.g. Work or School', maxLength: 40, onChange: (v) => { data.name = v; } });
+        const url = textField({ placeholder: 'Secret iCal address (https://… or webcal://…)', maxLength: 2000, onChange: (v) => { data.url = v; } });
+        const whoChoices = h('div', { class: 'choices' });
+        const paintWho = () => whoChoices.replaceChildren(
+          h('button', { class: data.memberId === null ? 'choice on' : 'choice', onClick: () => { data.memberId = null; paintWho(); } }, 'Family'),
+          ...status.members.map((m) => h('button', { class: data.memberId === m.grevId ? 'choice on' : 'choice', onClick: () => { data.memberId = m.grevId; paintWho(); } },
+            h('span', { class: 'dot', style: { background: m.colour } }), m.name)));
+        paintWho();
+        const addCard = h('div', { class: 'card' }, h('h2', null, 'Add a calendar link'),
+          h('p', { class: 'muted' }, 'Shows a Google, Outlook or iCloud calendar here. It is read-only on the screen and updates every 15 minutes.'),
+          h('div', { class: 'kv how' },
+            h('span', null, 'Google'), h('span', null, 'calendar.google.com → Settings → your calendar → “Secret address in iCal format”'),
+            h('span', null, 'Outlook'), h('span', null, 'outlook.com → Settings → Calendar → Shared calendars → Publish a calendar → ICS link'),
+            h('span', null, 'iCloud'), h('span', null, 'Calendar app → share the calendar → Public Calendar → copy the link')),
+          name.el, url.el, h('label', null, 'Whose calendar?'), whoChoices,
+          h('div', { class: 'row' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onClick: async () => {
+            if (!data.name.trim() || !data.url.trim()) { toast('Enter a name and the address.'); return; }
+            try {
+              const added = await api.addCalendarSource(data);
+              toast(added.lastError ? added.lastError : `${added.name} added: ${added.eventCount} events`);
+              show();
+            } catch (e) { toast(/** @type {Error} */ (e).message); }
+          } }, 'Add calendar')));
         return [list, addCard];
       }
 

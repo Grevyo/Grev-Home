@@ -2,7 +2,7 @@
 // Front page: a grid of tiles. Built-in tiles for now; store apps add their own tiles in Stage 6.
 import { h, avatar } from '../ui.js';
 import { state, go, lock } from '../main.js';
-import { clockTile, dateTile, weatherTile, launchTile } from '../tiles.js';
+import { clockTile, dateTile, weatherTile, launchTile, agendaTile } from '../tiles.js';
 
 /** @param {HTMLElement} root */
 export function renderHome(root) {
@@ -16,9 +16,10 @@ export function renderHome(root) {
   const tiles = h('div', { class: 'tiles' },
     add(clockTile(status.timeFormat)),
     add(weatherTile()),
+    add(agendaTile(status.members, status.timeFormat, () => go('calendar'))),
     add(dateTile()),
+    add(launchTile('📅', 'Calendar', 'Family calendar', () => go('calendar'))),
     add(launchTile('⚙️', 'Settings', 'Wi-Fi, brightness, family', () => go('settings'))),
-    add(launchTile('📅', 'Calendar', 'Coming in Stage 5', null)),
     add(launchTile('✅', 'Chores & Lists', 'Coming in Stage 7', null)),
     add(launchTile('🍳', 'Kitchen', 'Timers and YouTube, Stage 8', null)),
     add(launchTile('💡', 'Smart Home', 'Coming in Stage 9', null)));

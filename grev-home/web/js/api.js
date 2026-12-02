@@ -60,4 +60,21 @@ export const api = {
   setLocation: (place) => request('PUT', '/api/settings/location', place),
   /** @param {'12h' | '24h'} format */
   setTimeFormat: (format) => request('PUT', '/api/settings/time-format', { format }),
+  /** @param {string} from @param {string} to */
+  calendarEvents: (from, to) => request('GET', `/api/calendar/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+  /** @param {string} id */
+  calendarEvent: (id) => request('GET', `/api/calendar/events/${encodeURIComponent(id)}`),
+  /** @param {object} body */
+  addCalendarEvent: (body) => request('POST', '/api/calendar/events', body),
+  /** @param {string} id @param {object} body */
+  updateCalendarEvent: (id, body) => request('PUT', `/api/calendar/events/${encodeURIComponent(id)}`, body),
+  /** @param {string} id */
+  deleteCalendarEvent: (id) => request('DELETE', `/api/calendar/events/${encodeURIComponent(id)}`),
+  calendarSources: () => request('GET', '/api/calendar/sources'),
+  /** @param {{ name: string, url: string, memberId: string | null }} body */
+  addCalendarSource: (body) => request('POST', '/api/calendar/sources', body),
+  /** @param {string} id */
+  syncCalendarSource: (id) => request('POST', `/api/calendar/sources/${encodeURIComponent(id)}/sync`),
+  /** @param {string} id */
+  removeCalendarSource: (id) => request('DELETE', `/api/calendar/sources/${encodeURIComponent(id)}`),
 };

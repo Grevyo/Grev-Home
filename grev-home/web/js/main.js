@@ -6,6 +6,7 @@ import { renderSetup } from './views/setup.js';
 import { renderLock } from './views/lock.js';
 import { renderHome } from './views/home.js';
 import { renderSettings } from './views/settings.js';
+import { renderCalendar } from './views/calendar.js';
 
 const IDLE_LOCK_MS = 2 * 60 * 1000;
 
@@ -31,14 +32,14 @@ export async function refreshStatus() {
   return state.status;
 }
 
-/** @param {'setup' | 'lock' | 'home' | 'settings'} screen */
+/** @param {'setup' | 'lock' | 'home' | 'settings' | 'calendar'} screen */
 export function go(screen) {
   if (cleanup) { cleanup(); cleanup = null; }
   closeOverlay();
   state.screen = screen;
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
   root.replaceChildren();
-  const views = { setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings };
+  const views = { setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar };
   cleanup = views[screen](root) || null;
 }
 
@@ -58,7 +59,7 @@ let idleTimer = 0;
 function resetIdle() {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
-    if (state.screen === 'home' || state.screen === 'settings') lock();
+    if (state.screen !== 'lock' && state.screen !== 'setup' && state.screen !== 'loading') lock();
   }, IDLE_LOCK_MS);
 }
 ['pointerdown', 'keydown'].forEach((type) => window.addEventListener(type, resetIdle, { passive: true }));

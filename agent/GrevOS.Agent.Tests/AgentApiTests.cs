@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using GrevOS.Agent;
+using GrevOS.Agent.Calendar;
 using GrevOS.Agent.SystemServices;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +15,7 @@ public sealed class AgentFixture : IAsyncLifetime
 {
     public string Root { get; } = Path.Combine(Path.GetTempPath(), "grevos-agent-tests-" + Guid.NewGuid().ToString("N"));
     public FakeCommandRunner Commands { get; } = new();
+    public FakeFeedHandler Feeds { get; } = new();
     public HttpClient Client { get; private set; } = null!;
     public string Token { get; private set; } = string.Empty;
     public string SysRoot => Path.Combine(Root, "sys");
@@ -48,7 +50,12 @@ public sealed class AgentFixture : IAsyncLifetime
             GeocodingBaseUrl = "http://127.0.0.1:9",
         };
         _app = AgentHost.Build([], options, services =>
-            services.AddSingleton<ICommandRunner>(Commands));
+        {
+            services.AddSingleton<ICommandRunner>(Commands);
+            services.AddHttpClient(CalendarService.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => Feeds)
+                .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        });
         await _app.StartAsync();
 
         Client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
@@ -84,6 +91,20 @@ public sealed class FakeCommandRunner : ICommandRunner
     {
         Calls.Add(arguments);
         return Task.FromResult(Respond(arguments));
+    }
+}
+
+/// <summary>Answers calendar link downloads from memory.</summary>
+public sealed class FakeFeedHandler : HttpMessageHandler
+{
+    public Dictionary<string, (HttpStatusCode Status, string Body)> Responses { get; } = [];
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var url = request.RequestUri!.ToString();
+        var (status, body) = Responses.TryGetValue(url, out var r) ? r : (HttpStatusCode.NotFound, "");
+        if (status == 0) throw new HttpRequestException("offline");
+        return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
     }
 }
 

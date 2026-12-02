@@ -1,0 +1,86 @@
+// @ts-check
+// Calendar helpers shared by the Calendar app and the front page tile.
+import { api } from './api.js';
+import { formatTime } from './ui.js';
+
+/**
+ * @typedef {{ id: string, eventId: string, title: string, start: string, end: string, allDay: boolean,
+ *   memberId: string | null, location: string | null, notes: string | null, repeat: string | null,
+ *   sourceId: string | null, sourceName: string | null, editable: boolean }} CalEvent
+ * @typedef {{ grevId: string, name: string, colour: string }} CalMember
+ */
+
+export const FAMILY_COLOUR = '#7b8bc4';
+
+/** @param {Date} d */
+export function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+
+/** @param {Date} d @param {number} n */
+export function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+
+/** Monday of the week containing d. @param {Date} d */
+export function startOfWeek(d) { const x = startOfDay(d); return addDays(x, -((x.getDay() + 6) % 7)); }
+
+/** @param {Date} d */
+export function dayKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** @param {string} s yyyy-mm-dd */
+export function parseDay(s) { const [y, m, d] = s.slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); }
+
+/** @param {Date} a @param {Date} b */
+export function sameDay(a, b) { return dayKey(a) === dayKey(b); }
+
+/** @param {CalEvent} e */
+export function eventStart(e) { return e.allDay ? parseDay(e.start) : new Date(e.start); }
+
+/** @param {CalEvent} e */
+export function eventEnd(e) { return e.allDay ? parseDay(e.end) : new Date(e.end); }
+
+/** Events overlapping the given day. @param {CalEvent[]} events @param {Date} day */
+export function eventsOnDay(events, day) {
+  const from = startOfDay(day).getTime();
+  const to = addDays(startOfDay(day), 1).getTime();
+  return events.filter((e) => {
+    const s = eventStart(e).getTime();
+    const end = eventEnd(e).getTime();
+    return s < to && (end > from || (end === s && s >= from));
+  });
+}
+
+/** @param {CalEvent} e @param {CalMember[]} members */
+export function eventColour(e, members) {
+  const member = e.memberId ? members.find((m) => m.grevId === e.memberId) : null;
+  return member ? member.colour : FAMILY_COLOUR;
+}
+
+/** @param {CalEvent} e @param {CalMember[]} members */
+export function eventWho(e, members) {
+  const member = e.memberId ? members.find((m) => m.grevId === e.memberId) : null;
+  return member ? member.name : 'Family';
+}
+
+/**
+ * "All day", "14:00 – 15:00", or "from 14:00" / "until 15:00" on the days a long event continues.
+ * @param {CalEvent} e @param {string} format @param {Date} [day]
+ */
+export function timeLabel(e, format, day) {
+  if (e.allDay) {
+    const days = Math.round((eventEnd(e).getTime() - eventStart(e).getTime()) / 86400000);
+    return days > 1 && day ? `All day (${Math.round((startOfDay(day).getTime() - eventStart(e).getTime()) / 86400000) + 1} of ${days})` : 'All day';
+  }
+  const s = eventStart(e);
+  const end = eventEnd(e);
+  const startsToday = !day || sameDay(s, day);
+  const endsToday = !day || sameDay(end, day) || end.getTime() === addDays(startOfDay(day), 1).getTime();
+  if (startsToday && endsToday) return end.getTime() === s.getTime() ? formatTime(s, format) : `${formatTime(s, format)} – ${formatTime(end, format)}`;
+  if (startsToday) return `from ${formatTime(s, format)}`;
+  if (endsToday) return `until ${formatTime(end, format)}`;
+  return 'All day';
+}
+
+/** @param {Date} from @param {Date} to @returns {Promise<CalEvent[]>} */
+export function loadEvents(from, to) {
+  return api.calendarEvents(from.toISOString(), to.toISOString());
+}

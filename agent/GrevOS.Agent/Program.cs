@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using GrevOS.Agent;
+using GrevOS.Agent.Calendar;
 using GrevOS.Agent.Data;
 using GrevOS.Agent.Online;
 using GrevOS.Agent.SystemServices;
@@ -39,10 +40,18 @@ public static partial class AgentHost
             client.Timeout = TimeSpan.FromSeconds(15);
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.1");
         });
+        builder.Services.AddHttpClient(CalendarService.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.1");
+        });
+        builder.Services.AddSingleton<CalendarService>();
+        builder.Services.AddHostedService<CalendarSyncWorker>();
         configureServices?.Invoke(builder.Services);
 
         var app = builder.Build();
         app.Services.GetRequiredService<HomeStore>(); // create/migrate the database at start
+        app.Services.GetRequiredService<CalendarService>();
 
         // Only answer requests addressed to this machine by name or loopback address (blocks DNS rebinding).
         app.Use(async (context, next) =>
@@ -148,7 +157,7 @@ public static partial class AgentHost
                     ? Results.Ok(new { unlocked = true })
                     : Problem("That PIN is not right.", StatusCodes.Status403Forbidden));
 
-        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store) =>
+        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
             {
@@ -156,7 +165,9 @@ public static partial class AgentHost
             }
             var admins = store.GetMembers().Where(m => m.IsAdmin).ToList();
             if (admins.Count == 1 && admins[0].GrevId == grevId) return Problem("The last admin cannot be removed.");
-            return store.RemoveMember(grevId) ? Results.Ok(new { removed = true }) : Results.NotFound();
+            if (!store.RemoveMember(grevId)) return Results.NotFound();
+            calendar.ForgetMember(grevId);
+            return Results.Ok(new { removed = true });
         });
 
         // ---- settings -------------------------------------------------------------------------------
@@ -225,6 +236,8 @@ public static partial class AgentHost
                 return Problem("Place search needs the internet.", StatusCodes.Status503ServiceUnavailable);
             }
         });
+
+        MapCalendarApi(api);
     }
 
     private static bool IsAdminApproved(HomeStore store, string? adminGrevId, string? adminPin) =>
