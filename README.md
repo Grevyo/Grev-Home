@@ -24,7 +24,7 @@ the operating system.
 GrevOS is the complete system: Debian 13 with Grev Home built in, the GrevOS boot screen and touch support
 for the Surface. It is one download and one install.
 
-1. Download **https://grev.dad/download/grevos** (`GrevOS-installer-amd64.iso`).
+1. Open **https://grev.dad/projects/grevos** and press **Download GrevOS** (`GrevOS-installer-amd64.iso`).
 2. Write it to a USB stick with Rufus (DD image mode) or balenaEtcher.
 3. Boot the device from the USB stick and choose **Install GrevOS (erases this device)**.
 4. Answer the Wi-Fi, admin password and "write changes" questions. The device restarts into Grev Home.
@@ -51,6 +51,11 @@ does not support yet), or for developers.
 `install.sh` installs the same GrevOS packages the GrevOS installer uses (Grev Home app, GrevOS Agent, kiosk
 session and boot screen), so the machine ends up the same as Option 1. On a Surface it also adds the
 linux-surface kernel.
+
+### Updates
+
+Both options keep themselves up to date: every night the device asks grev.dad for the newest GrevOS release
+and installs it, and **Settings → Updates** has an Update button. See [docs/UPDATES.md](docs/UPDATES.md).
 
 ## Part of the Grev family
 

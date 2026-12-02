@@ -41,7 +41,7 @@ jobs:
 
       - name: Check shell scripts
         run: |
-          scripts=$(git ls-files '*.sh' os/packages/grevos-kiosk/usr/lib/grevos/kiosk/start-kiosk 'os/packages/*/DEBIAN/postinst' 'os/packages/*/DEBIAN/prerm')
+          scripts=$(git ls-files '*.sh' os/packages/grevos-kiosk/usr/lib/grevos/kiosk/start-kiosk os/packages/grevos-agent/usr/lib/grevos/update/grevos-update 'os/packages/*/DEBIAN/postinst' 'os/packages/*/DEBIAN/prerm')
           shellcheck $scripts
 
       - name: Check app manifests
@@ -231,6 +231,6 @@ jobs:
           tag="${GITHUB_REF#refs/tags/}"
           cp os/install.sh dist/install.sh
           gh release create "$tag" iso/GrevOS-installer-amd64.iso iso/GrevOS-installer-amd64.iso.sha256 \
-            dist/*.deb dist/grevos-packages.tar.gz dist/install.sh \
+            dist/*.deb dist/grevos-packages.tar.gz dist/grevos-packages.tar.gz.sha256 dist/install.sh \
             --title "GrevOS ${tag#v}" \
             --notes "**Install GrevOS:** download GrevOS-installer-amd64.iso (or use https://grev.dad/download/grevos), write it to a USB stick with Rufus or balenaEtcher, boot from it and choose *Install GrevOS*. It installs Debian 13 with Grev Home built in and asks only for Wi-Fi, an admin password and the disk. On a Surface, set Secure Boot to None in the UEFI first. Developers on an existing Debian 13 install can run \`sudo bash install.sh\` instead."

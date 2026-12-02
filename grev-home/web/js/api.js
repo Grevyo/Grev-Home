@@ -38,6 +38,9 @@ async function request(method, path, body) {
 export const api = {
   status: () => request('GET', '/api/status'),
   system: () => request('GET', '/api/system'),
+  updates: () => request('GET', '/api/updates'),
+  checkUpdates: () => request('POST', '/api/updates/check'),
+  installUpdate: () => request('POST', '/api/updates/install'),
   /** @param {object} body */
   setup: (body) => request('POST', '/api/setup', body),
   /** @param {object} body */

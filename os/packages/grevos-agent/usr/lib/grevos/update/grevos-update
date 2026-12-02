@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016 # dpkg-query formats are single-quoted on purpose
+# grevos-update: installs the newest GrevOS release.
+#
+# Run as root by grevos-update.service, which is started by the nightly grevos-update.timer and by
+# the Update button in Grev Home's Settings (the GrevOS Agent may start this one service, nothing else).
+#
+#   1. Ask grev.dad which release is newest (GREVOS_UPDATE_URL, default https://grev.dad/api/grevos/latest).
+#   2. If it is newer than what is installed, download its package bundle from the Grev-Home GitHub
+#      releases (no other address is accepted) and check its SHA-256.
+#   3. Install the packages with apt. Progress goes to /var/lib/grevos-update/status.json for the app.
+set -euo pipefail
+
+feed="${GREVOS_UPDATE_URL:-https://grev.dad/api/grevos/latest}"
+state_dir=/var/lib/grevos-update
+status_file="$state_dir/status.json"
+latest=""
+
+mkdir -p "$state_dir"
+chmod 0755 "$state_dir"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+write_status() { # state message [version]
+    jq -n --arg state "$1" --arg message "$2" --arg version "${3:-}" --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        '{state: $state, message: $message, version: $version, time: $time}' > "$status_file.tmp"
+    chmod 0644 "$status_file.tmp"
+    mv "$status_file.tmp" "$status_file"
+    echo "grevos-update: $1: $2"
+}
+fail() { write_status failed "$1" "$latest"; exit 1; }
+# shellcheck disable=SC2329 # called by the ERR trap
+unexpected() { write_status failed "The update stopped unexpectedly. See: journalctl -u grevos-update" "$latest"; }
+trap unexpected ERR
+
+write_status checking "Checking for updates"
+current="$(dpkg-query -W -f='${Version}' grevos-agent 2>/dev/null || echo 0)"
+
+curl -fsSL --retry 3 --max-time 30 -o "$work/latest.json" "$feed" || fail "Could not reach the update server."
+latest="$(jq -r '.version // empty' "$work/latest.json")"
+url="$(jq -r '.packages.url // empty' "$work/latest.json")"
+sha="$(jq -r '.packages.sha256 // empty' "$work/latest.json" | tr 'A-F' 'a-f')"
+if [ -z "$latest" ] || [ -z "$url" ] || ! [[ "$sha" =~ ^[0-9a-f]{64}$ ]]; then
+    fail "The update server sent an incomplete answer."
+fi
+case "$url" in
+    https://github.com/Grevyo/Grev-Home/releases/download/*) ;;
+    *) fail "The update server sent an unexpected download address." ;;
+esac
+
+if ! dpkg --compare-versions "$latest" gt "$current"; then
+    write_status up-to-date "GrevOS $current is the newest version." "$current"
+    exit 0
+fi
+
+write_status downloading "Downloading GrevOS $latest" "$latest"
+curl -fsSL --retry 3 --max-time 1800 -o "$work/packages.tar.gz" "$url" || fail "The download failed."
+echo "$sha  $work/packages.tar.gz" | sha256sum -c --quiet - || fail "The download was damaged (checksum does not match)."
+mkdir "$work/debs"
+tar -xzf "$work/packages.tar.gz" -C "$work/debs" || fail "The download could not be unpacked."
+
+packages=()
+for name in grevos-agent grev-home grevos-kiosk grevos-branding grevos grevos-hardware-surface; do
+    # The Surface package is only updated where it is installed.
+    if [ "$name" = grevos-hardware-surface ] && ! dpkg-query -W -f='${Status}' "$name" 2>/dev/null | grep -q 'ok installed'; then
+        continue
+    fi
+    matches=("$work/debs/${name}_"*.deb)
+    [ -f "${matches[0]}" ] || fail "The download is missing $name."
+    packages+=("${matches[0]}")
+done
+
+write_status installing "Installing GrevOS $latest" "$latest"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q || true # fresh lists in case the new version needs new Debian packages
+apt-get install -y -q --no-install-recommends \
+    -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+    "${packages[@]}" || fail "Installing GrevOS $latest failed. See: journalctl -u grevos-update"
+
+write_status done "GrevOS $latest is installed." "$latest"

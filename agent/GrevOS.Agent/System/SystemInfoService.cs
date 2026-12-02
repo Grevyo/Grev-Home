@@ -34,6 +34,12 @@ public sealed class SystemInfoService(AgentOptions options)
             ReadBattery());
     }
 
+    /// <summary>The installed GrevOS version from /etc/grevos-release (e.g. 0.2.0), or the agent's own version.</summary>
+    public string ReadGrevOSVersion() =>
+        ParseOsRelease(ReadText("/etc/grevos-release")).TryGetValue("VERSION", out var version) && version.Length > 0
+            ? version
+            : typeof(SystemInfoService).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+
     public BatteryInfo? ReadBattery()
     {
         var root = options.SystemPath("/sys/class/power_supply");

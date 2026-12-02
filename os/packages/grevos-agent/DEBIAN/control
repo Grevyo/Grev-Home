@@ -4,7 +4,7 @@ Architecture: amd64
 Maintainer: Grevyo <127150029+Grevyo@users.noreply.github.com>
 Section: admin
 Priority: optional
-Depends: adduser, ca-certificates, network-manager, polkitd | policykit-1, libc6, libstdc++6, zlib1g, libssl3t64 | libssl3
+Depends: adduser, ca-certificates, curl, jq, network-manager, polkitd | policykit-1, libc6, libstdc++6, zlib1g, libssl3t64 | libssl3
 Homepage: https://github.com/Grevyo/Grev-Home
 Description: GrevOS Agent - the GrevOS system service
  Local-only service (127.0.0.1:8470) that serves the Grev Home app and gives it

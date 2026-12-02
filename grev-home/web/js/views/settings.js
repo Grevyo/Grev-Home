@@ -13,6 +13,7 @@ export function renderSettings(root) {
     ['family', '👪  Family'],
     ['calendars', '📅  Calendars'],
     ['location', '📍  Location'],
+    ['updates', '⬆️  Updates'],
     ['about', 'ℹ️  About'],
   ];
   let current = 'display';
@@ -173,6 +174,60 @@ export function renderSettings(root) {
         return [h('div', { class: 'card' }, h('h2', null, 'Location'),
           h('p', { class: 'muted' }, status.location ? `Current: ${status.location.name}` : 'No location set. It is used for the weather.'),
           field.el, results)];
+      }
+
+      case 'updates': {
+        const card = h('div', { class: 'card' }, h('h2', null, 'Software update'), h('p', { class: 'muted' }, 'Loading…'));
+        let timer = 0;
+        let stopped = false;
+        let checkedOnce = false;
+        paneCleanup = () => { stopped = true; clearTimeout(timer); };
+        /** @param {any} info */
+        const paint = (info) => {
+          const u = info.updater;
+          const busy = info.busy;
+          const statusLine = busy ? `${u.message}…`
+            : u && u.state === 'failed' ? u.message
+            : u && u.state === 'done' ? `Last update: ${u.message}`
+            : info.checkError ? info.checkError
+            : info.available ? `GrevOS ${info.latest.version} is ready to install.`
+            : info.latest ? 'GrevOS is up to date.'
+            : 'Not checked yet.';
+          const checkButton = h('button', { disabled: busy, onClick: async () => {
+            checkButton.textContent = 'Checking…';
+            try { paint(await api.checkUpdates()); } catch (e) { toast(/** @type {Error} */ (e).message); paint(info); }
+          } }, 'Check for updates');
+          const installButton = info.available && !busy ? h('button', { class: 'primary', onClick: async () => {
+            try { paint(await api.installUpdate()); toast('Updating. The screen restarts when it is done.'); poll(2000); }
+            catch (e) { toast(/** @type {Error} */ (e).message); }
+          } }, `Update to ${info.latest.version}`) : null;
+          card.replaceChildren(h('h2', null, 'Software update'),
+            h('div', { class: 'kv' },
+              h('span', null, 'This screen'), h('span', null, `GrevOS ${info.current}`),
+              h('span', null, 'Newest'), h('span', null, info.latest ? `GrevOS ${info.latest.version}` : '—'),
+              h('span', null, 'Status'), h('span', { class: u && u.state === 'failed' && !busy ? 'error-text' : '' }, statusLine)),
+            info.available && info.latest.notes ? h('p', { class: 'muted small-text' }, info.latest.notes.slice(0, 400)) : null,
+            h('p', { class: 'muted small-text' }, 'GrevOS checks grev.dad every night and installs updates by itself.'),
+            h('div', { class: 'row' }, checkButton, h('span', { class: 'spacer' }), installButton));
+          if (busy) poll(2000);
+        };
+        /** @param {number} delay */
+        const poll = (delay) => {
+          clearTimeout(timer);
+          timer = setTimeout(async () => {
+            if (stopped) return;
+            // While the update installs, the agent restarts: keep trying until it answers again.
+            try { paint(await api.updates()); } catch {
+              if (!card.querySelector('.restarting')) card.querySelector('h2')?.after(h('p', { class: 'muted restarting' }, 'Restarting…'));
+              poll(3000);
+            }
+          }, delay);
+        };
+        api.updates().then(async (info) => {
+          paint(info);
+          if (!info.latest && !info.busy && !checkedOnce) { checkedOnce = true; paint(await api.checkUpdates()); }
+        }).catch((e) => card.replaceChildren(h('h2', null, 'Software update'), h('p', { class: 'muted' }, e.message)));
+        return [card];
       }
 
       case 'about': {

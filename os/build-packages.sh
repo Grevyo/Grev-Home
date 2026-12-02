@@ -48,6 +48,7 @@ build() { # package-name
     done
     [ -f "$root/usr/lib/grevos/kiosk/start-kiosk" ] && chmod 0755 "$root/usr/lib/grevos/kiosk/start-kiosk"
     [ -f "$root/usr/lib/grevos/agent/grevos-agent" ] && chmod 0755 "$root/usr/lib/grevos/agent/grevos-agent"
+    [ -f "$root/usr/lib/grevos/update/grevos-update" ] && chmod 0755 "$root/usr/lib/grevos/update/grevos-update"
 
     local size
     size=$(du -sk --exclude=DEBIAN "$root" | cut -f1)
@@ -66,6 +67,7 @@ done
 (
     cd "$out_dir"
     tar -czf grevos-packages.tar.gz ./*.deb
+    sha256sum grevos-packages.tar.gz > grevos-packages.tar.gz.sha256
     dpkg-scanpackages --multiversion . /dev/null > Packages 2>/dev/null
     gzip -9 -k -f Packages
     if command -v apt-ftparchive >/dev/null 2>&1; then

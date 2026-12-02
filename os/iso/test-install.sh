@@ -94,7 +94,13 @@ check "Grev Home kiosk is running" 'systemctl is-active --quiet grevos-kiosk'
 check "GrevOS boot screen is the default" 'grep -q grevos /etc/plymouth/plymouthd.conf'
 check "boots with UEFI" 'test -d /sys/firmware/efi'
 check "NetworkManager manages the network" 'nmcli -t -f STATE general | grep -q "^connected"'
-ssh_vm 'cat /etc/grevos-release; systemctl --no-pager status grevos-kiosk | head -n 12' || true
+check "nightly updates are switched on" 'systemctl is-enabled --quiet grevos-update.timer'
+# The Update button: the app asks the agent, the agent starts grevos-update.service through polkit, and
+# the updater (root) writes its progress. Whether there is anything to install doesn't matter here.
+check "Grev Home can start the updater" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
+    curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/updates/install >/dev/null || exit 1
+    for _ in $(seq 1 30); do test -f /var/lib/grevos-update/status.json && exit 0; sleep 2; done; exit 1'
+ssh_vm 'cat /etc/grevos-release; cat /var/lib/grevos-update/status.json; echo; systemctl --no-pager status grevos-kiosk | head -n 12' || true
 
 sleep 20 # let Chromium draw the page
 echo "screendump $work/screen.ppm" | socat - "UNIX-CONNECT:$work/monitor.sock" >/dev/null || true

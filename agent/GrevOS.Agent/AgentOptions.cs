@@ -30,6 +30,12 @@ public sealed class AgentOptions
     /// <summary>Base URL for place search (GREVOS_GEOCODING_URL).</summary>
     public string GeocodingBaseUrl { get; init; } = "https://geocoding-api.open-meteo.com";
 
+    /// <summary>Where to ask which GrevOS release is newest (GREVOS_UPDATE_URL).</summary>
+    public string UpdateFeedUrl { get; init; } = "https://grev.dad/api/grevos/latest";
+
+    /// <summary>Progress file written by the root-side updater, grevos-update (under GREVOS_SYSROOT).</summary>
+    public string UpdateStatusPath { get; init; } = "/var/lib/grevos-update/status.json";
+
     public string SystemPath(string absolutePath) =>
         string.IsNullOrEmpty(SystemRoot) ? absolutePath : Path.Combine(SystemRoot, absolutePath.TrimStart('/'));
 
@@ -46,6 +52,7 @@ public sealed class AgentOptions
             RunCommands = !string.Equals(Env("GREVOS_COMMANDS"), "off", StringComparison.OrdinalIgnoreCase),
             WeatherBaseUrl = Env("GREVOS_WEATHER_URL") ?? defaults.WeatherBaseUrl,
             GeocodingBaseUrl = Env("GREVOS_GEOCODING_URL") ?? defaults.GeocodingBaseUrl,
+            UpdateFeedUrl = Env("GREVOS_UPDATE_URL") ?? defaults.UpdateFeedUrl,
         };
     }
 }

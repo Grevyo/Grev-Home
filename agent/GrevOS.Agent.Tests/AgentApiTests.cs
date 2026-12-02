@@ -19,6 +19,7 @@ public sealed class AgentFixture : IAsyncLifetime
     public HttpClient Client { get; private set; } = null!;
     public string Token { get; private set; } = string.Empty;
     public string SysRoot => Path.Combine(Root, "sys");
+    public const string UpdateFeedUrl = "https://updates.test/api/grevos/latest";
     private WebApplication _app = null!;
 
     public async Task InitializeAsync()
@@ -48,11 +49,15 @@ public sealed class AgentFixture : IAsyncLifetime
             SystemRoot = SysRoot,
             WeatherBaseUrl = "http://127.0.0.1:9",
             GeocodingBaseUrl = "http://127.0.0.1:9",
+            UpdateFeedUrl = UpdateFeedUrl,
         };
         _app = AgentHost.Build([], options, services =>
         {
             services.AddSingleton<ICommandRunner>(Commands);
             services.AddHttpClient(CalendarService.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => Feeds)
+                .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            services.AddHttpClient(UpdateService.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => Feeds)
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
         });
@@ -94,7 +99,7 @@ public sealed class FakeCommandRunner : ICommandRunner
     }
 }
 
-/// <summary>Answers calendar link downloads from memory.</summary>
+/// <summary>Answers calendar link downloads and update checks from memory.</summary>
 public sealed class FakeFeedHandler : HttpMessageHandler
 {
     public Dictionary<string, (HttpStatusCode Status, string Body)> Responses { get; } = [];

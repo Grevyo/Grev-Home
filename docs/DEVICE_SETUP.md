@@ -27,9 +27,10 @@ takes about 30-45 minutes, most of it waiting.
 
 ## 2. Make the GrevOS USB stick (on another computer)
 
-1. Download GrevOS: **https://grev.dad/download/grevos**
-   (this gets `GrevOS-installer-amd64.iso`, the latest release from
-   [GitHub](https://github.com/Grevyo/Grev-Home/releases/latest)).
+1. Download GrevOS: open **https://grev.dad/projects/grevos** and press **Download GrevOS**
+   (`GrevOS-installer-amd64.iso`, the latest release from
+   [GitHub](https://github.com/Grevyo/Grev-Home/releases/latest)). The direct link is
+   https://grev.dad/download/grevos.iso.
 2. Write it to the USB stick with **Rufus** (Windows; if Rufus asks, choose **DD image** mode) or
    **balenaEtcher** (any OS).
 
@@ -135,6 +136,7 @@ Write anything unexpected in "Notes from our install" below.
 - [ ] `uname -r` ends in `-surface`
 - [ ] `sudo ./Grev-Home/os/check-hardware.sh` shows PASS for kernel, touch, Wi-Fi, brightness and battery
 - [ ] You can SSH in from another computer
+- [ ] Settings → Updates says GrevOS is up to date (updates arrive by themselves from then on: [UPDATES.md](UPDATES.md))
 
 ## For developers: GrevOS on an existing Debian 13 install
 

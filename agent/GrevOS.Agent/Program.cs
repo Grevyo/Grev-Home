@@ -46,6 +46,12 @@ public static partial class AgentHost
             client.Timeout = TimeSpan.FromSeconds(30);
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.1");
         });
+        builder.Services.AddHttpClient(UpdateService.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.2");
+        });
+        builder.Services.AddSingleton<UpdateService>();
         builder.Services.AddSingleton<CalendarService>();
         builder.Services.AddSingleton<OrganiserService>();
         builder.Services.AddHostedService<CalendarSyncWorker>();
@@ -243,6 +249,7 @@ public static partial class AgentHost
 
         MapCalendarApi(api);
         MapOrganiserApi(api);
+        MapUpdateApi(api);
     }
 
     private static bool IsAdminApproved(HomeStore store, string? adminGrevId, string? adminPin) =>
