@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'stage/**', 'feature/**']
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check repo layout
+        run: |
+          for path in README.md docs/PLAN.md docs/ARCHITECTURE.md docs/GREVOS.md docs/SHELL_AND_APPS.md docs/GREV_STORE.md docs/GREV_DAD.md os agent shell apps store; do
+            test -e "$path" || { echo "Missing: $path"; exit 1; }
+          done
+
+      - name: Check links between docs
+        run: |
+          status=0
+          for file in $(git ls-files '*.md'); do
+            dir=$(dirname "$file")
+            for link in $(grep -oE '\]\([^)#]+\.md\)' "$file" | sed -E 's/^\]\((.*)\)$/\1/'); do
+              case "$link" in http*) continue;; esac
+              [ -e "$dir/$link" ] || { echo "$file links to missing $link"; status=1; }
+            done
+          done
+          exit $status
+
+      - name: Check app manifests
+        run: |
+          status=0
+          for manifest in $(git ls-files 'apps/*/manifest.json'); do
+            python3 -c "import json,sys; m=json.load(open(sys.argv[1])); [m[k] for k in ('id','name','version','entry','permissions')]" "$manifest" \
+              || { echo "Invalid manifest: $manifest"; status=1; }
+          done
+          exit $status

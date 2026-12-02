@@ -1,0 +1,123 @@
+# Shell, tiles and apps
+
+The shell is everything the family sees on Grev Home outside of an individual app. It is touch-first,
+readable from across a kitchen, and fully themeable.
+
+## Screens
+
+### Boot screen
+Shown by the OS (Plymouth) from power-on until the shell is ready. Grev Home logo, themeable.
+
+### First-run setup
+Shown once on a new device: language, Wi-Fi, household name, the first family member, optional grev.dad
+link, and screen schedule.
+
+### Lock screen
+The resting screen.
+
+- Large clock and date, weather, the next few calendar events, optional photo background.
+- Running timers stay visible.
+- Unlock per member (tap your avatar, then PIN if you set one) or open **family mode** for shared things.
+- Private items (a member's own lists or calendars marked private) only show after that member unlocks.
+
+### Front page
+The home screen after unlocking: a grid of tiles.
+
+- Tiles can be added, removed, moved and resized (small, wide, large).
+- The family front page is shared; each member can also have their own.
+- Swipe between pages if there are more tiles than fit.
+- A dock or edge swipe for the app switcher, timers and settings.
+
+### App view
+An app opens full-screen inside the shell. Swipe or tap Home to go back. Timers and notifications still
+show on top.
+
+### Store
+Browse, install, update and remove apps (see [GREV_STORE.md](GREV_STORE.md)).
+
+### Settings
+Wi-Fi, brightness, volume, screen schedule, household members, grev.dad link, themes, updates, about and
+diagnostics. Admin-only sections are protected by an admin member's PIN.
+
+## Tiles
+
+A tile is a small live view that an app provides for the front page or lock screen.
+
+- **Live tiles** show information: today's events, weather, next meal, shopping list count, a light switch.
+- **Launch tiles** open an app (or a specific page in it).
+- Each tile declares the sizes it supports and how often it refreshes.
+- Tiles get their data from the agent, so they keep working offline with the last known data.
+
+Examples:
+
+| Tile | From app | Sizes |
+|---|---|---|
+| Today | Calendar | wide, large |
+| Next up | Calendar | small, wide |
+| Weather | Weather | small, wide |
+| Clock | Clock | small, wide, large |
+| Shopping list | Lists | small, wide |
+| Tonight's dinner | Meals | small, wide |
+| Chore stars | Chores | wide |
+| Kitchen lights | Smart Home | small |
+| Timers | Timers | small, wide |
+
+## App model
+
+Every feature is an app, including the built-in ones. An app is a signed bundle containing:
+
+```text
+manifest.json     id, name, version, icon, colour, tiles, permissions, entry page
+icon.png          transparent icon, same rule as Grevstation's store artwork
+ui/               the app's web UI
+tiles/            optional tile views
+```
+
+Example manifest:
+
+```json
+{
+  "id": "dad.grev.home.calendar",
+  "name": "Calendar",
+  "version": "1.0.0",
+  "colour": "#3A7BD5",
+  "entry": "ui/index.html",
+  "scope": "household",
+  "permissions": ["calendar", "profiles.read", "network"],
+  "tiles": [
+    { "id": "today", "sizes": ["wide", "large"], "entry": "tiles/today.html", "refreshSeconds": 60 },
+    { "id": "next-up", "sizes": ["small", "wide"], "entry": "tiles/next-up.html", "refreshSeconds": 60 }
+  ]
+}
+```
+
+### Rules
+
+- Apps run in sandboxed frames inside the shell and only reach data through the agent API.
+- An app can only use the permissions in its manifest (calendar, lists, photos, smart home, network,
+  notifications, timers, profiles).
+- App data is stored by the agent per app, and per member where the app is member-scoped.
+- **Household apps** (like Grevstation's Global Apps) are installed once and shared by everyone.
+  **Member apps** (like Grevstation's Profile Apps) are installed for one member.
+- Built-in apps are pre-installed store apps; they update through the store like any other.
+
+### Planned apps
+
+| App | Stage | What it does |
+|---|---|---|
+| Clock | 3 | Clock, date, world clocks |
+| Weather | 3 | Current, hourly and weekly weather |
+| Calendar | 5 | Family calendar with Google, Outlook and iCloud sync |
+| Chores | 7 | Chore charts and rewards |
+| Lists | 7 | Shopping and to-do lists, synced with grev.dad |
+| Meals | 7 | Weekly meal planner linked to Lists |
+| Photos | 8 | Slideshow and albums |
+| YouTube Kitchen | 8 | Touch-friendly YouTube player for cooking |
+| Timers | 8 | Named kitchen timers with alarms |
+| Smart Home | 9 | Home Assistant lights, heating, plugs, cameras, scenes |
+
+## Themes
+
+A theme sets colours, fonts, wallpapers, the lock screen style and the boot screen. Themes are packages in
+the Grev Store, so they install and update the same way as apps. Members can pick their own theme for
+their front page; the lock screen uses the household theme.
