@@ -11,7 +11,7 @@ once the earlier ones are in use.
 |---|---|
 | Name | Project **Grev Home / GrevOS**: **GrevOS** is the operating system, **Grev Home** is the app on it |
 | First device | Microsoft Surface Pro 7 (Intel 10th gen), wall mounted, touch only |
-| Operating system | **GrevOS**, a custom minimal Linux: Debian stable base (recommended, see [GREVOS_FOUNDATIONS.md](GREVOS_FOUNDATIONS.md)) + linux-surface kernel, no desktop. Not Windows, not Android (Android builds lack the Surface touch driver) |
+| Operating system | **GrevOS**, a custom minimal Linux: Debian stable base (decided 2026-12-02, see [GREVOS_FOUNDATIONS.md](GREVOS_FOUNDATIONS.md)) + linux-surface kernel, no desktop. Not Windows, not Android (Android builds lack the Surface touch driver) |
 | Battery | Kept in, with UEFI **Battery Limit** mode on (holds charge around 50% for 24/7 use). Removal only revisited if the battery shows wear |
 | Accounts | grev.dad, using the same model as Grevstation: local profiles with a permanent GrevID, optionally linked to grev.dad |
 | Apps | Everything is an app with tiles, installed through the **Grev Store**, same lifecycle as Grevstation |

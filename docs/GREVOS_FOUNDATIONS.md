@@ -5,11 +5,11 @@ Linux plus a small set of proven open-source projects, configured so the device 
 the Grev Home app. This page records the base system decision, the projects GrevOS uses, and the ideas it
 borrows from.
 
-## Base system: Debian stable (recommended)
+## Base system: Debian stable (decided)
 
 | Option | Surface Pro 7 support | For a wall appliance | Verdict |
 |---|---|---|---|
-| **Debian stable** (13 "trixie") | Official linux-surface packages | Very stable, slow-changing, small minimal install, long security support, easy to build images from | **Recommended** |
+| **Debian stable** (13 "trixie") | Official linux-surface packages | Very stable, slow-changing, small minimal install, long security support, easy to build images from | **Chosen** |
 | Ubuntu LTS | Official linux-surface packages | Stable, but heavier by default (snaps, extra services) to strip back | Good fallback |
 | Fedora | Official linux-surface packages | New release every ~6 months, so more upgrade churn on a device that should just run | Not for v1 |
 | Arch | Official linux-surface packages | Rolling updates; a bad update can break the wall screen | No |
@@ -22,9 +22,9 @@ borrows from.
 stable changes slowly (exactly what a device on the wall needs), a minimal install has nothing we don't
 want, and image builders like `mkosi` and `debos` produce Debian images in GitHub Actions for Stage 10.
 
-**Decision status:** recommended, to be confirmed before Stage 1 starts. Everything above the base (the
-GrevOS Agent, the Grev Home app, apps) does not depend on this choice, so switching later to Ubuntu or an
-image-based system only changes the `os/` folder.
+**Decision status:** decided on 2026-12-02: GrevOS is built on Debian stable. Everything above the base
+(the GrevOS Agent, the Grev Home app, apps) does not depend on this choice, so if it ever needs revisiting,
+switching to Ubuntu or an image-based system only changes the `os/` folder.
 
 ## Projects GrevOS builds on
 
