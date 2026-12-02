@@ -6,6 +6,12 @@ if [ "$1" = "configure" ]; then
     for group in video netdev input; do
         if getent group "$group" >/dev/null; then adduser grevos "$group" >/dev/null 2>&1 || true; fi
     done
+    # DNS: a resolv.conf left behind as a link to systemd-resolved (not installed) stops every web address
+    # being looked up. NetworkManager writes a real one (conf.d/90-grevos.conf).
+    if [ -L /etc/resolv.conf ] && [ ! -e /etc/resolv.conf ]; then
+        rm -f /etc/resolv.conf
+        if [ -d /run/systemd/system ]; then systemctl try-reload-or-restart NetworkManager >/dev/null 2>&1 || true; fi
+    fi
     mkdir -p /var/lib/grevos
     chown grevos:grevos /var/lib/grevos
     chmod 0750 /var/lib/grevos

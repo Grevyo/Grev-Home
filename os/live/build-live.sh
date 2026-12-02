@@ -13,7 +13,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 debs="$(cd "$1" && pwd)"
 out="$2"
 version="${GREVOS_VERSION:-$(tr -d '[:space:]' < "$here/../VERSION")}"
-# The label Rufus and Windows show for the USB stick, e.g. "Grevbian v0.2.10" (ISO 9660 allows 32 characters).
+# The label Rufus and Windows show for the USB stick, e.g. "Grevbian v0.2.11" (ISO 9660 allows 32 characters).
 volume="Grevbian v$version"
 suite=trixie
 mirror=http://deb.debian.org/debian
@@ -82,6 +82,9 @@ in_root update-initramfs -u -k all
 in_root apt-get clean
 rm -rf "$root"/var/lib/apt/lists/* "$root"/tmp/* "$root"/var/log/*.log
 : > "$root/etc/machine-id"
+# DNS: NetworkManager writes /etc/resolv.conf when it connects. Don't leave the build machine's file or a link
+# to systemd-resolved (not installed) behind, or nothing can be looked up.
+rm -f "$root/etc/resolv.conf"
 CUSTOMIZE
 chmod +x "$work/customize.sh"
 

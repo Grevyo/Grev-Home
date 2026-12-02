@@ -124,6 +124,8 @@ rm -f "$target/var/lib/dbus/machine-id"
 rm -f "$target"/etc/ssh/ssh_host_*
 in_target ssh-keygen -A >/dev/null
 echo grevos > "$target/etc/hostname"
+# NetworkManager writes resolv.conf on the installed system (it may be a link to the USB system's /run).
+rm -f "$target/etc/resolv.conf"
 
 # The installer parts are only for the USB stick.
 rm -f "$target/usr/lib/systemd/system/grevos-install.service" "$target/usr/lib/systemd/system/grevos-autoinstall.service" \
