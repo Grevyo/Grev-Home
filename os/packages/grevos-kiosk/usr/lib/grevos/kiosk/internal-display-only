@@ -1,20 +1,21 @@
 #!/bin/sh
 # Keeps Grev Home on the device's own screen. cage spreads its window over every connected screen, so plugging
-# in a dock with a monitor made one huge desktop across both. Whenever another screen is connected while the
-# built-in one (eDP/LVDS/DSI) is there, this turns the other screen off. Runs inside cage (needs WAYLAND_DISPLAY).
+# in a dock with a monitor made one huge desktop across both. When another screen is switched on while the
+# built-in one (eDP/LVDS/DSI) is on too, this turns the other screen off. It never touches the built-in screen.
+# Runs inside cage (needs WAYLAND_DISPLAY).
 set -u
 command -v wlr-randr >/dev/null 2>&1 || exit 0
+wlr-randr >/dev/null 2>&1 || { logger -t grevos-kiosk "wlr-randr can't manage screens here; leaving them alone"; exit 0; }
 
 while :; do
     # "name enabled" for every screen, e.g. "eDP-1 yes" / "DP-2 yes".
     screens="$(wlr-randr 2>/dev/null | awk '/^[^ \t]/ { name = $1 } /^[ \t]+Enabled:/ { print name, $2 }')"
-    internal="$(printf '%s\n' "$screens" | awk '$1 ~ /^(eDP|LVDS|DSI)-/ { print $1; exit }')"
-    if [ -n "$internal" ]; then
+    internal_on="$(printf '%s\n' "$screens" | awk '$1 ~ /^(eDP|LVDS|DSI)-/ && $2 == "yes" { print $1; exit }')"
+    if [ -n "$internal_on" ]; then
         printf '%s\n' "$screens" | while read -r name enabled; do
-            [ -n "$name" ] || continue
-            if [ "$name" = "$internal" ]; then
-                [ "$enabled" = "yes" ] || wlr-randr --output "$name" --on >/dev/null 2>&1 || true
-            elif [ "$enabled" = "yes" ]; then
+            case "$name" in ''|eDP-*|LVDS-*|DSI-*) continue ;; esac
+            if [ "$enabled" = "yes" ]; then
+                logger -t grevos-kiosk "Turning off $name: Grev Home stays on the built-in screen $internal_on"
                 wlr-randr --output "$name" --off >/dev/null 2>&1 || true
             fi
         done

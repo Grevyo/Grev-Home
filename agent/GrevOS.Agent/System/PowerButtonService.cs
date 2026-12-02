@@ -52,7 +52,9 @@ public sealed class PowerButtonService(AgentOptions options, ILogger<PowerButton
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var devices = FindPowerButtons();
+        IReadOnlyList<string> devices;
+        try { devices = FindPowerButtons(); }
+        catch (Exception ex) { logger.LogWarning("Power button not available: {Message}", ex.Message); return Task.CompletedTask; }
         if (devices.Count == 0)
         {
             logger.LogInformation("No power button input device was found.");
@@ -126,7 +128,7 @@ public sealed class PowerButtonService(AgentOptions options, ILogger<PowerButton
             }
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
             logger.LogWarning("Can't read the power button {Device}: {Message}", device, ex.Message);
         }

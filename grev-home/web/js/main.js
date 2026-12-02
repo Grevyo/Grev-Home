@@ -92,7 +92,9 @@ async function watchPowerButton() {
       const { presses } = await api.powerButton(seen);
       if (presses > seen) {
         seen = presses;
-        if (state.screen === 'installer') continue; // the installer has its own Turn off button
+        // Only on an installed, set-up screen (the installer and first-run setup have their own buttons), and
+        // never in the first seconds after starting (some devices report a stray press while starting up).
+        if (state.screen === 'installer' || state.screen === 'setup' || performance.now() < 15000) continue;
         if (sleepLayer.classList.contains('on')) wakeScreen(); else sleepScreen();
       }
     } catch {
