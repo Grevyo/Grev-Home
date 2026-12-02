@@ -7,7 +7,7 @@ Grev Home has four layers. Each one has a single job and talks only to the layer
 |  Apps (Calendar, Chores, Lists, Meals, Photos, YouTube Kitchen,  |
 |        Timers, Smart Home, ...)  - signed bundles from Grev Store |
 +------------------------------------------------------------------+
-|  Grev Home app (TypeScript web app)                               |
+|  Grev Home app (web app: JavaScript modules, type-checked in CI)                               |
 |  boot hand-off, lock screen, front page + tiles, store, settings  |
 +------------------------------------------------------------------+
 |  GrevOS Agent (C# / .NET system service)                       |
@@ -49,7 +49,7 @@ go through narrowly scoped polkit rules or a tiny helper, never a general "run a
 
 ## Grev Home app
 
-A TypeScript web app served by the agent and shown full-screen by Chromium. It owns everything the family
+A web app (JavaScript modules, type-checked in CI) served by the agent and shown full-screen by Chromium. It owns everything the family
 sees outside of an app: the lock screen, the front page and its tiles, the app switcher, notifications,
 timers overlay, the store page and settings. Details in [GREV_HOME_APP.md](GREV_HOME_APP.md).
 
@@ -72,7 +72,7 @@ permissions in their manifest. Built-in apps use the same format as store apps.
 ```text
 os/        GrevOS setup scripts, Plymouth theme, systemd units, image build config
 agent/     GrevOS Agent (C# / .NET) and its tests
-grev-home/ Grev Home app (TypeScript) and its tests
+grev-home/ Grev Home app (JavaScript modules) and its tests
 apps/      Built-in apps, each in its own folder with a manifest
 store/     Store catalogue tooling, bundle signing
 docs/      Plans and design documents

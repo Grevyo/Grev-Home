@@ -148,6 +148,42 @@ ssh grev@grevos.local
 (or use the IP address shown by `ip -brief address` on the Surface). This makes Stage 2 much easier: you
 can paste commands from your PC instead of typing on the Surface.
 
+## 8. Install GrevOS
+
+With the hardware check passing, turn the Debian install into GrevOS. From the `Grev-Home` folder cloned in
+step 6 (over SSH is easiest):
+
+```sh
+cd ~/Grev-Home
+git pull
+sudo ./os/install.sh
+sudo reboot
+```
+
+`os/install.sh` downloads the latest GrevOS release from GitHub and installs the GrevOS packages:
+the GrevOS Agent, the Grev Home app, the kiosk session and the GrevOS boot screen. On a Surface it also makes
+sure the linux-surface repository is set up and installs `grevos-hardware-surface`.
+
+After the restart you should see:
+
+1. the GrevOS boot screen (no Linux text);
+2. the Grev Home **Welcome** screen, full screen, with no desktop;
+3. first-run setup: Wi-Fi, household name, your name/colour/PIN, and your town for the weather;
+4. the lock screen, then the front page after tapping your picture.
+
+### If something goes wrong
+
+- **Get a text console:** press **Ctrl + Alt + F2** on a USB keyboard and log in as `grev`
+  (**Ctrl + Alt + F1** goes back to Grev Home). SSH also keeps working.
+- **See what happened:** `journalctl -b -u grevos-agent -u grevos-kiosk` shows the agent's and kiosk's logs.
+- **Restart Grev Home without rebooting:** `sudo systemctl restart grevos-kiosk`.
+- **Check the agent:** `curl http://127.0.0.1:8470/api/health` should print `{"ok":true}`.
+- **Start setup again from scratch:** `sudo systemctl stop grevos-agent && sudo rm -rf /var/lib/grevos/* && sudo systemctl start grevos-agent && sudo systemctl restart grevos-kiosk`.
+- **Boot menu:** hold **Shift** (or press **Esc**) while the Surface starts to show the GRUB menu, which is
+  hidden normally.
+
+Write anything unexpected in "Notes from our install" below.
+
 ## Done when
 
 - [ ] Battery Limit is on in the UEFI
@@ -155,6 +191,7 @@ can paste commands from your PC instead of typing on the Surface.
 - [ ] `uname -r` ends in `-surface`
 - [ ] `sudo ./os/check-hardware.sh` shows PASS for kernel, touch, Wi-Fi, brightness and battery
 - [ ] You can SSH in from another computer
+- [ ] After `sudo ./os/install.sh` and a restart, the Surface boots into the Grev Home welcome screen
 
 Then move on to **Stage 2 - GrevOS kiosk** in [PLAN.md](PLAN.md).
 

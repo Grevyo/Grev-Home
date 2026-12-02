@@ -18,6 +18,16 @@ once the earlier ones are in use.
 | Offline | Works without internet. Local data is the source of truth; grev.dad and calendar providers sync when online |
 | Repo | Everything lives in `Grevyo/Grev-Home`: GrevOS build, GrevOS Agent, Grev Home app, apps, CI |
 
+## Status
+
+| Stage | Status |
+|---|---|
+| 0 - Groundwork | Done |
+| 1 - Prepare the Surface Pro 7 | Guide and hardware check ready ([DEVICE_SETUP.md](DEVICE_SETUP.md)); waiting for the device |
+| 2 - GrevOS kiosk | Built: Debian packages, kiosk session, boot screen. Tested in CI on Debian 13; needs a test on the Surface |
+| 3 - GrevOS Agent and Grev Home app | Built: agent, first-run setup, lock screen, front page tiles, settings. Tested in CI and in a browser; needs a test on the Surface |
+| 4 onwards | Not started |
+
 ## Stage 0 - Groundwork
 
 - Old Grev-Home repo deleted (its history lives in Grevstation) and a fresh `Grevyo/Grev-Home` created.
@@ -58,7 +68,7 @@ Grev Home app brings it straight back.
 
 - **GrevOS Agent** (C# / .NET, runs as a system service): Wi-Fi, brightness, volume, power, screen
   schedule, updates, app installs, local data storage. Exposes a local-only API to the Grev Home app.
-- **Grev Home app** (TypeScript web app): front page with tiles, lock screen, settings, app switching.
+- **Grev Home app** (web app: JavaScript modules, type-checked in CI): front page with tiles, lock screen, settings, app switching.
 - First built-in tiles: clock, date, weather.
 - Local profiles: create the household and family members (GrevID per member, like Grevstation).
 - First-run setup on the device: language, Wi-Fi, household name, first member.
