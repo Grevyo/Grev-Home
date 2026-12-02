@@ -85,13 +85,23 @@ public sealed class AgentFixture : IAsyncLifetime
         try { Directory.Delete(Root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
+    // Several agents run at once (one per test class, or per test). Windows can hand the same free port out
+    // again straight after it is released, so never give two agents the same one.
+    private static readonly HashSet<int> UsedPorts = [];
+
     private static int FreePort()
     {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
+        while (true)
+        {
+            var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+            lock (UsedPorts)
+            {
+                if (UsedPorts.Add(port)) return port;
+            }
+        }
     }
 }
 

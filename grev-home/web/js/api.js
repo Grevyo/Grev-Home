@@ -42,6 +42,11 @@ export const api = {
   checkUpdates: () => request('POST', '/api/updates/check'),
   installUpdate: () => request('POST', '/api/updates/install'),
   grevdad: () => request('GET', '/api/grevdad'),
+  installer: () => request('GET', '/api/installer'),
+  /** @param {string} disk @param {string | null} password */
+  startInstall: (disk, password) => request('POST', '/api/installer/start', { disk, password }),
+  /** @param {boolean} restart */
+  installerPower: (restart) => request('POST', restart ? '/api/installer/restart' : '/api/installer/poweroff', {}),
   /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
   linkGrevdad: (approval) => request('POST', '/api/grevdad/link', approval),
   cancelGrevdadLink: () => request('POST', '/api/grevdad/cancel', {}),

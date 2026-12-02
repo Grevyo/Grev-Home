@@ -53,6 +53,7 @@ public static partial class AgentHost
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.2");
         });
         builder.Services.AddSingleton<UpdateService>();
+        builder.Services.AddSingleton<InstallerService>();
         builder.Services.AddHttpClient(VideoService.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(10);
@@ -132,8 +133,9 @@ public static partial class AgentHost
 
         api.MapGet("/health", () => Results.Ok(new { ok = true }));
 
-        api.MapGet("/status", (HomeStore store) => Results.Ok(new
+        api.MapGet("/status", (HomeStore store, InstallerService installer) => Results.Ok(new
         {
+            installer = installer.IsActive,
             setupComplete = store.SetupComplete,
             household = store.HouseholdName,
             location = store.Location,
@@ -267,6 +269,7 @@ public static partial class AgentHost
         MapUpdateApi(api);
         MapKitchenApi(api);
         MapGrevDadApi(api);
+        MapInstallerApi(api);
     }
 
     private static bool IsAdminApproved(HomeStore store, string? adminGrevId, string? adminPin) =>

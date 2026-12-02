@@ -1,0 +1,26 @@
+#!/bin/sh
+# Installs GrevOS without anyone touching the screen, when the USB stick is started with
+#   grevos.autoinstall=/dev/DISK [grevos.autoinstall.password=PASSWORD] [grevos.autoinstall.then=poweroff|reboot]
+# on the kernel command line. Used by the CI install test, and useful for setting up many devices.
+set -eu
+disk="" password="" then="poweroff"
+read -r cmdline < /proc/cmdline
+# shellcheck disable=SC2086 # split the command line into words on purpose
+for word in $cmdline; do
+    case "$word" in
+        grevos.autoinstall=*) disk="${word#grevos.autoinstall=}" ;;
+        grevos.autoinstall.password=*) password="${word#grevos.autoinstall.password=}" ;;
+        grevos.autoinstall.then=*) then="${word#grevos.autoinstall.then=}" ;;
+    esac
+done
+[ -n "$disk" ] || exit 0
+mkdir -p /run/grevos-install
+jq -n --arg disk "$disk" --arg password "$password" '{disk: $disk, password: $password}' > /run/grevos-install/request.json
+if /usr/lib/grevos/installer/grevos-install; then
+    echo "GrevOS autoinstall finished" > /dev/console
+    case "$then" in reboot) systemctl reboot ;; stay) ;; *) systemctl poweroff ;; esac
+else
+    echo "GrevOS autoinstall FAILED" > /dev/console
+    tail -n 40 /var/log/grevos-install.log > /dev/console || true
+    exit 1
+fi

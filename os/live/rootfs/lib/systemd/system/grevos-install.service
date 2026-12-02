@@ -1,0 +1,9 @@
+[Unit]
+Description=Install GrevOS from the USB stick
+Documentation=https://github.com/Grevyo/Grev-Home/blob/main/docs/INSTALLER.md
+ConditionKernelCommandLine=grevos.installer
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/grevos/installer/grevos-install
+TimeoutStartSec=90min

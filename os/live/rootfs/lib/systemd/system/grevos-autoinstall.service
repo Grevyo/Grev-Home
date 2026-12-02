@@ -1,0 +1,15 @@
+[Unit]
+Description=Install GrevOS without touching the screen (grevos.autoinstall=)
+ConditionKernelCommandLine=grevos.installer
+ConditionKernelCommandLine=grevos.autoinstall
+After=local-fs.target systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/grevos/installer/grevos-autoinstall
+StandardOutput=journal+console
+TimeoutStartSec=90min
+
+[Install]
+WantedBy=multi-user.target

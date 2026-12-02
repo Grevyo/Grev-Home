@@ -39,6 +39,9 @@ public sealed class AgentOptions
     /// <summary>Progress file written by the root-side updater, grevos-update (under GREVOS_SYSROOT).</summary>
     public string UpdateStatusPath { get; init; } = "/var/lib/grevos-update/status.json";
 
+    /// <summary>Where the installer USB stick's agent and grevos-install exchange the request and progress (under GREVOS_SYSROOT).</summary>
+    public string InstallerRunDirectory { get; init; } = "/run/grevos-install";
+
     public string SystemPath(string absolutePath) =>
         string.IsNullOrEmpty(SystemRoot) ? absolutePath : Path.Combine(SystemRoot, absolutePath.TrimStart('/'));
 

@@ -10,13 +10,14 @@ import { renderCalendar } from './views/calendar.js';
 import { renderOrganiser } from './views/organiser.js';
 import { renderKitchen, activeTimers } from './views/kitchen.js';
 import { renderVideos, videoPlaying } from './views/videos.js';
+import { renderInstaller } from './views/installer.js';
 
 const IDLE_LOCK_MS = 2 * 60 * 1000;
 
 /**
  * Shared app state.
  * @typedef {{ grevId: string, name: string, colour: string, hasPin: boolean, isAdmin: boolean }} Member
- * @typedef {{ setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string }} Status
+ * @typedef {{ installer?: boolean, setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string }} Status
  */
 export const state = {
   /** @type {Status | null} */
@@ -35,14 +36,14 @@ export async function refreshStatus() {
   return state.status;
 }
 
-/** @param {'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos'} screen */
+/** @param {'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos'} screen */
 export function go(screen) {
   if (cleanup) { cleanup(); cleanup = null; }
   closeOverlay();
   state.screen = screen;
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
   root.replaceChildren();
-  const views = { setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos };
+  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos };
   cleanup = views[screen](root) || null;
 }
 
@@ -64,7 +65,7 @@ function resetIdle() {
   idleTimer = setTimeout(() => {
     if (state.screen === 'kitchen' && activeTimers() > 0) { resetIdle(); return; } // keep running timers in view
     if (state.screen === 'videos' && videoPlaying()) { resetIdle(); return; } // don't lock in the middle of a recipe
-    if (state.screen !== 'lock' && state.screen !== 'setup' && state.screen !== 'loading') lock();
+    if (state.screen !== 'lock' && state.screen !== 'setup' && state.screen !== 'installer' && state.screen !== 'loading') lock();
   }, IDLE_LOCK_MS);
 }
 ['pointerdown', 'keydown'].forEach((type) => window.addEventListener(type, resetIdle, { passive: true }));
@@ -77,7 +78,8 @@ async function start() {
   for (let attempt = 0; ; attempt++) {
     try {
       const status = await refreshStatus();
-      go(status.setupComplete ? 'lock' : 'setup');
+      // On the GrevOS USB stick, Grev Home is the installer.
+      go(status.installer ? 'installer' : status.setupComplete ? 'lock' : 'setup');
       resetIdle();
       return;
     } catch {

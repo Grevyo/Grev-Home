@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016 # dpkg-query formats are single-quoted on purpose
+# Installs GrevOS from the GrevOS USB stick onto a disk. Runs as root (grevos-install.service), started by the
+# GrevOS Agent when someone presses "Erase and install" in the installer screen, or by grevos-autoinstall.
+#
+# The USB stick runs a complete GrevOS system from /live/filesystem.squashfs. Installing copies that same
+# system onto the disk, gives it its own identity, removes the installer parts and sets up the bootloader.
+# Nothing is downloaded.
+#
+# Reads /run/grevos-install/request.json: {"disk": "/dev/nvme0n1", "password": "..." (optional)}
+# Writes /run/grevos-install/status.json: {"state", "message", "percent", "time"}
+set -euo pipefail
+
+run_dir=/run/grevos-install
+request="$run_dir/request.json"
+status_file="$run_dir/status.json"
+log=/var/log/grevos-install.log
+target=/mnt/grevos-target
+squashfs="${GREVOS_SQUASHFS:-/run/live/medium/live/filesystem.squashfs}"
+
+mkdir -p "$run_dir"
+exec > >(tee -a "$log") 2>&1
+
+status() { # state percent message
+    local tmp="$status_file.tmp"
+    jq -n --arg state "$1" --argjson percent "$2" --arg message "$3" --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        '{state: $state, percent: $percent, message: $message, time: $time}' > "$tmp"
+    chmod 0644 "$tmp"
+    mv -f "$tmp" "$status_file"
+    echo "[$1 $2%] $3"
+}
+
+# shellcheck disable=SC2329 # called by the traps
+cleanup_mounts() {
+    for m in "$target/boot/efi" "$target/dev/pts" "$target/dev" "$target/proc" "$target/sys/firmware/efi/efivars" "$target/sys" "$target/run" "$target"; do
+        if mountpoint -q "$m" 2>/dev/null; then umount -l "$m" || true; fi
+    done
+}
+# shellcheck disable=SC2329
+failed() {
+    local line="$1"
+    status failed 0 "${current_step:-Installing} failed (line $line). The log is in $log on the USB system."
+    cleanup_mounts
+}
+trap 'failed $LINENO' ERR
+trap cleanup_mounts EXIT
+
+current_step="Starting"
+status preparing 1 "Starting"
+[ -f "$request" ] || { status failed 0 "No install request was found."; exit 1; }
+disk="$(jq -r '.disk // ""' "$request")"
+password="$(jq -r '.password // ""' "$request")"
+rm -f "$request"
+
+# ---- checks --------------------------------------------------------------------------------------------------
+[ -b "$disk" ] || { status failed 0 "$disk is not a disk."; exit 1; }
+[ "$(lsblk -dno TYPE "$disk")" = "disk" ] || { status failed 0 "$disk is not a whole disk."; exit 1; }
+[ -f "$squashfs" ] || { status failed 0 "The GrevOS system image is missing from the USB stick."; exit 1; }
+medium_source="$(findmnt -no SOURCE /run/live/medium 2>/dev/null || true)"
+if [ -n "$medium_source" ]; then
+    medium_disk="/dev/$(lsblk -no PKNAME "$medium_source" 2>/dev/null | head -n1)"
+    if [ "$medium_disk" = "$disk" ] || [ "$medium_source" = "$disk" ]; then
+        status failed 0 "That is the USB stick GrevOS is running from."; exit 1
+    fi
+fi
+model="$(cat /sys/class/dmi/id/product_name 2>/dev/null || true)"
+surface=no
+case "$model" in *Surface*) surface=yes ;; esac
+echo "GrevOS installer $(cat /etc/grevos-release 2>/dev/null | grep '^VERSION=' || true): disk $disk, model '${model:-unknown}', surface $surface"
+
+# ---- partition and format ------------------------------------------------------------------------------------
+current_step="Preparing the drive"
+status preparing 3 "Preparing the drive"
+cleanup_mounts
+# Unmount anything on the disk (e.g. a Windows partition the live system auto-mounted).
+for part in $(lsblk -lno PATH "$disk" | tail -n +2); do umount -l "$part" 2>/dev/null || true; swapoff "$part" 2>/dev/null || true; done
+wipefs -a -f "$disk" >/dev/null
+sgdisk --zap-all "$disk" >/dev/null
+sgdisk -n 1:0:+512M -t 1:EF00 -c 1:"EFI system" -n 2:0:0 -t 2:8304 -c 2:"GrevOS" "$disk" >/dev/null
+partprobe "$disk" || true
+udevadm settle
+case "$disk" in
+    *[0-9]) esp="${disk}p1"; root="${disk}p2" ;;
+    *) esp="${disk}1"; root="${disk}2" ;;
+esac
+for _ in $(seq 1 20); do [ -b "$esp" ] && [ -b "$root" ] && break; sleep 0.5; done
+status preparing 6 "Preparing the drive"
+mkfs.vfat -F 32 -n GREVOS-EFI "$esp" >/dev/null
+mkfs.ext4 -q -F -L grevos "$root"
+
+mkdir -p "$target"
+mount "$root" "$target"
+mkdir -p "$target/boot/efi"
+mount "$esp" "$target/boot/efi"
+
+# ---- copy the system -----------------------------------------------------------------------------------------
+current_step="Copying GrevOS"
+status copying 10 "Copying GrevOS"
+last=10
+# unsquashfs -percentage prints a number from 0 to 100 as it goes: map it onto 10..80.
+unsquashfs -f -percentage -d "$target" "$squashfs" | while read -r pct; do
+    case "$pct" in ''|*[!0-9]*) continue ;; esac
+    now=$((10 + pct * 70 / 100))
+    if [ "$now" -gt "$last" ]; then last="$now"; status copying "$now" "Copying GrevOS"; fi
+done
+[ -x "$target/usr/bin/apt-get" ] || { status failed 0 "Copying GrevOS did not finish."; exit 1; }
+
+# ---- configure -----------------------------------------------------------------------------------------------
+current_step="Setting up GrevOS"
+status configuring 82 "Setting up GrevOS"
+for d in dev dev/pts proc sys run; do mount --bind "/$d" "$target/$d"; done
+if [ -d /sys/firmware/efi/efivars ]; then mount --bind /sys/firmware/efi/efivars "$target/sys/firmware/efi/efivars" 2>/dev/null || true; fi
+in_target() { chroot "$target" env DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 "$@"; }
+
+cat > "$target/etc/fstab" <<EOF
+# GrevOS (written by the GrevOS installer)
+UUID=$(blkid -s UUID -o value "$root")  /          ext4  errors=remount-ro  0 1
+UUID=$(blkid -s UUID -o value "$esp")  /boot/efi  vfat  umask=0077         0 1
+EOF
+
+# A fresh identity for this device: machine id, SSH host keys.
+: > "$target/etc/machine-id"
+rm -f "$target/var/lib/dbus/machine-id"
+rm -f "$target"/etc/ssh/ssh_host_*
+in_target ssh-keygen -A >/dev/null
+echo grevos > "$target/etc/hostname"
+
+# The installer parts are only for the USB stick.
+rm -f "$target/lib/systemd/system/grevos-install.service" "$target/lib/systemd/system/grevos-autoinstall.service" \
+    "$target/etc/systemd/system/multi-user.target.wants/grevos-autoinstall.service" \
+    "$target/usr/share/polkit-1/rules.d/60-grevos-installer.rules" "$target/etc/tmpfiles.d/grevos-installer.conf"
+rm -rf "$target/usr/lib/grevos/installer"
+status configuring 85 "Setting up GrevOS"
+in_target apt-get purge -y -qq live-boot live-boot-initramfs-tools >/dev/null 2>&1 || true
+
+# Keep the kernel that suits this device: linux-surface (with touch) on a Surface, Debian's on anything else.
+# (The USB system may be running the kernel being removed; that's fine, it isn't the one on the disk.)
+echo "linux-base linux-base/removing-running-kernel boolean false" | in_target debconf-set-selections
+if [ "$surface" = "yes" ]; then
+    mapfile -t kernels < <(in_target dpkg-query -W -f '${Package}\n' 'linux-image-[0-9]*' 2>/dev/null | grep -v surface || true)
+    in_target apt-get purge -y -qq linux-image-amd64 "${kernels[@]}" >/dev/null
+else
+    mapfile -t kernels < <(in_target dpkg-query -W -f '${Package}\n' 'linux-image-*surface*' 2>/dev/null || true)
+    in_target apt-get purge -y -qq grevos-hardware-surface iptsd "${kernels[@]}" >/dev/null
+    rm -f "$target/etc/apt/sources.list.d/linux-surface.list" "$target/etc/apt/sources.list.d/linux-surface.sources"
+fi
+in_target apt-get autoremove -y -qq >/dev/null || true
+
+# The admin account "grev" (sudo, SSH). Without a password it can't log in at all.
+if [ -n "$password" ]; then
+    printf 'grev:%s\n' "$password" | in_target chpasswd
+else
+    in_target passwd -l grev >/dev/null
+fi
+grep '^VERSION=' "$target/etc/grevos-release" | cut -d= -f2 | tr -d '"' > "$target/etc/grevos-installer-version"
+cp "$log" "$target/var/log/grevos-install.log" 2>/dev/null || true
+
+# ---- bootloader ----------------------------------------------------------------------------------------------
+current_step="Setting up the bootloader"
+status configuring 90 "Setting up the bootloader"
+in_target update-initramfs -u -k all >/dev/null
+status configuring 94 "Setting up the bootloader"
+in_target grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=GrevOS --recheck >/dev/null 2>&1 \
+    || in_target grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=GrevOS --no-nvram >/dev/null
+# Also the fallback path every UEFI boots without a boot entry (some firmware forgets entries).
+in_target grub-install --target=x86_64-efi --efi-directory=/boot/efi --removable --no-nvram >/dev/null
+in_target update-grub >/dev/null 2>&1
+# Start the installed GrevOS next time, even with the USB stick still in.
+if command -v efibootmgr >/dev/null 2>&1 && [ -d /sys/firmware/efi ]; then
+    entry="$(efibootmgr | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\} GrevOS.*/\1/p' | head -n1)"
+    if [ -n "$entry" ]; then efibootmgr -n "$entry" >/dev/null || true; fi
+fi
+
+status configuring 98 "Finishing"
+cp "$log" "$target/var/log/grevos-install.log" 2>/dev/null || true
+sync
+cleanup_mounts
+trap - ERR
+current_step=""
+status "done" 100 "GrevOS is installed"
