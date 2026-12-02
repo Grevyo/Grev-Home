@@ -62,7 +62,7 @@ while kill -0 "$installer_pid" 2>/dev/null; do
 done
 if ! wait "$installer_pid"; then
     echo "The installer did not finish. Last lines of install.log:"
-    readable_log | tail -n 40
+    readable_log | tail -n 120
     exit 1
 fi
 echo "Installer finished."
