@@ -1,0 +1,108 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace GrevOS.Agent.Tests;
+
+public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentFixture>
+{
+    private HttpClient Client => agent.Client;
+
+    private async Task<string> MemberIdAsync()
+    {
+        var status = await Client.GetFromJsonAsync<JsonElement>("/api/status");
+        if (!status.GetProperty("setupComplete").GetBoolean())
+        {
+            (await Client.PostAsJsonAsync("/api/setup", new { householdName = "Org", memberName = "Grev", colour = "#3A7BD5" })).EnsureSuccessStatusCode();
+            status = await Client.GetFromJsonAsync<JsonElement>("/api/status");
+        }
+        return status.GetProperty("members")[0].GetProperty("grevId").GetString()!;
+    }
+
+    private async Task<JsonElement> PostAsync(string url, object body)
+    {
+        var response = await Client.PostAsJsonAsync(url, body);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    [Fact]
+    public async Task Lists_start_with_shopping_and_items_tick_reuse_and_clear()
+    {
+        var member = await MemberIdAsync();
+        var lists = await Client.GetFromJsonAsync<JsonElement>("/api/lists");
+        var shopping = lists.EnumerateArray().First(l => l.GetProperty("name").GetString() == "Shopping").GetProperty("id").GetString();
+
+        var milk = await PostAsync($"/api/lists/{shopping}/items", new { text = "Milk", memberId = member });
+        await PostAsync($"/api/lists/{shopping}/items", new { text = "Bread" });
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync($"/api/lists/{shopping}/items", new { text = " " })).StatusCode);
+
+        var ticked = await PostAsync($"/api/lists/{shopping}/items/{milk.GetProperty("id").GetString()}/toggle", new { memberId = member });
+        Assert.True(ticked.GetProperty("done").GetBoolean());
+        Assert.Equal(member, ticked.GetProperty("doneBy").GetString());
+
+        // Adding "milk" again brings the ticked line back instead of making a second one.
+        var again = await PostAsync($"/api/lists/{shopping}/items", new { text = "milk" });
+        Assert.Equal(milk.GetProperty("id").GetString(), again.GetProperty("id").GetString());
+        Assert.False(again.GetProperty("done").GetBoolean());
+
+        var bread = (await Client.GetFromJsonAsync<JsonElement>($"/api/lists/{shopping}/items")).EnumerateArray().First(i => i.GetProperty("text").GetString() == "Bread");
+        await PostAsync($"/api/lists/{shopping}/items/{bread.GetProperty("id").GetString()}/toggle", new { });
+        var cleared = await PostAsync($"/api/lists/{shopping}/clear-done", new { });
+        Assert.Equal(1, cleared.GetProperty("removed").GetInt32());
+        var items = await Client.GetFromJsonAsync<JsonElement>($"/api/lists/{shopping}/items");
+        Assert.Equal(["Milk"], items.EnumerateArray().Select(i => i.GetProperty("text").GetString()).ToList());
+
+        var party = await PostAsync("/api/lists", new { name = "Party", icon = "🎉" });
+        Assert.Equal(HttpStatusCode.OK, (await Client.DeleteAsync($"/api/lists/{party.GetProperty("id").GetString()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Client.GetAsync($"/api/lists/{party.GetProperty("id").GetString()}/items")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Chores_are_due_on_the_right_days_and_points_go_to_whoever_did_them()
+    {
+        var member = await MemberIdAsync();
+        // 2027-01-04 is a Monday.
+        await PostAsync("/api/chores", new { title = "Feed the cat", memberId = member, points = 1, repeat = "daily" });
+        await PostAsync("/api/chores", new { title = "Bins out", points = 3, repeat = "weekly", weekday = 3 }); // Wednesday
+        await PostAsync("/api/chores", new { title = "Tidy garage", points = 5, repeat = "once", day = "2027-01-06" });
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/chores", new { title = "X", points = 1, repeat = "weekly" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/chores", new { title = "X", points = 0, repeat = "daily" })).StatusCode);
+
+        var monday = await Client.GetFromJsonAsync<JsonElement>("/api/chores?day=2027-01-04");
+        Assert.Equal(["Feed the cat"], monday.EnumerateArray().Select(c => c.GetProperty("title").GetString()).ToList());
+        var wednesday = (await Client.GetFromJsonAsync<JsonElement>("/api/chores?day=2027-01-06")).EnumerateArray().ToList();
+        Assert.Equal(3, wednesday.Count);
+
+        var bins = wednesday.First(c => c.GetProperty("title").GetString() == "Bins out").GetProperty("id").GetString();
+        var cat = wednesday.First(c => c.GetProperty("title").GetString() == "Feed the cat").GetProperty("id").GetString();
+        Assert.True((await PostAsync($"/api/chores/{bins}/toggle", new { day = "2027-01-06", memberId = member })).GetProperty("done").GetBoolean());
+        Assert.True((await PostAsync($"/api/chores/{cat}/toggle", new { day = "2027-01-06" })).GetProperty("done").GetBoolean()); // credited to its owner
+        Assert.True((await PostAsync($"/api/chores/{cat}/toggle", new { day = "2027-01-07" })).GetProperty("done").GetBoolean());
+        Assert.False((await PostAsync($"/api/chores/{cat}/toggle", new { day = "2027-01-07" })).GetProperty("done").GetBoolean()); // un-ticked
+
+        var after = (await Client.GetFromJsonAsync<JsonElement>("/api/chores?day=2027-01-06")).EnumerateArray().ToList();
+        Assert.True(after.First(c => c.GetProperty("id").GetString() == bins).GetProperty("done").GetBoolean());
+
+        var points = (await Client.GetFromJsonAsync<JsonElement>("/api/chores/points?day=2027-01-08")).EnumerateArray().Single();
+        Assert.Equal(member, points.GetProperty("memberId").GetString());
+        Assert.Equal(4, points.GetProperty("points").GetInt32());
+        Assert.Empty((await Client.GetFromJsonAsync<JsonElement>("/api/chores/points?day=2027-01-11")).EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Meal_plan_saves_changes_and_clears()
+    {
+        Assert.Equal(HttpStatusCode.OK, (await Client.PutAsJsonAsync("/api/meals", new { day = "2027-02-01", slot = "dinner", text = "Spaghetti" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Client.PutAsJsonAsync("/api/meals", new { day = "2027-02-03", slot = "lunch", text = "Soup" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Client.PutAsJsonAsync("/api/meals", new { day = "2027-02-01", slot = "dinner", text = "Lasagne" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PutAsJsonAsync("/api/meals", new { day = "2027-02-01", slot = "supper", text = "X" })).StatusCode);
+
+        var week = (await Client.GetFromJsonAsync<JsonElement>("/api/meals?from=2027-02-01&days=7")).EnumerateArray().ToList();
+        Assert.Equal(["2027-02-01 dinner Lasagne", "2027-02-03 lunch Soup"],
+            week.Select(m => $"{m.GetProperty("day").GetString()} {m.GetProperty("slot").GetString()} {m.GetProperty("text").GetString()}").ToList());
+
+        Assert.Equal(HttpStatusCode.OK, (await Client.PutAsJsonAsync("/api/meals", new { day = "2027-02-03", slot = "lunch", text = "" })).StatusCode);
+        Assert.Single((await Client.GetFromJsonAsync<JsonElement>("/api/meals?from=2027-02-01&days=7")).EnumerateArray());
+    }
+}

@@ -1,0 +1,220 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
+
+namespace GrevOS.Agent.Organiser;
+
+public sealed record FamilyList(string Id, string Name, string Icon, int Open, int Done);
+public sealed record ListItem(string Id, string Text, bool Done, string? AddedBy, string? DoneBy, DateTimeOffset Created);
+public sealed record Chore(string Id, string Title, string? MemberId, int Points, string Repeat, int? Weekday, string? DueDay);
+public sealed record ChoreToday(string Id, string Title, string? MemberId, int Points, string Repeat, int? Weekday, bool Done, string? DoneBy);
+public sealed record MealEntry(string Day, string Slot, string Text);
+public sealed record PointsTotal(string MemberId, int Points, int Chores);
+
+/// <summary>Shared family lists, chores with points, and the meal plan. All local, in SQLite.</summary>
+public sealed class OrganiserService
+{
+    public static readonly string[] MealSlots = ["breakfast", "lunch", "dinner"];
+    public static readonly string[] ChoreRepeats = ["once", "daily", "weekly"];
+
+    private readonly string _connectionString;
+
+    public OrganiserService(AgentOptions options)
+    {
+        Directory.CreateDirectory(options.DataDirectory);
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(options.DataDirectory, "grevos.db"),
+            Pooling = false,
+        }.ToString();
+        Migrate();
+    }
+
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var fk = connection.CreateCommand();
+        fk.CommandText = "PRAGMA foreign_keys = ON";
+        fk.ExecuteNonQuery();
+        return connection;
+    }
+
+    private int Execute(string sql, params (string Name, object? Value)[] parameters)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        return command.ExecuteNonQuery();
+    }
+
+    private List<T> Query<T>(string sql, Func<SqliteDataReader, T> map, params (string Name, object? Value)[] parameters)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        using var reader = command.ExecuteReader();
+        var rows = new List<T>();
+        while (reader.Read()) rows.Add(map(reader));
+        return rows;
+    }
+
+    private static string? NullableString(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
+    private static string NewId() => Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
+    private static string Now() => DateTimeOffset.UtcNow.ToString("O");
+
+    private void Migrate()
+    {
+        Execute("""
+            CREATE TABLE IF NOT EXISTS lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL, position INTEGER NOT NULL, created TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS list_items (
+                id TEXT PRIMARY KEY, list_id TEXT NOT NULL REFERENCES lists(id) ON DELETE CASCADE, text TEXT NOT NULL,
+                done INTEGER NOT NULL DEFAULT 0, added_by TEXT NULL, done_by TEXT NULL, created TEXT NOT NULL, done_at TEXT NULL);
+            CREATE TABLE IF NOT EXISTS chores (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, member_id TEXT NULL, points INTEGER NOT NULL,
+                repeat TEXT NOT NULL, weekday INTEGER NULL, due_day TEXT NULL, created TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS chore_done (
+                chore_id TEXT NOT NULL REFERENCES chores(id) ON DELETE CASCADE, day TEXT NOT NULL, member_id TEXT NULL,
+                points INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (chore_id, day));
+            CREATE TABLE IF NOT EXISTS meals (day TEXT NOT NULL, slot TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY (day, slot));
+            """);
+        if (Query("SELECT COUNT(*) FROM lists", r => r.GetInt32(0))[0] == 0)
+        {
+            AddList("Shopping", "🛒");
+            AddList("To do", "📝");
+        }
+    }
+
+    // ---- lists ------------------------------------------------------------------------------------
+
+    public IReadOnlyList<FamilyList> GetLists() => Query("""
+        SELECT l.id, l.name, l.icon,
+               (SELECT COUNT(*) FROM list_items i WHERE i.list_id = l.id AND i.done = 0),
+               (SELECT COUNT(*) FROM list_items i WHERE i.list_id = l.id AND i.done = 1)
+        FROM lists l ORDER BY l.position, l.created
+        """, r => new FamilyList(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3), r.GetInt32(4)));
+
+    public bool ListExists(string id) => Query("SELECT 1 FROM lists WHERE id = $id", r => true, ("$id", id)).Count > 0;
+
+    public FamilyList AddList(string name, string icon)
+    {
+        var id = NewId();
+        var position = Query("SELECT COALESCE(MAX(position), 0) + 1 FROM lists", r => r.GetInt32(0))[0];
+        Execute("INSERT INTO lists(id, name, icon, position, created) VALUES($id, $name, $icon, $pos, $now)",
+            ("$id", id), ("$name", name), ("$icon", icon), ("$pos", position), ("$now", Now()));
+        return new FamilyList(id, name, icon, 0, 0);
+    }
+
+    public bool RemoveList(string id) => Execute("DELETE FROM lists WHERE id = $id", ("$id", id)) > 0;
+
+    /// <summary>Open items first (newest first), then ticked ones (most recently ticked first).</summary>
+    public IReadOnlyList<ListItem> GetItems(string listId) => Query("""
+        SELECT id, text, done, added_by, done_by, created FROM list_items WHERE list_id = $list
+        ORDER BY done, CASE WHEN done = 1 THEN done_at END DESC, created DESC
+        """, r => new ListItem(r.GetString(0), r.GetString(1), r.GetBoolean(2), NullableString(r, 3), NullableString(r, 4),
+            DateTimeOffset.Parse(r.GetString(5), CultureInfo.InvariantCulture)), ("$list", listId));
+
+    /// <summary>Adds an item, or un-ticks a matching ticked one (so "milk" every week reuses the same line).</summary>
+    public ListItem AddItem(string listId, string text, string? memberId)
+    {
+        var existing = Query("SELECT id FROM list_items WHERE list_id = $list AND lower(text) = lower($text)", r => r.GetString(0),
+            ("$list", listId), ("$text", text)).FirstOrDefault();
+        if (existing is not null)
+        {
+            Execute("UPDATE list_items SET done = 0, done_by = NULL, done_at = NULL, created = $now WHERE id = $id", ("$id", existing), ("$now", Now()));
+            return GetItems(listId).First(i => i.Id == existing);
+        }
+        var id = NewId();
+        Execute("INSERT INTO list_items(id, list_id, text, added_by, created) VALUES($id, $list, $text, $member, $now)",
+            ("$id", id), ("$list", listId), ("$text", text), ("$member", memberId), ("$now", Now()));
+        return GetItems(listId).First(i => i.Id == id);
+    }
+
+    public ListItem? ToggleItem(string listId, string itemId, string? memberId)
+    {
+        var changed = Execute("""
+            UPDATE list_items SET done = 1 - done,
+                done_by = CASE WHEN done = 0 THEN $member END,
+                done_at = CASE WHEN done = 0 THEN $now END
+            WHERE id = $id AND list_id = $list
+            """, ("$id", itemId), ("$list", listId), ("$member", memberId), ("$now", Now()));
+        return changed > 0 ? GetItems(listId).First(i => i.Id == itemId) : null;
+    }
+
+    public bool RemoveItem(string listId, string itemId) =>
+        Execute("DELETE FROM list_items WHERE id = $id AND list_id = $list", ("$id", itemId), ("$list", listId)) > 0;
+
+    public int ClearDone(string listId) => Execute("DELETE FROM list_items WHERE list_id = $list AND done = 1", ("$list", listId));
+
+    // ---- chores -----------------------------------------------------------------------------------
+
+    public Chore AddChore(string title, string? memberId, int points, string repeat, int? weekday, string? dueDay)
+    {
+        var chore = new Chore(NewId(), title, memberId, points, repeat, repeat == "weekly" ? weekday : null, repeat == "once" ? dueDay : null);
+        Execute("INSERT INTO chores(id, title, member_id, points, repeat, weekday, due_day, created) VALUES($id, $title, $member, $points, $repeat, $weekday, $due, $now)",
+            ("$id", chore.Id), ("$title", chore.Title), ("$member", chore.MemberId), ("$points", chore.Points),
+            ("$repeat", chore.Repeat), ("$weekday", chore.Weekday), ("$due", chore.DueDay), ("$now", Now()));
+        return chore;
+    }
+
+    public bool RemoveChore(string id) => Execute("DELETE FROM chores WHERE id = $id", ("$id", id)) > 0;
+
+    public bool ChoreExists(string id) => Query("SELECT 1 FROM chores WHERE id = $id", r => true, ("$id", id)).Count > 0;
+
+    /// <summary>The chores due on a day, with whether (and by whom) they were done.</summary>
+    public IReadOnlyList<ChoreToday> GetChoresFor(DateOnly day)
+    {
+        var key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return Query("""
+            SELECT c.id, c.title, c.member_id, c.points, c.repeat, c.weekday, d.chore_id IS NOT NULL, d.member_id
+            FROM chores c LEFT JOIN chore_done d ON d.chore_id = c.id AND d.day = $day
+            WHERE c.repeat = 'daily' OR (c.repeat = 'weekly' AND c.weekday = $weekday) OR (c.repeat = 'once' AND c.due_day = $day)
+            ORDER BY c.member_id IS NULL, c.member_id, c.created
+            """, r => new ChoreToday(r.GetString(0), r.GetString(1), NullableString(r, 2), r.GetInt32(3), r.GetString(4),
+                r.IsDBNull(5) ? null : r.GetInt32(5), r.GetBoolean(6), NullableString(r, 7)),
+            ("$day", key), ("$weekday", (int)day.DayOfWeek));
+    }
+
+    /// <summary>Ticks a chore for a day (or un-ticks it). Points go to whoever did it.</summary>
+    public bool ToggleChore(string id, DateOnly day, string? memberId)
+    {
+        var key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (Execute("DELETE FROM chore_done WHERE chore_id = $id AND day = $day", ("$id", id), ("$day", key)) > 0) return false;
+        Execute("""
+            INSERT INTO chore_done(chore_id, day, member_id, points, at)
+            SELECT id, $day, COALESCE($member, member_id), points, $now FROM chores WHERE id = $id
+            """, ("$id", id), ("$day", key), ("$member", memberId), ("$now", Now()));
+        return true;
+    }
+
+    public IReadOnlyList<PointsTotal> GetPoints(DateOnly from, DateOnly to) => Query("""
+        SELECT member_id, SUM(points), COUNT(*) FROM chore_done
+        WHERE member_id IS NOT NULL AND day >= $from AND day <= $to GROUP BY member_id ORDER BY SUM(points) DESC
+        """, r => new PointsTotal(r.GetString(0), r.GetInt32(1), r.GetInt32(2)),
+        ("$from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), ("$to", to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+
+    // ---- meals ------------------------------------------------------------------------------------
+
+    public IReadOnlyList<MealEntry> GetMeals(DateOnly from, int days) => Query(
+        "SELECT day, slot, text FROM meals WHERE day >= $from AND day < $to ORDER BY day",
+        r => new MealEntry(r.GetString(0), r.GetString(1), r.GetString(2)),
+        ("$from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+        ("$to", from.AddDays(days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+
+    public void SetMeal(DateOnly day, string slot, string? text)
+    {
+        var key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (string.IsNullOrWhiteSpace(text)) Execute("DELETE FROM meals WHERE day = $day AND slot = $slot", ("$day", key), ("$slot", slot));
+        else Execute("INSERT INTO meals(day, slot, text) VALUES($day, $slot, $text) ON CONFLICT(day, slot) DO UPDATE SET text = excluded.text",
+            ("$day", key), ("$slot", slot), ("$text", text.Trim()));
+    }
+
+    /// <summary>A member was removed: their chores become family chores; history keeps no name.</summary>
+    public void ForgetMember(string memberId)
+    {
+        Execute("UPDATE chores SET member_id = NULL WHERE member_id = $id; DELETE FROM chore_done WHERE member_id = $id; UPDATE list_items SET added_by = NULL WHERE added_by = $id; UPDATE list_items SET done_by = NULL WHERE done_by = $id;",
+            ("$id", memberId));
+    }
+}

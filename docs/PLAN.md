@@ -28,7 +28,9 @@ once the earlier ones are in use.
 | 3 - GrevOS Agent and Grev Home app | Built: agent, first-run setup, lock screen, front page tiles, settings. Tested in CI and in a browser; needs a test on the Surface |
 | 4 - grev.dad link | Download link done (grev.dad/download/grevos); account linking not started |
 | 5 - Smart calendar | Built: family calendar (agenda, week, month), touch editor with repeats, Google/Outlook/iCloud calendar links (iCal, read-only, every 15 minutes, kept offline), "Coming up" tile. Two-way sync with Google/Outlook (OAuth) still to do |
-| 6 onwards | Not started |
+| 6 - Grev Store | Not started |
+| 7 - Family organising | Built: shared lists (shopping quick-add, tick, clear), chores with points and a weekly leaderboard, weekly meal plan; front page Chores, Dinner and Lists tiles |
+| 8 onwards | Not started |
 
 ## Stage 0 - Groundwork
 

@@ -1,0 +1,272 @@
+// @ts-check
+// Organiser app: shared family lists, chores with points, and the week's meal plan.
+import { api } from '../api.js';
+import { h, toast, avatar, openKeyboard, textField } from '../ui.js';
+import { state, go } from '../main.js';
+import { startOfDay, addDays, startOfWeek, dayKey, sameDay, FAMILY_COLOUR } from '../cal.js';
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const SLOTS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner']];
+const QUICK_ITEMS = ['Milk', 'Bread', 'Eggs', 'Butter', 'Cheese', 'Fruit', 'Veg', 'Pasta', 'Rice', 'Chicken', 'Toilet roll', 'Washing-up liquid'];
+const LIST_ICONS = ['📝', '🛒', '🎁', '🎉', '🧳', '🏠', '🐾', '📚'];
+
+/** @param {string} [tab] */
+export function organiserScreen(tab) { pendingTab = tab || null; go('organiser'); }
+/** @type {string | null} */
+let pendingTab = null;
+
+/** @param {HTMLElement} root */
+export function renderOrganiser(root) {
+  const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
+  const members = status.members;
+  const me = state.member;
+  /** @type {'lists' | 'chores' | 'meals'} */
+  let tab = /** @type {any} */ (pendingTab) || 'lists';
+  pendingTab = null;
+
+  const tabs = h('div', { class: 'segmented' });
+  const body = h('div', { class: 'organiser-body' });
+
+  /** @param {string | null} id */
+  const member = (id) => members.find((m) => m.grevId === id) || null;
+  /** @param {string | null} id */
+  const nameOf = (id) => { const m = member(id); return m ? m.name : 'Family'; };
+  /** @param {unknown} e */
+  const fail = (e) => toast(/** @type {Error} */ (e).message);
+
+  function paint() {
+    tabs.replaceChildren(...[['lists', '🛒 Lists'], ['chores', '✅ Chores'], ['meals', '🍽️ Meals']].map(([id, label]) =>
+      h('button', { class: tab === id ? 'active' : '', onClick: () => { tab = /** @type {any} */ (id); paint(); } }, label)));
+    body.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
+    if (tab === 'lists') paintLists();
+    else if (tab === 'chores') paintChores();
+    else paintMeals();
+  }
+
+  // ---- lists ------------------------------------------------------------------------------------
+
+  /** @type {string | null} */
+  let currentList = null;
+
+  async function paintLists() {
+    let lists;
+    try { lists = await api.lists(); } catch (e) { fail(e); return; }
+    if (!currentList || !lists.some((/** @type {any} */ l) => l.id === currentList)) currentList = lists.length ? lists[0].id : null;
+    const list = lists.find((/** @type {any} */ l) => l.id === currentList);
+
+    const side = h('div', { class: 'list-nav' },
+      ...lists.map((/** @type {any} */ l) => h('button', { class: l.id === currentList ? 'active' : '', onClick: () => { currentList = l.id; paintLists(); } },
+        h('span', { class: 'list-icon' }, l.icon), h('span', { class: 'spacer-text' }, l.name), l.open ? h('span', { class: 'count' }, String(l.open)) : null)),
+      h('button', { class: 'ghost', onClick: newList }, '+ New list'));
+
+    if (!list) { body.replaceChildren(h('div', { class: 'lists' }, side, h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Make a list to start.')))); return; }
+
+    let items;
+    try { items = await api.listItems(list.id); } catch (e) { fail(e); return; }
+    const open = items.filter((/** @type {any} */ i) => !i.done);
+    const done = items.filter((/** @type {any} */ i) => i.done);
+
+    /** @param {any} item */
+    const row = (item) => h('div', { class: item.done ? 'item done' : 'item' },
+      h('button', { class: 'tick', 'aria-label': item.done ? 'Untick' : 'Tick', onClick: async () => {
+        try { await api.toggleListItem(list.id, item.id, me ? me.grevId : null); paintLists(); } catch (e) { fail(e); }
+      } }, item.done ? '✓' : ''),
+      h('span', { class: 'text' }, item.text, item.done && item.doneBy ? h('small', null, ` · ${nameOf(item.doneBy)}`) : null),
+      h('button', { class: 'ghost small', 'aria-label': 'Remove', onClick: async () => {
+        try { await api.removeListItem(list.id, item.id); paintLists(); } catch (e) { fail(e); }
+      } }, '✕'));
+
+    /** @param {string} text */
+    const add = async (text) => {
+      if (!text.trim()) return;
+      try { await api.addListItem(list.id, text, me ? me.grevId : null); paintLists(); } catch (e) { fail(e); }
+    };
+
+    const existing = new Set(open.map((/** @type {any} */ i) => i.text.toLowerCase()));
+    const quick = list.name.toLowerCase().includes('shop')
+      ? h('div', { class: 'choices' }, ...QUICK_ITEMS.filter((q) => !existing.has(q.toLowerCase())).map((q) => h('button', { class: 'choice', onClick: () => add(q) }, `+ ${q}`)))
+      : null;
+
+    body.replaceChildren(h('div', { class: 'lists' }, side,
+      h('div', { class: 'card list-card' },
+        h('div', { class: 'row' }, h('h2', null, `${list.icon} ${list.name}`), h('span', { class: 'spacer' }),
+          h('button', { class: 'primary', onClick: () => openKeyboard({ title: `Add to ${list.name}`, maxLength: 120, onDone: add }) }, '+ Add'),
+          h('button', { class: 'danger', onClick: async () => {
+            if (items.length && !confirmTwice(`delete-${list.id}`)) { toast('Tap Delete list again to delete it and everything on it.'); return; }
+            try { await api.removeList(list.id); currentList = null; paintLists(); } catch (e) { fail(e); }
+          } }, 'Delete list')),
+        quick,
+        open.length ? h('div', { class: 'items' }, ...open.map(row)) : h('p', { class: 'muted' }, 'Nothing on this list.'),
+        done.length ? h('div', { class: 'row' }, h('span', { class: 'muted' }, `Ticked (${done.length})`), h('span', { class: 'spacer' }),
+          h('button', { onClick: async () => { try { await api.clearListDone(list.id); paintLists(); } catch (e) { fail(e); } } }, 'Clear ticked')) : null,
+        done.length ? h('div', { class: 'items' }, ...done.slice(0, 30).map(row)) : null)));
+  }
+
+  /** @type {Record<string, number>} */
+  const confirmations = {};
+  /** A second tap within 4 seconds confirms. @param {string} key */
+  function confirmTwice(key) {
+    const now = Date.now();
+    if (confirmations[key] && now - confirmations[key] < 4000) { delete confirmations[key]; return true; }
+    confirmations[key] = now;
+    return false;
+  }
+
+  function newList() {
+    openKeyboard({ title: 'Name of the new list', maxLength: 40, onDone: async (name) => {
+      if (!name.trim()) return;
+      const icon = LIST_ICONS[Math.floor(Math.random() * LIST_ICONS.length)];
+      try { const created = await api.addList(name, icon); currentList = created.id; paintLists(); } catch (e) { fail(e); }
+    } });
+  }
+
+  // ---- chores -----------------------------------------------------------------------------------
+
+  let choreDay = startOfDay(new Date());
+
+  async function paintChores() {
+    let chores, points;
+    try { [chores, points] = await Promise.all([api.chores(dayKey(choreDay)), api.chorePoints(dayKey(choreDay))]); } catch (e) { fail(e); return; }
+
+    const groups = [...members.map((m) => /** @type {string | null} */ (m.grevId)), null]
+      .map((id) => ({ id, list: chores.filter((/** @type {any} */ c) => c.memberId === id) }))
+      .filter((g) => g.list.length);
+
+    /** @param {any} c */
+    const choreRow = (c) => h('button', { class: c.done ? 'chore done' : 'chore', 'data-id': c.id, onClick: async () => {
+      if (held) { held = false; return; }
+      try {
+        const result = await api.toggleChore(c.id, dayKey(choreDay), c.memberId ? null : (me ? me.grevId : null));
+        if (result.done) toast(`Nice one! +${c.points} ${c.points === 1 ? 'point' : 'points'}`);
+        paintChores();
+      } catch (e) { fail(e); }
+    } },
+      h('span', { class: 'tick' }, c.done ? '✓' : ''),
+      h('span', { class: 'text' }, c.title, h('small', null, c.repeat === 'daily' ? 'Every day' : c.repeat === 'weekly' ? `Every ${WEEKDAYS[c.weekday]}` : 'Just this once')),
+      h('span', { class: 'points' }, `${c.points} pt`));
+
+    const today = startOfDay(new Date());
+    const dayLabel = sameDay(choreDay, today) ? 'Today' : sameDay(choreDay, addDays(today, -1)) ? 'Yesterday' : sameDay(choreDay, addDays(today, 1)) ? 'Tomorrow'
+      : choreDay.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+
+    const board = h('div', { class: 'card points-card' }, h('h2', null, '🏆 This week'),
+      ...(points.length ? points.map((/** @type {any} */ p, /** @type {number} */ i) => {
+        const m = member(p.memberId);
+        return h('div', { class: 'list-item' }, h('span', { class: 'rank' }, ['🥇', '🥈', '🥉'][i] || `${i + 1}`),
+          m ? avatar(m) : null, h('span', { style: { flex: '1' } }, m ? m.name : 'Someone'), h('b', null, `${p.points} pts`));
+      }) : [h('p', { class: 'muted' }, 'No chores done yet this week.')]));
+
+    body.replaceChildren(h('div', { class: 'chores-layout' },
+      h('div', { class: 'chores-main' },
+        h('div', { class: 'stepper' },
+          h('button', { onClick: () => { choreDay = addDays(choreDay, -1); paintChores(); } }, '‹'),
+          h('span', null, dayLabel),
+          h('button', { onClick: () => { choreDay = addDays(choreDay, 1); paintChores(); } }, '›'),
+          h('span', { class: 'spacer' }),
+          h('button', { class: 'primary', onClick: () => paintChoreForm() }, '+ Add chore')),
+        groups.length ? h('div', { class: 'chore-groups' }, ...groups.map((g) => {
+          const m = member(g.id);
+          const left = g.list.filter((/** @type {any} */ c) => !c.done).length;
+          return h('div', { class: 'card chore-group', style: { borderTopColor: m ? m.colour : FAMILY_COLOUR } },
+            h('div', { class: 'row' }, m ? avatar(m) : h('span', { class: 'avatar', style: { background: FAMILY_COLOUR } }, '🏠'),
+              h('h2', null, m ? m.name : 'Anyone'), h('span', { class: 'spacer' }), h('span', { class: 'muted' }, left ? `${left} to do` : 'All done! 🎉')),
+            ...g.list.map(choreRow));
+        })) : h('div', { class: 'empty' }, h('div', { class: 'icon' }, '🧹'), h('p', null, 'No chores for this day.'))),
+      board));
+  }
+
+  function paintChoreForm() {
+    const draft = { title: '', memberId: /** @type {string | null} */ (null), points: 1, repeat: 'daily', weekday: choreDay.getDay() };
+    const title = textField({ placeholder: 'Chore, e.g. Feed the cat', maxLength: 80, onChange: (v) => { draft.title = v; } });
+    const form = h('div', { class: 'editor' });
+    /** @param {string} label @param {boolean} on @param {() => void} pick @param {string} [colour] */
+    const choice = (label, on, pick, colour) => h('button', { class: on ? 'choice on' : 'choice', onClick: () => { pick(); paintForm(); } },
+      colour ? h('span', { class: 'dot', style: { background: colour } }) : null, label);
+    const paintForm = () => form.replaceChildren(
+      h('label', null, 'Chore'), title.el,
+      h('label', null, 'Whose job'),
+      h('div', { class: 'choices' }, choice('Anyone', draft.memberId === null, () => { draft.memberId = null; }, FAMILY_COLOUR),
+        ...members.map((m) => choice(m.name, draft.memberId === m.grevId, () => { draft.memberId = m.grevId; }, m.colour))),
+      h('label', null, 'Points'),
+      h('div', { class: 'choices' }, ...[1, 2, 3, 5, 10].map((p) => choice(`${p}`, draft.points === p, () => { draft.points = p; }))),
+      h('label', null, 'How often'),
+      h('div', { class: 'choices' },
+        choice('Every day', draft.repeat === 'daily', () => { draft.repeat = 'daily'; }),
+        choice('Every week', draft.repeat === 'weekly', () => { draft.repeat = 'weekly'; }),
+        choice(`Just ${dayKey(choreDay) === dayKey(new Date()) ? 'today' : choreDay.toLocaleDateString('en-GB', { weekday: 'long' })}`, draft.repeat === 'once', () => { draft.repeat = 'once'; })),
+      draft.repeat === 'weekly' ? h('div', { class: 'choices' }, ...[1, 2, 3, 4, 5, 6, 0].map((d) => choice(WEEKDAYS[d].slice(0, 3), draft.weekday === d, () => { draft.weekday = d; }))) : null,
+      h('div', { class: 'row actions' },
+        h('button', { class: 'ghost', onClick: paintChores }, 'Cancel'), h('span', { class: 'spacer' }),
+        h('button', { class: 'primary', onClick: async () => {
+          if (!draft.title.trim()) { toast('Give the chore a name.'); return; }
+          try {
+            await api.addChore({ title: draft.title, memberId: draft.memberId, points: draft.points, repeat: draft.repeat, weekday: draft.weekday, day: dayKey(choreDay) });
+            toast('Chore added');
+            paintChores();
+          } catch (e) { fail(e); }
+        } }, 'Add chore')),
+      h('p', { class: 'muted' }, 'To remove a chore, press and hold it on the chores page.'));
+    paintForm();
+    body.replaceChildren(h('div', { class: 'card editor-card' }, h('h2', null, 'New chore'), form));
+  }
+
+  // Press and hold a chore to delete it.
+  let holdTimer = 0;
+  let held = false;
+  body.addEventListener('pointerdown', (e) => {
+    const target = /** @type {HTMLElement} */ (e.target).closest('.chore');
+    if (!target || tab !== 'chores') return;
+    held = false;
+    holdTimer = setTimeout(async () => {
+      held = true;
+      const id = target.getAttribute('data-id');
+      if (!id) return;
+      try { await api.removeChore(id); toast('Chore removed'); paintChores(); } catch (err) { fail(err); }
+    }, 1200);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((type) => body.addEventListener(type, () => clearTimeout(holdTimer)));
+
+  // ---- meals ------------------------------------------------------------------------------------
+
+  let mealWeek = startOfWeek(new Date());
+
+  async function paintMeals() {
+    let meals;
+    try { meals = await api.meals(dayKey(mealWeek), 7); } catch (e) { fail(e); return; }
+    /** @param {string} day @param {string} slot */
+    const textOf = (day, slot) => (meals.find((/** @type {any} */ m) => m.day === day && m.slot === slot) || { text: '' }).text;
+
+    const grid = h('div', { class: 'meal-grid' },
+      h('div'), ...SLOTS.map(([, label]) => h('div', { class: 'meal-head' }, label)),
+      ...Array.from({ length: 7 }, (_, i) => {
+        const day = addDays(mealWeek, i);
+        const key = dayKey(day);
+        return [
+          h('div', { class: sameDay(day, new Date()) ? 'meal-day today' : 'meal-day' },
+            h('b', null, day.toLocaleDateString('en-GB', { weekday: 'short' })), day.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })),
+          ...SLOTS.map(([slot]) => {
+            const text = textOf(key, slot);
+            return h('button', { class: text ? 'meal' : 'meal empty-meal', onClick: () => openKeyboard({
+              value: text, title: `${slot[0].toUpperCase()}${slot.slice(1)} on ${day.toLocaleDateString('en-GB', { weekday: 'long' })}`, maxLength: 120,
+              onDone: async (v) => { try { await api.setMeal(key, slot, v); paintMeals(); } catch (e) { fail(e); } },
+            }) }, text || '+');
+          }),
+        ];
+      }).flat());
+
+    body.replaceChildren(
+      h('div', { class: 'stepper' },
+        h('button', { onClick: () => { mealWeek = addDays(mealWeek, -7); paintMeals(); } }, '‹'),
+        h('span', null, `Week of ${mealWeek.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`),
+        h('button', { onClick: () => { mealWeek = addDays(mealWeek, 7); paintMeals(); } }, '›'),
+        h('button', { onClick: () => { mealWeek = startOfWeek(new Date()); paintMeals(); } }, 'This week')),
+      grid,
+      h('p', { class: 'muted' }, 'Tap a meal to change it. Clear the text to remove it.'));
+  }
+
+  root.append(h('div', { class: 'screen' },
+    h('div', { class: 'topbar' }, h('button', { onClick: () => go('home') }, '← Home'), h('span', { class: 'title' }, 'Organiser'), h('span', { class: 'spacer' }), tabs),
+    body));
+  paint();
+  return () => clearTimeout(holdTimer);
+}

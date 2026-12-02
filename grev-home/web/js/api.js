@@ -70,6 +70,35 @@ export const api = {
   updateCalendarEvent: (id, body) => request('PUT', `/api/calendar/events/${encodeURIComponent(id)}`, body),
   /** @param {string} id */
   deleteCalendarEvent: (id) => request('DELETE', `/api/calendar/events/${encodeURIComponent(id)}`),
+  lists: () => request('GET', '/api/lists'),
+  /** @param {string} name @param {string} icon */
+  addList: (name, icon) => request('POST', '/api/lists', { name, icon }),
+  /** @param {string} id */
+  removeList: (id) => request('DELETE', `/api/lists/${encodeURIComponent(id)}`),
+  /** @param {string} id */
+  listItems: (id) => request('GET', `/api/lists/${encodeURIComponent(id)}/items`),
+  /** @param {string} id @param {string} text @param {string | null} memberId */
+  addListItem: (id, text, memberId) => request('POST', `/api/lists/${encodeURIComponent(id)}/items`, { text, memberId }),
+  /** @param {string} id @param {string} itemId @param {string | null} memberId */
+  toggleListItem: (id, itemId, memberId) => request('POST', `/api/lists/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}/toggle`, { memberId }),
+  /** @param {string} id @param {string} itemId */
+  removeListItem: (id, itemId) => request('DELETE', `/api/lists/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}`),
+  /** @param {string} id */
+  clearListDone: (id) => request('POST', `/api/lists/${encodeURIComponent(id)}/clear-done`),
+  /** @param {string} day */
+  chores: (day) => request('GET', `/api/chores?day=${day}`),
+  /** @param {string} day */
+  chorePoints: (day) => request('GET', `/api/chores/points?day=${day}`),
+  /** @param {object} body */
+  addChore: (body) => request('POST', '/api/chores', body),
+  /** @param {string} id */
+  removeChore: (id) => request('DELETE', `/api/chores/${encodeURIComponent(id)}`),
+  /** @param {string} id @param {string} day @param {string | null} memberId */
+  toggleChore: (id, day, memberId) => request('POST', `/api/chores/${encodeURIComponent(id)}/toggle`, { day, memberId }),
+  /** @param {string} from @param {number} days */
+  meals: (from, days) => request('GET', `/api/meals?from=${from}&days=${days}`),
+  /** @param {string} day @param {string} slot @param {string} text */
+  setMeal: (day, slot, text) => request('PUT', '/api/meals', { day, slot, text }),
   calendarSources: () => request('GET', '/api/calendar/sources'),
   /** @param {{ name: string, url: string, memberId: string | null }} body */
   addCalendarSource: (body) => request('POST', '/api/calendar/sources', body),

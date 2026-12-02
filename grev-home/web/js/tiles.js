@@ -2,7 +2,7 @@
 // Built-in front page tiles. Each returns { el, stop } so timers end when the page changes.
 import { api } from './api.js';
 import { h, formatTime } from './ui.js';
-import { startOfDay, addDays, sameDay, eventStart, eventEnd, eventColour, timeLabel, loadEvents } from './cal.js';
+import { startOfDay, addDays, sameDay, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from './cal.js';
 
 /** @param {string} format */
 export function clockTile(format) {
@@ -86,6 +86,45 @@ export function agendaTile(members, format, open) {
   load();
   const timer = setInterval(load, 5 * 60 * 1000);
   return { el: h('button', { class: 'tile wide', onClick: open }, h('div', { class: 'label' }, 'Coming up'), body), stop: () => clearInterval(timer) };
+}
+
+/**
+ * Today's chores: how many are left for each person. Tap to open the chores page.
+ * @param {import('./cal.js').CalMember[]} members @param {() => void} open
+ */
+export function choresTile(members, open) {
+  const body = h('div', { class: 'agenda-tile' }, h('div', { class: 'small' }, 'Loading…'));
+  const load = async () => {
+    try {
+      const chores = await api.chores(dayKey(new Date()));
+      if (!chores.length) { body.replaceChildren(h('div', { class: 'medium' }, 'No chores today'), h('div', { class: 'small' }, 'Tap to set some up.')); return; }
+      const left = chores.filter((/** @type {any} */ c) => !c.done);
+      const people = [...members.map((m) => ({ id: /** @type {string | null} */ (m.grevId), name: m.name, colour: m.colour })), { id: null, name: 'Anyone', colour: '#7b8bc4' }];
+      body.replaceChildren(
+        h('div', { class: 'medium' }, left.length ? `${left.length} left to do` : 'All done! 🎉'),
+        ...people.map((p) => ({ p, n: left.filter((/** @type {any} */ c) => c.memberId === p.id).length })).filter((x) => x.n)
+          .slice(0, 3).map(({ p, n }) => h('div', { class: 'agenda-line' }, h('span', { class: 'dot', style: { background: p.colour } }), h('span', { class: 'what' }, `${p.name}: ${n}`))));
+    } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
+  };
+  load();
+  const timer = setInterval(load, 5 * 60 * 1000);
+  return { el: h('button', { class: 'tile', onClick: open }, h('div', { class: 'label' }, 'Chores'), body), stop: () => clearInterval(timer) };
+}
+
+/** Tonight's dinner from the meal plan. @param {() => void} open */
+export function dinnerTile(open) {
+  const body = h('div', { class: 'agenda-tile' });
+  const load = async () => {
+    try {
+      const meals = await api.meals(dayKey(new Date()), 1);
+      const dinner = meals.find((/** @type {any} */ m) => m.slot === 'dinner');
+      body.replaceChildren(h('div', { class: 'medium' }, dinner ? dinner.text : 'Not planned'),
+        h('div', { class: 'small' }, dinner ? 'Dinner tonight' : 'Tap to plan the week'));
+    } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
+  };
+  load();
+  const timer = setInterval(load, 10 * 60 * 1000);
+  return { el: h('button', { class: 'tile', onClick: open }, h('div', { class: 'label' }, 'Dinner'), body), stop: () => clearInterval(timer) };
 }
 
 /**

@@ -7,6 +7,7 @@ import { renderLock } from './views/lock.js';
 import { renderHome } from './views/home.js';
 import { renderSettings } from './views/settings.js';
 import { renderCalendar } from './views/calendar.js';
+import { renderOrganiser } from './views/organiser.js';
 
 const IDLE_LOCK_MS = 2 * 60 * 1000;
 
@@ -32,14 +33,14 @@ export async function refreshStatus() {
   return state.status;
 }
 
-/** @param {'setup' | 'lock' | 'home' | 'settings' | 'calendar'} screen */
+/** @param {'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser'} screen */
 export function go(screen) {
   if (cleanup) { cleanup(); cleanup = null; }
   closeOverlay();
   state.screen = screen;
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
   root.replaceChildren();
-  const views = { setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar };
+  const views = { setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser };
   cleanup = views[screen](root) || null;
 }
 
