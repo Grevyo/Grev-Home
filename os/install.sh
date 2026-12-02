@@ -37,7 +37,7 @@ say "Updating package lists"
 apt-get update
 apt-get install -y ca-certificates curl gpg
 
-model="$(cat /sys/class/dmi/id/product_name 2>/dev/null || true)"
+model="${GREVOS_MODEL:-$(cat /sys/class/dmi/id/product_name 2>/dev/null || true)}"
 surface=no
 case "$model" in *Surface*) surface=yes ;; esac
 

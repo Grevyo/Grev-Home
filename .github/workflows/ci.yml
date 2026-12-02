@@ -113,10 +113,70 @@ jobs:
       - name: Install GrevOS packages in a clean Debian 13 container
         run: docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/dist:ro" debian:trixie bash /src/os/smoke-test.sh /dist
 
+  iso:
+    name: Build GrevOS installer image
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: grevos-packages
+          path: dist
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xorriso debconf >/dev/null
+
+      - name: Check installer answers
+        run: debconf-set-selections -c os/iso/preseed.cfg
+
+      - name: Which Debian image
+        id: debian
+        run: |
+          name=$(curl -fsSL https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/SHA256SUMS | grep -oE 'debian-1[3-9][0-9.]*-amd64-netinst\.iso$' | head -n1)
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "Base image: $name"
+
+      - uses: actions/cache@v4
+        with:
+          path: .debian-iso
+          key: ${{ steps.debian.outputs.name }}
+
+      - name: Build GrevOS-installer-amd64.iso
+        run: |
+          base=$(tr -d '[:space:]' < os/VERSION)
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export GREVOS_VERSION="${GITHUB_REF#refs/tags/v}"; else export GREVOS_VERSION="${base}~ci${GITHUB_RUN_NUMBER}"; fi
+          DEBIAN_ISO_CACHE="$PWD/.debian-iso" bash os/iso/build-iso.sh dist iso/GrevOS-installer-amd64.iso
+
+      - name: Check the image
+        run: |
+          iso=iso/GrevOS-installer-amd64.iso
+          contents=$(xorriso -indev "$iso" -find / -type f 2>/dev/null)
+          for file in /grevos/preseed.cfg /grevos/late-install.sh /grevos/install.sh /grevos/VERSION /boot/grub/grub.cfg /boot/grub/debian.cfg /install.amd/gtk/initrd.gz; do
+            grep -q "'$file'" <<<"$contents" || { echo "Missing $file"; exit 1; }
+          done
+          for package in grevos-agent grev-home grevos-kiosk grevos-branding grevos-hardware-surface grevos; do
+            grep -q "'/grevos/debs/${package}_" <<<"$contents" || { echo "Missing package $package"; exit 1; }
+          done
+          xorriso -osirrox on -indev "$iso" -extract /boot/grub/grub.cfg /tmp/grub.cfg >/dev/null 2>&1
+          grep -q "Install GrevOS" /tmp/grub.cfg
+          xorriso -indev "$iso" -report_el_torito plain 2>/dev/null | tee /tmp/boot.txt
+          grep -qi "efi" /tmp/boot.txt || { echo "No UEFI boot image"; exit 1; }
+          (cd iso && sha256sum GrevOS-installer-amd64.iso | tee GrevOS-installer-amd64.iso.sha256)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grevos-installer
+          path: iso/
+          retention-days: 7
+          compression-level: 0
+
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [docs, build, smoke]
+    needs: [docs, build, smoke, iso]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -126,12 +186,17 @@ jobs:
         with:
           name: grevos-packages
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: grevos-installer
+          path: iso
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF#refs/tags/}"
           cp os/install.sh dist/install.sh
-          gh release create "$tag" dist/*.deb dist/grevos-packages.tar.gz dist/install.sh \
+          gh release create "$tag" iso/GrevOS-installer-amd64.iso iso/GrevOS-installer-amd64.iso.sha256 \
+            dist/*.deb dist/grevos-packages.tar.gz dist/install.sh \
             --title "GrevOS ${tag#v}" \
-            --notes "GrevOS ${tag#v} packages. On Debian 13, clone the repo and run \`sudo ./os/install.sh\`, or download install.sh from this release and run \`sudo bash install.sh\`."
+            --notes "**Install GrevOS:** download GrevOS-installer-amd64.iso (or use https://grev.dad/download/grevos), write it to a USB stick with Rufus or balenaEtcher, boot from it and choose *Install GrevOS*. It installs Debian 13 with Grev Home built in and asks only for Wi-Fi, an admin password and the disk. On a Surface, set Secure Boot to None in the UEFI first. Developers on an existing Debian 13 install can run \`sudo bash install.sh\` instead."

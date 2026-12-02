@@ -1,3 +1,4 @@
 *.sh text eol=lf
 os/packages/** text eol=lf
+os/iso/** text eol=lf
 os/packages/**/*.png binary
