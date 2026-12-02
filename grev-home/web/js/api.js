@@ -75,6 +75,9 @@ export const api = {
   setBrightness: (percent) => request('PUT', '/api/display/brightness', { percent }),
   wifiStatus: () => request('GET', '/api/wifi/status'),
   wifiNetworks: () => request('GET', '/api/wifi/networks'),
+  wifiDisconnect: () => request('POST', '/api/wifi/disconnect', {}),
+  /** @param {string} ssid */
+  wifiForget: (ssid) => request('POST', '/api/wifi/forget', { ssid }),
   /** @param {string} ssid @param {string | null} password */
   wifiConnect: (ssid, password) => request('POST', '/api/wifi/connect', { ssid, password }),
   weather: () => request('GET', '/api/weather'),

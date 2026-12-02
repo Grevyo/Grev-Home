@@ -258,6 +258,19 @@ public static partial class AgentHost
             catch (InvalidOperationException ex) { return Problem(ex.Message); }
         });
 
+        api.MapPost("/wifi/disconnect", async (WifiService wifi, CancellationToken ct) =>
+        {
+            try { await wifi.DisconnectAsync(ct); return Results.Ok(await wifi.GetStatusAsync(ct)); }
+            catch (InvalidOperationException ex) { return Problem(ex.Message); }
+        });
+
+        api.MapPost("/wifi/forget", async (WifiForgetRequest request, WifiService wifi, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.Ssid)) return Problem("Choose a network.");
+            try { await wifi.ForgetAsync(request.Ssid, ct); return Results.Ok(await wifi.GetStatusAsync(ct)); }
+            catch (InvalidOperationException ex) { return Problem(ex.Message); }
+        });
+
         // ---- weather --------------------------------------------------------------------------------
 
         api.MapGet("/weather", async (WeatherService weather, CancellationToken ct) =>
@@ -312,4 +325,5 @@ public sealed record AdminApproval(string? AdminGrevId, string? AdminPin);
 public sealed record UnlockRequest(string? Pin);
 public sealed record BrightnessRequest(int Percent);
 public sealed record WifiConnectRequest(string? Ssid, string? Password);
+public sealed record WifiForgetRequest(string? Ssid);
 public sealed record TimeFormatRequest(string? Format);

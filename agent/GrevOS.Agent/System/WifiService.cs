@@ -4,7 +4,12 @@ namespace GrevOS.Agent.SystemServices;
 
 public sealed record WifiNetwork(string Ssid, int Signal, string Security, bool InUse);
 
-public sealed record WifiStatus(bool Available, bool Connected, string? Ssid);
+/// <param name="State">The Wi-Fi device: connected, connecting, disconnected or unavailable.</param>
+/// <param name="Address">The Wi-Fi IPv4 address, when it has one.</param>
+/// <param name="Internet">NetworkManager's connectivity: full, limited, portal, none or unknown.</param>
+/// <param name="Wired">A network cable (or USB network adapter) is connected.</param>
+public sealed record WifiStatus(bool Available, bool Connected, string? Ssid, string State = "unavailable", string? Address = null,
+    string Internet = "unknown", bool Wired = false);
 
 public sealed record CommandResult(int ExitCode, string Output, string Error);
 
@@ -51,11 +56,44 @@ public sealed class WifiService(ICommandRunner runner)
 {
     public async Task<WifiStatus> GetStatusAsync(CancellationToken cancellationToken)
     {
-        var result = await runner.RunAsync("nmcli", ["-t", "-f", "ACTIVE,SSID", "device", "wifi", "list", "--rescan", "no"], cancellationToken);
-        if (result.ExitCode != 0) return new WifiStatus(false, false, null);
-        var active = ParseTerse(result.Output)
-            .FirstOrDefault(fields => fields.Count >= 2 && fields[0] == "yes");
-        return new WifiStatus(true, active is not null, active?[1]);
+        var devices = await runner.RunAsync("nmcli", ["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"], cancellationToken);
+        if (devices.ExitCode != 0) return new WifiStatus(false, false, null);
+        var rows = ParseTerse(devices.Output).Where(f => f.Count >= 4).ToList();
+        var wifi = rows.FirstOrDefault(f => f[1] == "wifi");
+        var wired = rows.Any(f => f[1] == "ethernet" && f[2] == "connected");
+        var connectivity = await runner.RunAsync("nmcli", ["-t", "-f", "CONNECTIVITY", "general"], cancellationToken);
+        var internet = connectivity.ExitCode == 0 && connectivity.Output.Trim() is { Length: > 0 } c ? c : "unknown";
+        if (wifi is null) return new WifiStatus(false, false, null, "unavailable", null, internet, wired);
+
+        var state = wifi[2].StartsWith("connected", StringComparison.Ordinal) ? "connected"
+            : wifi[2].StartsWith("connecting", StringComparison.Ordinal) ? "connecting"
+            : wifi[2] is "unavailable" or "unmanaged" ? "unavailable"
+            : "disconnected";
+        string? address = null;
+        if (state == "connected")
+        {
+            var ip = await runner.RunAsync("nmcli", ["-g", "IP4.ADDRESS", "device", "show", wifi[0]], cancellationToken);
+            address = ip.ExitCode == 0 ? ip.Output.Split(['\n', '|']).Select(a => a.Trim().Split('/')[0]).FirstOrDefault(a => a.Length > 0) : null;
+        }
+        var ssid = state is "connected" or "connecting" && wifi[3] is { Length: > 0 } name && name != "--" ? name : null;
+        return new WifiStatus(state != "unavailable", state == "connected", ssid, state, address, internet, wired);
+    }
+
+    /// <summary>Leaves the current Wi-Fi network (it stays saved and is joined again after a restart).</summary>
+    public async Task DisconnectAsync(CancellationToken cancellationToken)
+    {
+        var devices = await runner.RunAsync("nmcli", ["-t", "-f", "DEVICE,TYPE", "device"], cancellationToken);
+        var device = ParseTerse(devices.Output).FirstOrDefault(f => f.Count >= 2 && f[1] == "wifi")?[0]
+            ?? throw new InvalidOperationException("This device has no Wi-Fi.");
+        var result = await runner.RunAsync("nmcli", ["device", "disconnect", device], cancellationToken);
+        if (result.ExitCode != 0) throw new InvalidOperationException(FirstLine(result.Error) ?? "Could not disconnect.");
+    }
+
+    /// <summary>Forgets a saved network and its password.</summary>
+    public async Task ForgetAsync(string ssid, CancellationToken cancellationToken)
+    {
+        var result = await runner.RunAsync("nmcli", ["connection", "delete", "id", ssid], cancellationToken);
+        if (result.ExitCode != 0) throw new InvalidOperationException(FirstLine(result.Error) ?? $"{ssid} is not saved.");
     }
 
     public async Task<IReadOnlyList<WifiNetwork>> ScanAsync(CancellationToken cancellationToken)
@@ -76,7 +114,13 @@ public sealed class WifiService(ICommandRunner runner)
         var result = await runner.RunAsync("nmcli", arguments, cancellationToken);
         if (result.ExitCode != 0)
         {
-            throw new InvalidOperationException(FirstLine(result.Error) ?? $"Could not connect to {ssid}.");
+            // Don't keep a profile that didn't work (a wrong password would otherwise be retried for ever).
+            await runner.RunAsync("nmcli", ["connection", "delete", "id", ssid], cancellationToken);
+            var error = FirstLine(result.Error) ?? "";
+            throw new InvalidOperationException(
+                error.Contains("Secrets were required", StringComparison.OrdinalIgnoreCase) || error.Contains("802-1x", StringComparison.OrdinalIgnoreCase)
+                    ? $"Wrong password for {ssid}."
+                    : error.Length > 0 ? error.Replace("Error: ", "") : $"Could not connect to {ssid}.");
         }
     }
 

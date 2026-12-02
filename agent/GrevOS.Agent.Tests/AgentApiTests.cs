@@ -256,6 +256,42 @@ public sealed class AgentApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
+    public async Task Wifi_status_tells_connected_without_internet_apart_and_can_disconnect_and_forget()
+    {
+        agent.Commands.Respond = args => args switch
+        {
+            ["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"] => new CommandResult(0, "wlp0s20f3:wifi:connected:Grev Wifi\neth0:ethernet:unavailable:\nlo:loopback:connected (externally):lo\n", ""),
+            ["-t", "-f", "DEVICE,TYPE", "device"] => new CommandResult(0, "wlp0s20f3:wifi\nlo:loopback\n", ""),
+            ["-t", "-f", "CONNECTIVITY", "general"] => new CommandResult(0, "limited\n", ""),
+            ["-g", "IP4.ADDRESS", "device", "show", "wlp0s20f3"] => new CommandResult(0, "192.168.1.23/24\n", ""),
+            _ => new CommandResult(0, "", ""),
+        };
+        var status = await Client.GetFromJsonAsync<JsonElement>("/api/wifi/status");
+        Assert.True(status.GetProperty("connected").GetBoolean());
+        Assert.Equal("Grev Wifi", status.GetProperty("ssid").GetString());
+        Assert.Equal("192.168.1.23", status.GetProperty("address").GetString());
+        Assert.Equal("limited", status.GetProperty("internet").GetString());
+        Assert.False(status.GetProperty("wired").GetBoolean());
+
+        (await Client.PostAsJsonAsync("/api/wifi/disconnect", new { })).EnsureSuccessStatusCode();
+        Assert.Contains(agent.Commands.Calls, c => c.SequenceEqual(["device", "disconnect", "wlp0s20f3"]));
+        (await Client.PostAsJsonAsync("/api/wifi/forget", new { ssid = "Grev Wifi" })).EnsureSuccessStatusCode();
+        Assert.Contains(agent.Commands.Calls, c => c.SequenceEqual(["connection", "delete", "id", "Grev Wifi"]));
+    }
+
+    [Fact]
+    public async Task Wifi_wrong_password_is_reported_and_the_profile_removed()
+    {
+        agent.Commands.Respond = args => args.Contains("connect")
+            ? new CommandResult(4, "", "Error: Connection activation failed: Secrets were required, but not provided.\n")
+            : new CommandResult(0, "", "");
+        var response = await Client.PostAsJsonAsync("/api/wifi/connect", new { ssid = "Grev Wifi", password = "wrong-pass" });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Wrong password", await response.Content.ReadAsStringAsync());
+        Assert.Contains(agent.Commands.Calls, c => c.SequenceEqual(["connection", "delete", "id", "Grev Wifi"]));
+    }
+
+    [Fact]
     public async Task Weather_without_internet_answers_without_crashing()
     {
         var response = await Client.GetAsync("/api/weather");
