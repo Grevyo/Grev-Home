@@ -90,6 +90,7 @@ check "keeps the picture on the built-in screen" 'pgrep -f internal-display-only
 check "keeps the clock right (NTP)" 'systemctl is-active --quiet systemd-timesyncd'
 check "GrevOS boot screen is the default" 'grep -q grevos /etc/plymouth/plymouthd.conf'
 check "boots with UEFI" 'test -d /sys/firmware/efi'
+check "panel self refresh is off (Surface screen freezes)" 'grep -qw i915.enable_psr=0 /proc/cmdline'
 check "has its own machine id" 'test -s /etc/machine-id'
 check "uses Debian's kernel on a non-Surface device" 'uname -r | grep -qv surface'
 check "NetworkManager manages the network" 'nmcli -t -f STATE general | grep -q "^connected"'

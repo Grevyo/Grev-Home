@@ -13,7 +13,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 debs="$(cd "$1" && pwd)"
 out="$2"
 version="${GREVOS_VERSION:-$(tr -d '[:space:]' < "$here/../VERSION")}"
-# The label Rufus and Windows show for the USB stick, e.g. "Grevbian v0.2.11" (ISO 9660 allows 32 characters).
+# The label Rufus and Windows show for the USB stick, e.g. "Grevbian v0.2.12" (ISO 9660 allows 32 characters).
 volume="Grevbian v$version"
 suite=trixie
 mirror=http://deb.debian.org/debian
@@ -106,6 +106,11 @@ cp "$rootfs/boot/initrd.img-${surface_kernel##*/vmlinuz-}" "$iso/live/initrd.img
 cp "$debian_kernel" "$iso/live/vmlinuz-debian"
 cp "$rootfs/boot/initrd.img-${debian_kernel##*/vmlinuz-}" "$iso/live/initrd-debian.img"
 echo "Surface kernel: ${surface_kernel##*/}, Debian kernel: ${debian_kernel##*/}"
+# What takes the room in the start-up file (a big initramfs is slow to load from a USB stick).
+ls -l "$iso"/live/vmlinuz* "$iso"/live/initrd*
+chroot "$rootfs" lsinitramfs -l "/boot/initrd.img-${surface_kernel##*/vmlinuz-}" 2>/dev/null \
+    | awk '{ split($NF, p, "/"); d = p[1] "/" p[2] "/" p[3] "/" p[4]; size[d] += $5 } END { for (d in size) printf "%8.1f MB  %s\n", size[d] / 1048576, d }' \
+    | sort -rn | head -n 15 || true
 
 echo "==> Compressing the system"
 # Leave out what's in /proc, /sys, /dev, /run and /tmp, but keep the folders: the system mounts onto them.
