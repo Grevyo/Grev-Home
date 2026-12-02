@@ -126,7 +126,7 @@ in_target ssh-keygen -A >/dev/null
 echo grevos > "$target/etc/hostname"
 
 # The installer parts are only for the USB stick.
-rm -f "$target/lib/systemd/system/grevos-install.service" "$target/lib/systemd/system/grevos-autoinstall.service" \
+rm -f "$target/usr/lib/systemd/system/grevos-install.service" "$target/usr/lib/systemd/system/grevos-autoinstall.service" \
     "$target/etc/systemd/system/multi-user.target.wants/grevos-autoinstall.service" \
     "$target/usr/share/polkit-1/rules.d/60-grevos-installer.rules" "$target/etc/tmpfiles.d/grevos-installer.conf"
 rm -rf "$target/usr/lib/grevos/installer"
