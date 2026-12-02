@@ -13,6 +13,8 @@ debs="$(cd "$1" && pwd)"
 out="$2"
 debian_iso="${3:-}"
 version="${GREVOS_VERSION:-$(tr -d '[:space:]' < "$here/../VERSION")}"
+# The label Rufus and Windows show for the USB stick, e.g. "GrevOS v0.2.1" (ISO 9660 allows 32 characters).
+volume="GrevOS v$version"
 mirror="https://cdimage.debian.org/debian-cd/current/amd64/iso-cd"
 
 work="$(mktemp -d)"
@@ -55,6 +57,9 @@ xorriso -indev "$debian_iso" -outdev "$out" \
     -map "$stage" /grevos \
     -map "$here/grub.cfg" /boot/grub/grub.cfg \
     -map "$work/debian.cfg" /boot/grub/debian.cfg \
+    -volid "$volume" \
     -boot_image any replay
+xorriso -indev "$out" -pvd_info 2>/dev/null | grep '^Volume Id' | grep -F ": $volume" \
+    || { echo "The image's volume label is not $volume"; exit 1; }
 
 echo "Built $out ($(du -h "$out" | cut -f1))"
