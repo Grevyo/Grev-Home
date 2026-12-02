@@ -105,8 +105,9 @@ cp "$rootfs/boot/initrd.img-${debian_kernel##*/vmlinuz-}" "$iso/live/initrd-debi
 echo "Surface kernel: ${surface_kernel##*/}, Debian kernel: ${debian_kernel##*/}"
 
 echo "==> Compressing the system"
+# Leave out what's in /proc, /sys, /dev, /run and /tmp, but keep the folders: the system mounts onto them.
 mksquashfs "$rootfs" "$iso/live/filesystem.squashfs" -comp zstd -Xcompression-level 19 -b 1M -noappend -quiet \
-    -e proc sys dev run tmp
+    -wildcards -e 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*'
 du -h "$iso/live/filesystem.squashfs"
 
 echo "==> Boot menu"
