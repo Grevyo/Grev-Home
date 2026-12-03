@@ -43,9 +43,12 @@ public static partial class AgentHost
         api.MapGet("/apps/session", (AppSessionService session) =>
             session.Status() is { } status ? Results.Ok(status) : Results.NoContent());
 
-        api.MapPost("/apps/{id}/open", (string id, AppSessionService session) =>
+        // Opened for whoever unlocked: web apps keep each member's sign-ins apart (the family's are shared).
+        api.MapPost("/apps/{id}/open", (string id, OpenAppRequest? body, AppSessionService session, GrevOS.Agent.Data.HomeStore home) =>
         {
-            var (request, error) = session.Open(id);
+            var memberId = body?.MemberId;
+            if (memberId is not null && home.GetMember(memberId) is null) return Problem("That family member was not found.");
+            var (request, error) = session.Open(id, memberId);
             return error is null ? Results.Json(new { request }, statusCode: StatusCodes.Status202Accepted) : Problem(error, StatusCodes.Status409Conflict);
         });
 
@@ -53,3 +56,5 @@ public static partial class AgentHost
             Results.Json(new { request = session.Close() }, statusCode: StatusCodes.Status202Accepted));
     }
 }
+
+public sealed record OpenAppRequest(string? MemberId);

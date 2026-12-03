@@ -158,8 +158,8 @@ export const api = {
   removeApp: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/remove`, approval),
   /** @param {string} id @param {{ adminGrevId: string, adminPin: string | null }} approval */
   setDefaultBrowser: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/default-browser`, approval),
-  /** @param {string} id */
-  openApp: (id) => request('POST', `/api/apps/${encodeURIComponent(id)}/open`, {}),
+  /** Opens an app with one member's sign-ins (null: the family's shared ones). @param {string} id @param {string | null} memberId */
+  openApp: (id, memberId) => request('POST', `/api/apps/${encodeURIComponent(id)}/open`, { memberId }),
   closeApp: () => request('POST', '/api/apps/close', {}),
   appSession: () => request('GET', '/api/apps/session'),
   /** @param {string} [location] */

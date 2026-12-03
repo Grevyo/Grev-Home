@@ -83,7 +83,12 @@ export function renderSettings(root) {
             h('button', { class: 'danger', onClick: async () => {
               const approval = await adminApproval();
               if (!approval) return;
-              try { await api.removeMember(m.grevId, approval); await refreshStatus(); toast(`${m.name} removed`); show(); }
+              try {
+                await api.removeMember(m.grevId, approval);
+                // Removed while unlocked as them: carry on as Family (their apps and sign-ins are gone).
+                if (state.member && state.member.grevId === m.grevId) state.member = null;
+                await refreshStatus(); toast(`${m.name} removed`); show();
+              }
               catch (e) { toast(/** @type {Error} */ (e).message); }
             } }, 'Remove'))));
 

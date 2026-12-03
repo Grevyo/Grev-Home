@@ -3,12 +3,15 @@
 # the GrevOS Agent asks for. cage shows the newest window full screen, so an opened app covers Grev Home, and
 # when the app closes Grev Home is there again.
 #
-#   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|close|forget", "app": "netflix"}
+#   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|close|forget|forget-member",
+#                                                      "app": "netflix", "profile": "family|gh-0a1b2c3d4e5f"}
 #   This writes       /run/grevos-kiosk/apps.json     {"state": "idle|running|failed", "app": ..., "request": ..., "message": ...}
 #   (state and app say what is on the screen; message says why the last request could not be done)
 #
 # Only the agent can write the first and only the kiosk the second. Only apps in the GrevStore catalogue open:
 # web apps in Firefox (one profile each, so sign-ins stay separate), Firefox itself, and installed Flathub apps.
+# Web apps and Firefox keep each family member's sign-ins apart ("profile": whoever unlocked Grev Home, or the
+# family's shared ones). Flathub apps keep one set of sign-ins for the whole family.
 set -u
 
 # (The GREVOS_* overrides are for tests.)
@@ -16,6 +19,7 @@ requests="${GREVOS_APP_REQUESTS:-/run/grevos-apps/request.json}"
 status_dir="${GREVOS_APP_STATUS_DIR:-${RUNTIME_DIRECTORY:-/run/grevos-kiosk}}"
 status="$status_dir/apps.json"
 catalogue="${GREVOS_STORE_CATALOGUE:-/usr/share/grevos/store/catalogue.json}"
+members="$(dirname "$requests")/members.json"  # family members still here, for deleting removed members' sign-ins
 data="${HOME:-/home/grevhome}/.local/share/grevos-apps"
 
 # Flathub apps need the session's D-Bus and sound (PipeWire), which systemd starts for the kiosk user.
@@ -24,6 +28,7 @@ export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNT
 
 pid=""      # the open app's process (its own process group)
 app=""      # the open app's id
+who=""      # whose sign-ins it has open (a profile)
 ref=""      # its Flathub id, for Flathub apps
 handled=""  # the last request handled
 
@@ -54,7 +59,7 @@ stop_app() {
     while running && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
     kill -KILL -- "-$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
-    pid="" app="" ref=""
+    pid="" app="" ref="" who=""
 }
 
 # Firefox settings for GrevStore: play protected video (Netflix needs Widevine), and no first-run pages,
@@ -79,21 +84,28 @@ prepare_firefox() { # profile-dir
     } > "$1/user.js"
 }
 
-open_app() { # id
-    local id="$1" entry kind url dir flatpak_ref="" command=()
+# Where a web app keeps one person's sign-ins. The family's stay where they always were.
+profile_dir() { # id profile
+    if [ "$2" = family ]; then echo "$data/$1/firefox"; else echo "$data/$1/people/$2/firefox"; fi
+}
+
+open_app() { # id profile
+    local id="$1" profile="${2:-family}" entry kind url dir flatpak_ref="" command=()
+    if ! [[ "$profile" =~ ^(family|gh-[0-9a-f]{12})$ ]]; then refuse "Whose app that is isn't clear."; return; fi
     entry="$(jq -c --arg id "$id" 'first(.apps[] | select(.id == $id)) // empty' "$catalogue" 2>/dev/null)"
     if [ -z "$entry" ]; then refuse "That app is not in GrevStore."; return; fi
-    if running && [ "$app" = "$id" ]; then write_status running "$id" ""; return; fi
     kind="$(jq -r '.kind' <<<"$entry")"
+    [ "$kind" = flatpak ] && profile=family # one set of sign-ins for Flathub apps
+    if running && [ "$app" = "$id" ] && [ "$who" = "$profile" ]; then write_status running "$id" ""; return; fi
     case "$kind" in
         web)
             url="$(jq -r '.url // empty' <<<"$entry")"
             case "$url" in https://*) ;; *) refuse "That app has no web address."; return ;; esac
-            dir="$data/$id/firefox"
+            dir="$(profile_dir "$id" "$profile")"
             command=(firefox-esr --kiosk --no-remote --profile "$dir" "$url")
             ;;
         browser)
-            dir="$data/$id/firefox"
+            dir="$(profile_dir "$id" "$profile")"
             command=(firefox-esr --no-remote --profile "$dir")
             ;;
         flatpak)
@@ -115,7 +127,8 @@ open_app() { # id
     pid=$!
     app="$id"
     ref="$flatpak_ref"
-    log "Opened $id (process $pid)"
+    who="$profile"
+    log "Opened $id for $profile (process $pid)"
     write_status running "$id" ""
 }
 
@@ -125,6 +138,32 @@ forget_app() { # id: a removed web app's sign-ins and history
     if [ "$app" = "$id" ]; then stop_app; write_status idle "" ""; fi
     rm -rf "${data:?}/$id"
     log "Forgot what $id kept"
+}
+
+# Deletes the sign-ins of everyone not in the agent's list of members still here (members.json, next to the
+# requests). Nothing is deleted without a readable list, so a missing or broken file can't wipe anyone's.
+prune_people() {
+    local list p dir
+    list="$(jq -r '.profiles[]?' "$members" 2>/dev/null)" || return 0
+    jq -e '.profiles | type == "array"' "$members" >/dev/null 2>&1 || return 0
+    for dir in "$data"/*/people/*/; do
+        [ -d "$dir" ] || continue
+        p="$(basename "$dir")"
+        [[ "$p" =~ ^gh-[0-9a-f]{12}$ ]] || continue
+        grep -qxF "$p" <<<"$list" && continue
+        if [ "$who" = "$p" ]; then stop_app; write_status idle "" ""; fi
+        rm -rf "${dir:?}"
+        log "Forgot the sign-ins of $p"
+    done
+}
+
+forget_member() { # profile: a removed family member's sign-ins in every app
+    local profile="$1"
+    [[ "$profile" =~ ^gh-[0-9a-f]{12}$ ]] || return 0
+    if [ "$who" = "$profile" ]; then stop_app; write_status idle "" ""; fi
+    rm -rf "${data:?}"/*/people/"$profile"
+    log "Forgot the sign-ins of $profile"
+    prune_people
 }
 
 wait_for_request() {
@@ -141,6 +180,7 @@ mkdir -p "$data"
 # A request left from before the kiosk (re)started was for that session: don't act on it again.
 handled="$(jq -r '.id // empty' "$requests" 2>/dev/null || true)"
 write_status idle "" ""
+prune_people # anyone removed while the screen was off
 log "Ready"
 
 while :; do
@@ -148,7 +188,7 @@ while :; do
     if [ -n "$pid" ] && ! running; then
         wait "$pid" 2>/dev/null || true
         log "$app closed"
-        pid="" app="" ref=""
+        pid="" app="" ref="" who=""
         write_status idle "" ""
     fi
     id="$(jq -r '.id // empty' "$requests" 2>/dev/null || true)"
@@ -156,10 +196,12 @@ while :; do
     handled="$id"
     action="$(jq -r '.action // empty' "$requests" 2>/dev/null || true)"
     target="$(jq -r '.app // empty' "$requests" 2>/dev/null || true)"
+    profile="$(jq -r '.profile // "family"' "$requests" 2>/dev/null || echo family)"
     case "$action" in
-        open) open_app "$target" ;;
+        open) open_app "$target" "$profile" ;;
         close) stop_app; write_status idle "" "" ;;
         forget) forget_app "$target" ;;
+        forget-member) forget_member "$profile" ;;
         *) log "Unknown request: $action" ;;
     esac
 done
