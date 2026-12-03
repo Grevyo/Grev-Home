@@ -111,6 +111,7 @@ check "PipeWire plays sound in the kiosk session" 'pgrep -u grevhome -x pipewire
 check "Grev Home can set the volume" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
     curl -fs -X PUT -H "X-GrevOS-Token: $t" -H "Content-Type: application/json" -d "{\"volume\":30,\"muted\":false}" http://127.0.0.1:8470/api/sound >/dev/null || exit 1
     for _ in $(seq 1 15); do jq -e ".volume == 30" /run/grevos-kiosk/sound.json && exit 0; sleep 1; done; exit 1'
+ssh_vm 'ps -u grevhome -o etime,args | grep -E "[s]ound-level|[w]pctl"; tail -n +1 /run/grevos-apps/sound.json /run/grevos-kiosk/sound.json' 2>&1 | sed 's/^/    /' || true
 check "the resolution can be changed, and goes back by itself" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
     for _ in $(seq 1 15); do test -f /run/grevos-kiosk/screen.json && break; sleep 1; done
     now() { jq -c .current /run/grevos-kiosk/screen.json; }

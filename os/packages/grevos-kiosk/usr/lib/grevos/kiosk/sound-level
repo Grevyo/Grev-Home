@@ -8,6 +8,9 @@ wanted=/run/grevos-apps/sound.json
 status="${RUNTIME_DIRECTORY:-/run/grevos-kiosk}/sound.json"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 
+# Without a time limit it waits forever if the sound system doesn't answer, and the volume could never be changed again.
+wpctl() { timeout -k 1 5 wpctl "$@"; }
+
 level() { # "40 false", or nothing without a speaker
     LC_ALL=C wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '/^Volume:/ { print int($2 * 100 + 0.5), (/MUTED/ ? "true" : "false") }'
 }
