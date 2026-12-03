@@ -17,8 +17,10 @@ public sealed record AppSession(string State, string? App, string? Message, stri
 public sealed record OpenApp(string App, string Profile, bool Back = false, bool Forward = false);
 
 /// <summary>The app to show on top of Grev Home (or none) and where, in the screen's pixels.</summary>
+/// <param name="Profile">Whoever unlocked, as in <see cref="OpenApp"/>. Nobody else's web app is shown.</param>
+/// <param name="Locked">Nobody has unlocked: the terminal and sign-in pages close.</param>
 /// <param name="Colours">The keyboard's, so it matches Grev Home's own.</param>
-public sealed record AppView(string? App, int X, int Y, int Width, int Height, Dictionary<string, string>? Colours);
+public sealed record AppView(string? App, string? Profile, bool Locked, int X, int Y, int Width, int Height, Dictionary<string, string>? Colours);
 
 /// <summary>
 /// Opens and closes GrevStore apps on the screen. The agent (user grevos) can't start programs in the kiosk

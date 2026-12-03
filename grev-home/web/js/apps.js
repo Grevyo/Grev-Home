@@ -62,9 +62,12 @@ let changed = () => {};
 /** @param {() => void} callback */
 export function onOpenApps(callback) { changed = callback; }
 
+/** Whose web apps to show. */
+export const profile = () => (state.member ? state.member.grevId.toLowerCase() : 'family');
+
 /** The open apps whoever unlocked may see: their own web apps, and the Flathub apps everyone shares. */
 export function openApps() {
-  const me = state.member ? state.member.grevId.toLowerCase() : 'family';
+  const me = profile();
   return (session ? session.open : []).filter((a) => a.profile === me || isOther(a.app) || known.some((k) => k.id === a.app && k.kind === 'flatpak'));
 }
 
@@ -124,9 +127,4 @@ export async function startApp(id) {
 export function closeApp(id) {
   api.closeApp(id).catch(() => {});
   forgetPage('app', id);
-}
-
-/** Nobody else should find these when they unlock. */
-export function closeOthers() {
-  for (const { app } of session ? session.open : []) if (isOther(app)) api.closeApp(app).catch(() => {});
 }

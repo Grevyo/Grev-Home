@@ -5,7 +5,7 @@ import { api } from '../api.js';
 import { h } from '../ui.js';
 import { state, onTravel } from '../main.js';
 import { barActions } from '../status-bar.js';
-import { appIcon, appInfo, closeApp, isOther, loadStore, openApps, startApp, watchApps } from '../apps.js';
+import { appIcon, appInfo, closeApp, isOther, loadStore, openApps, profile, startApp, watchApps } from '../apps.js';
 
 /** Where the kiosk last put which app, and where it should. */
 let told = '';
@@ -25,7 +25,8 @@ async function tell(view) {
   telling = false;
 }
 
-export const hideApps = () => tell({ app: null });
+/** @param {boolean} [locked] the terminal and sign-in pages close too */
+export const hideApps = (locked) => tell({ app: null, locked: !!locked });
 
 /** Parts of the page that an open app leaves room for, or that show on the top bar. */
 const SMALL = '#app, #overlay, #toast, #sleep, #volume, #reminders, #timer-chip, .now-playing, .confetti, script';
@@ -64,7 +65,7 @@ export function renderApp(root) {
     const at = room(area);
     const style = getComputedStyle(document.documentElement);
     const colour = (/** @type {string} */ name) => style.getPropertyValue(name).trim();
-    if (at) tell({ app: id, ...at, colours: { board: colour('--bg-2'), key: colour('--panel-solid'), line: colour('--line'), text: colour('--text'), accent: colour('--accent') } });
+    if (at) tell({ app: id, profile: profile(), ...at, colours: { board: colour('--bg-2'), key: colour('--panel-solid'), line: colour('--line'), text: colour('--text'), accent: colour('--accent') } });
     else hideApps();
   };
   const sizes = new ResizeObserver(place);

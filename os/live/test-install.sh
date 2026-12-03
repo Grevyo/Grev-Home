@@ -202,6 +202,9 @@ kiosk hide || true
 sleep 3
 check_kiosk "it goes out of sight, still open, when Grev Home wants its place" 'test -z "$(on_screen)" && open'
 picture grevos-home
+check_kiosk "a second app can be open at the same time" 'who=$(api GET status | jq -r ".members[0].grevId"); api POST apps/terminal "{\"adminGrevId\":\"$who\",\"adminPin\":null}"
+    two() { jq -e ".open | length == 2" /run/grevos-kiosk/apps.json; }; within 10 two'
+check_kiosk "locking closes the terminal" 'api PUT apps/view "{\"app\":null,\"locked\":true}"; one() { jq -e "[.open[].app] == [\"firefox\"]" /run/grevos-kiosk/apps.json; }; within 10 one'
 check_kiosk "closing it closes Firefox" 'api POST "apps/close?app=firefox" "{}" && within 20 closed'
 
 # Its own pages: it can play the usual kind of video, and Back goes through them. The page is on this machine (10.0.2.2 in the

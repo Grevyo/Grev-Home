@@ -32,7 +32,7 @@ import { renderGuests } from './views/guests.js';
 import { renderSchool } from './views/school.js';
 import { renderAccount } from './views/account.js';
 import { renderApp, hideApps } from './views/app.js';
-import { closeOthers, watchApps } from './apps.js';
+import { watchApps } from './apps.js';
 import { setRadioOpener } from './player.js';
 import { startReminders } from './reminders.js';
 
@@ -149,17 +149,18 @@ export function unlockAs(member, session) {
   state.member = member;
   setMemberSession(session || '');
   resetIdle();
+  hideApps();
   go('home');
 }
 
 export function lock() {
-  closeOthers();
   if (state.member) api.lockMember().catch(() => {});
   state.member = null;
   setMemberSession('');
   document.querySelectorAll('.reminder.private').forEach((el) => el.remove());
   forgetPrivateNotifications();
   go('lock');
+  hideApps(true);
 }
 
 // Return to the lock screen after a while without touches: as long as whoever unlocked has chosen.
@@ -227,7 +228,7 @@ async function start() {
       go(status.installer ? 'installer' : status.setupComplete ? 'lock' : 'setup');
       resetIdle();
       watchPowerButton();
-      if (!status.installer) { startReminders(); startStatusBar(); hideApps(); watchApps(); }
+      if (!status.installer) { startReminders(); startStatusBar(); hideApps(true); watchApps(); }
       return;
     } catch {
       root.textContent = attempt < 3 ? '' : 'Waiting for Grevbian…';

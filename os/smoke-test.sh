@@ -97,8 +97,6 @@ request r2b open netflix gh-0a1b2c3d4e5f
 check "Netflix reopens with one member's own sign-ins" sh -c "jq -e '.state == \"running\" and .app == \"netflix\"' $fake/status/apps.json >/dev/null && grep -q 'netflix/people/gh-0a1b2c3d4e5f/firefox' $fake/args"
 request r2c open netflix ../../etc
 check "the launcher refuses odd profiles" sh -c "jq -e '(.message | length > 0)' $fake/status/apps.json >/dev/null"
-request r2d0 open youtube gh-0a1b2c3d4e5f
-check "two apps can be open at once" sh -c "jq -e '.open | length == 2' $fake/status/apps.json >/dev/null"
 request r2d forget-member "" gh-0a1b2c3d4e5f
 check "a removed member's sign-ins are deleted" sh -c "! test -e /home/grevhome/.local/share/grevos-apps/netflix/people/gh-0a1b2c3d4e5f && jq -e '.state == \"idle\"' $fake/status/apps.json >/dev/null"
 check "the terminal (foot) is installed" sh -c 'test -x /usr/bin/foot'

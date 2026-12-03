@@ -6,7 +6,7 @@
 #
 #   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|close|back|forward|keyboard|forget|forget-member|
 #                                                      terminal|sign-in", "app": "netflix", "profile": "family|gh-0a1b2c3d4e5f"}
-#                     /run/grevos-apps/view.json      {"app": "netflix", or null for none, "x": ..., "y": ..., "width": ..., "height": ...,
+#                     /run/grevos-apps/view.json      {"app": "netflix", or null for none, "profile": whoever unlocked, "locked": true|false, "x": ..., "y": ..., "width": ..., "height": ...,
 #                                                      "colours": {"board": ...}} (the keyboard's)
 #   This writes       /run/grevos-kiosk/apps.json     {"state": "idle|running|failed", "app": the last one opened, "open": [{"app", "profile"}],
 #                                                      "request": ..., "message": why the last request could not be done}
@@ -273,8 +273,19 @@ owner() { # process
 
 # Puts the app Grev Home wants where it wants it, and the others out of sight.
 place() {
-    local want area x y width height id pid on full rect app newest="" do=()
-    IFS=$'\t' read -r want area < <(jq -r 'select(.app) | [.app, "\(.x | floor) \(.y | floor) \(.width | floor) \(.height | floor)"] | @tsv' "$view" 2>/dev/null)
+    local want viewer area x y width height id pid on full rect app newest="" do=()
+    # Nobody who unlocks next should find these.
+    if { running terminal || running sign-in; } && jq -e '.locked == true' "$view" >/dev/null 2>&1; then
+        stop_app terminal
+        stop_app sign-in
+        write_status
+    fi
+    IFS=$'\t' read -r want viewer area < <(jq -r 'select(.app) | [.app, .profile // "family", "\(.x | floor) \(.y | floor) \(.width | floor) \(.height | floor)"] | @tsv' "$view" 2>/dev/null)
+    # Someone else's web app, about to be opened again as whoever unlocked.
+    case "${want:-}" in
+        '' | terminal | sign-in) ;;
+        *) if [ -z "${refs[$want]:-}" ] && [ "${who[$want]:-$viewer}" != "$viewer" ]; then want=""; fi ;;
+    esac
     if [ -z "${SWAYSOCK:-}" ]; then
         if [ -z "${want:-}" ] && [ -f "$view" ] && [ "${#opened[@]}" -gt 0 ]; then stop_all; write_status; fi
         return
