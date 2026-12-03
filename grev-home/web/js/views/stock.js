@@ -108,14 +108,14 @@ export function renderStock(root) {
       const low = here.filter(isLow).length;
       const soon = here.filter(useSoon).length;
       const a = area(l);
-      return h('button', { class: here.length ? 'area-card' : 'area-card empty', onClick: () => { view = l; paint(); } },
+      return h('button', { class: here.length ? 'area-card' : 'area-card unused', onClick: () => { view = l; paint(); } },
         h('span', { class: 'area-icon' }, a.icon),
         h('div', { class: 'area-name' }, a.name),
         h('div', { class: 'small muted' }, here.length ? `${here.length} ${here.length === 1 ? 'thing' : 'things'}` : a.hint),
         h('div', { class: 'area-badges' },
           ...[low ? h('span', { class: 'badge busy' }, `🛒 ${low} low`) : null, soon ? h('span', { class: 'badge bad' }, `⏳ ${soon} use soon`) : null].filter((x) => x !== null)));
     });
-    cards.push(h('button', { class: 'area-card empty', onClick: () => openKeyboard({ title: 'New area, e.g. Garage freezer', maxLength: 30, onDone: (v) => {
+    cards.push(h('button', { class: 'area-card unused', onClick: () => openKeyboard({ title: 'New area, e.g. Garage freezer', maxLength: 30, onDone: (v) => {
       const name = v.trim().toLowerCase();
       if (!name) return;
       if (!locations.includes(name)) locations.push(name);

@@ -107,6 +107,7 @@ public static partial class AgentHost
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
         });
         builder.Services.AddSingleton<GrevOS.Agent.Entertainment.RadioService>();
+        builder.Services.AddSingleton<GrevOS.Agent.Files.FilesService>();
         builder.Services.AddSingleton<AiAgentService>();
         builder.Services.AddHostedService<CalendarSyncWorker>();
         configureServices?.Invoke(builder.Services);
@@ -136,7 +137,7 @@ public static partial class AgentHost
             if (context.Request.Path.StartsWithSegments("/api") &&
                 !context.Request.Path.StartsWithSegments("/api/health") &&
                 !CryptographicOperations.FixedTimeEquals(
-                    System.Text.Encoding.UTF8.GetBytes(context.Request.Headers[TokenHeader].ToString()),
+                    System.Text.Encoding.UTF8.GetBytes(RequestToken(context.Request)),
                     System.Text.Encoding.UTF8.GetBytes(token)))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -165,6 +166,15 @@ public static partial class AgentHost
 
         MapApi(app, options);
         return app;
+    }
+
+    /// <summary>The token from the header, or (for photos and videos, whose elements can't send headers) from ?t=.</summary>
+    private static string RequestToken(HttpRequest request)
+    {
+        var header = request.Headers[TokenHeader].ToString();
+        if (header.Length > 0) return header;
+        if (!HttpMethods.IsGet(request.Method) || !QueryTokenPaths.Any(p => request.Path.StartsWithSegments(p))) return "";
+        return request.Query["t"].ToString();
     }
 
     private static void MapApi(WebApplication app, AgentOptions options)
@@ -341,6 +351,7 @@ public static partial class AgentHost
         MapPhotoApi(api);
         MapHomeLayoutApi(api);
         MapRadioApi(api);
+        MapFilesApi(api);
     }
 
     private static bool IsAdminApproved(HomeStore store, string? adminGrevId, string? adminPin) =>

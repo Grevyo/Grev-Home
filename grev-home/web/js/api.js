@@ -228,6 +228,31 @@ export const api = {
     if (!response.ok) throw new ApiError('Photo not available.', response.status);
     return URL.createObjectURL(await response.blob());
   },
+  /** A photo from Immich, as an address an <img> can use. @param {string} id */
+  immichImageSrc: (id) => `/api/photos/${encodeURIComponent(id)}?t=${token}`,
+  /** A video from Immich, streamed through the agent. @param {string} id */
+  immichVideoSrc: (id) => `/api/photos/${encodeURIComponent(id)}/video?t=${token}`,
+  photoAlbums: () => request('GET', '/api/photos/albums'),
+  /** @param {string | null} id null: a random selection */
+  photoAlbum: (id) => request('GET', `/api/photos/album${id ? `?id=${encodeURIComponent(id)}` : ''}`),
+  // ---- standby: photos and videos on the lock screen ----
+  standby: () => request('GET', '/api/media/standby'),
+  mediaLibrary: () => request('GET', '/api/media/library'),
+  mediaSettings: () => request('GET', '/api/media/settings'),
+  /** @param {{ local: boolean, immich: boolean, videos: boolean, seconds: number, shuffle: boolean }} settings @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  saveMediaSettings: (settings, approval) => request('PUT', '/api/media/settings', { ...settings, ...approval }),
+  /** A photo or video in the family's Photos or Videos folder. @param {string} path */
+  localMediaSrc: (path) => `/api/media/local?path=${encodeURIComponent(path)}&t=${token}`,
+  // ---- family files (admins: unlocked with unlockRecords) ----
+  fileRoots: () => request('GET', '/api/files/roots', undefined, unlockHeader()),
+  /** @param {string} root @param {string} path */
+  listFiles: (root, path) => request('GET', `/api/files/list?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`, undefined, unlockHeader()),
+  /** @param {string} root @param {string} path */
+  fileSrc: (root, path) => `/api/files/raw?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}&t=${token}&u=${unlocked() ? unlock.token : ''}`,
+  /** @param {'folder' | 'rename' | 'delete' | 'move' | 'copy'} action @param {{ root?: string, path: string, name?: string, to?: string }} body */
+  fileAction: (action, body) => request('POST', `/api/files/${action}`, body, unlockHeader()),
+  /** @param {string[]} ids @param {string} to */
+  saveFromImmich: (ids, to) => request('POST', '/api/files/from-immich', { ids, to }, unlockHeader()),
   // ---- home screen layout ('family' or a member's GrevID) ----
   /** @param {string} owner */
   homeLayout: (owner) => request('GET', `/api/home/layout/${encodeURIComponent(owner)}`),

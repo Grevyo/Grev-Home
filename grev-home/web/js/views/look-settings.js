@@ -93,3 +93,40 @@ export async function photoSettings(card) {
   }
   paint();
 }
+
+/**
+ * Standby: which photos and videos the lock screen shows, and for how long.
+ * @param {HTMLElement} card
+ */
+export async function standbySettings(card) {
+  /** @type {{ local: boolean, immich: boolean, videos: boolean, seconds: number, shuffle: boolean }} */
+  let s;
+  let counts = { local: 0, immich: 0 };
+  try {
+    s = await api.mediaSettings();
+    const library = await api.mediaLibrary();
+    counts.local = library.length;
+  } catch (e) { card.replaceChildren(h('p', { class: 'error-text' }, /** @type {Error} */ (e).message)); return; }
+  const save = async () => {
+    const approval = await adminApproval();
+    if (!approval) { paint(); return; }
+    try { s = await api.saveMediaSettings(s, approval); toast('Standby saved'); } catch (e) { toast(/** @type {Error} */ (e).message); }
+    paint();
+  };
+  const toggle = (/** @type {'local' | 'immich' | 'videos' | 'shuffle'} */ key, /** @type {string} */ label) =>
+    h('button', { class: s[key] ? 'choice on' : 'choice', onClick: () => { s[key] = !s[key]; save(); } }, `${s[key] ? '✓ ' : ''}${label}`);
+  const paint = () => card.replaceChildren(
+    h('h2', null, 'Standby'),
+    h('p', { class: 'muted' }, 'When nobody is using the screen, the lock screen shows photos and videos behind the clock (not at night). Turn it off altogether in Settings → Display.'),
+    h('label', null, 'Show'),
+    h('div', { class: 'choices' },
+      toggle('local', `Photos and videos on this screen (${counts.local})`),
+      toggle('immich', 'From Immich'),
+      toggle('videos', 'Play videos (muted)'),
+      toggle('shuffle', 'Shuffle')),
+    h('label', null, 'Each photo stays up for'),
+    h('div', { class: 'choices' }, ...[10, 20, 30, 60, 120, 300].map((n) =>
+      h('button', { class: s.seconds === n ? 'choice on' : 'choice', onClick: () => { s.seconds = n; save(); } }, n < 60 ? `${n} seconds` : n === 60 ? '1 minute' : `${n / 60} minutes`))),
+    h('p', { class: 'muted small-text' }, 'To add photos and videos to this screen, copy them from a USB stick into Photos or Videos in Files, or save them from an Immich album in the Photos app.'));
+  paint();
+}

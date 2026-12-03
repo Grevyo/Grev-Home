@@ -364,7 +364,7 @@ body.timer-ringing #app::after { content: '⏰'; position: fixed; top: 18px; lef
 /* ---- home supplies ---- */
 .area-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
 .area-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; height: auto; min-height: 170px; padding: 18px 20px; border-radius: 24px; text-align: left; background: var(--panel); border: 1px solid var(--line); }
-.area-card.empty { opacity: 0.7; border-style: dashed; }
+.area-card.unused { opacity: 0.7; border-style: dashed; }
 .area-icon { font-size: 44px; line-height: 1; }
 .area-name { font-size: 26px; font-weight: 600; }
 .area-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
@@ -464,8 +464,10 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 /* Photo frame on the lock screen. */
 .photo-frame { position: fixed; inset: 0; z-index: 0; background: #000; }
 .lock > *:not(.photo-frame) { position: relative; z-index: 1; }
-.photo-frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 1.6s ease; }
-.photo-frame img.show { opacity: 1; }
+.lock:not(.photos) .photo-frame { display: none; }
+.photo-frame img, .photo-frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 1.6s ease; }
+.photo-frame video { object-fit: contain; background: #000; }
+.photo-frame img.show, .photo-frame video.show { opacity: 1; }
 .photo-frame::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.1) 40%, rgba(0, 0, 0, 0.6)); }
 .lock.photos { color: #fff; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6); }
 .lock.photos .date, .lock.photos .hint { color: rgba(255, 255, 255, 0.85); }
@@ -537,3 +539,50 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .em-phone { font-size: 30px; font-weight: 600; letter-spacing: 1px; margin-top: 4px; }
 .emergency-tile { border-color: rgba(255, 92, 122, 0.6); }
 .radio-player .medium { font-size: 26px; } .radio-player .small { font-size: 18px; }
+
+/* ---- Files (admins) ---- */
+.files-roots { flex-wrap: wrap; }
+.files-crumbs { flex-wrap: wrap; gap: 4px; }
+.files-crumbs button { min-height: 48px; padding: 0 12px; font-size: 20px; }
+.files-tools { align-items: center; flex-wrap: wrap; }
+.files-body { flex: 1; overflow-y: auto; }
+.files-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+.files-card { position: relative; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
+.files-open { display: flex; flex-direction: column; align-items: center; gap: 6px; height: auto; padding: 14px 10px 12px; border: none; background: none; border-radius: 0; }
+.files-icon { font-size: 64px; height: 120px; display: flex; align-items: center; }
+.files-thumb { width: 100%; height: 120px; object-fit: cover; border-radius: 12px; background: rgba(0, 0, 0, 0.3); }
+.files-name { font-size: 19px; text-align: center; word-break: break-word; max-height: 2.6em; overflow: hidden; }
+.files-more { position: absolute; top: 6px; right: 6px; min-height: 44px; width: 44px; padding: 0; font-size: 24px; background: rgba(0, 0, 0, 0.35); }
+.files-sheet { width: min(640px, 94vw); max-height: 90vh; overflow-y: auto; }
+.files-sheet-actions { display: flex; flex-direction: column; gap: 10px; }
+.files-sheet-actions button { justify-content: flex-start; }
+.files-picker { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow-y: auto; }
+.files-picker button { justify-content: flex-start; }
+.files-locked { align-items: center; text-align: center; max-width: 640px; margin: 40px auto; }
+.files-locked .big-icon { font-size: 80px; }
+.files-empty { font-size: 22px; padding: 30px 6px; }
+
+/* ---- Photos and the full screen viewer ---- */
+.photos-body { flex: 1; overflow-y: auto; }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.photo-cell { position: relative; padding: 0; height: auto; aspect-ratio: 1; overflow: hidden; border-radius: 14px; border: 3px solid transparent; background: rgba(0, 0, 0, 0.3); }
+.photo-cell img, .photo-cell video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.photo-cell.chosen { border-color: var(--accent); }
+.photo-badge, .photo-check { position: absolute; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 20px; }
+.photo-badge { bottom: 8px; left: 8px; }
+.photo-check { top: 8px; right: 8px; background: var(--accent); }
+.album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.album-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; height: auto; padding: 12px; border-radius: 22px; text-align: left; }
+.album-cover { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 14px; background: rgba(0, 0, 0, 0.3); }
+.album-cover.icon { display: flex; align-items: center; justify-content: center; font-size: 64px; }
+.viewer { position: fixed; inset: 0; z-index: 60; background: #000; display: flex; align-items: center; justify-content: center; }
+.viewer-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.viewer-stage img, .viewer-stage video { max-width: 100%; max-height: 100%; object-fit: contain; }
+.viewer-stage audio { width: min(700px, 90vw); }
+.viewer-caption { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); color: rgba(255, 255, 255, 0.85); font-size: 18px; text-shadow: 0 2px 8px #000; pointer-events: none; }
+.viewer button { position: absolute; background: rgba(0, 0, 0, 0.45); color: #fff; border-color: rgba(255, 255, 255, 0.25); }
+.viewer-close { top: 20px; right: 20px; width: 64px; padding: 0; font-size: 28px; }
+.viewer-play { top: 20px; left: 20px; }
+.viewer-prev, .viewer-next { top: 50%; transform: translateY(-50%); width: 72px; height: 120px; padding: 0; font-size: 56px; }
+.viewer-prev { left: 16px; }
+.viewer-next { right: 16px; }

@@ -62,9 +62,11 @@ export function renderHome(root) {
     ['timers', () => add(launchTile('⏲️', 'Kitchen timers', 'Countdowns with an alarm', () => go('kitchen')))],
     ['stock', () => add(launchTile('🏠', 'Home supplies', 'Food, toilet roll, nappies and more', () => go('stock')))],
     ['videos', () => add(launchTile('▶️', 'YouTube Kitchen', 'Cooking videos, with timers', () => go('videos')))],
+    ['photos', () => add(launchTile('🖼️', 'Photos', 'Family photos and videos', () => go('photos')))],
     ['radio', () => add(launchTile('📻', 'Radio', 'Internet radio stations', () => go('radio')))],
     ['store', () => add(launchTile('🛍️', 'GrevStore', 'Add apps like Netflix', () => go('store')))],
     ['smarthome', () => add(launchTile('💡', 'Smart home', 'Lights, heating, plugs', () => go('smarthome')))],
+    ['files', () => add(launchTile('🗂️', 'Files', 'For admins: USB sticks and files', () => go('files')))],
   ];
   // Settings can't be hidden (it is how you get back to everything).
   const KEEP = new Set(['settings']);

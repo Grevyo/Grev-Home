@@ -19,6 +19,8 @@ import { renderSmartHome } from './views/smarthome.js';
 import { renderWeather } from './views/weather.js';
 import { renderRadio } from './views/radio.js';
 import { renderEmergency } from './views/family.js';
+import { renderFiles } from './views/files.js';
+import { renderPhotos } from './views/photos.js';
 import { setRadioOpener } from './player.js';
 
 const IDLE_LOCK_MS = 2 * 60 * 1000;
@@ -47,14 +49,16 @@ export async function refreshStatus() {
   return state.status;
 }
 
-/** @param {'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather' | 'radio' | 'emergency'} screen */
+/** @param {'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather' | 'radio' | 'emergency' | 'files' | 'photos'} screen */
 export function go(screen) {
   if (cleanup) { cleanup(); cleanup = null; }
   closeOverlay();
+  // Sheets and the photo viewer belong to the screen that opened them (and must never stay over the lock screen).
+  document.querySelectorAll('body > .assistant-layer, body > .viewer').forEach((el) => el.remove());
   state.screen = screen;
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
   root.replaceChildren();
-  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather, radio: renderRadio, emergency: renderEmergency };
+  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather, radio: renderRadio, emergency: renderEmergency, files: renderFiles, photos: renderPhotos };
   cleanup = views[screen](root) || null;
 }
 
@@ -76,6 +80,7 @@ function resetIdle() {
   idleTimer = setTimeout(() => {
     if (state.screen === 'kitchen' && activeTimers() > 0) { resetIdle(); return; } // keep running timers in view
     if (state.screen === 'videos' && videoPlaying()) { resetIdle(); return; } // don't lock in the middle of a recipe
+    if (document.querySelector('.viewer video')) { resetIdle(); return; } // or a family video
     if (state.screen !== 'lock' && state.screen !== 'setup' && state.screen !== 'installer' && state.screen !== 'loading') lock();
   }, IDLE_LOCK_MS);
 }
