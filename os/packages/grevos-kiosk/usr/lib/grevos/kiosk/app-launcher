@@ -1,7 +1,7 @@
 #!/bin/bash
 # GrevStore app launcher. Runs inside the kiosk (as grevhome, inside cage) next to Grev Home, and opens the apps
 # the GrevOS Agent asks for. cage shows the newest window full screen, so an opened app covers Grev Home, and
-# when the app closes Grev Home is there again.
+# when the app closes Grev Home is there again. Apps open in a frame with a Home button and a keyboard (app-frame).
 #
 #   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|close|forget|forget-member|terminal",
 #                                                      "app": "netflix", "profile": "family|gh-0a1b2c3d4e5f"}
@@ -20,6 +20,7 @@ status_dir="${GREVOS_APP_STATUS_DIR:-${RUNTIME_DIRECTORY:-/run/grevos-kiosk}}"
 status="$status_dir/apps.json"
 catalogue="${GREVOS_STORE_CATALOGUE:-/usr/share/grevos/store/catalogue.json}"
 members="$(dirname "$requests")/members.json"  # family members still here, for deleting removed members' sign-ins
+frame="$(dirname "$0")/app-frame"
 data="${HOME:-/home/grevhome}/.local/share/grevos-apps"
 
 # Flathub apps need the session's D-Bus and sound (PipeWire), which systemd starts for the kiosk user.
@@ -54,18 +55,24 @@ stop_app() {
     [ -n "$pid" ] || return 0
     log "Closing $app"
     if [ -n "$ref" ]; then flatpak kill "$ref" >/dev/null 2>&1 || true; fi
-    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+    # Only the frame: it lets the app close properly (and keep new sign-ins) before its window goes.
+    kill -TERM "$pid" 2>/dev/null || true
     local i=0
-    while running && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    while running && [ "$i" -lt 60 ]; do sleep 0.1; i=$((i + 1)); done
     kill -KILL -- "-$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
     pid="" app="" ref="" who=""
 }
 
 # Firefox settings for GrevStore: play protected video (Netflix needs Widevine), and no first-run pages,
-# default-browser questions or "restore session" prompts.
-prepare_firefox() { # profile-dir
-    mkdir -p "$1"
+# default-browser questions or "restore session" prompts. A web app has no toolbars, so it looks like an app.
+prepare_firefox() { # profile-dir kind
+    mkdir -p "$1/chrome"
+    if [ "$2" = web ]; then
+        echo '#navigator-toolbox { visibility: collapse !important; height: 0 !important; min-height: 0 !important; border: none !important; }' > "$1/chrome/userChrome.css"
+    else
+        rm -f "$1/chrome/userChrome.css"
+    fi
     {
         echo 'user_pref("media.eme.enabled", true);'
         echo 'user_pref("media.gmp-widevinecdm.enabled", true);'
@@ -81,6 +88,8 @@ prepare_firefox() { # profile-dir
         echo 'user_pref("browser.warnOnQuit", false);'
         echo 'user_pref("full-screen-api.warning.timeout", 0);'
         echo 'user_pref("intl.locale.requested", "en-GB");'
+        echo 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'
+        echo 'user_pref("browser.tabs.inTitlebar", 0);'
     } > "$1/user.js"
 }
 
@@ -102,7 +111,7 @@ open_app() { # id profile
             url="$(jq -r '.url // empty' <<<"$entry")"
             case "$url" in https://*) ;; *) refuse "That app has no web address."; return ;; esac
             dir="$(profile_dir "$id" "$profile")"
-            command=(firefox-esr --kiosk --no-remote --profile "$dir" "$url")
+            command=(firefox-esr --no-remote --profile "$dir" "$url")
             ;;
         browser)
             dir="$(profile_dir "$id" "$profile")"
@@ -122,8 +131,8 @@ open_app() { # id profile
             ;;
     esac
     stop_app
-    if [ "$kind" != flatpak ]; then prepare_firefox "$dir"; fi
-    setsid "${command[@]}" </dev/null >/dev/null 2>&1 &
+    if [ "$kind" != flatpak ]; then prepare_firefox "$dir" "$kind"; fi
+    setsid "$frame" "${command[@]}" </dev/null >/dev/null 2>&1 &
     pid=$!
     app="$id"
     ref="$flatpak_ref"
@@ -137,7 +146,7 @@ open_terminal() {
     if running && [ "$app" = terminal ]; then write_status running terminal ""; return; fi
     if ! command -v foot >/dev/null 2>&1; then refuse "The terminal isn't installed."; return; fi
     stop_app
-    setsid foot --font=monospace:size=13 --title=Terminal </dev/null >/dev/null 2>&1 &
+    setsid "$frame" foot --font=monospace:size=13 --title=Terminal </dev/null >/dev/null 2>&1 &
     pid=$!
     app=terminal
     log "Opened the terminal (process $pid)"

@@ -1,0 +1,94 @@
+#!/bin/bash
+# Runs one app in a frame with a bar along the top (a Home button, and one for the on-screen keyboard). The keyboard
+# also opens by itself when a text box is tapped.
+#
+#   app-frame <program> [arguments]   runs the app, and ends when it closes. TERM closes the app, then the frame.
+#
+# cage, which shows Grev Home, can't put a bar or a keyboard over an app. So the frame is a small window manager
+# (sway) inside cage's newest window, only while an app is open. If it can't start, the app opens without it.
+set -u
+
+case "${1:-}" in
+    --ready) # run by sway once apps can open in it
+        printf 'export WAYLAND_DISPLAY=%q SWAYSOCK=%q DISPLAY=%q\n' "$WAYLAND_DISPLAY" "${SWAYSOCK:-}" "${DISPLAY:-}" > "$GREVOS_FRAME/env.tmp"
+        mv "$GREVOS_FRAME/env.tmp" "$GREVOS_FRAME/env"
+        exit 0
+        ;;
+    --keyboard) # the bar's keyboard button: show or hide it
+        osk=(sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0)
+        show=true
+        if busctl --user get-property "${osk[@]}" Visible 2>/dev/null | grep -q true; then show=false; fi
+        exec busctl --user call "${osk[@]}" SetVisible b "$show"
+        ;;
+esac
+
+share="${GREVOS_FRAME_SHARE:-/usr/share/grevos/app-frame}"
+log() { logger -t grevos-apps "$*" 2>/dev/null || true; }
+
+frame=""   # folder for this frame's files
+app=""     # the app's process
+helpers=() # the window manager, bar and keyboard
+closing=""
+
+# Asks the app to close; one that hasn't after five seconds is stopped.
+# shellcheck disable=SC2329 # called by the trap
+close_app() {
+    closing=1
+    [ -n "$app" ] || return 0
+    kill -TERM "$app" 2>/dev/null
+    { sleep 5; kill -KILL "$app" 2>/dev/null; } &
+    helpers+=("$!")
+}
+trap close_app TERM INT
+
+start_frame() {
+    command -v sway >/dev/null 2>&1 && [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] || return 1
+    frame="$(mktemp -d "$XDG_RUNTIME_DIR/grevos-frame.XXXXXX")" || return 1
+    export GREVOS_FRAME="$frame" GREVOS_FRAME_PID="$$"
+
+    # Everything is twice the size on a very sharp screen (a Surface), or it is too small to read and tap.
+    local width scale=1
+    width="$(wlr-randr 2>/dev/null | awk '/current/ { split($1, size, "x"); print size[1]; exit }')"
+    if [ "${width:-0}" -ge 2400 ] 2>/dev/null; then scale=2; fi
+    { cat "$share/sway.conf"; echo "output * scale $scale"; } > "$frame/sway.conf" || return 1
+
+    WLR_BACKENDS=wayland sway -c "$frame/sway.conf" >"$frame/sway.log" 2>&1 &
+    helpers+=("$!")
+    local i=0
+    while [ ! -f "$frame/env" ]; do
+        if [ "$i" -ge 80 ] || ! kill -0 "${helpers[0]}" 2>/dev/null; then
+            log "The app frame didn't start: $(tail -n 2 "$frame/sway.log" | tr '\n' ' ')"
+            kill -KILL "${helpers[0]}" 2>/dev/null
+            helpers=()
+            return 1
+        fi
+        i=$((i + 1))
+        sleep 0.1
+    done
+    # shellcheck disable=SC1091 # written by --ready above
+    . "$frame/env"
+
+    waybar -c "$share/bar.json" -s "$share/bar.css" >/dev/null 2>&1 &
+    helpers+=("$!")
+
+    # The keyboard's settings go in a plain file, so there is no settings service to install.
+    (
+        export GSETTINGS_BACKEND=keyfile
+        gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true
+        gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'gb')]"
+        gsettings set sm.puri.Squeekboard scale-in-vertical-screen-orientation 0.8
+        exec squeekboard
+    ) >/dev/null 2>&1 &
+    helpers+=("$!")
+}
+
+start_frame || true
+
+if [ -z "$closing" ]; then
+    "$@" &
+    app=$!
+    while kill -0 "$app" 2>/dev/null; do wait "$app" 2>/dev/null; done
+fi
+for ((i = ${#helpers[@]} - 1; i >= 0; i--)); do kill -TERM "${helpers[i]}" 2>/dev/null; done
+[ -n "$frame" ] && rm -rf "$frame"
+exit 0
