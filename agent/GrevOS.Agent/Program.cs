@@ -333,6 +333,7 @@ public static partial class AgentHost
         MapSmartHomeApi(api);
         MapAppearanceApi(api);
         MapPhotoApi(api);
+        MapHomeLayoutApi(api);
     }
 
     private static bool IsAdminApproved(HomeStore store, string? adminGrevId, string? adminPin) =>

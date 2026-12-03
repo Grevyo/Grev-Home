@@ -62,3 +62,41 @@ public sealed class AppearancePhotoTests(AgentFixture agent) : IClassFixture<Age
         Assert.Equal(HttpStatusCode.NotFound, (await Client.GetAsync("/api/photos/not-a-guid")).StatusCode);
     }
 }
+
+public sealed class HomeLayoutTests(AgentFixture agent) : IClassFixture<AgentFixture>, IAsyncLifetime
+{
+    private HttpClient Client => agent.Client;
+    private string adminId = "";
+
+    public async Task InitializeAsync()
+    {
+        var status = await Client.GetFromJsonAsync<JsonElement>("/api/status");
+        if (!status.GetProperty("setupComplete").GetBoolean())
+            (await Client.PostAsJsonAsync("/api/setup", new { householdName = "Test", memberName = "Admin", colour = "#2FC7FF", pin = "1234" })).EnsureSuccessStatusCode();
+        status = await Client.GetFromJsonAsync<JsonElement>("/api/status");
+        adminId = status.GetProperty("members")[0].GetProperty("grevId").GetString()!;
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task Members_get_the_family_layout_until_they_make_their_own()
+    {
+        (await Client.PutAsJsonAsync("/api/home/layout/family", new { order = new[] { "weather", "clock" }, hidden = new[] { "videos" } })).EnsureSuccessStatusCode();
+        var mine = await Client.GetFromJsonAsync<JsonElement>($"/api/home/layout/{adminId}");
+        Assert.False(mine.GetProperty("personal").GetBoolean());
+        Assert.Equal("weather", mine.GetProperty("layout").GetProperty("order")[0].GetString());
+
+        (await Client.PutAsJsonAsync($"/api/home/layout/{adminId}", new { order = new[] { "app:netflix", "clock" }, hidden = Array.Empty<string>() })).EnsureSuccessStatusCode();
+        mine = await Client.GetFromJsonAsync<JsonElement>($"/api/home/layout/{adminId}");
+        Assert.True(mine.GetProperty("personal").GetBoolean());
+        Assert.Equal("app:netflix", mine.GetProperty("layout").GetProperty("order")[0].GetString());
+
+        await Client.DeleteAsync($"/api/home/layout/{adminId}");
+        mine = await Client.GetFromJsonAsync<JsonElement>($"/api/home/layout/{adminId}");
+        Assert.False(mine.GetProperty("personal").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PutAsJsonAsync("/api/home/layout/family", new { order = new[] { "<script>" }, hidden = Array.Empty<string>() })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Client.GetAsync("/api/home/layout/nobody")).StatusCode);
+    }
+}

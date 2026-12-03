@@ -226,4 +226,11 @@ export const api = {
     if (!response.ok) throw new ApiError('Photo not available.', response.status);
     return URL.createObjectURL(await response.blob());
   },
+  // ---- home screen layout ('family' or a member's GrevID) ----
+  /** @param {string} owner */
+  homeLayout: (owner) => request('GET', `/api/home/layout/${encodeURIComponent(owner)}`),
+  /** @param {string} owner @param {{ order: string[], hidden: string[] }} layout */
+  saveHomeLayout: (owner, layout) => request('PUT', `/api/home/layout/${encodeURIComponent(owner)}`, layout),
+  /** @param {string} owner */
+  resetHomeLayout: (owner) => request('DELETE', `/api/home/layout/${encodeURIComponent(owner)}`),
 };
