@@ -4,7 +4,7 @@ Architecture: all
 Maintainer: Grevyo <127150029+Grevyo@users.noreply.github.com>
 Section: x11
 Priority: optional
-Depends: adduser, cage, wlr-randr, chromium, curl, dbus, dbus-user-session, libpam-systemd, systemd, fonts-noto-core, fonts-noto-color-emoji, jq, inotify-tools, firefox-esr, foot, flatpak, xwayland, pipewire, pipewire-pulse, pipewire-alsa, wireplumber, libspa-0.2-bluetooth, sway, waybar, squeekboard, libglib2.0-bin, xdg-desktop-portal, xdg-desktop-portal-gtk, grev-home (>= @VERSION@)
+Depends: adduser, cage, wlr-randr, chromium, curl, dbus, dbus-user-session, libpam-systemd, systemd, fonts-noto-core, fonts-noto-color-emoji, jq, inotify-tools, firefox-esr, foot, flatpak, xwayland, pipewire, pipewire-pulse, pipewire-alsa, wireplumber, libspa-0.2-bluetooth, sway, waybar, squeekboard, librsvg2-common, libglib2.0-bin, xdg-desktop-portal, xdg-desktop-portal-gtk, grev-home (>= @VERSION@)
 Homepage: https://github.com/Grevyo/Grev-Home
 Description: GrevOS kiosk - boots straight into the Grev Home app
  Creates the grevhome kiosk user and a systemd service that runs the cage
