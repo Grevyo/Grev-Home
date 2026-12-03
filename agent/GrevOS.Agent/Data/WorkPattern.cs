@@ -9,10 +9,18 @@ namespace GrevOS.Agent.Data;
 /// <param name="Days">Weekly: 0 Sunday to 6 Saturday.</param>
 /// <param name="On">Rotating: shifts in a row, then <paramref name="Off"/> days off, over and over from <paramref name="First"/> (yyyy-MM-dd).</param>
 /// <param name="DaysOff">Days (yyyy-MM-dd) whose shift isn't worked: holiday, or off sick.</param>
+/// <param name="More">Different hours on other days, such as finishing earlier on Fridays.</param>
 public sealed record WorkPattern(string Start, string End, string Kind, int[]? Days = null, int On = 0, int Off = 0, string? First = null,
-    string[]? DaysOff = null)
+    string[]? DaysOff = null, WorkPattern[]? More = null)
 {
-    public string? Problem() =>
+    private const int MaxMore = 6;
+
+    private IEnumerable<WorkPattern> All => [this, .. More ?? []];
+
+    public string? Problem() => More is { Length: > MaxMore } ? "That's too many different hours."
+        : All.Select(p => p is null ? "Choose the hours." : p.OwnProblem()).FirstOrDefault(p => p is not null);
+
+    private string? OwnProblem() =>
         Time(Start) is null || Time(End) is null ? "Choose the hours."
         : Kind switch
         {
@@ -39,7 +47,9 @@ public sealed record WorkPattern(string Start, string End, string Kind, int[]? D
     private static string Text(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>Whether the pattern has a shift that day, taken off or not.</summary>
-    public bool WorksOn(DateOnly day) => Kind switch
+    public bool WorksOn(DateOnly day) => All.Any(p => p.HasShift(day));
+
+    private bool HasShift(DateOnly day) => Kind switch
     {
         "weekly" => Days!.Contains((int)day.DayOfWeek),
         "rotating" => day.DayNumber - FirstDay!.Value.DayNumber is >= 0 and var since && since % (On + Off) < On,
@@ -49,10 +59,14 @@ public sealed record WorkPattern(string Start, string End, string Kind, int[]? D
     /// <summary>The shifts starting from one day to another, on the household's clock.</summary>
     public IEnumerable<(DateTime Start, DateTime End)> Shifts(DateOnly from, DateOnly to)
     {
-        var (start, end) = (Time(Start)!.Value, Time(End)!.Value);
         for (var day = from; day <= to; day = day.AddDays(1))
         {
-            if (WorksOn(day) && !IsOff(day)) yield return (RealTime(day.ToDateTime(start)), RealTime((end > start ? day : day.AddDays(1)).ToDateTime(end)));
+            if (IsOff(day)) continue;
+            foreach (var pattern in All.Where(p => p.HasShift(day)))
+            {
+                var (start, end) = (Time(pattern.Start)!.Value, Time(pattern.End)!.Value);
+                yield return (RealTime(day.ToDateTime(start)), RealTime((end > start ? day : day.AddDays(1)).ToDateTime(end)));
+            }
         }
     }
 

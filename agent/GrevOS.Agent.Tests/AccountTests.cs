@@ -177,6 +177,50 @@ public sealed class AccountTests(AgentFixture agent) : IClassFixture<AgentFixtur
     }
 
     [Fact]
+    public async Task Fridays_can_finish_earlier_than_the_rest_of_the_week()
+    {
+        var id = await AddMember("Early");
+        var session = await Unlock(id);
+        var friday = new { start = "08:30", end = "15:00", kind = "weekly", days = new[] { 5 } };
+        var work = new { start = "08:30", end = "17:00", kind = "weekly", days = new[] { 1, 2, 3, 4 }, more = new[] { friday } };
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Put, $"/api/members/{id}/work", session, work with { more = [friday with { end = "late" }] })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/members/{id}/work", session, work)).Status);
+        Assert.Equal(["Mon 7 17:00", "Tue 8 17:00", "Wed 9 17:00", "Thu 10 17:00", "Fri 11 15:00"], (await Shifts(id, "2026-12-05", "2026-12-14")).Select(s => s.End));
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/members/{id}/day-off", session, new { day = "2026-12-11", off = true })).Status);
+        Assert.Equal(4, (await Shifts(id, "2026-12-05", "2026-12-14")).Count);
+    }
+
+    [Fact]
+    public async Task Importing_a_calendar_file_only_replaces_the_same_file_and_never_someones_private_one()
+    {
+        var id = await AddMember("Files");
+        var session = await Unlock(id);
+        var stick = Path.Combine(agent.SysRoot, "media", "FILES");
+        foreach (var folder in new[] { "School", "Work" })
+        {
+            Directory.CreateDirectory(Path.Combine(stick, folder));
+            File.WriteAllText(Path.Combine(stick, folder, "calendar.ics"), "BEGIN:VCALENDAR\nEND:VCALENDAR\n");
+        }
+        File.WriteAllText(Path.Combine(stick, "readme.txt"), "");
+        var files = JsonDocument.Parse((await Send(HttpMethod.Get, "/api/calendar/files", null)).Body).RootElement.EnumerateArray()
+            .Where(f => f.GetProperty("drive").GetString() == "FILES").OrderBy(f => f.GetProperty("path").GetString()).ToList();
+        async Task<string> Import(int file, string? who)
+        {
+            var sent = await Send(HttpMethod.Post, "/api/calendar/files", who, new { root = files[file].GetProperty("root").GetString(), path = files[file].GetProperty("path").GetString(), memberId = id });
+            Assert.Equal(HttpStatusCode.OK, sent.Status);
+            return JsonDocument.Parse(sent.Body).RootElement.GetProperty("id").GetString()!;
+        }
+
+        var (school, work) = (await Import(0, session), await Import(1, session));
+        Assert.NotEqual(school, work);
+        Assert.Equal(school, await Import(0, null));
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/calendar/sources/{school}/private", session, new { @private = true })).Status);
+        Assert.NotEqual(school, await Import(0, null));
+        Assert.Equal(school, await Import(0, session));
+        Directory.Delete(stick, true);
+    }
+
+    [Fact]
     public async Task An_admin_gives_out_roles_and_there_is_always_one_admin()
     {
         var id = await AddMember("Role");

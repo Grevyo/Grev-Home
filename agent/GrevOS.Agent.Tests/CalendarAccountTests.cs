@@ -133,7 +133,7 @@ public sealed class CalendarAccountTests(AgentFixture agent) : IClassFixture<Age
         Answer(login + "devicecode", """{"device_code":"d","user_code":"ABC123","verification_uri":"https://microsoft.com/devicelogin","interval":0,"expires_in":900}""");
         Answer(login + "token", """{"error":"authorization_pending"}""", HttpStatusCode.BadRequest);
         Answer(graph + "calendars?$top=100", """{"value":[{"id":"cal/1=","name":"Outlook mine","canEdit":true}]}""");
-        Answer($"{graph}calendars/cal%2F1%3D/calendarView?$top=500&$select=id,subject,start,end,isAllDay,isCancelled,location,bodyPreview&startDateTime={Day(-60)}&endDateTime={Day(400)}",
+        Answer($"{graph}calendars/cal%2F1%3D/calendarView?$top=500&$select=id,subject,start,end,isAllDay,isCancelled,location,bodyPreview,showAs,categories,organizer,attendees,onlineMeeting,isReminderOn,reminderMinutesBeforeStart&startDateTime={Day(-60)}&endDateTime={Day(400)}",
             $$"""{"value":[{"id":"ev/1=","subject":"Outlook event","isAllDay":false,"start":{"dateTime":"{{Start:yyyy-MM-ddTHH:mm:ss}}.0000000"},"end":{"dateTime":"{{Start.AddHours(1):yyyy-MM-ddTHH:mm:ss}}.0000000"} }]}""");
         Answer(graph + "events/ev%2F1%3D", "", HttpStatusCode.NoContent);
         // Whole days, with midnight as it is and as summer time in London gives it in UTC.

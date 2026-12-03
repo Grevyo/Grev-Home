@@ -9,7 +9,7 @@ namespace GrevOS.Agent.Calendar;
 /// <summary>An iCloud account's calendars, over CalDAV, with an app-specific password.</summary>
 public sealed class ICloudCalendar(CalendarAccount account, HttpClient http)
 {
-    private static readonly XNamespace Dav = "DAV:", Cal = "urn:ietf:params:xml:ns:caldav";
+    private static readonly XNamespace Dav = "DAV:", Cal = "urn:ietf:params:xml:ns:caldav", Apple = "http://apple.com/ns/ical/";
     private const string Odd = "iCloud sent an answer this screen doesn't understand.";
 
     private sealed record Found(Uri Address, string ETag, string Ics);
@@ -19,7 +19,7 @@ public sealed class ICloudCalendar(CalendarAccount account, HttpClient http)
         var root = new Uri("https://caldav.icloud.com/");
         var person = Address(await PropFindAsync(root, 0, "<d:current-user-principal/>", ct), Dav + "current-user-principal", root);
         var home = Address(await PropFindAsync(person, 0, "<c:calendar-home-set/>", ct), Cal + "calendar-home-set", person);
-        var list = await PropFindAsync(home, 1, "<d:resourcetype/><d:displayname/><c:supported-calendar-component-set/><d:current-user-privilege-set/>", ct);
+        var list = await PropFindAsync(home, 1, "<d:resourcetype/><d:displayname/><c:supported-calendar-component-set/><d:current-user-privilege-set/><a:calendar-color xmlns:a=\"http://apple.com/ns/ical/\"/>", ct);
         var calendars = new List<RemoteCalendar>();
         foreach (var r in list.Descendants(Dav + "response"))
         {
@@ -29,7 +29,7 @@ public sealed class ICloudCalendar(CalendarAccount account, HttpClient http)
             var rights = r.Descendants(Dav + "privilege").Elements().Select(e => e.Name.LocalName).ToList();
             var name = r.Descendants(Dav + "displayname").FirstOrDefault()?.Value;
             calendars.Add(new RemoteCalendar(new Uri(home, href).ToString(), string.IsNullOrWhiteSpace(name) ? "iCloud" : name.Trim(),
-                rights.Count == 0 || rights.Any(x => x is "write" or "write-content" or "all")));
+                rights.Count == 0 || rights.Any(x => x is "write" or "write-content" or "all"), r.Descendants(Apple + "calendar-color").FirstOrDefault()?.Value));
         }
         return calendars;
     }
@@ -95,7 +95,8 @@ public sealed class ICloudCalendar(CalendarAccount account, HttpClient http)
         static string Utc(DateTime t) => t.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
         string When(DateTime t) => ev.AllDay ? ";VALUE=DATE:" + t.ToString("yyyyMMdd", CultureInfo.InvariantCulture) : ":" + Utc(t);
         var place = string.IsNullOrEmpty(ev.Location) ? "" : $"LOCATION:{Ics.Escape(ev.Location)}\r\n";
-        return $"SUMMARY:{Ics.Escape(ev.Title)}\r\nDTSTART{When(ev.Start)}\r\nDTEND{When(ev.End)}\r\n{place}DTSTAMP:{Utc(DateTime.UtcNow)}\r\nSEQUENCE:{sequence}\r\n";
+        var notes = string.IsNullOrEmpty(ev.Notes) ? "" : $"DESCRIPTION:{Ics.Escape(ev.Notes)}\r\n";
+        return $"SUMMARY:{Ics.Escape(ev.Title)}\r\nDTSTART{When(ev.Start)}\r\nDTEND{When(ev.End)}\r\n{place}{notes}DTSTAMP:{Utc(DateTime.UtcNow)}\r\nSEQUENCE:{sequence}\r\n";
     }
 
     private async Task<Found> FindAsync(string calendar, string uid, CancellationToken ct)
@@ -104,7 +105,7 @@ public sealed class ICloudCalendar(CalendarAccount account, HttpClient http)
         {
             var items = Ics.Parse(e.Ics);
             if (items.Count == 0 || items[0].Uid != uid) continue;
-            return items is [{ Rule: null, RecurrenceId: null }] ? e : throw new CalendarAccountException("This event repeats. Change it on your phone.");
+            return items is [{ Repeats: false, RecurrenceId: null }] ? e : throw new CalendarAccountException("This event repeats. Change it on your phone.");
         }
         throw new CalendarAccountException("That event isn't in the calendar any more.");
     }

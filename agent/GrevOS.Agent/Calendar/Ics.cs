@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace GrevOS.Agent.Calendar;
 
@@ -198,7 +199,32 @@ public sealed record CalendarItem(
     bool Cancelled)
 {
     public bool AllDay => Start.DateOnly;
+
+    /// <summary>Happens more than once.</summary>
+    public bool Repeats => Rule is not null || ExtraDates.Count > 0;
+
+    /// <summary>Times it happens on top of its rule (RDATE).</summary>
+    public IReadOnlyList<CalTime> ExtraDates { get; init; } = [];
+
+    /// <summary>A colour of its own (#rrggbb), or null for its calendar's.</summary>
+    public string? Colour { get; init; }
+
+    /// <summary>A web page or video call for it.</summary>
+    public string? Url { get; init; }
+
+    public string? Organiser { get; init; }
+    public IReadOnlyList<EventGuest> Guests { get; init; } = [];
+    public IReadOnlyList<string> Categories { get; init; } = [];
+
+    /// <summary>How many minutes before it starts its reminders are.</summary>
+    public IReadOnlyList<int> Alerts { get; init; } = [];
+
+    /// <summary>Not certain to happen.</summary>
+    public bool Tentative { get; init; }
 }
+
+/// <param name="Answer">yes, no, maybe, or null without one.</param>
+public sealed record EventGuest(string Name, string? Answer);
 
 /// <summary>One occurrence on the calendar, with the item it came from.</summary>
 public sealed record Occurrence(CalendarItem Item, CalTime Start, CalTime End)
@@ -207,7 +233,7 @@ public sealed record Occurrence(CalendarItem Item, CalTime Start, CalTime End)
     public DateTime EndUtc => End.ToUtc();
 }
 
-public static class Ics
+public static partial class Ics
 {
     /// <summary>Parses the VEVENTs of an iCalendar (.ics) file. Unknown parts are ignored.</summary>
     public static List<CalendarItem> Parse(string text)
@@ -234,7 +260,8 @@ public static class Ics
                 }
                 continue;
             }
-            if (ev is null || nested > 0 || name.Length == 0) continue;
+            // Reminders are a part of their own (VALARM); all that's needed of them is when they go off.
+            if (ev is null || (nested > 0 && name != "TRIGGER") || name.Length == 0) continue;
             if (!ev.TryGetValue(name, out var list)) ev[name] = list = [];
             list.Add((parameters, value));
         }
@@ -277,6 +304,13 @@ public static class Ics
             }
         }
 
+        List<(Dictionary<string, string> Params, string Value)> Every(string key) => ev.GetValueOrDefault(key) ?? [];
+        var extraDates = Every("RDATE").SelectMany(l => l.Value.Split(',').Select(v => ParseTime(v, l.Params))).OfType<CalTime>()
+            .Where(t => t.DateOnly == start.Value.DateOnly)
+            .Select(t => t.DateOnly || t.Zone == start.Value.Zone ? t : CalTime.FromUtc(t.ToUtc(), start.Value.Zone)).ToList();
+        var alerts = Every("TRIGGER").Where(l => !l.Params.GetValueOrDefault("RELATED", "START").Equals("END", StringComparison.OrdinalIgnoreCase))
+            .Select(l => ParseDuration(l.Value)).OfType<TimeSpan>().Where(t => t <= TimeSpan.Zero).Select(t => (int)-t.TotalMinutes).Distinct().Order().ToList();
+
         var uid = First("UID")?.Value;
         var title = Unescape(First("SUMMARY")?.Value ?? "").Trim();
         return new CalendarItem(
@@ -289,7 +323,56 @@ public static class Ics
             First("RRULE") is { } rrule ? RecurrenceRule.Parse(rrule.Value) : null,
             exDates,
             First("RECURRENCE-ID") is { } rid ? ParseTime(rid.Value, rid.Params) : null,
-            string.Equals(First("STATUS")?.Value, "CANCELLED", StringComparison.OrdinalIgnoreCase));
+            string.Equals(First("STATUS")?.Value, "CANCELLED", StringComparison.OrdinalIgnoreCase))
+        {
+            ExtraDates = extraDates,
+            Colour = Colour(First("COLOR")?.Value),
+            Url = WebAddress(First("URL")?.Value) ?? WebAddress(First("X-GOOGLE-CONFERENCE")?.Value),
+            Organiser = First("ORGANIZER") is { } organiser ? Person(organiser.Params, organiser.Value) : null,
+            Guests = Every("ATTENDEE").Take(MaxGuests).Select(a => new EventGuest(Person(a.Params, a.Value), a.Params.GetValueOrDefault("PARTSTAT", "").ToUpperInvariant() switch
+            {
+                "ACCEPTED" => "yes", "DECLINED" => "no", "TENTATIVE" => "maybe", _ => null,
+            })).Where(g => g.Name.Length > 0).ToList(),
+            Categories = Every("CATEGORIES").SelectMany(c => CommaPattern().Split(c.Value)).Select(c => Unescape(c).Trim()).Where(c => c.Length > 0).Distinct().ToList(),
+            Alerts = alerts,
+            Tentative = string.Equals(First("STATUS")?.Value, "TENTATIVE", StringComparison.OrdinalIgnoreCase),
+        };
+    }
+
+    private const int MaxGuests = 50;
+
+    [GeneratedRegex(@"(?<!\\),")]
+    private static partial Regex CommaPattern();
+
+    private static string Person(Dictionary<string, string> parameters, string value) =>
+        parameters.TryGetValue("CN", out var name) && name.Trim().Length > 0 ? name.Trim()
+        : value.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ? value[7..].Trim() : "";
+
+    private static string? WebAddress(string? value) =>
+        Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) ? uri.ToString() : null;
+
+    /// <summary>#rrggbb from a calendar's colour: "#FF2968FF" (Apple) or a name like "tomato". Null when it isn't one.</summary>
+    public static string? Colour(string? value)
+    {
+        var text = value?.Trim() ?? "";
+        if (HexPattern().IsMatch(text)) return text[..7].ToLowerInvariant();
+        if (text.Length == 0 || !text.All(char.IsAsciiLetter)) return null;
+        var named = System.Drawing.Color.FromName(text);
+        return named is { IsKnownColor: true, IsSystemColor: false } ? $"#{named.R:x2}{named.G:x2}{named.B:x2}" : null;
+    }
+
+    [GeneratedRegex("^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$")]
+    private static partial Regex HexPattern();
+
+    /// <summary>Something said about the whole calendar, before its first event: its name or colour.</summary>
+    public static string? About(string text, params string[] names)
+    {
+        foreach (var (name, _, value) in Unfold(text).Select(SplitLine))
+        {
+            if (name == "BEGIN" && value.Equals("VEVENT", StringComparison.OrdinalIgnoreCase)) return null;
+            if (names.Contains(name)) return NullIfEmpty(Unescape(value));
+        }
+        return null;
     }
 
     /// <summary>All occurrences overlapping [fromUtc, toUtc), with moved/cancelled single occurrences applied.</summary>
@@ -302,7 +385,7 @@ public static class Ics
         foreach (var item in items)
         {
             if (item.Cancelled) continue;
-            if (item.RecurrenceId is not null || item.Rule is null)
+            if (item.RecurrenceId is not null || !item.Repeats)
             {
                 var single = new Occurrence(item, item.Start, item.End);
                 if (Overlaps(single, fromUtc, toUtc)) yield return single;
@@ -313,11 +396,11 @@ public static class Ics
             var excluded = item.ExDates.Select(Key).ToHashSet();
             if (overrides.TryGetValue(item.Uid, out var moved)) excluded.UnionWith(moved);
 
-            foreach (var wall in item.Rule.Expand(item.Start))
+            var ruled = (item.Rule?.Expand(item.Start) ?? [item.Start.Wall]).TakeWhile(wall => item.Start.WithWall(wall).ToUtc() < toUtc);
+            foreach (var wall in ruled.Concat(item.ExtraDates.Select(d => d.Wall)))
             {
                 var start = item.Start.WithWall(wall);
-                if (start.ToUtc() >= toUtc) break;
-                if (excluded.Contains(Key(start))) continue;
+                if (!excluded.Add(Key(start))) continue; // taken out, moved, or there already
                 var occurrence = new Occurrence(item, start, item.End.WithWall(wall + length));
                 if (Overlaps(occurrence, fromUtc, toUtc)) yield return occurrence;
             }
@@ -396,7 +479,7 @@ public static class Ics
         {
             if (char.IsDigit(ch)) { number.Append(ch); continue; }
             if (ch == 'T') { inTime = true; continue; }
-            if (!int.TryParse(number.ToString(), out var n)) return null;
+            if (!int.TryParse(number.ToString(), out var n) || n > 1_000_000) return null;
             number.Clear();
             total += ch switch
             {
@@ -436,14 +519,17 @@ public static class Ics
     private static (string Name, Dictionary<string, string> Params, string Value) SplitLine(string line)
     {
         var inQuotes = false;
-        var colon = -1;
-        for (var i = 0; i < line.Length; i++)
+        var (colon, from) = (-1, 0);
+        var head = new List<string>();
+        for (var i = 0; i < line.Length && colon < 0; i++)
         {
             if (line[i] == '"') inQuotes = !inQuotes;
-            else if (line[i] == ':' && !inQuotes) { colon = i; break; }
+            if (inQuotes || line[i] is not (':' or ';')) continue;
+            head.Add(line[from..i]);
+            from = i + 1;
+            if (line[i] == ':') colon = i;
         }
         if (colon < 0) return ("", [], "");
-        var head = line[..colon].Split(';');
         var parameters = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in head.Skip(1))
         {

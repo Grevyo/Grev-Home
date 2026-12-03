@@ -39,6 +39,22 @@ public sealed class IcsTests
     }
 
     [Fact]
+    public void Keeps_the_details_of_an_event()
+    {
+        var ics = "BEGIN:VCALENDAR\r\nX-WR-CALNAME:Our club\r\nX-APPLE-CALENDAR-COLOR:#FF2968FF\r\n" + "BEGIN:VEVENT\r\nUID:d\r\nSUMMARY:Match\r\n"
+            + "DTSTART:20261205T100000Z\r\nDTEND:20261205T110000Z\r\nCOLOR:tomato\r\nCATEGORIES:Sport,Home\\, away\r\nURL:https://example.com/match\r\nSTATUS:TENTATIVE\r\n"
+            + "ORGANIZER;CN=\"Coach; first team\":mailto:coach@example.com\r\nATTENDEE;PARTSTAT=DECLINED:mailto:sam@example.com\r\n"
+            + "RDATE:20261205T100000Z,20261212T100000Z\r\nBEGIN:VALARM\r\nTRIGGER:-PT1H\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        var item = Assert.Single(Ics.Parse(ics));
+        Assert.Equal(("#ff6347", "https://example.com/match", "Coach; first team", true), (item.Colour, item.Url, item.Organiser, item.Tentative));
+        Assert.Equal(["Sport", "Home, away"], item.Categories);
+        Assert.Equal([new EventGuest("sam@example.com", "no")], item.Guests);
+        Assert.Equal([60], item.Alerts);
+        Assert.Equal(("Our club", "#ff2968"), (Ics.About(ics, "X-WR-CALNAME"), Ics.Colour(Ics.About(ics, "X-APPLE-CALENDAR-COLOR"))));
+        Assert.Equal([5, 12], Between(ics, Utc(2026, 12, 1), Utc(2026, 12, 31)).Select(o => o.StartUtc.Day));
+    }
+
+    [Fact]
     public void Weekly_rule_with_days_and_count()
     {
         var ics = Calendar("BEGIN:VEVENT\r\nUID:w\r\nSUMMARY:Football\r\nDTSTART:20261130T170000Z\r\nDTEND:20261130T180000Z\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE;COUNT=5\r\nEND:VEVENT\r\n");
@@ -180,7 +196,40 @@ public sealed class CalendarApiTests(AgentFixture agent) : IClassFixture<AgentFi
 
         Assert.Equal(HttpStatusCode.OK, (await Client.DeleteAsync($"/api/calendar/events/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Client.DeleteAsync($"/api/calendar/events/{id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Client.GetAsync("/api/calendar/events?from=2027-01-01T00:00:00Z&to=2028-01-01T00:00:00Z")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.GetAsync("/api/calendar/events?from=2027-01-01T00:00:00Z&to=2028-12-31T00:00:00Z")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_calendar_file_on_a_usb_stick_can_be_imported_again_and_coloured()
+    {
+        var stick = Path.Combine(agent.SysRoot, "media", "STICK");
+        Directory.CreateDirectory(stick);
+        var file = Path.Combine(stick, "club.ics");
+        string Club(string title) => $"BEGIN:VCALENDAR\r\nX-WR-CALNAME:Club\r\nX-APPLE-CALENDAR-COLOR:#112233\r\nBEGIN:VEVENT\r\nUID:c1\r\nSUMMARY:{title}\r\nDTSTART:20270305T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        File.WriteAllText(file, Club("First"));
+        async Task<JsonElement> Import()
+        {
+            var found = (await agent.Client.GetFromJsonAsync<JsonElement>("/api/calendar/files")).EnumerateArray().Single();
+            var answer = await agent.Client.PostAsJsonAsync("/api/calendar/files", new { root = found.GetProperty("root").GetString(), path = found.GetProperty("path").GetString() });
+            answer.EnsureSuccessStatusCode();
+            return await answer.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        async Task<JsonElement> Event() => (await agent.Client.GetFromJsonAsync<JsonElement>("/api/calendar/events?from=2027-03-05T00:00:00Z&to=2027-03-06T00:00:00Z")).EnumerateArray().Single();
+
+        var source = await Import();
+        Assert.Equal(("Club", true, 1), (source.GetProperty("name").GetString(), source.GetProperty("isFile").GetBoolean(), source.GetProperty("eventCount").GetInt32()));
+        Assert.Equal(("First", "#112233"), ((await Event()).GetProperty("title").GetString(), (await Event()).GetProperty("colour").GetString()));
+
+        var id = source.GetProperty("id").GetString();
+        Assert.Equal(HttpStatusCode.BadRequest, (await agent.Client.PutAsJsonAsync($"/api/calendar/sources/{id}/colour", new { colour = "red;" })).StatusCode);
+        (await agent.Client.PutAsJsonAsync($"/api/calendar/sources/{id}/colour", new { colour = (string?)null })).EnsureSuccessStatusCode();
+        File.WriteAllText(file, Club("Second"));
+        Assert.Equal(id, (await Import()).GetProperty("id").GetString());
+        Assert.Equal(("Second", JsonValueKind.Null), ((await Event()).GetProperty("title").GetString(), (await Event()).GetProperty("colour").ValueKind)); // the person's colour stays chosen
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await agent.Client.PostAsJsonAsync("/api/calendar/files", new { root = "family", path = "../grevos.db" })).StatusCode);
+        (await agent.Client.DeleteAsync($"/api/calendar/sources/{id}")).EnsureSuccessStatusCode();
+        File.Delete(file);
     }
 
     [Fact]

@@ -199,6 +199,18 @@ export const api = {
   deleteSourceEvent: (source, uid) => request('DELETE', `/api/calendar/sources/${encodeURIComponent(source)}/events?uid=${encodeURIComponent(uid)}`),
   /** @param {{ name: string, url: string, memberId: string | null }} body */
   addCalendarSource: (body) => request('POST', '/api/calendar/sources', body),
+  /** @param {string} id @param {string | null} colour null: the colour of whoever it belongs to */
+  setCalendarColour: (id, colour) => request('PUT', `/api/calendar/sources/${encodeURIComponent(id)}/colour`, { colour }),
+  /** Calendar files on USB sticks. */
+  calendarFiles: () => request('GET', '/api/calendar/files'),
+  /** @param {{ root: string, path: string, memberId: string | null }} body */
+  importCalendarFile: (body) => request('POST', '/api/calendar/files', body),
+  /** What a recipe used, and what's probably left. @param {string} recipe */
+  madeMeal: (recipe) => request('GET', `/api/meals/made/${encodeURIComponent(recipe)}`),
+  /** @param {object} body */
+  saveMadeMeal: (body) => request('POST', '/api/meals/made', body),
+  /** @param {string} text "Milk, 6 eggs, bread" @param {string | null} location @param {string | null} memberId */
+  addSeveralStock: (text, location, memberId) => request('POST', '/api/inventory/several', { text, location, memberId }),
   /** @param {string} id */
   syncCalendarSource: (id) => request('POST', `/api/calendar/sources/${encodeURIComponent(id)}/sync`),
   /** @param {string} id @param {boolean} isPrivate */

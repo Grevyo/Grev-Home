@@ -20,7 +20,14 @@ public sealed record CalendarEvent(
     string? SourceName,
     bool Editable,
     bool Private = false,
-    bool Shift = false);
+    bool Shift = false,
+    string? Colour = null,
+    string? Url = null,
+    string? Organiser = null,
+    IReadOnlyList<EventGuest>? Guests = null,
+    IReadOnlyList<string>? Categories = null,
+    IReadOnlyList<int>? Alerts = null,
+    bool Tentative = false);
 
 /// <summary>A calendar link (iCal / ICS address) from Google, Outlook, iCloud or anywhere else.</summary>
 public sealed record CalendarSource(
@@ -32,7 +39,9 @@ public sealed record CalendarSource(
     string? LastError,
     int EventCount,
     bool Private = false,
-    bool CanEdit = false);
+    bool CanEdit = false,
+    string? Colour = null,
+    bool IsFile = false);
 
 /// <summary>A family event made on the screen. Times: UTC instants, or whole days (end is the day after).</summary>
 /// <param name="PrivateTo">The only member who sees it; null when it's shared.</param>
@@ -48,7 +57,8 @@ public sealed record LocalEvent(
     string? Notes,
     string? Repeat,
     string? PrivateTo = null,
-    bool Shift = false);
+    bool Shift = false,
+    string? Colour = null);
 
 /// <summary>
 /// The family calendar: events made on the screen (stored in SQLite) plus calendar links, which are
@@ -131,7 +141,9 @@ public sealed class CalendarService
         command.ExecuteNonQuery();
         Data.HomeStore.AddColumn(connection, "calendar_events", "private_to", "TEXT NULL");
         Data.HomeStore.AddColumn(connection, "calendar_events", "shift", "INTEGER NOT NULL DEFAULT 0");
+        Data.HomeStore.AddColumn(connection, "calendar_events", "colour", "TEXT NULL");
         Data.HomeStore.AddColumn(connection, "calendar_sources", "private_to", "TEXT NULL");
+        Data.HomeStore.AddColumn(connection, "calendar_sources", "colour", "TEXT NULL"); // NULL: not known yet. Empty: the person's colour.
         Data.HomeStore.AddColumn(connection, "calendar_sources", "account_id", "TEXT NULL");
         Data.HomeStore.AddColumn(connection, "calendar_sources", "remote", "TEXT NULL");
         Data.HomeStore.AddColumn(connection, "calendar_sources", "can_edit", "INTEGER NOT NULL DEFAULT 0");
@@ -145,7 +157,7 @@ public sealed class CalendarService
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT id, title, all_day, start_at, end_at, member_id, location, notes, repeat, private_to, shift FROM calendar_events
+            SELECT id, title, all_day, start_at, end_at, member_id, location, notes, repeat, private_to, shift, colour FROM calendar_events
             WHERE private_to IS NULL OR private_to = $viewer
             """;
         command.Parameters.AddWithValue("$viewer", (object?)viewer ?? DBNull.Value);
@@ -161,7 +173,8 @@ public sealed class CalendarService
                 reader.IsDBNull(7) ? null : reader.GetString(7),
                 reader.IsDBNull(8) ? null : reader.GetString(8),
                 reader.IsDBNull(9) ? null : reader.GetString(9),
-                reader.GetBoolean(10)));
+                reader.GetBoolean(10),
+                reader.IsDBNull(11) ? null : reader.GetString(11)));
         }
         return events;
     }
@@ -175,13 +188,14 @@ public sealed class CalendarService
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO calendar_events(id, title, all_day, start_at, end_at, member_id, location, notes, repeat, private_to, shift, created, updated)
-            VALUES($id, $title, $allDay, $start, $end, $member, $location, $notes, $repeat, $private, $shift, $now, $now)
+            INSERT INTO calendar_events(id, title, all_day, start_at, end_at, member_id, location, notes, repeat, private_to, shift, colour, created, updated)
+            VALUES($id, $title, $allDay, $start, $end, $member, $location, $notes, $repeat, $private, $shift, $colour, $now, $now)
             ON CONFLICT(id) DO UPDATE SET title = excluded.title, all_day = excluded.all_day, start_at = excluded.start_at,
                 end_at = excluded.end_at, member_id = excluded.member_id, location = excluded.location, notes = excluded.notes,
-                repeat = excluded.repeat, private_to = excluded.private_to, shift = excluded.shift, updated = excluded.updated
+                repeat = excluded.repeat, private_to = excluded.private_to, shift = excluded.shift, colour = excluded.colour, updated = excluded.updated
             """;
         command.Parameters.AddWithValue("$shift", saved.Shift ? 1 : 0);
+        command.Parameters.AddWithValue("$colour", (object?)saved.Colour ?? DBNull.Value);
         command.Parameters.AddWithValue("$private", (object?)saved.PrivateTo ?? DBNull.Value);
         command.Parameters.AddWithValue("$id", saved.Id);
         command.Parameters.AddWithValue("$title", saved.Title);
@@ -238,13 +252,14 @@ public sealed class CalendarService
             "yearly" => RecurrenceRule.Simple(Frequency.Yearly),
             _ => null,
         };
-        return new CalendarItem(ev.Id, ev.Title, start, end, ev.Location, ev.Notes, rule, [], null, false);
+        return new CalendarItem(ev.Id, ev.Title, start, end, ev.Location, ev.Notes, rule, [], null, false) { Colour = ev.Colour };
     }
 
     // ---- calendar links -------------------------------------------------------------------------
 
-    private sealed record SourceRow(string Id, string Name, string Url, string? MemberId, DateTimeOffset? LastSync, string? LastError, string? PrivateTo, AccountCalendar? Account)
+    private sealed record SourceRow(string Id, string Name, string Url, string? MemberId, DateTimeOffset? LastSync, string? LastError, string? PrivateTo, AccountCalendar? Account, string? Colour)
     {
+        public bool IsFile => Url.StartsWith(FilePrefix, StringComparison.Ordinal);
         public bool VisibleTo(string? viewer) => PrivateTo is null || PrivateTo == viewer;
     }
 
@@ -252,7 +267,7 @@ public sealed class CalendarService
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id, name, url, member_id, last_sync, last_error, private_to, account_id, remote, can_edit FROM calendar_sources ORDER BY created";
+        command.CommandText = "SELECT id, name, url, member_id, last_sync, last_error, private_to, account_id, remote, can_edit, colour FROM calendar_sources ORDER BY created";
         using var reader = command.ExecuteReader();
         var rows = new List<SourceRow>();
         while (reader.Read())
@@ -263,15 +278,43 @@ public sealed class CalendarService
                 reader.IsDBNull(4) ? null : DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture),
                 reader.IsDBNull(5) ? null : reader.GetString(5),
                 reader.IsDBNull(6) ? null : reader.GetString(6),
-                reader.IsDBNull(7) ? null : new AccountCalendar(reader.GetString(7), reader.GetString(8), reader.GetBoolean(9))));
+                reader.IsDBNull(7) ? null : new AccountCalendar(reader.GetString(7), reader.GetString(8), reader.GetBoolean(9)),
+                reader.IsDBNull(10) ? null : EmptyToNull(reader.GetString(10))));
         }
         return rows;
     }
 
     /// <summary>The links, without their full addresses: those are secret (anyone with one can read the calendar).</summary>
     public IReadOnlyList<CalendarSource> GetSources(string? viewer = null) => GetSourceRows().Where(r => r.VisibleTo(viewer))
-        .Select(r => new CalendarSource(r.Id, r.Name, new Uri(r.Url).Host, r.MemberId, r.LastSync, r.LastError, LoadFeed(r.Id).Count, r.PrivateTo is not null, r.Account is { CanEdit: true }))
+        .Select(r => new CalendarSource(r.Id, r.Name, new Uri(r.Url).Host, r.MemberId, r.LastSync, r.LastError, LoadFeed(r.Id).Count, r.PrivateTo is not null, r.Account is { CanEdit: true }, r.Colour, r.IsFile))
         .ToList();
+
+    /// <summary>What a calendar's events are coloured; null for the colour of whoever it belongs to.</summary>
+    public void SetSourceColour(string id, string? colour) => SetColour(id, colour ?? "", "");
+
+    private void SetColour(string id, string colour, string condition)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"UPDATE calendar_sources SET colour = $colour WHERE id = $id {condition}";
+        command.Parameters.AddWithValue("$colour", colour);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    private const string FilePrefix = "file:///";
+
+    /// <summary>Keeps a copy of a calendar file. The same file imported again for the same person replaces it, unless it's private to someone else.</summary>
+    /// <param name="file">The drive and path it came from.</param>
+    public async Task<CalendarSource> ImportFileAsync(string name, string file, string text, string? memberId, string? viewer, CancellationToken ct)
+    {
+        var url = FilePrefix + Uri.EscapeDataString(file);
+        var id = GetSourceRows().FirstOrDefault(s => s.Url == url && s.MemberId == memberId && s.VisibleTo(viewer))?.Id;
+        if (id is null) InsertSource(id = NewId(), name, url, memberId);
+        await SaveFeedAsync(id, text, ct);
+        Synced(id, null);
+        return GetSources(viewer).First(s => s.Id == id);
+    }
 
     /// <summary>Keeps a calendar link to one member, or with null shares it with the family.</summary>
     public void SetSourcePrivate(string id, string? privateTo)
@@ -297,19 +340,22 @@ public sealed class CalendarService
     public async Task<CalendarSource> AddSourceAsync(string name, string url, string? memberId, CancellationToken ct)
     {
         var id = NewId();
-        using (var connection = Open())
-        using (var command = connection.CreateCommand())
-        {
-            command.CommandText = "INSERT INTO calendar_sources(id, name, url, member_id, created) VALUES($id, $name, $url, $member, $now)";
-            command.Parameters.AddWithValue("$id", id);
-            command.Parameters.AddWithValue("$name", name);
-            command.Parameters.AddWithValue("$url", url);
-            command.Parameters.AddWithValue("$member", (object?)memberId ?? DBNull.Value);
-            command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
-            command.ExecuteNonQuery();
-        }
+        InsertSource(id, name, url, memberId);
         await SyncAsync(id, ct);
         return GetSources().First(s => s.Id == id);
+    }
+
+    private void InsertSource(string id, string name, string url, string? memberId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO calendar_sources(id, name, url, member_id, created) VALUES($id, $name, $url, $member, $now)";
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$url", url);
+        command.Parameters.AddWithValue("$member", (object?)memberId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        command.ExecuteNonQuery();
     }
 
     // ---- signed-in accounts (CalendarAccountService) ---------------------------------------------
@@ -345,9 +391,9 @@ public sealed class CalendarService
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO calendar_sources(id, name, url, member_id, created, account_id, remote, can_edit)
-            VALUES($id, $name, $url, $member, $now, $account, $remote, $edit)
-            ON CONFLICT(id) DO UPDATE SET name = excluded.name, account_id = excluded.account_id, can_edit = excluded.can_edit;
+            INSERT INTO calendar_sources(id, name, url, member_id, created, account_id, remote, can_edit, colour)
+            VALUES($id, $name, $url, $member, $now, $account, $remote, $edit, $colour)
+            ON CONFLICT(id) DO UPDATE SET name = excluded.name, account_id = excluded.account_id, can_edit = excluded.can_edit, colour = COALESCE(calendar_sources.colour, excluded.colour);
             """;
         command.Parameters.AddWithValue("$id", id);
         command.Parameters.AddWithValue("$name", calendar.Name);
@@ -357,6 +403,7 @@ public sealed class CalendarService
         command.Parameters.AddWithValue("$account", accountId);
         command.Parameters.AddWithValue("$remote", calendar.Remote);
         command.Parameters.AddWithValue("$edit", calendar.CanEdit ? 1 : 0);
+        command.Parameters.AddWithValue("$colour", (object?)Ics.Colour(calendar.Colour) ?? DBNull.Value);
         command.ExecuteNonQuery();
         ForgetUnusedAccounts(connection);
         return id;
@@ -390,6 +437,7 @@ public sealed class CalendarService
     {
         var source = GetSourceRows().FirstOrDefault(s => s.Id == id);
         if (source is null) return false;
+        if (source.IsFile) return true; // kept as it was imported
         string? error = null;
         try
         {
@@ -451,6 +499,7 @@ public sealed class CalendarService
         await File.WriteAllTextAsync(tmp, text, ct);
         File.Move(tmp, path, overwrite: true);
         lock (_cacheLock) _feedCache.Remove(id);
+        if (Ics.Colour(Ics.About(text, "X-APPLE-CALENDAR-COLOR", "COLOR")) is { } colour) SetColour(id, colour, "AND colour IS NULL");
     }
 
     private bool Synced(string id, string? error)
@@ -534,7 +583,8 @@ public sealed class CalendarService
             foreach (var o in Ics.Occurrences(LoadFeed(source.Id), fromUtc, toUtc))
             {
                 events.Add(ToEvent(o, $"{source.Id}:{o.Item.Uid}:{Stamp(o.Start)}", o.Item.Uid, source.MemberId,
-                    o.Item.Rule is null ? null : "repeats", source.Id, source.Name, editable: source.Account is { CanEdit: true } && o.Item is { Rule: null, RecurrenceId: null }) with { Private = source.PrivateTo is not null });
+                    o.Item.Repeats ? "repeats" : null, source.Id, source.Name, editable: source.Account is { CanEdit: true } && o.Item is { Repeats: false, RecurrenceId: null })
+                    with { Private = source.PrivateTo is not null, Colour = o.Item.Colour ?? source.Colour });
             }
         }
 
@@ -551,7 +601,9 @@ public sealed class CalendarService
         string? sourceId, string? sourceName, bool editable) => new(
             id, eventId, o.Item.Title,
             Format(o.Start), Format(o.End.DateOnly || o.End.Wall >= o.Start.Wall ? o.End : o.Start),
-            o.Item.AllDay, memberId, o.Item.Location, o.Item.Notes, repeat, sourceId, sourceName, editable);
+            o.Item.AllDay, memberId, o.Item.Location, o.Item.Notes, repeat, sourceId, sourceName, editable,
+            Colour: o.Item.Colour, Url: o.Item.Url, Organiser: o.Item.Organiser, Guests: o.Item.Guests, Categories: o.Item.Categories,
+            Alerts: o.Item.Alerts, Tentative: o.Item.Tentative);
 
     private static string Format(CalTime t) => t.DateOnly
         ? t.Wall.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
@@ -560,6 +612,8 @@ public sealed class CalendarService
     private static string Stamp(CalTime t) => t.DateOnly
         ? t.Wall.ToString("yyyyMMdd", CultureInfo.InvariantCulture)
         : t.ToUtc().ToString("yyyyMMddTHHmm", CultureInfo.InvariantCulture);
+
+    private static string? EmptyToNull(string text) => text.Length == 0 ? null : text;
 
     private static string NewId() => Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
 }

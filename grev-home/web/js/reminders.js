@@ -1,13 +1,13 @@
 // @ts-check
-// Reminders on every screen (the lock screen too): calendar events ten minutes before they start, and the family's
+// Reminders on every screen (the lock screen too): calendar events ten minutes before they start (or when they say), and the family's
 // own reminders ("Call the dentist" at 15:00) when they are due. A banner with a chime stays until it is tapped.
 // Alarms ring full screen until someone taps Stop or Snooze. A banner also warns when rain is on the way.
 import { api } from './api.js';
 import { h, formatTime } from './ui.js';
 import { state } from './main.js';
-import { loadEvents, startOfDay, addDays, eventStart } from './cal.js';
+import { loadEvents, startOfDay, addDays, eventStart, duration } from './cal.js';
 
-const EVENT_LEAD_MS = 10 * 60 * 1000;
+const EVENT_LEAD = 10; // minutes
 /** Reminders already shown (by event or record id and time), so each shows once, even after Grev Home restarts. */
 const shown = (() => {
   /** @type {Set<string>} */
@@ -107,16 +107,17 @@ async function check() {
     const today = startOfDay(new Date());
     const unlocked = () => (state.member ? state.member.grevId : null);
     const asker = unlocked();
-    const events = await loadEvents(today, addDays(today, 1));
+    const events = await loadEvents(today, addDays(today, 2)); // an event can have a reminder the day before
     for (const e of events) {
       if (e.allDay || e.shift || (e.private && unlocked() !== asker)) continue; // locked, or someone else unlocked, while this was loading
       const start = eventStart(e).getTime();
-      const key = `event:${e.id}:${e.start}`;
-      if (start - now <= EVENT_LEAD_MS && start - now > -60000 && !shown.has(key)) {
+      const due = (e.alerts && e.alerts.length ? e.alerts.filter((m) => m <= 1440) : [EVENT_LEAD]).filter((m) => start - now <= m * 60000);
+      const key = `event:${e.id}:${e.start}:${Math.min(...due)}`;
+      if (due.length && start - now > -60000 && !shown.has(key)) {
         shown.add(key);
         const mins = Math.max(0, Math.round((start - now) / 60000));
         const who = nameOf(e.memberId);
-        banner('📅', e.title, `${mins === 0 ? 'Starting now' : `In ${mins} minute${mins === 1 ? '' : 's'}`} · ${formatTime(eventStart(e), status.timeFormat)}${who ? ` · ${who}` : ''}${e.location ? ` · ${e.location}` : ''}`, colourOf(e.memberId), e.private);
+        banner('📅', e.title, `${mins === 0 ? 'Starting now' : `In ${duration(mins > 90 ? Math.round(mins / 60) * 60 : mins)}`} · ${formatTime(eventStart(e), status.timeFormat)}${who ? ` · ${who}` : ''}${e.location ? ` · ${e.location}` : ''}`, colourOf(e.memberId), e.private);
       }
     }
   } catch { /* calendar not reachable just now */ }
