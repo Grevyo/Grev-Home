@@ -131,46 +131,50 @@ export async function smartHomeSettings(card) {
   let saved = { connected: false, url: null, hasToken: false };
   try { saved = await api.smartHome(); } catch (e) { toast(/** @type {Error} */ (e).message); }
   let url = saved.url || '';
-  /** @type {string | null} */
-  let token = null;
-  const result = h('div', { class: 'small-text' });
+  let username = '', password = '', token = '';
+  let withToken = false;
+  let problem = '';
+  let busy = false;
   const paint = () => {
     card.replaceChildren(
       h('h2', null, 'Smart home'),
-      h('p', { class: 'muted' }, 'Grev Home controls your lights, plugs, heating, blinds and scenes through Home Assistant (which already speaks Zigbee, Z-Wave, MQTT, Matter, Hue and hundreds more). In Home Assistant, open your profile → Security → Long-lived access tokens → Create token, and paste it here.'),
+      saved.connected
+        ? h('p', { class: 'ok-text' }, `✓ Connected to Home Assistant at ${saved.url}. Your shared lists are kept the same in both.`)
+        : h('p', { class: 'muted' }, 'Control your lights, plugs, heating, blinds and scenes through Home Assistant. Once it’s running (on your ZimaOS server, for example) and you’ve made your account there, sign in with that account here.'),
       h('label', null, 'Home Assistant address'),
-      textField({ value: url, placeholder: 'e.g. http://homeassistant.local:8123', maxLength: 200, onChange: (v) => { url = v.trim(); } }).el,
-      h('div', { class: 'choices' }, ...['http://homeassistant.local:8123', 'http://zimaos.local:8123'].map((ex) => h('button', { class: 'choice', onClick: () => { url = ex; paint(); } }, ex))),
-      h('label', null, 'Access token'),
-      textField({ value: '', password: true, placeholder: saved.hasToken ? 'Token saved (type to change)' : 'Long-lived access token', maxLength: 400, onChange: (v) => { token = v; } }).el,
-      result,
+      textField({ value: url, placeholder: 'e.g. 192.168.1.20 or zimaos.local', maxLength: 200, onChange: (v) => { url = v.trim(); } }).el,
+      h('div', { class: 'choices' }, ...['zimaos.local', 'homeassistant.local'].map((ex) => h('button', { class: 'choice', onClick: () => { url = ex; paint(); } }, ex))),
+      ...(withToken ? [
+        h('label', null, 'Access token'),
+        textField({ value: token, password: true, placeholder: 'From Home Assistant: your profile → Security', maxLength: 400, onChange: (v) => { token = v.trim(); } }).el,
+      ] : [
+        h('label', null, 'Home Assistant username'),
+        textField({ value: username, placeholder: saved.connected ? 'Only to sign in again' : 'Username', maxLength: 100, onChange: (v) => { username = v.trim(); } }).el,
+        h('label', null, 'Password'),
+        textField({ value: password, password: true, placeholder: 'Used once, and not kept', maxLength: 200, onChange: (v) => { password = v; } }).el,
+      ]),
+      h('p', { class: 'error-text' }, problem),
       h('div', { class: 'row' },
-        h('button', { onClick: test }, 'Test connection'),
-        h('button', { class: 'primary', onClick: save }, 'Save'),
+        h('button', { class: 'primary', disabled: busy, onClick: save }, busy ? 'Connecting…' : saved.connected ? 'Save' : 'Connect'),
+        h('button', { onClick: () => { withToken = !withToken; paint(); } }, withToken ? 'Use a password' : 'Use an access token'),
         saved.connected ? h('button', { class: 'danger', onClick: remove }, 'Disconnect') : null));
   };
-  async function test() {
-    result.textContent = 'Testing…'; result.className = 'small-text muted';
-    try {
-      const r = await api.testSmartHome(url, token);
-      result.textContent = r.ok ? `✓ Connected to ${r.location}.` : `✗ ${r.error}`;
-      result.className = r.ok ? 'small-text ok-text' : 'small-text error-text';
-    } catch (e) { result.textContent = `✗ ${/** @type {Error} */ (e).message}`; result.className = 'small-text error-text'; }
-  }
   async function save() {
     const approval = await adminApproval();
     if (!approval) return;
+    busy = true; problem = ''; paint();
     try {
-      const r = await api.saveSmartHome(url, token, approval);
-      saved = r; token = null;
-      toast(r.problem ? `Saved, but: ${r.problem}` : `Connected to ${r.location}`);
-      paint();
-    } catch (e) { toast(/** @type {Error} */ (e).message); }
+      const r = await api.saveSmartHome(withToken ? { url, token } : { url, username, password }, approval);
+      saved = r; url = r.url; token = ''; username = ''; password = '';
+      problem = r.problem || '';
+      if (!r.problem) toast(`Connected to ${r.location}`);
+    } catch (e) { problem = /** @type {Error} */ (e).message; }
+    busy = false; paint();
   }
   async function remove() {
     const approval = await adminApproval();
     if (!approval) return;
-    try { await api.removeSmartHome(approval); saved = { connected: false, url: null, hasToken: false }; url = ''; toast('Smart home disconnected'); paint(); } catch (e) { toast(/** @type {Error} */ (e).message); }
+    try { await api.removeSmartHome(approval); saved = { connected: false, url: null, hasToken: false }; url = ''; problem = ''; toast('Smart home disconnected'); paint(); } catch (e) { toast(/** @type {Error} */ (e).message); }
   }
   paint();
 }

@@ -1,0 +1,42 @@
+#!/bin/bash
+# Sets the resolution and refresh rate chosen in Grev Home's settings, and says what the screen can do. Runs inside cage.
+#   The agent writes /run/grevos-apps/screen.json   {"mode": {"width": 1920, "height": 1280, "refresh": 60}}, or null for the screen's own
+#   This writes      /run/grevos-kiosk/screen.json  {"builtIn": true, "current": a mode, "modes": [modes]}
+# The agent puts the old mode back if nobody says the new one works, so nothing here needs to.
+set -u
+wanted=/run/grevos-apps/screen.json
+status="${RUNTIME_DIRECTORY:-/run/grevos-kiosk}/screen.json"
+
+# The screen showing Grev Home: the built-in one if it is on.
+screen() {
+    wlr-randr --json 2>/dev/null | jq -c '[.[] | select(.enabled) | {name, builtIn: (.name | test("^(eDP|LVDS|DSI)-")),
+        modes: [.modes[] | .refresh = (.refresh * 1000 | round) / 1000]}] | sort_by(.builtIn | not) | first // empty'
+}
+
+tried=""  # the screen and mode last set
+custom=null # the mode, when it isn't one the screen lists
+last=""
+while :; do
+    now="$(screen)"
+    want="$(jq -c 'select(has("mode")) | .mode' "$wanted" 2>/dev/null)"
+    name="$(jq -r '.name' <<<"$now")"
+    if [ -n "$now" ] && [ -n "$want" ] && [ "$tried" != "$name $want" ]; then
+        tried="$name $want"
+        custom=null
+        mode="$(jq -r 'select(. != null) | "\(.width)x\(.height)@\(.refresh)Hz"' <<<"$want")"
+        if [ -z "$mode" ]; then
+            wlr-randr --output "$name" --preferred
+        elif jq -e --argjson want "$want" 'any(.modes[]; .width == $want.width and .height == $want.height and .refresh == $want.refresh)' <<<"$now" >/dev/null; then
+            wlr-randr --output "$name" --mode "$mode"
+        elif [ "$(jq -r '.builtIn' <<<"$now")" = true ]; then # built-in screens stretch smaller pictures to fit
+            wlr-randr --output "$name" --custom-mode "$mode" && custom="$want"
+        fi || logger -t grevos-kiosk "The screen can't show ${mode:-its own resolution}"
+        now="$(screen)"
+    fi
+    said="$(jq -c --argjson custom "$custom" '{builtIn, current: ((first(.modes[] | select(.current)) // $custom) | if . then {width, height, refresh} else null end),
+        modes: [.modes[] | {width, height, refresh, preferred}]}' <<<"$now" 2>/dev/null)"
+    if [ -n "$said" ] && { [ "$said" != "$last" ] || [ ! -f "$status" ]; }; then
+        printf '%s\n' "$said" > "$status.tmp" && mv "$status.tmp" "$status" && last="$said"
+    fi
+    inotifywait -qq -t 5 -e moved_to /run/grevos-apps >/dev/null 2>&1 || [ -d /run/grevos-apps ] || sleep 5
+done

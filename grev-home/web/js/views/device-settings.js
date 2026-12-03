@@ -3,6 +3,57 @@
 import { api } from '../api.js';
 import { h, toast } from '../ui.js';
 
+/**
+ * @typedef {{ width: number, height: number, refresh: number }} ScreenMode
+ * @typedef {{ current: ScreenMode | null, modes: ScreenMode[], trying: boolean }} ScreenInfo
+ */
+
+/** Resolution and refresh rate. @returns {HTMLElement} */
+export function screenCard() {
+  const body = h('div', { class: 'editor' }, h('p', { class: 'muted' }, 'Checking the screen…'));
+  const size = (/** @type {ScreenMode} */ m) => `${m.width} × ${m.height}`;
+
+  /** @param {ScreenInfo} info */
+  const paint = ({ current, modes }) => {
+    if (!current || !modes.length) { body.replaceChildren(h('p', { class: 'muted' }, 'This screen can’t be changed here.')); return; }
+    const sizes = modes.filter((m, i) => modes.findIndex((x) => size(x) === size(m)) === i);
+    const rates = modes.filter((m) => size(m) === size(current));
+    /** @param {string} label @param {ScreenMode} mode @param {boolean} on */
+    const choice = (label, mode, on) => h('button', { class: on ? 'choice on' : 'choice', onClick: () => { if (!on) attempt(mode); } }, label);
+    body.replaceChildren(
+      h('label', null, 'Resolution'),
+      h('div', { class: 'choices' }, ...sizes.map((m) => choice(size(m), m, size(m) === size(current)))),
+      h('p', { class: 'muted small-text' }, 'A lower resolution makes everything bigger.'),
+      h('label', null, 'Refresh rate'),
+      h('div', { class: 'choices' }, ...(rates.length ? rates : [current]).map((m) => choice(`${Math.round(m.refresh * 100) / 100} Hz`, m, m.refresh === current.refresh))));
+  };
+  const load = () => api.screen().then(paint).catch((e) => { body.replaceChildren(h('p', { class: 'muted' }, e.message)); });
+
+  /** Shows the mode, and asks. The agent puts the old one back if nobody answers. @param {ScreenMode} mode */
+  const attempt = async (mode) => {
+    try { await api.tryScreen(mode); } catch (e) { toast(/** @type {Error} */ (e).message); return; }
+    let left = 15;
+    const count = h('p', { class: 'muted' });
+    const tick = () => { count.textContent = `It goes back by itself in ${left} seconds.`; if (left-- <= 0) end(api.screenBack); };
+    const layer = h('div', { class: 'assistant-layer centre' }, h('div', { class: 'sheet' },
+      h('h2', null, 'Does the screen look right?'), count,
+      h('div', { class: 'row' }, h('button', { onClick: () => end(api.screenBack) }, 'Go back'), h('span', { class: 'spacer' }),
+        h('button', { class: 'primary', onClick: () => end(api.keepScreen) }, 'Keep it'))));
+    const timer = setInterval(tick, 1000);
+    /** @param {() => Promise<any>} answer */
+    const end = async (answer) => {
+      clearInterval(timer);
+      layer.remove();
+      try { await answer(); } catch (e) { toast(/** @type {Error} */ (e).message); }
+      setTimeout(load, 1500); // once the kiosk has changed it
+    };
+    tick();
+    document.body.append(layer);
+  };
+  load();
+  return h('div', { class: 'card' }, h('h2', null, 'Screen'), body);
+}
+
 /** @returns {HTMLElement} */
 export function soundCard() {
   const slider = /** @type {HTMLInputElement} */ (h('input', { type: 'range', min: '0', max: '100', step: '1', 'aria-label': 'Volume' }));

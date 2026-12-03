@@ -58,7 +58,7 @@ public static partial class AgentHost
         });
 
         // Bills and medicines open for ten minutes after an admin's PIN.
-        // The next bin day, for the lock screen ("Bins out tonight") and Ask Grev.
+        // The next bin day, for the lock screen ("Bins out tonight") and the assistant.
         api.MapGet("/bins/next", (RecordsService records) =>
         {
             var today = DateOnly.FromDateTime(DateTime.Now);

@@ -153,15 +153,25 @@ export function renderCalendar(root) {
     if (e.editable) { openEditor(e); return; }
     const overlay = /** @type {HTMLElement} */ (document.getElementById('overlay'));
     const day = eventStart(e);
+    const dayOff = e.eventId.startsWith('off:');
     overlay.replaceChildren(h('div', { class: 'sheet' },
       h('div', { class: 'swatch', style: { background: eventColour(e, members) } }),
       h('h2', null, e.title),
       h('p', null, `${day.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} · ${timeLabel(e, format)}`),
       e.location ? h('p', { class: 'muted' }, `📍 ${e.location}`) : null,
       e.notes ? h('p', { class: 'muted notes' }, e.notes) : null,
-      h('p', { class: 'muted' }, e.shift ? `From ${eventWho(e, members)}’s work pattern, in their account settings.`
+      h('p', { class: 'muted' }, e.shift || dayOff ? `From ${eventWho(e, members)}’s work pattern, in their account settings.`
         : `From the “${e.sourceName}” calendar (${eventWho(e, members)}). Change it there; it updates here within 15 minutes.`),
-      h('button', { class: 'primary', onClick: closeOverlay }, 'Close')));
+      h('div', { class: 'row' },
+        e.shift || dayOff ? h('button', { onClick: async () => {
+          try {
+            await api.setDayOff(/** @type {string} */ (e.memberId), dayKey(day), !dayOff);
+            closeOverlay();
+            refresh();
+          } catch (err) { toast(/** @type {Error} */ (err).message); }
+        } }, dayOff ? 'Working after all' : 'Take this shift off') : '',
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'primary', onClick: closeOverlay }, 'Close'))));
   }
 
   /**

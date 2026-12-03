@@ -40,12 +40,16 @@ So the new Grev Home must **not** use the `grev-home` names. Plan:
 
 - **On the screen:** Settings → grev.dad → *Link this screen* (needs an admin). The screen shows a code
   such as `ABCD-2345` and the address `grev.dad/link`.
+- **Each person's own account:** tap your name at the top right of the home screen → *Link my account* (an admin
+  approves it, since it shows that account the family's shared lists). Anyone can remove their own.
 - **On grev.dad:** a signed-in member opens `grev.dad/link` (or the **GrevOS** tab), types the code and
   presses *Link this screen*. The screen notices within a few seconds and collects its device token once.
   grev.dad keeps only a SHA-256 hash of the token.
 - **Sending videos:** the GrevOS page on grev.dad lists the family's screens (online, last seen, GrevOS
   version) and has a *Send to screen* box for YouTube links. The screen checks every minute and adds what
   was sent to its YouTube Kitchen, then confirms it, so nothing is lost while the screen is off.
+- **Lists:** the screen puts its shared lists (never private ones) on grev.dad whenever they change. Adding or
+  ticking something on the GrevOS page goes through the same inbox as videos.
 - **Removing:** *Remove link* on the screen, or *Remove* on grev.dad. Either side stops the token working;
   local data on the screen is never deleted.
 - grev.dad API (in `src/grevos-devices.ts`): `POST /api/grevos/link/start` and `/link/status` for the

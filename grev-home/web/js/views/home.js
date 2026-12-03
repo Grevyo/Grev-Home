@@ -9,7 +9,7 @@ import { clockTile, weatherTile, launchTile, agendaTile, choresTile, dinnerTile,
 import { openRecords } from './family.js';
 import { organiserScreen } from './organiser.js';
 import { appIcon, homeApps, openApp, defaultBrowser } from '../apps.js';
-import { openAssistant } from '../assistant.js';
+import { askLabel, openAssistant } from '../assistant.js';
 
 /** What the home page shows until someone changes it. */
 const STANDARD = ['clock', 'weather', 'agenda', 'chores', 'dinner'];
@@ -114,7 +114,7 @@ export function renderCategory(root) {
   }
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' }, h('h1', null, category.name), h('span', { class: 'spacer' }),
-      h('button', { class: 'ask-grev', onClick: openAssistant }, '✨ Ask Grev')),
+      h('button', { class: 'ask-grev', onClick: openAssistant }, askLabel())),
     grid));
   paint();
   return tiles.stop;
@@ -236,7 +236,7 @@ export function renderHome(root) {
       h('span', { class: 'spacer' }),
       h('button', { class: 'chip', 'aria-label': 'Account settings', onClick: () => go('account') }, who ? avatar(who) : h('span', { class: 'avatar', style: { background: 'linear-gradient(135deg,#2fc7ff,#8b5cf6)' } }, '🏠'), who ? who.name : 'Family'),
       editButton,
-      h('button', { class: 'ask-grev', onClick: openAssistant }, '✨ Ask Grev')),
+      h('button', { class: 'ask-grev', onClick: openAssistant }, askLabel())),
     editBar,
     grid));
   paint();

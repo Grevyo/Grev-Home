@@ -146,6 +146,15 @@ public sealed class AccountTests(AgentFixture agent) : IClassFixture<AgentFixtur
         Assert.Equal(["Mon 7 22:00", "Tue 8 22:00", "Sun 13 22:00", "Mon 14 22:00", "Sat 19 22:00", "Sun 20 22:00"], shifts.Select(s => s.Start));
         Assert.Equal(("Night working", "Tue 8 08:00", false), (shifts[0].Title, shifts[0].End, shifts[0].Editable));
 
+        // A shift taken off, which saving the pattern again keeps.
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Put, $"/api/members/{id}/day-off", session, new { day = "2026-12-09", off = true })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/members/{id}/day-off", session, new { day = "2026-12-08", off = true })).Status);
+        await Send(HttpMethod.Put, $"/api/members/{id}/work", session, work);
+        Assert.DoesNotContain("Tue 8 22:00", (await Shifts(id, "2026-12-01", "2026-12-22")).Select(s => s.Start));
+        Assert.Contains("Night off work", (await Send(HttpMethod.Get, "/api/calendar/events?from=2026-12-08T00:00:00Z&to=2026-12-09T00:00:00Z", null)).Body);
+        await Send(HttpMethod.Put, $"/api/members/{id}/day-off", session, new { day = "2026-12-08", off = false });
+        Assert.Equal(6, (await Shifts(id, "2026-12-01", "2026-12-22")).Count);
+
         // An extra shift, which can be changed, on top of the pattern.
         var start = new DateTime(2026, 12, 10, 22, 0, 0, DateTimeKind.Local).ToUniversalTime();
         var extra = new { title = "Work", allDay = false, start = start.ToString("O"), end = start.AddHours(10).ToString("O"), memberId = (string?)id, shift = true };

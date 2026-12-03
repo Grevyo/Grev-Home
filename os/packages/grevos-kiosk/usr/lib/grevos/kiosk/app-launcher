@@ -132,6 +132,11 @@ open_app() { # id profile
     esac
     stop_app
     if [ "$kind" != flatpak ]; then prepare_firefox "$dir" "$kind"; fi
+    # Voice chat: the app's own site may use the microphone, as the question Firefox asks is hidden with its toolbar.
+    if [ "$kind" = web ] && jq -e '.microphone == true' <<<"$entry" >/dev/null; then
+        printf 'origin\tmicrophone\t1\t%s\n' "$(cut -d/ -f1-3 <<<"$url")" > "$dir/allowed"
+        printf 'user_pref("permissions.manager.defaultsUrl", "file://%s/allowed");\n' "$dir" >> "$dir/user.js"
+    fi
     setsid "$frame" "${command[@]}" </dev/null >/dev/null 2>&1 &
     pid=$!
     app="$id"

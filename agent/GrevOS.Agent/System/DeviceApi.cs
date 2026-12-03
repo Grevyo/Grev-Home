@@ -6,6 +6,10 @@ public static partial class AgentHost
     private static void MapDeviceApi(RouteGroupBuilder api)
     {
         api.MapGet("/sound", (SoundService sound) => Results.Ok(sound.Get()));
+        api.MapGet("/screen", (ScreenService screen) => Results.Ok(screen.Get()));
+        api.MapPut("/screen", (ScreenMode mode, ScreenService screen) => screen.Try(mode) ? Results.Ok(screen.Get()) : Problem("This screen can't show that."));
+        api.MapPost("/screen/keep", (ScreenService screen) => screen.Keep() ? Results.Ok(screen.Get()) : Problem("It already went back."));
+        api.MapPost("/screen/back", (ScreenService screen) => { screen.GoBack(); return Results.Ok(screen.Get()); });
         api.MapPut("/sound", (SoundRequest request, SoundService sound) => Results.Ok(sound.Set(request.Volume, request.Muted)));
 
         api.MapGet("/bluetooth", async (BluetoothService bluetooth, CancellationToken ct) => Results.Ok(await bluetooth.GetAsync(ct)));

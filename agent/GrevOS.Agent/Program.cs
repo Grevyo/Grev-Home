@@ -51,6 +51,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<ICommandRunner, ProcessCommandRunner>();
         builder.Services.AddSingleton<WifiService>();
         builder.Services.AddSingleton<SoundService>();
+        builder.Services.AddSingleton<ScreenService>();
         builder.Services.AddSingleton<BluetoothService>();
         builder.Services.AddHttpClient<WeatherService>(client =>
         {
@@ -83,6 +84,7 @@ public static partial class AgentHost
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.2");
         });
         builder.Services.AddSingleton<GrevDadLinkService>();
+        builder.Services.AddSingleton<GrevDadLinks>();
         builder.Services.AddHostedService<GrevDadSyncWorker>();
         builder.Services.AddSingleton<CalendarService>();
         builder.Services.AddSingleton<CalendarAccountService>();
@@ -106,6 +108,8 @@ public static partial class AgentHost
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
         });
         builder.Services.AddSingleton<GrevOS.Agent.SmartHome.SmartHomeService>();
+        builder.Services.AddSingleton<GrevOS.Agent.SmartHome.ListSync>();
+        builder.Services.AddHostedService<GrevOS.Agent.SmartHome.ListSyncWorker>();
         builder.Services.AddHttpClient(GrevOS.Agent.Photos.PhotoService.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(20);
@@ -130,6 +134,7 @@ public static partial class AgentHost
         app.Services.GetRequiredService<VideoService>();
         app.Services.GetRequiredService<AppSessionService>(); // closes open apps on a power tap or a swipe from the start
         app.Services.GetRequiredService<SoundService>().Apply();
+        app.Services.GetRequiredService<ScreenService>().Apply();
 
         // Only answer requests addressed to this machine by name or loopback address (blocks DNS rebinding).
         app.Use(async (context, next) =>
@@ -199,7 +204,7 @@ public static partial class AgentHost
 
         api.MapGet("/health", () => Results.Ok(new { ok = true }));
 
-        api.MapGet("/status", (HomeStore store, InstallerService installer) => Results.Ok(new
+        api.MapGet("/status", (HomeStore store, InstallerService installer, AiAgentService ai) => Results.Ok(new
         {
             installer = installer.IsActive,
             setupComplete = store.SetupComplete,
@@ -209,6 +214,7 @@ public static partial class AgentHost
             timeFormat = store.GetSetting("display.timeFormat") ?? "24h",
             familyAutoLock = store.FamilyAutoLock,
             appearance = ReadAppearance(store),
+            aiButton = ai.Button,
         }));
 
         api.MapGet("/system", (SystemInfoService info) => Results.Ok(info.Read()));
@@ -280,7 +286,16 @@ public static partial class AgentHost
         {
             if (sessions.Who(http) != grevId) return Problem("Lock the screen and unlock as yourself first.", StatusCodes.Status403Forbidden);
             if (request.Problem() is { } error) return Problem(error);
-            return store.SetWork(grevId, request) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
+            return store.SetWork(grevId, request with { DaysOff = store.GetMember(grevId)?.Work?.DaysOff }) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
+        });
+
+        // From the calendar, so like other shared events anyone in the family can change it.
+        api.MapPut("/members/{grevId}/day-off", (string grevId, DayOffRequest request, HomeStore store) =>
+        {
+            if (store.GetMember(grevId)?.Work is not { } work) return Results.NotFound();
+            if (!work.WorksOn(request.Day)) return Problem("There's no shift that day.");
+            store.SetWork(grevId, work.WithDayOff(request.Day, request.Off));
+            return Results.Ok(store.GetMember(grevId));
         });
 
         api.MapDelete("/members/{grevId}/work", (string grevId, HttpRequest http, HomeStore store, MemberSessions sessions) =>
@@ -308,7 +323,7 @@ public static partial class AgentHost
                     ? Results.Ok(new { unlocked = true, session = sessions.Start(grevId) })
                     : Problem(store.GetMember(grevId)?.PinKind == "words" ? "That password is not right." : "That PIN is not right.", StatusCodes.Status403Forbidden));
 
-        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records, GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.PollService polls, GrevOS.Agent.Family.SchoolService school, AppSessionService apps, MemberSessions sessions) =>
+        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records, GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.PollService polls, GrevOS.Agent.Family.SchoolService school, AppSessionService apps, MemberSessions sessions, GrevDadLinks links) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
             {
@@ -318,6 +333,7 @@ public static partial class AgentHost
             if (admins.Count == 1 && admins[0].GrevId == grevId) return Problem("The last admin cannot be removed.");
             if (!store.RemoveMember(grevId)) return Results.NotFound();
             sessions.Forget(grevId);
+            _ = links.For(grevId).RemoveAsync(CancellationToken.None); // grev.dad may be slow to answer
             calendar.ForgetMember(grevId);
             organiser.ForgetMember(grevId);
             inventory.ForgetMember(grevId);
@@ -485,6 +501,7 @@ public sealed record RoleRequest(string? Role, string? AdminGrevId, string? Admi
 public sealed record AdminApproval(string? AdminGrevId, string? AdminPin);
 public sealed record UnlockRequest(string? Pin);
 public sealed record ProfileRequest(string? Name, string? Colour, int AutoLock);
+public sealed record DayOffRequest(DateOnly Day, bool Off);
 public sealed record PinRequest(string? Current, string? Pin);
 public sealed record AutoLockRequest(int Minutes);
 public sealed record BrightnessRequest(int Percent);
