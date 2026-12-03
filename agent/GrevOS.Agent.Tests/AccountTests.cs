@@ -191,6 +191,36 @@ public sealed class AccountTests(AgentFixture agent) : IClassFixture<AgentFixtur
     }
 
     [Fact]
+    public async Task Importing_a_calendar_file_only_replaces_the_same_file_and_never_someones_private_one()
+    {
+        var id = await AddMember("Files");
+        var session = await Unlock(id);
+        var stick = Path.Combine(agent.SysRoot, "media", "FILES");
+        foreach (var folder in new[] { "School", "Work" })
+        {
+            Directory.CreateDirectory(Path.Combine(stick, folder));
+            File.WriteAllText(Path.Combine(stick, folder, "calendar.ics"), "BEGIN:VCALENDAR\nEND:VCALENDAR\n");
+        }
+        File.WriteAllText(Path.Combine(stick, "readme.txt"), "");
+        var files = JsonDocument.Parse((await Send(HttpMethod.Get, "/api/calendar/files", null)).Body).RootElement.EnumerateArray()
+            .Where(f => f.GetProperty("drive").GetString() == "FILES").OrderBy(f => f.GetProperty("path").GetString()).ToList();
+        async Task<string> Import(int file, string? who)
+        {
+            var sent = await Send(HttpMethod.Post, "/api/calendar/files", who, new { root = files[file].GetProperty("root").GetString(), path = files[file].GetProperty("path").GetString(), memberId = id });
+            Assert.Equal(HttpStatusCode.OK, sent.Status);
+            return JsonDocument.Parse(sent.Body).RootElement.GetProperty("id").GetString()!;
+        }
+
+        var (school, work) = (await Import(0, session), await Import(1, session));
+        Assert.NotEqual(school, work);
+        Assert.Equal(school, await Import(0, null));
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/calendar/sources/{school}/private", session, new { @private = true })).Status);
+        Assert.NotEqual(school, await Import(0, null));
+        Assert.Equal(school, await Import(0, session));
+        Directory.Delete(stick, true);
+    }
+
+    [Fact]
     public async Task An_admin_gives_out_roles_and_there_is_always_one_admin()
     {
         var id = await AddMember("Role");

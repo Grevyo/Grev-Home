@@ -73,7 +73,7 @@ public static partial class AgentHost
         // Calendar files (.ics) on a USB stick that is plugged in.
         calendar.MapGet("/files", (FilesService files) => Results.Ok(files.CalendarFiles()));
 
-        calendar.MapPost("/files", async (CalendarFileRequest request, CalendarService service, FilesService files, HomeStore store, CancellationToken ct) =>
+        calendar.MapPost("/files", async (CalendarFileRequest request, HttpRequest http, CalendarService service, FilesService files, HomeStore store, MemberSessions sessions, CancellationToken ct) =>
         {
             if (request.MemberId is not null && store.GetMember(request.MemberId) is null) return Problem("That family member was not found.");
             if (files.CalendarFiles().All(f => f.Root != request.Root || f.Path != request.Path) || files.Resolve(request.Root!, request.Path) is not { } path)
@@ -87,7 +87,7 @@ public static partial class AgentHost
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Problem("That file couldn't be read."); }
             if (!text.Contains("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase)) return Problem("That file isn't a calendar.");
             var name = Ics.About(text, "X-WR-CALNAME", "NAME") ?? Path.GetFileNameWithoutExtension(path);
-            return Results.Ok(await service.ImportFileAsync(name[..Math.Min(40, name.Length)], Path.GetFileName(path), text, request.MemberId, ct));
+            return Results.Ok(await service.ImportFileAsync(name[..Math.Min(40, name.Length)], $"{request.Root}/{request.Path}", text, request.MemberId, sessions.Who(http), ct));
         });
 
         calendar.MapPost("/sources", async (SourceRequest request, CalendarService service, HomeStore store, CancellationToken ct) =>

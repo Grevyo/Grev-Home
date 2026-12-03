@@ -519,7 +519,7 @@ export function renderCalendar(root) {
       const body = draft.allDay
         ? { title: draft.title, allDay: true, start: dayKey(draft.start), end: dayKey(addDays(draft.start, draft.days)) }
         : { title: draft.title, allDay: false, start: draft.start.toISOString(), end: new Date(draft.start.getTime() + draft.minutes * 60000).toISOString() };
-      const full = { ...body, memberId: draft.memberId, repeat: draft.repeat, location: draft.location || null, notes: draft.notes || null, colour: draft.source ? null : draft.colour, private: draft.private && !draft.source, shift: draft.shift };
+      const full = { ...body, memberId: draft.memberId, repeat: draft.repeat, location: draft.location || null, notes: (existing && draft.source ? null : draft.notes) || null, colour: draft.source ? null : draft.colour, private: draft.private && !draft.source, shift: draft.shift };
       try {
         if (draft.source) await (existing ? api.updateSourceEvent(draft.source, existing.eventId, full) : api.addSourceEvent(draft.source, full));
         else if (existing) await api.updateCalendarEvent(existing.eventId, full);

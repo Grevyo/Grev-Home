@@ -304,15 +304,16 @@ public sealed class CalendarService
 
     private const string FilePrefix = "file:///";
 
-    /// <summary>Keeps a copy of a calendar file. The same file imported again for the same person replaces it.</summary>
-    public async Task<CalendarSource> ImportFileAsync(string name, string fileName, string text, string? memberId, CancellationToken ct)
+    /// <summary>Keeps a copy of a calendar file. The same file imported again for the same person replaces it, unless it's private to someone else.</summary>
+    /// <param name="file">The drive and path it came from.</param>
+    public async Task<CalendarSource> ImportFileAsync(string name, string file, string text, string? memberId, string? viewer, CancellationToken ct)
     {
-        var url = FilePrefix + Uri.EscapeDataString(fileName);
-        var id = GetSourceRows().FirstOrDefault(s => s.Url == url && s.MemberId == memberId)?.Id;
+        var url = FilePrefix + Uri.EscapeDataString(file);
+        var id = GetSourceRows().FirstOrDefault(s => s.Url == url && s.MemberId == memberId && s.VisibleTo(viewer))?.Id;
         if (id is null) InsertSource(id = NewId(), name, url, memberId);
         await SaveFeedAsync(id, text, ct);
         Synced(id, null);
-        return GetSources(memberId).First(s => s.Id == id);
+        return GetSources(viewer).First(s => s.Id == id);
     }
 
     /// <summary>Keeps a calendar link to one member, or with null shares it with the family.</summary>
