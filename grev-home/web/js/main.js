@@ -125,11 +125,11 @@ function show(to) {
 
 /** The session of whoever unlocked. */
 let current = '';
-/** Sessions of those who locked the screen lately: their picture opens without a PIN until their time is up. @type {Map<string, string>} */
+/** Sessions of those who locked the screen lately: their picture opens without a PIN until their time is up. @type {Map<string, { session: string, until: number }>} */
 const recent = new Map();
 
 /** @param {string} grevId */
-export const recentSession = (grevId) => recent.get(grevId);
+export const recentSession = (grevId) => recent.get(grevId)?.session;
 
 /** @param {Member | null} member @param {string} [session] from unlocking, for their private things */
 export function unlockAs(member, session) {
@@ -144,14 +144,13 @@ export function unlockAs(member, session) {
 export function lock() {
   if (state.member) {
     const { grevId } = state.member;
-    const session = current;
-    const until = touched + lockAfter();
-    recent.set(grevId, session);
+    const locked = { session: current, until: touched + lockAfter() };
+    recent.set(grevId, locked);
     const end = () => {
-      if (recent.get(grevId) !== session) return; // unlocked again
-      if (Date.now() < until) { setTimeout(end, Math.min(until - Date.now(), 5000)); return; } // the device may sleep through a longer one
+      if (recent.get(grevId) !== locked) return; // unlocked again
+      if (Date.now() < locked.until) { setTimeout(end, Math.min(locked.until - Date.now(), 5000)); return; } // the device may sleep through a longer one
       recent.delete(grevId);
-      api.lockMember(session).catch(() => {});
+      api.lockMember(locked.session).catch(() => {});
     };
     end();
   }
