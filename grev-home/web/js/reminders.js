@@ -71,7 +71,7 @@ function ringAlarm(alarm) {
   const tickClock = () => { time.textContent = formatTime(new Date(), state.status ? state.status.timeFormat : '24h'); };
   tickClock();
   const layer = h('div', { class: 'alarm-ring' });
-  const stop = () => { clearInterval(sound); clearInterval(clock); clearTimeout(giveUp); layer.remove(); ringing = null; };
+  const stop = () => { clearInterval(sound); clearInterval(clock); clearTimeout(giveUp); layer.remove(); ringing = null; setTimeout(check, 1000); };
   const sound = setInterval(chime, 1500);
   const clock = setInterval(tickClock, 5000);
   const giveUp = setTimeout(stop, 10 * 60 * 1000);
@@ -140,10 +140,11 @@ async function check() {
       if (record.extra.days && !record.extra.days.split(',').includes(weekday)) continue;
       const when = at(day, record.extra.time).getTime();
       const key = `alarm:${record.id}:${day}`;
-      if (when <= now && now - when < 15 * 60000 && !shown.has(key)) { shown.add(key); ringAlarm(record); }
+      // While one alarm rings, others that fall due wait their turn (the next check runs as soon as it stops).
+      if (when <= now && now - when < 15 * 60000 && !shown.has(key) && !ringing) { shown.add(key); ringAlarm(record); }
     }
     for (const [id, until] of snoozed) {
-      if (until > now) continue;
+      if (until > now || ringing) continue;
       snoozed.delete(id);
       const again = alarms.find((/** @type {any} */ a) => a.record.id === id);
       if (again && !again.record.done) ringAlarm(again.record);
