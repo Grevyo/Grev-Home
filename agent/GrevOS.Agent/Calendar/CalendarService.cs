@@ -18,7 +18,8 @@ public sealed record CalendarEvent(
     string? Repeat,
     string? SourceId,
     string? SourceName,
-    bool Editable);
+    bool Editable,
+    bool Private = false);
 
 /// <summary>A calendar link (iCal / ICS address) from Google, Outlook, iCloud or anywhere else.</summary>
 public sealed record CalendarSource(
@@ -28,9 +29,11 @@ public sealed record CalendarSource(
     string? MemberId,
     DateTimeOffset? LastSync,
     string? LastError,
-    int EventCount);
+    int EventCount,
+    bool Private = false);
 
 /// <summary>A family event made on the screen. Times: UTC instants, or whole days (end is the day after).</summary>
+/// <param name="PrivateTo">The only member who sees it; null when it's shared.</param>
 public sealed record LocalEvent(
     string Id,
     string Title,
@@ -40,7 +43,8 @@ public sealed record LocalEvent(
     string? MemberId,
     string? Location,
     string? Notes,
-    string? Repeat);
+    string? Repeat,
+    string? PrivateTo = null);
 
 /// <summary>
 /// The family calendar: events made on the screen (stored in SQLite) plus calendar links, which are
@@ -110,15 +114,22 @@ public sealed class CalendarService
             );
             """;
         command.ExecuteNonQuery();
+        Data.HomeStore.AddColumn(connection, "calendar_events", "private_to", "TEXT NULL");
+        Data.HomeStore.AddColumn(connection, "calendar_sources", "private_to", "TEXT NULL");
     }
 
     // ---- events on the screen -------------------------------------------------------------------
 
-    public IReadOnlyList<LocalEvent> GetLocalEvents()
+    /// <summary>Shared events, and with a viewer, that member's private ones too.</summary>
+    public IReadOnlyList<LocalEvent> GetLocalEvents(string? viewer = null)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id, title, all_day, start_at, end_at, member_id, location, notes, repeat FROM calendar_events";
+        command.CommandText = """
+            SELECT id, title, all_day, start_at, end_at, member_id, location, notes, repeat, private_to FROM calendar_events
+            WHERE private_to IS NULL OR private_to = $viewer
+            """;
+        command.Parameters.AddWithValue("$viewer", (object?)viewer ?? DBNull.Value);
         using var reader = command.ExecuteReader();
         var events = new List<LocalEvent>();
         while (reader.Read())
@@ -129,12 +140,13 @@ public sealed class CalendarService
                 reader.IsDBNull(5) ? null : reader.GetString(5),
                 reader.IsDBNull(6) ? null : reader.GetString(6),
                 reader.IsDBNull(7) ? null : reader.GetString(7),
-                reader.IsDBNull(8) ? null : reader.GetString(8)));
+                reader.IsDBNull(8) ? null : reader.GetString(8),
+                reader.IsDBNull(9) ? null : reader.GetString(9)));
         }
         return events;
     }
 
-    public LocalEvent? GetLocalEvent(string id) => GetLocalEvents().FirstOrDefault(e => e.Id == id);
+    public LocalEvent? GetLocalEvent(string id, string? viewer = null) => GetLocalEvents(viewer).FirstOrDefault(e => e.Id == id);
 
     public LocalEvent SaveLocalEvent(LocalEvent ev)
     {
@@ -143,12 +155,13 @@ public sealed class CalendarService
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO calendar_events(id, title, all_day, start_at, end_at, member_id, location, notes, repeat, created, updated)
-            VALUES($id, $title, $allDay, $start, $end, $member, $location, $notes, $repeat, $now, $now)
+            INSERT INTO calendar_events(id, title, all_day, start_at, end_at, member_id, location, notes, repeat, private_to, created, updated)
+            VALUES($id, $title, $allDay, $start, $end, $member, $location, $notes, $repeat, $private, $now, $now)
             ON CONFLICT(id) DO UPDATE SET title = excluded.title, all_day = excluded.all_day, start_at = excluded.start_at,
                 end_at = excluded.end_at, member_id = excluded.member_id, location = excluded.location, notes = excluded.notes,
-                repeat = excluded.repeat, updated = excluded.updated
+                repeat = excluded.repeat, private_to = excluded.private_to, updated = excluded.updated
             """;
+        command.Parameters.AddWithValue("$private", (object?)saved.PrivateTo ?? DBNull.Value);
         command.Parameters.AddWithValue("$id", saved.Id);
         command.Parameters.AddWithValue("$title", saved.Title);
         command.Parameters.AddWithValue("$allDay", saved.AllDay ? 1 : 0);
@@ -172,12 +185,13 @@ public sealed class CalendarService
         return command.ExecuteNonQuery() > 0;
     }
 
-    /// <summary>A member was removed: their screen events become family events, their links stay.</summary>
+    /// <summary>A member was removed: their private events and links go, shared events become family events, shared links stay.</summary>
     public void ForgetMember(string memberId)
     {
+        foreach (var source in GetSourceRows().Where(s => s.PrivateTo == memberId)) RemoveSource(source.Id);
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE calendar_events SET member_id = NULL WHERE member_id = $id; UPDATE calendar_sources SET member_id = NULL WHERE member_id = $id;";
+        command.CommandText = "DELETE FROM calendar_events WHERE private_to = $id; UPDATE calendar_events SET member_id = NULL WHERE member_id = $id; UPDATE calendar_sources SET member_id = NULL WHERE member_id = $id;";
         command.Parameters.AddWithValue("$id", memberId);
         command.ExecuteNonQuery();
     }
@@ -208,13 +222,16 @@ public sealed class CalendarService
 
     // ---- calendar links -------------------------------------------------------------------------
 
-    private sealed record SourceRow(string Id, string Name, string Url, string? MemberId, DateTimeOffset? LastSync, string? LastError);
+    private sealed record SourceRow(string Id, string Name, string Url, string? MemberId, DateTimeOffset? LastSync, string? LastError, string? PrivateTo)
+    {
+        public bool VisibleTo(string? viewer) => PrivateTo is null || PrivateTo == viewer;
+    }
 
     private List<SourceRow> GetSourceRows()
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id, name, url, member_id, last_sync, last_error FROM calendar_sources ORDER BY created";
+        command.CommandText = "SELECT id, name, url, member_id, last_sync, last_error, private_to FROM calendar_sources ORDER BY created";
         using var reader = command.ExecuteReader();
         var rows = new List<SourceRow>();
         while (reader.Read())
@@ -223,15 +240,27 @@ public sealed class CalendarService
                 reader.GetString(0), reader.GetString(1), reader.GetString(2),
                 reader.IsDBNull(3) ? null : reader.GetString(3),
                 reader.IsDBNull(4) ? null : DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture),
-                reader.IsDBNull(5) ? null : reader.GetString(5)));
+                reader.IsDBNull(5) ? null : reader.GetString(5),
+                reader.IsDBNull(6) ? null : reader.GetString(6)));
         }
         return rows;
     }
 
     /// <summary>The links, without their full addresses: those are secret (anyone with one can read the calendar).</summary>
-    public IReadOnlyList<CalendarSource> GetSources() => GetSourceRows()
-        .Select(r => new CalendarSource(r.Id, r.Name, new Uri(r.Url).Host, r.MemberId, r.LastSync, r.LastError, LoadFeed(r.Id).Count))
+    public IReadOnlyList<CalendarSource> GetSources(string? viewer = null) => GetSourceRows().Where(r => r.VisibleTo(viewer))
+        .Select(r => new CalendarSource(r.Id, r.Name, new Uri(r.Url).Host, r.MemberId, r.LastSync, r.LastError, LoadFeed(r.Id).Count, r.PrivateTo is not null))
         .ToList();
+
+    /// <summary>Keeps a calendar link to one member, or with null shares it with the family.</summary>
+    public void SetSourcePrivate(string id, string? privateTo)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE calendar_sources SET private_to = $private WHERE id = $id";
+        command.Parameters.AddWithValue("$private", (object?)privateTo ?? DBNull.Value);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
 
     /// <summary>Accepts https:// and webcal:// addresses; returns the https address, or null if not usable.</summary>
     public static string? NormaliseUrl(string? url)
@@ -365,23 +394,24 @@ public sealed class CalendarService
 
     // ---- the calendar -----------------------------------------------------------------------------
 
-    public IReadOnlyList<CalendarEvent> GetEvents(DateTime fromUtc, DateTime toUtc)
+    /// <summary>Shared events, and with a viewer, that member's private ones too.</summary>
+    public IReadOnlyList<CalendarEvent> GetEvents(DateTime fromUtc, DateTime toUtc, string? viewer = null)
     {
         var events = new List<CalendarEvent>();
 
-        var local = GetLocalEvents().ToDictionary(e => e.Id);
+        var local = GetLocalEvents(viewer).ToDictionary(e => e.Id);
         foreach (var o in Ics.Occurrences(local.Values.Select(ToItem).ToList(), fromUtc, toUtc))
         {
             var ev = local[o.Item.Uid];
-            events.Add(ToEvent(o, $"local:{ev.Id}:{Stamp(o.Start)}", ev.Id, ev.MemberId, ev.Repeat, null, null, editable: true));
+            events.Add(ToEvent(o, $"local:{ev.Id}:{Stamp(o.Start)}", ev.Id, ev.MemberId, ev.Repeat, null, null, editable: true) with { Private = ev.PrivateTo is not null });
         }
 
-        foreach (var source in GetSourceRows())
+        foreach (var source in GetSourceRows().Where(s => s.VisibleTo(viewer)))
         {
             foreach (var o in Ics.Occurrences(LoadFeed(source.Id), fromUtc, toUtc))
             {
                 events.Add(ToEvent(o, $"{source.Id}:{o.Item.Uid}:{Stamp(o.Start)}", o.Item.Uid, source.MemberId,
-                    o.Item.Rule is null ? null : "repeats", source.Id, source.Name, editable: false));
+                    o.Item.Rule is null ? null : "repeats", source.Id, source.Name, editable: false) with { Private = source.PrivateTo is not null });
             }
         }
 

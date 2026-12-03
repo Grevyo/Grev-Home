@@ -4,7 +4,10 @@ using Microsoft.Data.Sqlite;
 namespace GrevOS.Agent.Data;
 
 /// <param name="Birthday">yyyy-MM-dd, or --MM-dd when the year isn't given; null when not set.</param>
-public sealed record Member(string GrevId, string Name, string Colour, bool HasPin, bool IsAdmin, DateTimeOffset Created, string? Birthday = null);
+/// <param name="PinKind">"4", "6" or "8" digits, or "words"; null without a PIN, or with one from before there was a choice.</param>
+/// <param name="AutoLock">Minutes without a touch before the screen locks.</param>
+public sealed record Member(string GrevId, string Name, string Colour, bool HasPin, bool IsAdmin, DateTimeOffset Created, string? Birthday = null,
+    string? PinKind = null, int AutoLock = HomeStore.DefaultAutoLock);
 
 public sealed record Place(string Name, double Latitude, double Longitude, string? Timezone);
 
@@ -14,6 +17,9 @@ public sealed record Place(string Name, double Latitude, double Longitude, strin
 /// </summary>
 public sealed class HomeStore
 {
+    public const int DefaultAutoLock = 2;
+    public static readonly int[] AutoLockChoices = [1, 2, 5, 10, 30, 60];
+
     private readonly string _connectionString;
 
     public HomeStore(AgentOptions options)
@@ -51,13 +57,20 @@ public sealed class HomeStore
             );
             """;
         command.ExecuteNonQuery();
-        // Birthdays came later: add the column to older databases.
-        command.CommandText = "SELECT COUNT(*) FROM pragma_table_info('members') WHERE name = 'birthday'";
-        if (Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 0)
-        {
-            command.CommandText = "ALTER TABLE members ADD COLUMN birthday TEXT NULL";
-            command.ExecuteNonQuery();
-        }
+        // These came later: add the columns to older databases.
+        AddColumn(connection, "members", "birthday", "TEXT NULL");
+        AddColumn(connection, "members", "pin_kind", "TEXT NULL");
+        AddColumn(connection, "members", "auto_lock", $"INTEGER NOT NULL DEFAULT {DefaultAutoLock}");
+    }
+
+    /// <summary>Adds a column to a table from before it had one. Names come from the code, never from a request.</summary>
+    public static void AddColumn(SqliteConnection connection, string table, string column, string type)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = '{column}'";
+        if (Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != 0) return;
+        command.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {type}";
+        command.ExecuteNonQuery();
     }
 
     // ---- settings -------------------------------------------------------------------------------
@@ -122,7 +135,7 @@ public sealed class HomeStore
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT grev_id, name, colour, pin_hash IS NOT NULL, is_admin, created, birthday FROM members ORDER BY created";
+        command.CommandText = "SELECT grev_id, name, colour, pin_hash IS NOT NULL, is_admin, created, birthday, pin_kind, auto_lock FROM members ORDER BY created";
         using var reader = command.ExecuteReader();
         var members = new List<Member>();
         while (reader.Read())
@@ -134,7 +147,9 @@ public sealed class HomeStore
                 reader.GetBoolean(3),
                 reader.GetBoolean(4),
                 DateTimeOffset.Parse(reader.GetString(5), System.Globalization.CultureInfo.InvariantCulture),
-                reader.IsDBNull(6) ? null : reader.GetString(6)));
+                reader.IsDBNull(6) ? null : reader.GetString(6),
+                reader.IsDBNull(7) ? null : reader.GetString(7),
+                reader.GetInt32(8)));
         }
         return members;
     }
@@ -143,10 +158,11 @@ public sealed class HomeStore
 
     public Member AddMember(string name, string colour, string? pin, bool isAdmin)
     {
-        var member = new Member(NewGrevId(), name.Trim(), colour, pin is not null, isAdmin, DateTimeOffset.UtcNow);
+        var member = new Member(NewGrevId(), name.Trim(), colour, pin is not null, isAdmin, DateTimeOffset.UtcNow, PinKind: PinKindOf(pin));
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO members(grev_id, name, colour, pin_hash, is_admin, created) VALUES($id, $name, $colour, $pin, $admin, $created)";
+        command.CommandText = "INSERT INTO members(grev_id, name, colour, pin_hash, pin_kind, is_admin, created) VALUES($id, $name, $colour, $pin, $kind, $admin, $created)";
+        command.Parameters.AddWithValue("$kind", (object?)member.PinKind ?? DBNull.Value);
         command.Parameters.AddWithValue("$id", member.GrevId);
         command.Parameters.AddWithValue("$name", member.Name);
         command.Parameters.AddWithValue("$colour", member.Colour);
@@ -156,6 +172,37 @@ public sealed class HomeStore
         command.ExecuteNonQuery();
         return member;
     }
+
+    /// <summary>What the lock screen should ask for: a pad for that many digits, or the keyboard.</summary>
+    public static string? PinKindOf(string? pin) =>
+        pin is null ? null : pin.All(char.IsAsciiDigit) ? pin.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) : "words";
+
+    public bool SetProfile(string grevId, string name, string colour, int autoLock)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE members SET name = $name, colour = $colour, auto_lock = $lock WHERE grev_id = $id";
+        command.Parameters.AddWithValue("$name", name.Trim());
+        command.Parameters.AddWithValue("$colour", colour);
+        command.Parameters.AddWithValue("$lock", autoLock);
+        command.Parameters.AddWithValue("$id", grevId);
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>Changes a member's PIN or password, or with null removes it.</summary>
+    public bool SetPin(string grevId, string? pin)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE members SET pin_hash = $pin, pin_kind = $kind WHERE grev_id = $id";
+        command.Parameters.AddWithValue("$pin", pin is null ? DBNull.Value : PinHasher.Hash(pin));
+        command.Parameters.AddWithValue("$kind", (object?)PinKindOf(pin) ?? DBNull.Value);
+        command.Parameters.AddWithValue("$id", grevId);
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>Minutes without a touch before the Family account goes back to the lock screen.</summary>
+    public int FamilyAutoLock => int.TryParse(GetSetting("family.autoLock"), out var minutes) ? minutes : DefaultAutoLock;
 
     /// <summary>Sets (or with null clears) a member's birthday: yyyy-MM-dd, or --MM-dd without the year.</summary>
     public bool SetBirthday(string grevId, string? birthday)

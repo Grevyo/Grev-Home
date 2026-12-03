@@ -6,7 +6,7 @@ import { formatTime } from './ui.js';
 /**
  * @typedef {{ id: string, eventId: string, title: string, start: string, end: string, allDay: boolean,
  *   memberId: string | null, location: string | null, notes: string | null, repeat: string | null,
- *   sourceId: string | null, sourceName: string | null, editable: boolean }} CalEvent
+ *   sourceId: string | null, sourceName: string | null, editable: boolean, private: boolean }} CalEvent
  * @typedef {{ grevId: string, name: string, colour: string }} CalMember
  */
 
@@ -81,6 +81,8 @@ export function timeLabel(e, format, day) {
 }
 
 /** @param {Date} from @param {Date} to @returns {Promise<CalEvent[]>} */
-export function loadEvents(from, to) {
-  return api.calendarEvents(from.toISOString(), to.toISOString());
+export async function loadEvents(from, to) {
+  /** @type {CalEvent[]} */
+  const events = await api.calendarEvents(from.toISOString(), to.toISOString());
+  return events.map((e) => (e.private ? { ...e, title: `🔒 ${e.title}` } : e));
 }

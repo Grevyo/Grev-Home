@@ -75,8 +75,9 @@ export function renderOrganiser(root) {
 
     const side = h('div', { class: 'list-nav' },
       ...lists.map((/** @type {any} */ l) => h('button', { class: l.id === currentList ? 'active' : '', onClick: () => { currentList = l.id; paintLists(); } },
-        h('span', { class: 'list-icon' }, l.icon), h('span', { class: 'spacer-text' }, l.name), l.open ? h('span', { class: 'count' }, String(l.open)) : null)),
-      h('button', { class: 'ghost', onClick: newList }, '+ New list'));
+        h('span', { class: 'list-icon' }, l.icon), h('span', { class: 'spacer-text' }, l.private ? `🔒 ${l.name}` : l.name), l.open ? h('span', { class: 'count' }, String(l.open)) : null)),
+      h('button', { class: 'ghost', onClick: () => newList(false) }, '+ New list'),
+      me ? h('button', { class: 'ghost', onClick: () => newList(true) }, '+ New private list') : null);
 
     if (!list) { body.replaceChildren(h('div', { class: 'lists' }, side, h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Make a list to start.')))); return; }
 
@@ -118,6 +119,9 @@ export function renderOrganiser(root) {
       h('div', { class: 'card list-card' },
         h('div', { class: 'row' }, h('h2', null, `${list.icon} ${list.name}`), h('span', { class: 'spacer' }),
           h('button', { class: 'primary', onClick: () => openKeyboard({ title: `Add to ${list.name}`, maxLength: 120, onDone: add }) }, '+ Add'),
+          list.private ? h('button', { onClick: async () => {
+            try { await api.shareList(list.id); toast('Shared with the family'); paintLists(); } catch (e) { fail(e); }
+          } }, 'Share with family') : null,
           h('button', { class: 'danger', onClick: async () => {
             if (items.length && !confirmTwice(`delete-${list.id}`)) { toast('Tap Delete list again to delete it and everything on it.'); return; }
             try { await api.removeList(list.id); currentList = null; paintLists(); } catch (e) { fail(e); }
@@ -151,11 +155,12 @@ export function renderOrganiser(root) {
     return false;
   }
 
-  function newList() {
-    openKeyboard({ title: 'Name of the new list', maxLength: 40, onDone: async (name) => {
+  /** @param {boolean} isPrivate */
+  function newList(isPrivate) {
+    openKeyboard({ title: isPrivate ? 'Name of your private list' : 'Name of the new list', maxLength: 40, onDone: async (name) => {
       if (!name.trim()) return;
       const icon = LIST_ICONS[Math.floor(Math.random() * LIST_ICONS.length)];
-      try { const created = await api.addList(name, icon); currentList = created.id; paintLists(); } catch (e) { fail(e); }
+      try { const created = await api.addList(name, icon, isPrivate); currentList = created.id; paintLists(); } catch (e) { fail(e); }
     } });
   }
 

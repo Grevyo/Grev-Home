@@ -1,0 +1,93 @@
+// @ts-check
+// Account settings, from the name at the top right of the home screen: your name, colour, birthday, PIN or password,
+// and how long before the screen locks. The Family account has no PIN, so it only has the lock time.
+import { api } from '../api.js';
+import { h, toast, avatar, textField, askPin, choosePin, colours } from '../ui.js';
+import { state, go, refreshStatus, resetIdle } from '../main.js';
+import { birthdaySheet, birthdayText } from './settings.js';
+
+const LOCK_TIMES = /** @type {[number, string][]} */ ([[1, '1 minute'], [2, '2 minutes'], [5, '5 minutes'], [10, '10 minutes'], [30, '30 minutes'], [60, '1 hour']]);
+
+/** @param {HTMLElement} root */
+export function renderAccount(root) {
+  const body = h('div', { class: 'organiser-body' });
+
+  /** Runs a change, then shows the saved settings. @param {() => Promise<any>} change @param {string} done */
+  async function save(change, done) {
+    try {
+      await change();
+      const status = await refreshStatus();
+      if (state.member && status) state.member = status.members.find((m) => m.grevId === state.member?.grevId) || null;
+      resetIdle();
+      toast(done);
+    } catch (e) { toast(/** @type {Error} */ (e).message); }
+    if (state.screen === 'account') paint();
+  }
+
+  /** @param {number} current @param {(minutes: number) => Promise<any>} set */
+  const lockCard = (current, set) => h('div', { class: 'card' },
+    h('h2', null, 'Lock the screen after'),
+    h('p', { class: 'muted' }, 'When nobody has touched it for this long.'),
+    h('div', { class: 'choices' }, ...LOCK_TIMES.map(([minutes, label]) =>
+      h('button', { class: minutes === current ? 'choice on' : 'choice', onClick: () => save(() => set(minutes), 'Saved') }, label))));
+
+  function paint() {
+    const me = state.member;
+    const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
+    if (!me) {
+      body.replaceChildren(
+        h('div', { class: 'card' }, h('h2', null, 'Family account'),
+          h('p', { class: 'muted' }, 'Everything the family adds shows here, except what someone has marked private. To change your own name or PIN, lock the screen and tap your picture.')),
+        lockCard(status.familyAutoLock, (minutes) => api.setFamilyAutoLock(minutes)));
+      return;
+    }
+
+    /** @param {{ name?: string, colour?: string, autoLock?: number }} change */
+    const profile = (change) => api.saveProfile(me.grevId, { name: me.name, colour: me.colour, autoLock: me.autoLock, ...change });
+
+    /** The current PIN (null without one), or undefined when cancelled. */
+    const current = async () => {
+      if (!me.hasPin) return null;
+      const pin = await askPin(me, me.pinKind === 'words' ? 'Your current password' : 'Your current PIN', async (p) => {
+        try { await api.unlock(me.grevId, p); return null; } catch (e) { return /** @type {Error} */ (e).message; }
+      });
+      return pin === null ? undefined : pin;
+    };
+    const changePin = async () => {
+      const old = await current();
+      if (old === undefined) return;
+      const pin = await choosePin();
+      if (pin) await save(() => api.setPin(me.grevId, old, pin), pin.match(/^\d+$/) ? 'PIN saved' : 'Password saved');
+    };
+    const removePin = async () => {
+      const old = await current();
+      if (old !== undefined) await save(() => api.setPin(me.grevId, old, null), 'Removed. Anyone can now open your account.');
+    };
+
+    const name = textField({ value: me.name, placeholder: 'Name', maxLength: 40, onChange: (v) => { if (v.trim()) save(() => profile({ name: v }), 'Name saved'); else paint(); } });
+    body.replaceChildren(
+      h('div', { class: 'card' }, h('h2', null, 'Profile'),
+        h('div', { class: 'row' }, avatar(me, true), h('div', { style: { flex: '1' } }, name.el)),
+        h('div', { class: 'colours' }, ...colours.map((c) => h('button', {
+          class: c === me.colour ? 'selected' : '', style: { background: c }, 'aria-label': c, onClick: () => save(() => profile({ colour: c }), 'Colour saved'),
+        }))),
+        h('div', { class: 'row' },
+          h('button', { onClick: () => birthdaySheet(me, () => save(async () => {}, 'Saved')) }, me.birthday ? `🎂 ${birthdayText(me.birthday)}` : '🎂 Add birthday'))),
+      h('div', { class: 'card' }, h('h2', null, 'PIN or password'),
+        h('p', { class: 'muted' }, !me.hasPin ? 'Not set: anyone can tap your picture and see your private things.'
+          : me.pinKind === 'words' ? 'You unlock with a password.' : me.pinKind ? `You unlock with ${me.pinKind} digits.` : 'You unlock with a PIN.'),
+        h('div', { class: 'row' },
+          h('button', { class: 'primary', onClick: changePin }, me.hasPin ? 'Change' : 'Set a PIN or password'),
+          me.hasPin ? h('button', { class: 'danger', onClick: removePin }, 'Remove') : null)),
+      lockCard(me.autoLock, (minutes) => profile({ autoLock: minutes })),
+      h('div', { class: 'card' }, h('h2', null, 'Private things'),
+        h('p', { class: 'muted' }, 'What you add is shared with the Family account. Mark an event, list, note or your own calendar link as private and only you see it, once you have unlocked.')));
+  }
+
+  root.append(h('div', { class: 'screen' },
+    h('div', { class: 'topbar' },
+      h('button', { onClick: () => go('home') }, '← Home'),
+      h('span', { class: 'title' }, 'Account settings')),
+    body));
+  paint();
+}

@@ -181,6 +181,7 @@ export function renderCalendar(root) {
       memberId: state.member ? state.member.grevId : /** @type {string | null} */ (null),
       repeat: /** @type {string | null} */ (null),
       location: '',
+      private: false,
     };
 
     if (existing) {
@@ -190,6 +191,7 @@ export function renderCalendar(root) {
         draft.allDay = stored.allDay;
         draft.memberId = stored.memberId;
         draft.repeat = stored.repeat;
+        draft.private = stored.private;
         draft.location = stored.location || '';
         if (stored.allDay) {
           draft.start = parseDay(stored.start);
@@ -217,6 +219,9 @@ export function renderCalendar(root) {
         h('div', { class: 'choices' },
           choice('Family', draft.memberId === null, () => { draft.memberId = null; }, FAMILY_COLOUR),
           ...members.map((m) => choice(m.name, draft.memberId === m.grevId, () => { draft.memberId = m.grevId; }, m.colour))),
+        ...(state.member ? [h('label', null, 'Who can see it'), h('div', { class: 'choices' },
+          choice('Everyone', !draft.private, () => { draft.private = false; }),
+          choice('🔒 Only me', draft.private, () => { draft.private = true; }))] : []),
         h('label', null, 'When'),
         h('div', { class: 'choices' },
           choice('At a time', !draft.allDay, () => { draft.allDay = false; }),
@@ -255,7 +260,7 @@ export function renderCalendar(root) {
       const body = draft.allDay
         ? { title: draft.title, allDay: true, start: dayKey(draft.start), end: dayKey(addDays(draft.start, draft.days)) }
         : { title: draft.title, allDay: false, start: draft.start.toISOString(), end: new Date(draft.start.getTime() + draft.minutes * 60000).toISOString() };
-      const full = { ...body, memberId: draft.memberId, repeat: draft.repeat, location: draft.location || null };
+      const full = { ...body, memberId: draft.memberId, repeat: draft.repeat, location: draft.location || null, private: draft.private };
       try {
         if (existing) await api.updateCalendarEvent(existing.eventId, full);
         else await api.addCalendarEvent(full);

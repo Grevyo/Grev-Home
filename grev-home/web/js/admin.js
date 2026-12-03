@@ -2,7 +2,7 @@
 // Admin approval: some changes (adding family members, linking grev.dad, adding or removing apps) need an
 // admin's PIN.
 import { api } from './api.js';
-import { openPinPad } from './ui.js';
+import { askPin } from './ui.js';
 import { state } from './main.js';
 
 /**
@@ -14,9 +14,7 @@ export async function adminApproval() {
   const admin = state.member && state.member.isAdmin ? state.member : status.members.find((m) => m.isAdmin);
   if (!admin) return null;
   if (!admin.hasPin) return { adminGrevId: admin.grevId, adminPin: null };
-  const pin = await openPinPad({
-    title: `${admin.name}, enter your PIN`,
-    check: async (p) => { try { await api.unlock(admin.grevId, p); return null; } catch (e) { return /** @type {Error} */ (e).message; } },
-  });
+  const pin = await askPin(admin, `${admin.name}, enter your ${admin.pinKind === 'words' ? 'password' : 'PIN'}`,
+    async (p) => { try { await api.unlock(admin.grevId, p); return null; } catch (e) { return /** @type {Error} */ (e).message; } });
   return pin ? { adminGrevId: admin.grevId, adminPin: pin } : null;
 }

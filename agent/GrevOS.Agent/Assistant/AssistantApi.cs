@@ -36,8 +36,8 @@ public static partial class AgentHost
         });
 
         // The day at a glance, for the Today screen; ?tomorrow=true for tomorrow.
-        api.MapGet("/briefing", async (string? memberId, bool? tomorrow, BriefingService briefing, CancellationToken ct) =>
-            Results.Ok(await briefing.GetAsync(memberId, tomorrow, ct)));
+        api.MapGet("/briefing", async (string? memberId, bool? tomorrow, HttpRequest http, BriefingService briefing, MemberSessions sessions, CancellationToken ct) =>
+            Results.Ok(await briefing.GetAsync(memberId, tomorrow, ct, sessions.Who(http))));
 
         api.MapPost("/ai/ask", async (AiAskRequest request, AiAgentService ai, BriefingService briefing, CancellationToken ct) =>
         {

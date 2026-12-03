@@ -189,9 +189,6 @@ public static partial class AgentHost
 
         api.MapGet("/meals/recipe", (string? meal, MealShopping meals) =>
             meal is not null && meals.RecipeFor(meal) is { } recipe ? Results.Ok(recipe) : Results.NoContent());
-
-        api.MapPost("/lists/{id}/put-away", (string id, MemberAction request, OrganiserService organiser, MealShopping meals) =>
-            organiser.ListExists(id) ? Results.Ok(new { put = meals.PutAway(id, request.MemberId) }) : Results.NotFound());
     }
 }
 

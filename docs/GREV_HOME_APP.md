@@ -18,7 +18,8 @@ The resting screen.
 - Large clock and date, weather, the next few calendar events, optional photo background.
 - Running timers stay visible.
 - Unlock per member (tap your avatar, then PIN if you set one) or open **family mode** for shared things.
-- Private items (a member's own lists or calendars marked private) only show after that member unlocks.
+- Everything is shared with the Family account unless a member marks it private (events, lists, notes, their own calendar links). Private items only show after that member unlocks.
+- Tap the name at the top right of the home screen for account settings: name, colour, birthday, a 4, 6 or 8 digit PIN or a password, and how long before the screen locks.
 
 ### Front page
 The home screen after unlocking: a grid of tiles.

@@ -1,7 +1,7 @@
 // @ts-check
 // Settings: display, Wi-Fi, family members, location and about. Admin-only changes ask for an admin PIN.
-import { api } from '../api.js';
-import { h, toast, avatar, textField, openPinPad, colours } from '../ui.js';
+import { api, setMemberSession } from '../api.js';
+import { h, toast, avatar, textField, choosePin, colours } from '../ui.js';
 import { state, go, refreshStatus } from '../main.js';
 import { wifiCard } from './wifi.js';
 import { adminApproval } from '../admin.js';
@@ -86,7 +86,7 @@ export function renderSettings(root) {
               try {
                 await api.removeMember(m.grevId, approval);
                 // Removed while unlocked as them: carry on as Family (their apps and sign-ins are gone).
-                if (state.member && state.member.grevId === m.grevId) state.member = null;
+                if (state.member && state.member.grevId === m.grevId) { state.member = null; setMemberSession(''); }
                 await refreshStatus(); toast(`${m.name} removed`); show();
               }
               catch (e) { toast(/** @type {Error} */ (e).message); }
@@ -101,7 +101,7 @@ export function renderSettings(root) {
         const adminToggle = h('button', { onClick: () => { data.isAdmin = !data.isAdmin; adminToggle.textContent = data.isAdmin ? '✓ Admin' : 'Not admin'; } }, 'Not admin');
         const addCard = h('div', { class: 'card' }, h('h2', null, 'Add a family member'), name.el, swatches,
           h('div', { class: 'row' },
-            h('button', { onClick: async () => { const pin = await openPinPad({ title: 'Choose a PIN' }); if (pin) { data.pin = pin; pinLabel.textContent = 'PIN set'; } } }, 'Set a PIN'),
+            h('button', { onClick: async () => { const pin = await choosePin(); if (pin) { data.pin = pin; pinLabel.textContent = 'PIN set'; } } }, 'Set a PIN'),
             pinLabel, adminToggle, h('span', { class: 'spacer' }),
             h('button', { class: 'primary', onClick: async () => {
               if (!data.name.trim()) { toast('Enter a name.'); return; }
@@ -125,9 +125,13 @@ export function renderSettings(root) {
             const who = (/** @type {string | null} */ id) => (status.members.find((m) => m.grevId === id) || { name: 'Family' }).name;
             list.replaceChildren(h('h2', null, 'Calendar links'),
               ...(sources.length ? sources.map((/** @type {any} */ s) => h('div', { class: 'list-item' },
-                h('span', { style: { flex: '1' } }, s.name, h('span', { class: 'muted' }, `  · ${who(s.memberId)} · ${s.eventCount} events · ${s.host}`),
+                h('span', { style: { flex: '1' } }, s.private ? '🔒 ' : '', s.name, h('span', { class: 'muted' }, `  · ${who(s.memberId)} · ${s.eventCount} events · ${s.host}`),
                   h('div', { class: s.lastError ? 'error-text' : 'muted small-text' },
                     s.lastError || (s.lastSync ? `Updated ${new Date(s.lastSync).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not downloaded yet'))),
+                s.private || (state.member && s.memberId === state.member.grevId) ? h('button', { onClick: async () => {
+                  try { await api.setCalendarPrivate(s.id, !s.private); toast(s.private ? 'Shared with the family' : 'Only you can see it now'); } catch (e) { toast(/** @type {Error} */ (e).message); }
+                  paintList();
+                } }, s.private ? 'Share' : 'Make private') : '',
                 h('button', { onClick: async () => { try { await api.syncCalendarSource(s.id); toast('Updated'); } catch (e) { toast(/** @type {Error} */ (e).message); } paintList(); } }, 'Update'),
                 h('button', { class: 'danger', onClick: async () => { await api.removeCalendarSource(s.id); toast(`${s.name} removed`); paintList(); } }, 'Remove')))
                 : [h('p', { class: 'muted' }, 'No calendar links yet. Events added on this screen are kept on this screen.')]));
@@ -427,14 +431,14 @@ function healthCards(d) {
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /** "10 June 2018", or "25 December" without the year. @param {string} birthday */
-function birthdayText(birthday) {
+export function birthdayText(birthday) {
   const parts = birthday.replace(/^--/, '').split('-').map(Number);
   const [year, month, day] = parts.length === 3 ? parts : [null, parts[0], parts[1]];
   return `${day} ${MONTH_NAMES[month - 1]}${year ? ` ${year}` : ''}`;
 }
 
 /** Set or clear a member's birthday. Without the year, Grev says the day but not the age. @param {any} m @param {() => void} done */
-function birthdaySheet(m, done) {
+export function birthdaySheet(m, done) {
   let keepYear = !m.birthday || !m.birthday.startsWith('--');
   const date = /** @type {HTMLInputElement} */ (h('input', { type: 'date', class: 'field date', max: new Date().toISOString().slice(0, 10) }));
   if (m.birthday) date.value = m.birthday.startsWith('--') ? `2000${m.birthday.slice(1)}` : m.birthday;

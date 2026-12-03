@@ -211,7 +211,7 @@ export function renderHome(root) {
     h('div', { class: 'topbar' },
       h('img', { src: 'assets/grev-home-wordmark.png', alt: 'Grev Home' }),
       h('span', { class: 'spacer' }),
-      h('span', { class: 'chip' }, who ? avatar(who) : h('span', { class: 'avatar', style: { background: 'linear-gradient(135deg,#2fc7ff,#8b5cf6)' } }, '🏠'), who ? who.name : 'Family'),
+      h('button', { class: 'chip', 'aria-label': 'Account settings', onClick: () => go('account') }, who ? avatar(who) : h('span', { class: 'avatar', style: { background: 'linear-gradient(135deg,#2fc7ff,#8b5cf6)' } }, '🏠'), who ? who.name : 'Family'),
       editButton,
       h('button', { class: 'ask-grev', onClick: openAssistant }, '✨ Ask Grev'),
       h('button', { onClick: lock }, '🔒 Lock')),
