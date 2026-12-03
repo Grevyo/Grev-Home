@@ -24,6 +24,7 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         if (BinsPattern().IsMatch(said)) return Bins(DateOnly.FromDateTime(DateTime.Now));
         if (TurnPattern().Match(said) is { Success: true } turn) return WhoseTurn(turn.Groups["chore"].Value, DateOnly.FromDateTime(DateTime.Now));
         if (MoneyPattern().Match(said) is { Success: true } cash) return Money(cash.Groups["name"].Value, memberId);
+        if (WifiPattern().IsMatch(said)) return GuestWifi();
 
         if (RunOutPattern().Match(said) is { Success: true } runOut) return RanOut(Items(runOut.Groups["items"].Value), memberId);
 
@@ -87,6 +88,18 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         var you = person.GrevId == memberId && name is "i" or "me";
         var reply = $"{(you ? "You have" : $"{person.Name} has")} {GrevOS.Agent.Family.MoneyService.Pounds(account.Balance)} to spend";
         reply += account.SavedInGoals > 0 ? $", and {GrevOS.Agent.Family.MoneyService.Pounds(account.SavedInGoals)} saved up." : ".";
+        return new CommandResult(true, reply, []);
+    }
+
+    /// <summary>"What's the Wi-Fi password?": the guest Wi-Fi from the Guests page.</summary>
+    public CommandResult GuestWifi()
+    {
+        if (store.GetSetting("guest.wifi.name") is not { } name)
+            return new CommandResult(true, "There's no guest Wi-Fi saved yet. A grown-up can add it on the Guests page.", []);
+        var password = store.GetSetting("guest.wifi.password");
+        var reply = string.IsNullOrEmpty(password)
+            ? $"The guest Wi-Fi is {name}, and it doesn't need a password."
+            : $"The guest Wi-Fi is {name}, and the password is {password}. The Guests page has a code your phone camera can scan.";
         return new CommandResult(true, reply, []);
     }
 
@@ -207,6 +220,9 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
 
     [GeneratedRegex(@"^how\s+much\s+(?:pocket\s+)?money\s+(?:has|have|does|do)\s+(?<name>[a-z]+)\s+(?:got|have|saved)$")]
     private static partial Regex MoneyPattern();
+
+    [GeneratedRegex(@"\bwi-?fi\b.*\b(password|code|key|details)\b|\b(password|code|key|details)\b.*\bwi-?fi\b|\b(get|go)\s+on(to)?\s+the\s+(wi-?fi|internet)\b")]
+    private static partial Regex WifiPattern();
 
     [GeneratedRegex(@"\b(bins?|bin day|rubbish|recycling) (day|go(es)? out|collect\w*)|\b(which|what|when).*\b(bins?|bin day|recycling)\b", RegexOptions.IgnoreCase)]
     private static partial Regex BinsPattern();

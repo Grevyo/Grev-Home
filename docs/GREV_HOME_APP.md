@@ -117,6 +117,7 @@ Each one is a home screen tile that can be moved or hidden (Edit on the home scr
 | Routines | Morning and bedtime steps with pictures for children |
 | Pocket money | Weekly pocket money, money in and out (a grown-up approves) and savings goals |
 | Family votes | A question, everyone taps an answer; a tea vote's winner can go on tonight's dinner |
+| Guests | Guest Wi-Fi with a code phones scan to join, notes for babysitters, who to call, tonight's dinner and routines |
 | Family hub | Notes, reminders, countdowns, bin days, school bags, contacts, recipes, plants, parcels, bills and medicines (PIN) |
 | Photos | Photos and videos on the screen and Immich albums; they also play on the lock screen |
 | Files | For admins: family files and read-only USB sticks |
