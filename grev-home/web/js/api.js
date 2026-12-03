@@ -269,6 +269,19 @@ export const api = {
   goalReached: (id, approval) => request('POST', `/api/money/goals/${encodeURIComponent(id)}/reached`, approval),
   /** @param {string} id */
   removeGoal: (id) => request('DELETE', `/api/money/goals/${encodeURIComponent(id)}`),
+  school: () => request('GET', '/api/school'),
+  /** @param {any} homework */
+  addHomework: (homework) => request('POST', '/api/school/homework', homework),
+  /** @param {string} id @param {boolean} done */
+  homeworkDone: (id, done) => request('POST', `/api/school/homework/${encodeURIComponent(id)}/done`, { done }),
+  /** @param {string} id */
+  removeHomework: (id) => request('DELETE', `/api/school/homework/${encodeURIComponent(id)}`),
+  /** @param {string} memberId @param {number} day @param {string | null} lunch */
+  setLunch: (memberId, day, lunch) => request('PUT', `/api/school/lunches/${encodeURIComponent(memberId)}/${day}`, { lunch }),
+  /** @param {any} b */
+  addBreak: (b) => request('POST', '/api/school/breaks', b),
+  /** @param {string} id */
+  removeBreak: (id) => request('DELETE', `/api/school/breaks/${encodeURIComponent(id)}`),
   guest: () => request('GET', '/api/guest'),
   /** @param {any} guest */
   setGuest: (guest) => request('PUT', '/api/guest', guest),

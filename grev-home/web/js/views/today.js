@@ -11,7 +11,7 @@ import { organiserScreen } from './organiser.js';
 
 const GROUPS = /** @type {[string, string, string[]][]} */ ([
   ['plan', 'The plan', ['event', 'reminder']],
-  ['home', 'At home', ['bag', 'dinner', 'chores', 'bins']],
+  ['home', 'At home', ['school', 'bag', 'dinner', 'chores', 'bins']],
   ['coming', 'Coming up', ['coming']],
   ['supplies', 'Supplies', ['supplies']],
 ]);

@@ -24,7 +24,7 @@ public sealed record Briefing(string Greeting, string Date, IReadOnlyList<Briefi
 /// After 7pm it looks at tomorrow instead.
 /// </summary>
 public sealed partial class BriefingService(WeatherService weather, CalendarService calendar, OrganiserService organiser,
-    RecordsService records, InventoryService inventory, MoneyService money, PollService polls, MealShopping meals, HomeStore store)
+    RecordsService records, InventoryService inventory, MoneyService money, PollService polls, MealShopping meals, SchoolService school, HomeStore store)
 {
     private static readonly CultureInfo En = CultureInfo.InvariantCulture; // the agent runs without culture data; its names are English
 
@@ -109,8 +109,34 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
             }
         }
 
-        // School bags: what to pack (the evening before) or take (on the day)
-        var bag = records.BagFor(day);
+        // School: a holiday, packed lunches, and homework that's due
+        var holiday = day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? null : school.BreakOn(day);
+        if (holiday is not null)
+        {
+            items.Add(new BriefingItem("school", "🏖️", $"No school {dayWord}: {holiday.Title}", Go: "school"));
+            said.Add($"There's no school {dayWord}, it's {holiday.Title}.");
+        }
+        var packed = school.PackedLunchesOn(day).Select(id => members.FirstOrDefault(m => m.GrevId == id)?.Name).OfType<string>().ToList();
+        if (packed.Count > 0)
+        {
+            var whose = Join(packed);
+            items.Add(new BriefingItem("school", "🥪", tomorrow ? $"Packed lunch tomorrow: {whose}" : $"Packed lunch today: {whose}", Go: "school"));
+            said.Add($"{whose} {(packed.Count == 1 ? "needs a packed lunch" : "need packed lunches")} {dayWord}.");
+        }
+        var homework = (tomorrow ? school.ListHomework().Where(h => !h.Done && h.Due == day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) : school.DueBy(day)).ToList();
+        foreach (var group in homework.GroupBy(h => h.MemberId))
+        {
+            var who = members.FirstOrDefault(m => m.GrevId == group.Key)?.Name;
+            if (who is null) continue;
+            var late = group.Where(h => string.CompareOrdinal(h.Due, day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) < 0).ToList();
+            var titles = Join(group.Select(h => h.Title));
+            var text = late.Count == group.Count() ? $"Homework late: {titles}" : $"Homework due {dayWord}: {titles}";
+            items.Add(new BriefingItem("school", "📚", text, MemberId: group.Key, Go: "school"));
+            said.Add($"{who} has homework {(late.Count == group.Count() ? "that's late" : $"due {dayWord}")}: {titles}.");
+        }
+
+        // School bags: what to pack (the evening before) or take (on the day); not in the holidays
+        var bag = holiday is null ? records.BagFor(day) : [];
         foreach (var group in bag.GroupBy(b => b.MemberId))
         {
             var who = group.Key is null ? null : members.FirstOrDefault(m => m.GrevId == group.Key)?.Name;
