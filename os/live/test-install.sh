@@ -178,6 +178,8 @@ check "Grev Home runs in sway" 'pgrep -u grevhome -x sway && ! pgrep -x cage'
 kiosk 'api POST setup "{\"householdName\":\"Test\",\"memberName\":\"Sam\",\"colour\":\"#FF9F1C\"}"; as_kiosk pkill chromium' >/dev/null 2>&1 || true
 sleep 25 # it starts again, on its lock screen
 check "Grev Home starts again by itself" 'pgrep -u grevhome -x sway && pgrep -u grevhome chromium'
+check_kiosk "it starts again when its service is restarted" 'echo "$password" | sudo -S -p "" systemctl restart grevos-kiosk; sleep 15; pgrep -u grevhome -x sway && pgrep -u grevhome chromium && ! pgrep -x cage'
+check_kiosk "nothing is left of the runs before" 'one() { test "$(pgrep -u grevhome -x sway | wc -l)" = 1 && test "$(pgrep -u grevhome -x sound-level | wc -l)" = 1; }; within 10 one'
 picture grevos-lock
 # A title bar would be the only bright thing along the top of the lock screen.
 if python3 - "$work/app.ppm" <<'PY'
@@ -239,7 +241,7 @@ web_shows "Back goes back a page in it" /first-probably 2
 touch_vm 50 99 50 55
 check_kiosk "Grev Home hears about a swipe up from the bottom edge" 'api GET apps/session | jq -e ".swipes == 1"'
 kiosk 'hide; api POST apps/close "{}"' >/dev/null || true
-ssh_vm 'journalctl -t grevos-apps -t grevos-kiosk --no-pager | tail -n 20' 2>&1 | sed 's/^/    /' || true
+kiosk 'echo "$password" | sudo -S -p "" journalctl -t grevos-apps -t grevos-kiosk --no-pager | tail -n 30' 2>&1 | sed 's/^/    /' || true
 kill "$web_pid" 2>/dev/null || true
 check "Grev Home can start the updater" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
     curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/updates/install >/dev/null || exit 1

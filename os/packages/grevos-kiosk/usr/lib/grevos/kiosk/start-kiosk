@@ -15,8 +15,21 @@ session=/usr/lib/grevos/kiosk/kiosk-session
 if ! grep -qw grevos.installer /proc/cmdline 2>/dev/null; then
     started="${RUNTIME_DIRECTORY:-/run/grevos-kiosk}/started" # kiosk-session makes it
     rm -f "$started"
-    sway -c /usr/share/grevos/kiosk/sway.conf
-    [ -e "$started" ] && exit 0 # systemd starts it again
+    # systemd only stops this script, as the rest is in the kiosk's login session. So stop whatever the last run left...
+    left='sway|kiosk-session|app-launcher|sound-level|screen-mode|internal-displa'
+    i=0
+    while pkill -u "$(id -u)" -x "$left" && [ "$i" -lt 20 ]; do
+        i=$((i + 1))
+        sleep 0.25
+    done
+    # ...and take sway along when this is stopped.
+    sway -c /usr/share/grevos/kiosk/sway.conf &
+    sway=$!
+    stopped=""
+    trap 'stopped=yes; kill "$sway" 2>/dev/null' TERM INT HUP
+    while kill -0 "$sway" 2>/dev/null; do wait "$sway"; done
+    pkill -u "$(id -u)" -x "$left"
+    if [ -n "$stopped" ] || [ -e "$started" ]; then exit 0; fi # systemd starts it again
     logger -t grevos-kiosk "sway didn't start; using cage"
 fi
 exec cage -d -s -- "$session"
