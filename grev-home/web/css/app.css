@@ -659,6 +659,7 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .today-item.event { border-left-color: var(--accent); }
 .today-item.reminder { border-left-color: #ff9f1c; }
 .today-item.bins { border-left-color: var(--ok); }
+.today-item.bag { border-left-color: var(--accent-2); }
 .today-item.empty { opacity: 0.8; }
 .today-time { min-width: 62px; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 .today-icon { width: 40px; flex: none; font-size: 30px; text-align: center; }

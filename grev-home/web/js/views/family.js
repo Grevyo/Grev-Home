@@ -9,11 +9,14 @@ import { adminApproval } from '../admin.js';
 /**
  * @typedef {{ id: string, kind: string, title: string, body: string | null, date: string | null, repeat: string, amount: number | null,
  *   memberId: string | null, pinned: boolean, done: boolean, extra: Record<string, string>, created: string, updated: string }} FamilyRecord
- * @typedef {{ key: string, label: string, kind?: 'text' | 'number' | 'choice' | 'colour', options?: string[], max?: number }} ExtraField
+ * @typedef {{ key: string, label: string, kind?: 'text' | 'number' | 'choice' | 'colour' | 'days', options?: string[], max?: number }} ExtraField
  * @typedef {{ name: string, icon: string, blurb: string, add: string, titleLabel: string, titleMax?: number, body?: string,
  *   date?: string, dateRequired?: boolean, repeat?: boolean, amount?: string, money?: boolean, member?: string, pin?: boolean,
  *   extra?: ExtraField[], doneLabel?: string, locked?: boolean, empty: string }} KindInfo
  */
+
+/** Weekdays as the agent numbers them (0 is Sunday), Monday first. */
+const WEEKDAYS = /** @type {[string, string][]} */ ([['1', 'Mon'], ['2', 'Tue'], ['3', 'Wed'], ['4', 'Thu'], ['5', 'Fri'], ['6', 'Sat'], ['0', 'Sun']]);
 
 const NOTE_COLOURS = ['#F7D046', '#FF9F1C', '#FF5C7A', '#3EE08F', '#2FC7FF', '#C9A7FF'];
 
@@ -63,6 +66,12 @@ export const KINDS = {
     member: 'Whose (optional)', body: 'Steps, one per line (e.g. Brush teeth)',
     extra: [{ key: 'emoji', label: 'Picture', kind: 'choice', options: ['🌅', '🌙', '🎒', '🛁', '🏫', '⚽', '🧸', '📚'] }, { key: 'time', label: 'Starts at (e.g. 07:00, optional)', max: 5 }],
     empty: 'Make morning and bedtime routines with pictures. Children tap each step off on the screen.',
+  },
+  bag: {
+    name: 'School bags', icon: '🎒', blurb: 'PE kit, library books, swimming', add: '+ Something to take', titleLabel: 'What, e.g. PE kit',
+    member: 'Whose', body: 'Notes (optional)',
+    extra: [{ key: 'days', label: 'Needed on', kind: 'days' }, { key: 'emoji', label: 'Picture', kind: 'choice', options: ['🎒', '👟', '📚', '🏊', '🎻', '🍎', '💷', '🧥', '⚽', '🩰'] }],
+    empty: 'Add what the children need to take on each day, like PE kit on Mondays. The Today screen says what to pack the evening before.',
   },
   reminder: {
     name: 'Reminders', icon: '🔔', blurb: 'A chime and a message at a time', add: '+ Reminder', titleLabel: 'Remind us to…, e.g. Call the dentist',
@@ -187,6 +196,7 @@ export function renderRecords(root) {
     if (kind === 'bill') bits.push(r.amount !== null ? `£${r.amount.toFixed(2)}` : null, due && d !== null ? `due ${inDays(d)}` : null, r.repeat !== 'none' ? r.repeat : null, r.extra.provider || null);
     if (kind === 'contact') bits.push(r.extra.role || null, r.extra.phone || null, r.extra.email || null);
     if (kind === 'reward') bits.push(`${r.amount} points`);
+    if (kind === 'bag') bits.push(WEEKDAYS.filter(([d]) => (r.extra.days || '').split(',').includes(d)).map(([, label]) => label).join(', ') || null, who ? who.name : null);
     if (kind === 'medication') bits.push(who ? `For ${who.name}` : null, r.extra.dose || null, r.extra.times || null, r.extra.stock ? `${r.extra.stock} left` : null);
     if (kind === 'info' && r.body) bits.push(r.body.length > 90 ? `${r.body.slice(0, 90)}…` : r.body);
     const icon = r.extra.emoji || info.icon;
@@ -268,6 +278,17 @@ export function renderRecords(root) {
       fields.push(h('label', null, 'Repeats'), repeats);
     }
     for (const f of info.extra || []) {
+      if (f.kind === 'days') {
+        const box = h('div', { class: 'choices' });
+        const chosen = () => new Set((data.extra[f.key] || '').split(',').filter(Boolean));
+        const paint = () => box.replaceChildren(...WEEKDAYS.map(([d, label]) => h('button', {
+          class: chosen().has(d) ? 'choice on' : 'choice',
+          onClick: () => { const set = chosen(); if (set.has(d)) set.delete(d); else set.add(d); data.extra[f.key] = WEEKDAYS.map(([x]) => x).filter((x) => set.has(x)).join(','); paint(); },
+        }, label)));
+        paint();
+        fields.push(h('label', null, f.label), box);
+        continue;
+      }
       if (f.kind === 'choice' || f.kind === 'colour') {
         const box = h('div', { class: f.kind === 'colour' ? 'choices swatches' : 'choices' });
         const paint = () => box.replaceChildren(...(f.options || []).map((o) => h('button', {
@@ -359,7 +380,7 @@ export function renderEmergency(root) {
 
 /** The family hub: every household tool in one place. @param {HTMLElement} root */
 export function renderHub(root) {
-  const order = ['note', 'reminder', 'countdown', 'bin', 'contact', 'info', 'recipe', 'reward', 'plant', 'parcel', 'bill', 'medication'];
+  const order = ['note', 'reminder', 'countdown', 'bin', 'bag', 'contact', 'info', 'recipe', 'reward', 'plant', 'parcel', 'bill', 'medication'];
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
       h('button', { onClick: () => go('home') }, '← Home'),

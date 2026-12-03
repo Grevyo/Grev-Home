@@ -109,6 +109,17 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
             }
         }
 
+        // School bags: what to pack (the evening before) or take (on the day)
+        var bag = records.BagFor(day);
+        foreach (var group in bag.GroupBy(b => b.MemberId))
+        {
+            var who = group.Key is null ? null : members.FirstOrDefault(m => m.GrevId == group.Key)?.Name;
+            var things = Join(group.Select(b => b.Title));
+            var lead = tomorrow ? "Pack for tomorrow" : "Take today";
+            items.Add(new BriefingItem("bag", group.First().Extra.GetValueOrDefault("emoji") ?? "🎒", $"{lead}: {things}", MemberId: group.Key, Go: "hub"));
+            said.Add(tomorrow ? $"{(who is null ? "Pack" : $"{who} needs")} {things} {(who is null ? "for tomorrow" : "tomorrow")}." : $"{(who is null ? "Remember" : $"{who} needs")} {things} today.");
+        }
+
         // Dinner
         var meal = organiser.GetMeals(day, 1).FirstOrDefault(m => m.Slot == "dinner");
         if (meal is not null)

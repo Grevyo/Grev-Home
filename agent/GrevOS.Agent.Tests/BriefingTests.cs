@@ -30,6 +30,11 @@ public sealed class BriefingTests(AgentFixture agent) : IClassFixture<AgentFixtu
         (await client.PostAsJsonAsync("/api/records/countdown", new { title = "Holiday", date = tomorrow.AddDays(1).ToString("yyyy-MM-dd"), repeat = "none", extra = new Dictionary<string, string> { ["emoji"] = "🏖️" } })).EnsureSuccessStatusCode();
 
         (await client.PostAsJsonAsync("/api/records/bin", new { title = "Black bin", date = day, repeat = "weekly" })).EnsureSuccessStatusCode();
+        var weekday = ((int)tomorrow.DayOfWeek).ToString();
+        var otherDay = (((int)tomorrow.DayOfWeek + 2) % 7).ToString();
+        (await client.PostAsJsonAsync("/api/records/bag", new { title = "PE kit", extra = new Dictionary<string, string> { ["days"] = $"{otherDay},{weekday}" } })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/records/bag", new { title = "Library book", extra = new Dictionary<string, string> { ["days"] = otherDay } })).EnsureSuccessStatusCode();
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/records/bag", new { title = "Recorder", extra = new Dictionary<string, string> { ["days"] = "8" } })).StatusCode);
 
         var briefing = await client.GetFromJsonAsync<JsonElement>("/api/briefing?tomorrow=true");
         Assert.True(briefing.GetProperty("tomorrow").GetBoolean());
@@ -42,6 +47,7 @@ public sealed class BriefingTests(AgentFixture agent) : IClassFixture<AgentFixtu
         Assert.Contains(items, i => i.GetProperty("text").GetString() == "Holiday the day after");
 
         Assert.Contains(items, i => i.GetProperty("text").GetString() == "Black bin collected tomorrow: put out tonight");
+        Assert.Contains(items, i => i.GetProperty("text").GetString() == "Pack for tomorrow: PE kit");
 
         var spoken = briefing.GetProperty("spoken").GetString()!;
         Assert.Contains("There is 1 thing on the calendar tomorrow. The first is Swimming at 10am.", spoken);

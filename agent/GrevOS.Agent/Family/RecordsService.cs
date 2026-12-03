@@ -24,7 +24,7 @@ public sealed record PointsBalance(string MemberId, int Earned, int Spent, int B
 public static class RecordKinds
 {
     /// <summary>Kinds anyone can see on the screen.</summary>
-    public static readonly string[] Open = ["note", "countdown", "contact", "info", "reward", "plant", "parcel", "recipe", "bin", "reminder", "routine"];
+    public static readonly string[] Open = ["note", "countdown", "contact", "info", "reward", "plant", "parcel", "recipe", "bin", "reminder", "routine", "bag"];
 
     /// <summary>Kinds that stay hidden until an admin unlocks them with their PIN (money and health).</summary>
     public static readonly string[] Protected = ["bill", "medication"];
@@ -45,6 +45,7 @@ public static class RecordKinds
         ["bin"] = ["colour"],
         ["reminder"] = ["time", "emoji"],
         ["routine"] = ["time", "emoji"],
+        ["bag"] = ["days", "emoji"],
         ["bill"] = ["provider", "account"],
         ["medication"] = ["dose", "times", "stock"],
     };
@@ -179,6 +180,10 @@ public sealed class RecordsService
             .Where(x => x.Due is { } d && d <= today.AddDays(days) && (x.Record.Kind is "plant" or "bill" || d >= today))
             .Select(x => (x.Record, x.Due!.Value)).OrderBy(x => x.Item2).ToList();
     }
+
+    /// <summary>What goes in the school bag (or swimming bag) on a day: PE kit on Mondays, a library book on Thursdays.</summary>
+    public IReadOnlyList<FamilyRecord> BagFor(DateOnly day) =>
+        List("bag").Where(b => !b.Done && b.Extra.TryGetValue("days", out var days) && days.Split(',').Contains(((int)day.DayOfWeek).ToString(CultureInfo.InvariantCulture))).ToList();
 
     /// <summary>The next bin collection: the day, and every bin going out that day.</summary>
     public (DateOnly Day, IReadOnlyList<FamilyRecord> Bins)? NextBins(DateOnly today)
