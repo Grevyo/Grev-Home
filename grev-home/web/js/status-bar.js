@@ -64,7 +64,7 @@ export function statusBar() {
   ask.textContent = askLabel();
   barActions();
   back.disabled = !canTravel(-1);
-  forward.disabled = !canTravel(1);
+  forward.disabled = !canTravel(1) && state.screen !== 'app';
   paint();
   return bar;
 }

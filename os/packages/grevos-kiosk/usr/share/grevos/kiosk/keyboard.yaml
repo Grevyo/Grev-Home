@@ -1,0 +1,58 @@
+# The keyboard in apps: the same keys as Grev Home's own (openKeyboard in ui.js).
+---
+outlines:
+    default: { width: 64, height: 42 }
+    wide:    { width: 96, height: 42 }
+    space:   { width: 224, height: 42 }
+    enter:   { width: 128, height: 42 }
+
+views:
+    base:
+        - "1 2 3 4 5 6 7 8 9 0"
+        - "q w e r t y u i o p"
+        - "a s d f g h j k l '"
+        - "z x c v b n m , . -"
+        - "shift show_symbols space erase Return"
+    upper:
+        - "1 2 3 4 5 6 7 8 9 0"
+        - "Q W E R T Y U I O P"
+        - "A S D F G H J K L '"
+        - "Z X C V B N M , . -"
+        - "shift show_symbols space erase Return"
+    symbols:
+        - "1 2 3 4 5 6 7 8 9 0"
+        - "! @ # $ % & * ( ) ?"
+        - "+ = / \ _ : ; \" < >"
+        - "[ ] { } ~ ^ | ` € £"
+        - "shift show_letters space erase Return"
+
+buttons:
+    shift:
+        action:
+            locking:
+                lock_view: "upper"
+                unlock_view: "base"
+        outline: "wide"
+        label: "⇧"
+    show_symbols:
+        action:
+            set_view: "symbols"
+        outline: "wide"
+        label: "#+="
+    show_letters:
+        action:
+            set_view: "base"
+        outline: "wide"
+        label: "abc"
+    space:
+        outline: "space"
+        text: " "
+        label: "space"
+    erase:
+        outline: "wide"
+        label: "⌫"
+        action: "erase"
+    Return:
+        outline: "enter"
+        label: "↵"
+        keysym: "Return"

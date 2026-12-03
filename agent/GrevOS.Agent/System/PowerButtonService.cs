@@ -24,9 +24,6 @@ public sealed class PowerButtonService(AgentOptions options, ILogger<PowerButton
 
     private readonly PressCounter _presses = new();
 
-    /// <summary>Raised on every tap (GrevStore closes an open app, so nothing is left open behind the lock screen).</summary>
-    public event Action? Tapped;
-
     /// <summary>Raised when a volume button is pressed, and again while it is held: KeyMute, KeyVolumeDown or KeyVolumeUp.</summary>
     public event Action<int>? VolumeKey;
 
@@ -35,12 +32,7 @@ public sealed class PowerButtonService(AgentOptions options, ILogger<PowerButton
 
     public Task<long> WaitAsync(long after, TimeSpan timeout, CancellationToken cancellationToken) => _presses.WaitAsync(after, timeout, cancellationToken);
 
-    internal void Pressed()
-    {
-        _presses.Add();
-        try { Tapped?.Invoke(); }
-        catch (Exception ex) { logger.LogWarning("Power button tap handler failed: {Message}", ex.Message); }
-    }
+    internal void Pressed() => _presses.Add();
 
     /// <summary>Reads every device with these buttons. Looks again now and then: a keyboard or headset can be connected later.</summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

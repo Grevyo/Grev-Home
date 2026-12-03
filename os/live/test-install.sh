@@ -155,36 +155,62 @@ picture() { # name
     python3 -c "from PIL import Image; import sys; Image.open(sys.argv[1]).save(sys.argv[2])" \
         "$work/app.ppm" "$out/$1.png" 2>/dev/null || cp "$work/app.ppm" "$out/$1.ppm"
 }
-open_firefox='t=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
-    curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/apps/firefox/open >/dev/null || exit 1
-    for _ in $(seq 1 30); do pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e ".state == \"running\"" /run/grevos-kiosk/apps.json && exit 0; sleep 1; done; exit 1'
-firefox_closed='for _ in $(seq 1 20); do ! pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e ".state == \"idle\"" /run/grevos-kiosk/apps.json && exit 0; sleep 1; done; exit 1'
-check "GrevStore opens Firefox over Grev Home" "$open_firefox"
-sleep 15 # let Firefox draw its window
-picture grevos-firefox
-check "Firefox is in a frame with a Home button and a keyboard" 'pgrep -u grevhome -x sway && pgrep -u grevhome -x waybar && pgrep -u grevhome -x squeekboard'
-check "Firefox is still open, and the launcher knows" 'pgrep -u grevhome -f "firefox-esr --no-remote" && jq -e ".state == \"running\" and .app == \"firefox\"" /run/grevos-kiosk/apps.json'
-osk_visible="echo '$password' | sudo -S -p '' -u grevhome env XDG_RUNTIME_DIR=/run/user/\$(id -u grevhome) busctl --user get-property sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 Visible"
-check "the on-screen keyboard opens by itself for a text box" "$osk_visible | grep -q true"
-touch_vm 94 3 94 3
-sleep 4
-picture grevos-keyboard
-check "tapping Keyboard hides it" "$osk_visible | grep -q false"
-touch_vm 5 3 5 3
-check "tapping Grev Home closes the app" "$firefox_closed"
-check "Firefox opens again" "$open_firefox"
-sleep 8
-touch_vm 50 99 50 55
-check "swiping up from the bottom edge closes the app" "$firefox_closed"
-check "Firefox opens a third time" "$open_firefox"
-sleep 5
-check "closing the app shows Grev Home again" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
-    curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/apps/close >/dev/null || exit 1
-    for _ in $(seq 1 20); do ! pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e ".state == \"idle\"" /run/grevos-kiosk/apps.json && exit 0; sleep 1; done; exit 1'
-ssh_vm 'journalctl -t grevos-apps --no-pager | tail -n 10' 2>&1 | sed 's/^/    /' || true
+# What the checks below need, kept on the installed system.
+ssh_vm "cat > /tmp/kiosk; echo \"password='$password'\" >> /tmp/kiosk" <<'VM' || true
+api() { # method, path, what to send: as the Grev Home page would
+    t=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
+    curl -fs -X "$1" -H "X-GrevOS-Token: $t" -H "Content-Type: application/json" ${3:+-d "$3"} "http://127.0.0.1:8470/api/$2"
+}
+as_kiosk() { echo "$password" | sudo -S -p '' -u grevhome env XDG_RUNTIME_DIR="/run/user/$(id -u grevhome)" "$@"; }
+tree() { as_kiosk sh -c 'swaymsg -s "$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock | head -n1)" -t get_tree'; }
+on_screen() { tree | jq -r '.nodes[].nodes[] | select(.name == "1") | .floating_nodes[] | "\(.app_id) \(.rect.x) \(.rect.y) \(.rect.width) \(.rect.height)"'; }
+keyboard_shows() { as_kiosk busctl --user get-property sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 Visible | grep -q "$1"; }
+show() { api PUT apps/view '{"app":"firefox","x":124,"y":108,"width":1156,"height":692}'; }
+hide() { api PUT apps/view '{"app":null}'; }
+open() { pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e '.app == "firefox"' /run/grevos-kiosk/apps.json; }
+closed() { ! pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e '.state == "idle"' /run/grevos-kiosk/apps.json; }
+within() { for _ in $(seq 1 "$1"); do "$2" && return 0; sleep 1; done; return 1; } # seconds, what
+VM
+kiosk() { ssh_vm ". /tmp/kiosk; $1"; }
+check_kiosk() { check "$1" ". /tmp/kiosk; $2"; }
 
-# A web app, opened by a family member: it can play the usual kind of video, and Back on its bar works. Its page is on this
-# machine (10.0.2.2 in the VM), and asks for /first-probably whenever it shows, if Firefox can play that video.
+check "Grev Home runs in sway" 'pgrep -u grevhome -x sway && ! pgrep -x cage'
+kiosk 'api POST setup "{\"householdName\":\"Test\",\"memberName\":\"Sam\",\"colour\":\"#FF9F1C\"}"; as_kiosk pkill chromium' >/dev/null 2>&1 || true
+sleep 25 # it starts again, on its lock screen
+check "Grev Home starts again by itself" 'pgrep -u grevhome -x sway && pgrep -u grevhome chromium'
+check_kiosk "it starts again when its service is restarted" 'echo "$password" | sudo -S -p "" systemctl restart grevos-kiosk; sleep 15; pgrep -u grevhome -x sway && pgrep -u grevhome chromium && ! pgrep -x cage'
+check_kiosk "nothing is left of the runs before" 'one() { test "$(pgrep -u grevhome -x sway | wc -l)" = 1 && test "$(pgrep -u grevhome -x sound-level | wc -l)" = 1; }; within 10 one'
+picture grevos-lock
+# A title bar would be the only bright thing along the top of the lock screen.
+if python3 - "$work/app.ppm" <<'PY'
+import sys
+data = open(sys.argv[1], "rb").read()
+_, size, _, pixels = data.split(b"\n", 3)
+width = int(size.split()[0])
+sys.exit(max(pixels[:width * 3 * 16]) > 110)
+PY
+then echo "PASS  Grev Home fills the screen, without a title bar"; else echo "FAIL  Grev Home fills the screen, without a title bar"; status=1; fi
+check_kiosk "GrevStore opens Firefox" 'api POST apps/firefox/open "{}" && within 30 open'
+sleep 15 # let Firefox draw its window
+check_kiosk "it isn't on the screen until Grev Home has room for it" 'test -z "$(on_screen)"'
+kiosk show || true
+sleep 6
+picture grevos-firefox
+check_kiosk "it is beside the side bar, under the top bar" 'on_screen | grep -q " 124 108 1156 692"'
+kiosk 'tree | jq -c ".. | objects | select(.pid?) | [.type, .app_id, .name, .rect, .fullscreen_mode]"' 2>&1 | sed 's/^/    /' || true
+check_kiosk "the on-screen keyboard opens by itself for a text box" 'keyboard_shows true'
+check_kiosk "Grev Home's button hides it" 'api POST apps/press/keyboard "{}"; sleep 3; keyboard_shows false'
+kiosk hide || true
+sleep 3
+check_kiosk "it goes out of sight, still open, when Grev Home wants its place" 'test -z "$(on_screen)" && open'
+picture grevos-home
+check_kiosk "a second app can be open at the same time" 'who=$(api GET status | jq -r ".members[0].grevId"); api POST apps/terminal "{\"adminGrevId\":\"$who\",\"adminPin\":null}"
+    two() { jq -e ".open | length == 2" /run/grevos-kiosk/apps.json; }; within 10 two'
+check_kiosk "locking closes the terminal" 'api PUT apps/view "{\"app\":null,\"locked\":true}"; one() { jq -e "[.open[].app] == [\"firefox\"]" /run/grevos-kiosk/apps.json; }; within 10 one'
+check_kiosk "closing it closes Firefox" 'api POST "apps/close?app=firefox" "{}" && within 20 closed'
+
+# Its own pages: it can play the usual kind of video, and Back goes through them. The page is on this machine (10.0.2.2 in the
+# VM), and asks for /first-probably whenever it shows, if Firefox can play that video.
 mkdir "$work/web"
 cat > "$work/web/index.html" <<'HTML'
 <title>First</title><a href="second.html" style="position:fixed;inset:0;font-size:40px">First page</a>
@@ -193,16 +219,6 @@ HTML
 echo '<title>Second</title><h1>Second page</h1>' > "$work/web/second.html"
 python3 -m http.server 9000 --directory "$work/web" >"$out/web.log" 2>&1 &
 web_pid=$!
-ssh_vm 'cat > /tmp/web-app' <<'VM' || true
-t=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
-who=$(curl -fs -H "X-GrevOS-Token: $t" -H "Content-Type: application/json" -d '{"householdName":"Test","memberName":"Sam","colour":"#FF9F1C"}' \
-    http://127.0.0.1:8470/api/setup | jq -r ".grevId | ascii_downcase")
-home=/home/grevhome
-mapfile -d "" -t screen < <(grep -zE "^(WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS)=" "/proc/$(pgrep -u grevhome -f kiosk/app-launcher | head -n1)/environ")
-setsid runuser -u grevhome -- env "${screen[@]}" HOME="$home" GREVOS_APP_KIND=web GREVOS_APP_WHO="$who" /usr/lib/grevos/kiosk/app-frame \
-    firefox-esr --no-remote --profile "$home/.local/share/grevos-apps/firefox/firefox" http://10.0.2.2:9000/ </dev/null >/dev/null 2>&1 &
-VM
-ssh_vm "echo '$password' | sudo -S -p '' bash /tmp/web-app" || true
 web_shows() { # description, what the page asked for, how many times
     for _ in $(seq 1 30); do
         if [ "$(grep -c "GET $2 " "$out/web.log")" -ge "$3" ]; then echo "PASS  $1"; return; fi
@@ -210,15 +226,22 @@ web_shows() { # description, what the page asked for, how many times
     done
     echo "FAIL  $1"; status=1; sed 's/^/    /' "$out/web.log"
 }
+# The catalogue's web apps are all real sites, so this is Firefox's home page.
+kiosk "as_kiosk sh -c 'echo \"user_pref(\\\"browser.startup.homepage\\\", \\\"http://10.0.2.2:9000/\\\");\" >> /home/grevhome/.local/share/grevos-apps/firefox/firefox/prefs.js'" || true
+kiosk 'api POST apps/firefox/open "{}"; show' >/dev/null || true
 web_shows "Firefox can play H.264 video with AAC sound" /first-probably 1
+sleep 3
 picture grevos-web-app
 touch_vm 50 60 50 60
-web_shows "a link in a web app opens" /second.html 1
+web_shows "a link in an app opens" /second.html 1
 sleep 3
-touch_vm 12 3 12 3
-web_shows "tapping Back goes back a page" /first-probably 2
-touch_vm 5 3 5 3
-check "tapping the logo closes the web app" 'for _ in $(seq 1 20); do pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null || exit 0; sleep 1; done; exit 1'
+check "Grev Home knows its page can go back" 'grep -q back /run/grevos-kiosk/nav-firefox'
+kiosk 'api POST apps/press/back "{}"' >/dev/null || true
+web_shows "Back goes back a page in it" /first-probably 2
+touch_vm 50 99 50 55
+check_kiosk "Grev Home hears about a swipe up from the bottom edge" 'api GET apps/session | jq -e ".swipes == 1"'
+kiosk 'hide; api POST apps/close "{}"' >/dev/null || true
+kiosk 'echo "$password" | sudo -S -p "" journalctl -t grevos-apps -t grevos-kiosk --no-pager | tail -n 30' 2>&1 | sed 's/^/    /' || true
 kill "$web_pid" 2>/dev/null || true
 check "Grev Home can start the updater" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
     curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/updates/install >/dev/null || exit 1

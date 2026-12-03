@@ -1,7 +1,8 @@
 #!/bin/sh
 # Sets the volume chosen in Grev Home's settings, and says what it is. Runs in the kiosk as grevhome, whose sound it is.
 #   The agent writes /run/grevos-apps/sound.json    {"volume": 0-100, "muted": true|false}
-#   This writes      /run/grevos-kiosk/sound.json   {"volume": 0-100, or null without a speaker, "muted": ..., "microphone": true|false}
+#   This writes      /run/grevos-kiosk/sound.json   {"volume": 0-100, or null without a speaker, "muted": ..., "microphone": true|false,
+#                                                  "playing": true|false}
 # It keeps checking, so a speaker connected later gets the same volume.
 set -u
 wanted=/run/grevos-apps/sound.json
@@ -14,6 +15,10 @@ level() { # "40 false", or nothing without a speaker
 
 microphone() { if wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null | grep -q Volume; then echo true; else echo false; fi; }
 
+playing() {
+    if pw-dump 2>/dev/null | jq -e 'any(.[]; .info.props."media.class"? == "Stream/Output/Audio" and .info.state == "running")' >/dev/null; then echo true; else echo false; fi
+}
+
 last=unknown
 while :; do
     now="$(level)"
@@ -23,11 +28,11 @@ while :; do
         if [ "${want#* }" = true ]; then wpctl set-mute @DEFAULT_AUDIO_SINK@ 1 2>/dev/null; else wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 2>/dev/null; fi
         now="$(level)"
     fi
-    now="${now:-null false} $(microphone)"
+    now="${now:-null false} $(microphone) $(playing)"
     if [ "$now" != "$last" ]; then
         last="$now"
-        # shellcheck disable=SC2086 # three words
-        printf '{"volume": %s, "muted": %s, "microphone": %s}\n' $now > "$status.tmp" && mv "$status.tmp" "$status"
+        # shellcheck disable=SC2086 # four words
+        printf '{"volume": %s, "muted": %s, "microphone": %s, "playing": %s}\n' $now > "$status.tmp" && mv "$status.tmp" "$status"
     fi
     inotifywait -qq -t 5 -e moved_to /run/grevos-apps >/dev/null 2>&1 || [ -d /run/grevos-apps ] || sleep 5
 done
