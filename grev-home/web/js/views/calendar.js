@@ -1,6 +1,6 @@
 // @ts-check
 // Calendar app: agenda, week and month views, and a touch editor for events made on the screen.
-// Events from calendar links (Google, Outlook, iCloud) show alongside and are read-only here.
+// Events from connected accounts can be changed here too; ones from calendar links are read-only.
 import { api } from '../api.js';
 import { h, toast, textField, formatTime, closeOverlay } from '../ui.js';
 import { state, go } from '../main.js';
@@ -182,11 +182,17 @@ export function renderCalendar(root) {
       repeat: /** @type {string | null} */ (null),
       location: '',
       private: false,
+      source: /** @type {string | null} */ (existing ? existing.sourceId : null), // the connected calendar it's kept in; null: this screen
     };
+    /** @type {{ id: string, name: string, memberId: string | null, canEdit: boolean }[]} */
+    let sources = [];
+    if (!existing) {
+      try { sources = (await api.calendarSources()).filter((/** @type {any} */ s) => s.canEdit); } catch { /* this screen's own calendar still works */ }
+    }
 
     if (existing) {
       try {
-        const stored = await api.calendarEvent(existing.eventId);
+        const stored = existing.sourceId ? existing : await api.calendarEvent(existing.eventId);
         draft.title = stored.title;
         draft.allDay = stored.allDay;
         draft.memberId = stored.memberId;
@@ -215,11 +221,14 @@ export function renderCalendar(root) {
       const end = draft.allDay ? addDays(draft.start, draft.days) : new Date(draft.start.getTime() + draft.minutes * 60000);
       form.replaceChildren(
         h('label', null, 'Event'), title.el,
-        h('label', null, 'Who'),
-        h('div', { class: 'choices' },
-          choice('Family', draft.memberId === null, () => { draft.memberId = null; }, FAMILY_COLOUR),
-          ...members.map((m) => choice(m.name, draft.memberId === m.grevId, () => { draft.memberId = m.grevId; }, m.colour))),
-        ...(state.member ? [h('label', null, 'Who can see it'), h('div', { class: 'choices' },
+        ...(sources.length ? [h('label', null, 'Calendar'), h('div', { class: 'choices' },
+          choice('This screen', draft.source === null, () => { draft.source = null; }),
+          ...sources.map((s) => choice(s.name, draft.source === s.id, () => { draft.source = s.id; }, eventColour(/** @type {any} */ (s), members))))] : []),
+        ...(draft.source ? [] : [h('label', null, 'Who'),
+          h('div', { class: 'choices' },
+            choice('Family', draft.memberId === null, () => { draft.memberId = null; }, FAMILY_COLOUR),
+            ...members.map((m) => choice(m.name, draft.memberId === m.grevId, () => { draft.memberId = m.grevId; }, m.colour)))]),
+        ...(state.member && !draft.source ? [h('label', null, 'Who can see it'), h('div', { class: 'choices' },
           choice('Everyone', !draft.private, () => { draft.private = false; }),
           choice('🔒 Only me', draft.private, () => { draft.private = true; }))] : []),
         h('label', null, 'When'),
@@ -245,8 +254,8 @@ export function renderCalendar(root) {
               h('button', { onClick: () => { draft.start = new Date(draft.start.getTime() + 60 * 60000); paint(); } }, '+1 h')),
             h('div', { class: 'choices' }, ...LENGTHS.map((m) =>
               choice(m < 60 ? `${m} min` : `${m / 60} h`.replace('1.5 h', '1½ h'), draft.minutes === m, () => { draft.minutes = m; })))),
-        h('label', null, 'Repeat'),
-        h('div', { class: 'choices' }, ...REPEATS.map(([id, label]) => choice(/** @type {string} */ (label), draft.repeat === id, () => { draft.repeat = id; }))),
+        ...(existing && draft.source ? [] : [h('label', null, 'Repeat'),
+          h('div', { class: 'choices' }, ...REPEATS.map(([id, label]) => choice(/** @type {string} */ (label), draft.repeat === id, () => { draft.repeat = id; })))]),
         h('label', null, 'Place'), place.el,
         h('div', { class: 'row actions' },
           h('button', { class: 'ghost', onClick: () => { paintBody(); } }, 'Cancel'),
@@ -260,9 +269,10 @@ export function renderCalendar(root) {
       const body = draft.allDay
         ? { title: draft.title, allDay: true, start: dayKey(draft.start), end: dayKey(addDays(draft.start, draft.days)) }
         : { title: draft.title, allDay: false, start: draft.start.toISOString(), end: new Date(draft.start.getTime() + draft.minutes * 60000).toISOString() };
-      const full = { ...body, memberId: draft.memberId, repeat: draft.repeat, location: draft.location || null, private: draft.private };
+      const full = { ...body, memberId: draft.memberId, repeat: draft.repeat, location: draft.location || null, private: draft.private && !draft.source };
       try {
-        if (existing) await api.updateCalendarEvent(existing.eventId, full);
+        if (draft.source) await (existing ? api.updateSourceEvent(draft.source, existing.eventId, full) : api.addSourceEvent(draft.source, full));
+        else if (existing) await api.updateCalendarEvent(existing.eventId, full);
         else await api.addCalendarEvent(full);
         toast(existing ? 'Saved' : 'Added to the calendar');
         anchor = view === 'month' ? new Date(draft.start.getFullYear(), draft.start.getMonth(), 1) : startOfDay(draft.start);
@@ -272,13 +282,18 @@ export function renderCalendar(root) {
 
     const remove = async () => {
       if (!existing) return;
-      try { await api.deleteCalendarEvent(existing.eventId); toast('Deleted'); refresh(); }
+      try {
+        await (existing.sourceId ? api.deleteSourceEvent(existing.sourceId, existing.eventId) : api.deleteCalendarEvent(existing.eventId));
+        toast('Deleted');
+        refresh();
+      }
       catch (e) { toast(/** @type {Error} */ (e).message); }
     };
 
     paint();
     body.replaceChildren(h('div', { class: 'card editor-card' },
       h('h2', null, existing ? 'Change event' : 'New event'),
+      existing && existing.sourceName ? h('p', { class: 'muted' }, `In the “${existing.sourceName}” calendar. Changes show there too.`) : null,
       existing && existing.repeat ? h('p', { class: 'muted' }, 'This event repeats. Changes apply to every time it happens.') : null,
       form));
   }

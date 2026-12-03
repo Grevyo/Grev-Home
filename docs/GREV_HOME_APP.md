@@ -112,7 +112,7 @@ Each one is a tile on its category's page, and can be added to Home (Edit on the
 | App | What it does |
 |---|---|
 | Today | The day at a glance from everything below; after 7pm, tomorrow. Read aloud; Ask Grev answers "good morning" |
-| Calendar | Family calendar, events made on the screen and iCal links (Google, Outlook, iCloud) |
+| Calendar | Family calendar, events made on the screen, [connected accounts](CALENDARS.md) (iCloud, Google, Outlook) and iCal links |
 | Internet | The default browser (Firefox at first; another from GrevStore can be made the default) |
 | GrevStore apps | Web apps (YouTube, Netflix, Facebook…) and Firefox open signed in as whoever unlocked: each member keeps their own sign-ins, "Family" has shared ones. Flathub apps share one set. Removing a member deletes theirs |
 | Lists and meals | Shopping by aisle with one-tap "the usual" from what the family adds most, to-dos, a week of meals from family recipes, ingredients onto the shopping list |

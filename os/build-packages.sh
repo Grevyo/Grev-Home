@@ -34,6 +34,9 @@ build() { # package-name
             mkdir -p "$root/usr/share/grevos/store"
             jq -e '.apps | length > 0' "$here/../store/catalogue.json" >/dev/null
             cp "$here/../store/catalogue.json" "$root/usr/share/grevos/store/catalogue.json"
+            # The apps registered with Google and Microsoft for calendar sign-in (docs/CALENDARS.md). Empty: not offered.
+            jq -n --arg google "${GOOGLE_CLIENT_ID:-}" --arg secret "${GOOGLE_CLIENT_SECRET:-}" --arg outlook "${OUTLOOK_CLIENT_ID:-}" \
+                '{googleClientId: $google, googleClientSecret: $secret, outlookClientId: $outlook}' > "$root/usr/share/grevos/oauth.json"
             ;;
         grev-home)
             mkdir -p "$root/usr/share/grev-home"

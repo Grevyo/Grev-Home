@@ -85,6 +85,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<GrevDadLinkService>();
         builder.Services.AddHostedService<GrevDadSyncWorker>();
         builder.Services.AddSingleton<CalendarService>();
+        builder.Services.AddSingleton<CalendarAccountService>();
         builder.Services.AddSingleton<OrganiserService>();
         builder.Services.AddSingleton<InventoryService>();
         builder.Services.AddSingleton<GrevOS.Agent.Family.RecordsService>();
@@ -124,7 +125,7 @@ public static partial class AgentHost
 
         var app = builder.Build();
         app.Services.GetRequiredService<HomeStore>(); // create/migrate the database at start
-        app.Services.GetRequiredService<CalendarService>();
+        app.Services.GetRequiredService<CalendarAccountService>(); // and the calendar, which it downloads accounts for
         app.Services.GetRequiredService<OrganiserService>();
         app.Services.GetRequiredService<VideoService>();
         app.Services.GetRequiredService<AppSessionService>(); // closes open apps on a power tap or a swipe from the start
@@ -174,6 +175,10 @@ public static partial class AgentHost
                 OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
             });
         }
+
+        // Google sends the browser on the screen back here after signing in to a calendar. Its state proves it's ours.
+        app.MapGet("/oauth/google", async (string? state, string? code, CalendarAccountService accounts) =>
+            Results.Text(await accounts.FinishGoogleAsync(state, code, CancellationToken.None)));
 
         MapApi(app, options);
         return app;

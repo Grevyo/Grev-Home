@@ -167,6 +167,15 @@ export const api = {
   /** @param {string} id @param {string | null} memberId */
   putAway: (id, memberId) => request('POST', `/api/lists/${encodeURIComponent(id)}/put-away`, { memberId }),
   calendarSources: () => request('GET', '/api/calendar/sources'),
+  calendarAccounts: () => request('GET', '/api/calendar/accounts'),
+  /** @param {string} kind @param {{ memberId: string | null, user?: string, password?: string }} body */
+  connectCalendar: (kind, body) => request('POST', `/api/calendar/accounts/${kind}`, body),
+  /** @param {string} source @param {object} body */
+  addSourceEvent: (source, body) => request('POST', `/api/calendar/sources/${encodeURIComponent(source)}/events`, body),
+  /** @param {string} source @param {string} uid @param {object} body */
+  updateSourceEvent: (source, uid, body) => request('PUT', `/api/calendar/sources/${encodeURIComponent(source)}/events?uid=${encodeURIComponent(uid)}`, body),
+  /** @param {string} source @param {string} uid */
+  deleteSourceEvent: (source, uid) => request('DELETE', `/api/calendar/sources/${encodeURIComponent(source)}/events?uid=${encodeURIComponent(uid)}`),
   /** @param {{ name: string, url: string, memberId: string | null }} body */
   addCalendarSource: (body) => request('POST', '/api/calendar/sources', body),
   /** @param {string} id */
