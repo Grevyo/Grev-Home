@@ -79,7 +79,7 @@ runuser -u grevhome -- env HOME=/home/grevhome PATH="$fake/bin:$PATH" GREVOS_APP
     GREVOS_APP_STATUS_DIR="$fake/status" /usr/lib/grevos/kiosk/app-launcher >/tmp/launcher.log 2>&1 &
 launcher=$!
 request() { # id action app
-    printf '{"id":"%s","action":"%s","app":"%s"}' "$1" "$2" "$3" > "$fake/requests/request.tmp"
+    printf '{"id":"%s","action":"%s","app":"%s"}' "$1" "$2" "${3:-}" > "$fake/requests/request.tmp"
     mv "$fake/requests/request.tmp" "$fake/requests/request.json"
     for _ in $(seq 1 20); do [ "$(jq -r .request "$fake/status/apps.json" 2>/dev/null)" = "$1" ] && return 0; sleep 0.5; done
     return 1
