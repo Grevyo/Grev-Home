@@ -78,6 +78,34 @@ public static partial class AgentHost
             return Results.Ok(o.GetPoints(monday, monday.AddDays(6)));
         });
 
+        // ---- rewards: chore points spent on treats a parent sets up. A parent approves setting them up and each claim. ----
+        api.MapGet("/rewards", (OrganiserService o) => Results.Ok(new { rewards = o.GetRewards(), balances = o.GetBalances(), claims = o.GetClaims() }));
+
+        api.MapPost("/rewards", (NewRewardRequest request, OrganiserService o, HomeStore store) =>
+        {
+            if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin)) return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            if (ValidateName(request.Title, "Reward") is { } error) return Problem(error);
+            if (request.Cost is < 1 or > 1000) return Problem("A reward costs 1 to 1000 points.");
+            var emoji = string.IsNullOrWhiteSpace(request.Emoji) || request.Emoji.Length > 8 ? "🎁" : request.Emoji;
+            return Results.Ok(o.AddReward(request.Title!.Trim(), emoji, request.Cost));
+        });
+
+        api.MapPost("/rewards/{id}/remove", (string id, AdminApproval request, OrganiserService o, HomeStore store) =>
+            !IsAdminApproved(store, request.AdminGrevId, request.AdminPin) ? Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden)
+            : o.RemoveReward(id) ? Results.Ok(new { removed = true }) : Results.NotFound());
+
+        api.MapPost("/rewards/{id}/claim", (string id, ClaimRewardRequest request, OrganiserService o, HomeStore store) =>
+        {
+            if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin)) return Problem("A grown-up needs to approve this.", StatusCodes.Status403Forbidden);
+            if (request.MemberId is null || store.GetMember(request.MemberId) is null) return Problem("Choose who is spending their points.");
+            if (!o.GetRewards().Any(r => r.Id == id)) return Results.NotFound();
+            return o.Claim(id, request.MemberId) is { } claim ? Results.Ok(claim) : Problem("Not enough points for that yet.");
+        });
+
+        api.MapPost("/rewards/claims/{id}/undo", (string id, AdminApproval request, OrganiserService o, HomeStore store) =>
+            !IsAdminApproved(store, request.AdminGrevId, request.AdminPin) ? Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden)
+            : o.UndoClaim(id) ? Results.Ok(new { removed = true }) : Results.NotFound());
+
         // ---- meals ----
         api.MapGet("/meals", (string? from, int? days, OrganiserService o) =>
             ParseDayOrToday(from) is { } d ? Results.Ok(o.GetMeals(d, Math.Clamp(days ?? 7, 1, 31))) : Problem("Day must look like 2026-12-02."));
@@ -105,4 +133,6 @@ public sealed record NewItemRequest(string? Text, string? MemberId);
 public sealed record MemberAction(string? MemberId);
 public sealed record NewChoreRequest(string? Title, string? MemberId, int Points, string? Repeat, int? Weekday, string? Day, List<string>? Rota = null);
 public sealed record ChoreToggleRequest(string? Day, string? MemberId);
+public sealed record NewRewardRequest(string? Title, string? Emoji, int Cost, string? AdminGrevId, string? AdminPin);
+public sealed record ClaimRewardRequest(string? MemberId, string? AdminGrevId, string? AdminPin);
 public sealed record MealRequest(string? Day, string? Slot, string? Text);
