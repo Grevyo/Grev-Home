@@ -8,6 +8,9 @@ public sealed record FileRoot(string Id, string Name, bool Removable, long? Free
 /// <summary>One file or folder. <paramref name="Kind"/> is folder, image, video, audio, document or other.</summary>
 public sealed record FileEntry(string Name, string Path, string Kind, long Size, DateTimeOffset Modified);
 
+/// <summary>A calendar (.ics) file on a drive that is plugged in.</summary>
+public sealed record CalendarFile(string Root, string Path, string Name, string Drive);
+
 /// <summary>
 /// Family files: a folder on this device (Photos, Videos, Documents, Music) that admins can look after, and USB
 /// sticks to copy from. Photos and Videos are what the lock screen shows in standby. Every path is checked so it
@@ -59,6 +62,27 @@ public sealed class FilesService(AgentOptions options, HomeStore store)
                 }
             }
         }
+    }
+
+    /// <summary>Calendar files on the USB sticks and drives plugged in, for anyone to import.</summary>
+    public IReadOnlyList<CalendarFile> CalendarFiles()
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true, MatchCasing = MatchCasing.CaseInsensitive,
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
+        };
+        var found = new List<CalendarFile>();
+        foreach (var (id, name, path) in Removable())
+        {
+            try
+            {
+                found.AddRange(Directory.EnumerateFiles(path, "*.ics", options).Take(50)
+                    .Select(f => new CalendarFile(id, System.IO.Path.GetRelativePath(path, f).Replace('\\', '/'), System.IO.Path.GetFileName(f), name)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // just unplugged
+        }
+        return found;
     }
 
     private static IEnumerable<string> SafeDirs(string dir)

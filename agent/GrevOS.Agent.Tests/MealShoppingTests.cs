@@ -16,6 +16,37 @@ public sealed class MealShoppingTests(AgentFixture agent) : IClassFixture<AgentF
     [InlineData("3 cloves garlic", "Garlic")]
     public void Ingredient_names_lose_their_amounts(string line, string name) => Assert.Equal(name, MealShopping.IngredientName(line));
 
+    [Theory]
+    [InlineData("2 tins of chopped tomatoes", "tins", 2)]
+    [InlineData("500g beef mince", "g", 500)]
+    [InlineData("50g butter", "", 0)]
+    [InlineData("1/2 onion", "", 0)]
+    [InlineData("Spaghetti", "packs", 0)]
+    [InlineData("2 eggs", "g", 0)]
+    public void How_much_a_recipe_uses(string line, string unit, double amount) => Assert.Equal(amount, MealShopping.Amount(line, unit));
+
+    [Fact]
+    public async Task Making_a_recipe_takes_what_it_used_and_shops_for_what_ran_out()
+    {
+        var added = await (await Client.PostAsJsonAsync("/api/inventory/several", new { text = "6 free range eggs, Streaky bacon\n3 tins of sweetcorn" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(["Free range eggs", "Streaky bacon", "Sweetcorn"], added.GetProperty("added").EnumerateArray().Select(a => a.GetString()));
+        var recipe = await (await Client.PostAsJsonAsync("/api/records/recipe", new { title = "Big breakfast", body = "2 free range eggs\nStreaky bacon\n1 tin of sweetcorn\nHash browns" })).Content.ReadFromJsonAsync<JsonElement>();
+        var made = (await Client.GetFromJsonAsync<JsonElement>($"/api/meals/made/{recipe.GetProperty("id").GetString()}")).EnumerateArray().ToList();
+        Assert.Equal([4, 1, 2, 0], made.Select(i => i.GetProperty("left").GetDouble()));
+        string? Id(int i) => made[i].GetProperty("itemId").GetString();
+        Assert.Null(Id(3));
+
+        var result = await (await Client.PostAsJsonAsync("/api/meals/made", new
+        {
+            left = new[] { new { itemId = Id(0), left = 4 }, new { itemId = Id(1), left = 0 }, new { itemId = Id(2), left = 2 } },
+            gone = new[] { "Hash browns" },
+        })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(["Streaky bacon", "Hash browns"], result.GetProperty("added").EnumerateArray().Select(a => a.GetString()));
+        var stock = (await Client.GetFromJsonAsync<JsonElement>("/api/inventory")).GetProperty("items").EnumerateArray().Select(i => i.GetProperty("item"))
+            .ToDictionary(i => i.GetProperty("name").GetString()!, i => i.GetProperty("quantity").GetDouble());
+        Assert.Equal((4, 0, 2), (stock["Free range eggs"], stock["Streaky bacon"], stock["Sweetcorn"]));
+    }
+
     [Fact]
     public async Task A_planned_meal_puts_its_recipe_on_the_shopping_list_except_what_the_house_has()
     {

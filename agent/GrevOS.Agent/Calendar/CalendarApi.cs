@@ -1,10 +1,11 @@
 using System.Globalization;
 using GrevOS.Agent.Calendar;
 using GrevOS.Agent.Data;
+using GrevOS.Agent.Files;
 
 public static partial class AgentHost
 {
-    private const int MaxRangeDays = 100;
+    private const int MaxRangeDays = 400; // a year on the calendar
 
     private static void MapCalendarApi(RouteGroupBuilder api)
     {
@@ -31,7 +32,7 @@ public static partial class AgentHost
             service.GetLocalEvent(id, sessions.Who(http)) is { } ev
                 ? Results.Ok(new
                 {
-                    ev.Id, ev.Title, ev.AllDay, ev.MemberId, ev.Location, ev.Notes, ev.Repeat, ev.Shift, Private = ev.PrivateTo is not null,
+                    ev.Id, ev.Title, ev.AllDay, ev.MemberId, ev.Location, ev.Notes, ev.Repeat, ev.Shift, ev.Colour, Private = ev.PrivateTo is not null,
                     Start = ev.AllDay ? ev.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : ev.Start.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
                     End = ev.AllDay ? ev.End.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : ev.End.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
                 })
@@ -59,6 +60,34 @@ public static partial class AgentHost
             if (request.Private && (viewer is null || source.MemberId != viewer)) return Problem("Only your own calendar can be made private.", StatusCodes.Status403Forbidden);
             service.SetSourcePrivate(id, request.Private ? viewer : null);
             return Results.Ok(new { request.Private });
+        });
+
+        calendar.MapPut("/sources/{id}/colour", (string id, ColourRequest request, HttpRequest http, CalendarService service, MemberSessions sessions) =>
+        {
+            if (service.GetSources(sessions.Who(http)).All(s => s.Id != id)) return Results.NotFound();
+            if (request.Colour is not null && ValidateColour(request.Colour) is { } error) return Problem(error);
+            service.SetSourceColour(id, request.Colour);
+            return Results.Ok(new { request.Colour });
+        });
+
+        // Calendar files (.ics) on a USB stick that is plugged in.
+        calendar.MapGet("/files", (FilesService files) => Results.Ok(files.CalendarFiles()));
+
+        calendar.MapPost("/files", async (CalendarFileRequest request, CalendarService service, FilesService files, HomeStore store, CancellationToken ct) =>
+        {
+            if (request.MemberId is not null && store.GetMember(request.MemberId) is null) return Problem("That family member was not found.");
+            if (files.CalendarFiles().All(f => f.Root != request.Root || f.Path != request.Path) || files.Resolve(request.Root!, request.Path) is not { } path)
+                return Problem("That file isn't there any more. Is the USB stick still plugged in?");
+            string text;
+            try
+            {
+                if (new FileInfo(path).Length > CalendarService.MaxFeedBytes) return Problem("That calendar is too big (over 5 MB).");
+                text = await File.ReadAllTextAsync(path, ct);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Problem("That file couldn't be read."); }
+            if (!text.Contains("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase)) return Problem("That file isn't a calendar.");
+            var name = Ics.About(text, "X-WR-CALNAME", "NAME") ?? Path.GetFileNameWithoutExtension(path);
+            return Results.Ok(await service.ImportFileAsync(name[..Math.Min(40, name.Length)], Path.GetFileName(path), text, request.MemberId, ct));
         });
 
         calendar.MapPost("/sources", async (SourceRequest request, CalendarService service, HomeStore store, CancellationToken ct) =>
@@ -126,7 +155,7 @@ public static partial class AgentHost
         if (service.GetSources(viewer).All(s => s.Id != sourceId)) return Results.NotFound();
         var (ev, error) = ValidateEvent(request, "", store, viewer);
         if (error is not null) return Problem(error);
-        await change(new RemoteEvent(ev!.Title, ev.AllDay, ev.Start, ev.End, ev.Location, ev.Repeat));
+        await change(new RemoteEvent(ev!.Title, ev.AllDay, ev.Start, ev.End, ev.Location, ev.Repeat, ev.Notes));
         return Results.Ok(new { saved = true });
     });
 
@@ -148,6 +177,7 @@ public static partial class AgentHost
         if (request.MemberId is not null && store.GetMember(request.MemberId) is null) return (null, "That family member was not found.");
         if (request.Repeat is not null && !CalendarService.RepeatOptions.Contains(request.Repeat)) return (null, "Repeat must be daily, weekly, monthly or yearly.");
         if (request.Shift && (request.MemberId is null || request.AllDay || request.Private || request.Repeat is not null)) return (null, "Choose who is working, and the hours.");
+        if (request.Colour is not null && ValidateColour(request.Colour) is { } colourError) return (null, colourError);
         if (request.Location is { Length: > 200 } || request.Notes is { Length: > 2000 }) return (null, "The place or notes are too long.");
 
         DateTime start, end;
@@ -166,7 +196,7 @@ public static partial class AgentHost
         }
 
         return (new LocalEvent(id, title, request.AllDay, start, end, request.MemberId,
-            EmptyToNull(request.Location?.Trim()), EmptyToNull(request.Notes?.Trim()), request.Repeat, request.Private ? viewer : null, request.Shift), null);
+            EmptyToNull(request.Location?.Trim()), EmptyToNull(request.Notes?.Trim()), request.Repeat, request.Private ? viewer : null, request.Shift, request.Colour), null);
     }
 
     private static DateTime? ParseInstant(string? value) =>
@@ -178,7 +208,10 @@ public static partial class AgentHost
         DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
 }
 
-public sealed record EventRequest(string? Title, bool AllDay, string? Start, string? End, string? MemberId, string? Location, string? Notes, string? Repeat, bool Private = false, bool Shift = false);
+public sealed record EventRequest(string? Title, bool AllDay, string? Start, string? End, string? MemberId, string? Location, string? Notes, string? Repeat, bool Private = false, bool Shift = false,
+    string? Colour = null);
+public sealed record ColourRequest(string? Colour);
+public sealed record CalendarFileRequest(string? Root, string? Path, string? MemberId);
 public sealed record AccountRequest(string? MemberId, string? User, string? Password);
 public sealed record PrivateRequest(bool Private);
 public sealed record SourceRequest(string? Name, string? Url, string? MemberId);

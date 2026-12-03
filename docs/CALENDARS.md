@@ -1,12 +1,15 @@
 # Calendars
 
-Settings → Calendars has two ways to show a calendar on the screen:
+Settings → Calendars has three ways to show a calendar on the screen:
 
 - **Connect an account** (iCloud, Google, Outlook): events can be added, changed and deleted on the screen.
 - **Add a calendar link** (any iCal address): read-only.
+- **Import a calendar file** (.ics) from a USB stick: read-only. Importing the same file again replaces its events.
 
-Both update every 15 minutes and still show without internet. The sign-ins are kept in the device's own database and go
+Accounts and links update every 15 minutes and still show without internet. The sign-ins are kept in the device's own database and go
 when the account's last calendar is removed.
+
+Each calendar's colour, and whether it shows, is under 🎨 on the Calendar page.
 
 | | Signing in | Repeating events |
 | --- | --- | --- |

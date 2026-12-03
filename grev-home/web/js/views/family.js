@@ -5,6 +5,7 @@ import { api, unlocked } from '../api.js';
 import { h, toast, textField, avatar, dateText } from '../ui.js';
 import { state, go } from '../main.js';
 import { adminApproval } from '../admin.js';
+import { openMade } from './made.js';
 
 /**
  * @typedef {{ id: string, kind: string, title: string, body: string | null, date: string | null, repeat: string, amount: number | null,
@@ -359,6 +360,7 @@ export function renderRecords(root) {
       ...fields,
       h('div', { class: 'row actions' },
         h('button', { class: 'primary', onClick: save }, 'Save'),
+        record && kind === 'recipe' ? h('button', { onClick: () => { close(); openMade(record); } }, '✅ Made it') : null,
         record ? h('button', { class: 'danger', onClick: async () => { await api.removeRecord(record.id); close(); toast('Removed'); load(); } }, kind === 'note' ? 'Take down' : 'Delete') : null,
         h('button', { class: 'ghost', onClick: close }, 'Cancel'))));
     document.body.append(layer);

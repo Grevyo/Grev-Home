@@ -177,6 +177,20 @@ public sealed class AccountTests(AgentFixture agent) : IClassFixture<AgentFixtur
     }
 
     [Fact]
+    public async Task Fridays_can_finish_earlier_than_the_rest_of_the_week()
+    {
+        var id = await AddMember("Early");
+        var session = await Unlock(id);
+        var friday = new { start = "08:30", end = "15:00", kind = "weekly", days = new[] { 5 } };
+        var work = new { start = "08:30", end = "17:00", kind = "weekly", days = new[] { 1, 2, 3, 4 }, more = new[] { friday } };
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Put, $"/api/members/{id}/work", session, work with { more = [friday with { end = "late" }] })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/members/{id}/work", session, work)).Status);
+        Assert.Equal(["Mon 7 17:00", "Tue 8 17:00", "Wed 9 17:00", "Thu 10 17:00", "Fri 11 15:00"], (await Shifts(id, "2026-12-05", "2026-12-14")).Select(s => s.End));
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/members/{id}/day-off", session, new { day = "2026-12-11", off = true })).Status);
+        Assert.Equal(4, (await Shifts(id, "2026-12-05", "2026-12-14")).Count);
+    }
+
+    [Fact]
     public async Task An_admin_gives_out_roles_and_there_is_always_one_admin()
     {
         var id = await AddMember("Role");

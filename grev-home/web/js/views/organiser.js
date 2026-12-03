@@ -5,6 +5,7 @@ import { h, toast, avatar, openKeyboard, textField, dateText } from '../ui.js';
 import { state, go } from '../main.js';
 import { startOfDay, addDays, startOfWeek, dayKey, sameDay, FAMILY_COLOUR } from '../cal.js';
 import { openRecords } from './family.js';
+import { openMade } from './made.js';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const SLOTS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner']];
@@ -348,7 +349,8 @@ export function renderOrganiser(root) {
         h('button', { onClick: async () => {
           close();
           try { await api.setMeal(dayKey(today), 'dinner', i.title); toast(`${i.title} for dinner tonight`); mealWeek = startOfWeek(new Date()); paintMeals(); } catch (e) { fail(e); }
-        } }, 'Tonight'))),
+        } }, 'Tonight'),
+        h('button', { onClick: () => { close(); openMade(i); } }, '✅ Made it'))),
       h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: close }, 'Close'))));
     layer.addEventListener('pointerdown', (e) => { if (e.target === layer) close(); });
     document.body.append(layer);
@@ -384,6 +386,7 @@ export function renderOrganiser(root) {
       recipes.length ? h('div', { class: 'choices' }, ...recipes.map((r) => h('button', { class: r.title === text ? 'choice on' : 'choice', onClick: () => set(r.title) }, `${r.extra.emoji || '📖'} ${r.title}`))) : '',
       h('div', { class: 'row actions' },
         h('button', { class: 'primary', onClick: () => { close(); openKeyboard({ value: text, title: when, maxLength: 120, onDone: (v) => set(v) }); } }, text ? '✏️ Type something else' : '⌨️ Type a meal'),
+        recipe ? h('button', { onClick: () => { close(); openMade(recipe); } }, '✅ Made it') : '',
         text ? h('button', { class: 'danger', onClick: () => set('') }, 'Clear') : '',
         h('button', { class: 'ghost', onClick: close }, 'Cancel'))));
     layer.addEventListener('pointerdown', (e) => { if (e.target === layer) close(); });

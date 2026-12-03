@@ -6,7 +6,9 @@ import { formatTime } from './ui.js';
 /**
  * @typedef {{ id: string, eventId: string, title: string, start: string, end: string, allDay: boolean,
  *   memberId: string | null, location: string | null, notes: string | null, repeat: string | null,
- *   sourceId: string | null, sourceName: string | null, editable: boolean, private: boolean, shift: boolean }} CalEvent
+ *   sourceId: string | null, sourceName: string | null, editable: boolean, private: boolean, shift: boolean,
+ *   colour: string | null, url: string | null, organiser: string | null, guests: { name: string, answer: string | null }[] | null,
+ *   categories: string[] | null, alerts: number[] | null, tentative: boolean }} CalEvent
  * @typedef {{ grevId: string, name: string, colour: string }} CalMember
  */
 
@@ -49,13 +51,25 @@ export function eventsOnDay(events, day) {
   });
 }
 
-/** @param {CalEvent} e @param {CalMember[]} members */
+/** Its own or its calendar's colour, or else the colour of whoever it's for.
+ * @param {{ colour: string | null, memberId: string | null }} e @param {CalMember[]} members */
 export function eventColour(e, members) {
+  return e.colour || personColour(e, members);
+}
+
+/** @param {{ memberId: string | null }} e @param {CalMember[]} members */
+export function personColour(e, members) {
   const member = e.memberId ? members.find((m) => m.grevId === e.memberId) : null;
   return member ? member.colour : FAMILY_COLOUR;
 }
 
-/** @param {CalEvent} e @param {CalMember[]} members */
+/** "10 minutes", "2 hours" or "1 day". @param {number} minutes */
+export function duration(minutes) {
+  const [n, unit] = minutes >= 1440 && minutes % 1440 === 0 ? [minutes / 1440, 'day'] : minutes >= 60 && minutes % 60 === 0 ? [minutes / 60, 'hour'] : [minutes, 'minute'];
+  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+}
+
+/** @param {{ memberId: string | null }} e @param {CalMember[]} members */
 export function eventWho(e, members) {
   const member = e.memberId ? members.find((m) => m.grevId === e.memberId) : null;
   return member ? member.name : 'Family';

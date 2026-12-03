@@ -28,11 +28,20 @@ const AREAS = /** @type {Record<string, { icon: string, name: string, hint: stri
 });
 /** @param {string} p */
 const area = (p) => AREAS[p] || { icon: '📦', name: `${p.charAt(0).toUpperCase()}${p.slice(1)}`, hint: 'A place you made', common: [] };
+/** How much there is, from none to plenty. @type {[string, string, (i: StockItem) => boolean][]} */
+const LEVELS = [
+  ['out', '🚫 Run out', (i) => i.quantity <= 0],
+  ['low', '🛒 Running low', (i) => i.quantity > 0 && isLow(i)],
+  ['enough', '👍 Enough', (i) => !isLow(i) && !isLoads(i)],
+  ['loads', '📦 Loads of', (i) => !isLow(i) && isLoads(i)],
+];
 const placeName = (/** @type {string} */ p) => `${area(p).icon} ${area(p).name}`;
 const today = () => new Date().toISOString().slice(0, 10);
 const daysUntil = (/** @type {string} */ day) => Math.round((Date.parse(day) - Date.parse(today())) / 86400000);
 const amount = (/** @type {StockItem} */ i) => `${Number(i.quantity.toFixed(2))}${i.unit ? ` ${i.unit}` : ''}`;
 const isLow = (/** @type {StockItem} */ i) => i.quantity <= 0 || (i.min !== null && i.quantity <= i.min);
+/** Enough to last: four or more (1 kg or litre of things kept by weight), and well above when to buy more. */
+const isLoads = (/** @type {StockItem} */ i) => i.quantity >= (['g', 'ml'].includes(i.unit) ? 1000 : 4) && i.quantity >= 3 * (i.min || 0);
 const useSoon = (/** @type {StockItem} */ i) => !!i.expires && i.quantity > 0 && daysUntil(i.expires) <= 3;
 const me = () => (state.member ? state.member.grevId : null);
 
@@ -53,7 +62,7 @@ export function renderStock(root) {
   let locations = [];
   /** @type {StockSummary | null} */
   let summary = null;
-  /** @type {string} 'areas' (the overview) | 'all' | 'low' | 'expiring' | 'history' | an area */
+  /** @type {string} 'areas' (the overview) | 'all' | 'out' | 'low' | 'loads' | 'expiring' | 'history' | an area */
   let view = 'areas';
   let search = '';
   const title = h('span', { class: 'title' }, 'Home supplies');
@@ -73,13 +82,17 @@ export function renderStock(root) {
   function paint() {
     const inArea = locations.includes(view);
     back.textContent = view === 'areas' ? '← Back' : '← All areas';
-    title.textContent = inArea ? placeName(view) : view === 'low' ? 'Running low' : view === 'expiring' ? 'Use soon' : view === 'history' ? 'Supplies history' : view === 'all' ? 'Everything' : 'Home supplies';
+    title.textContent = inArea ? placeName(view) : view === 'out' ? 'Run out' : view === 'loads' ? 'Loads of' : view === 'low' ? 'Running low' : view === 'expiring' ? 'Use soon' : view === 'history' ? 'Supplies history' : view === 'all' ? 'Everything' : 'Home supplies';
     const tab = (/** @type {string} */ id, /** @type {string} */ label) => h('button', { class: view === id ? 'active' : '', onClick: () => { view = id; paint(); } }, label);
     tabs.replaceChildren(tab('areas', '🏠 Areas'), tab('all', '📋 Everything'), tab('low', `🛒 Running low${summary && summary.low ? ` (${summary.low})` : ''}`),
       tab('expiring', `⏳ Use soon${summary && summary.expiringSoon + summary.expired ? ` (${summary.expiringSoon + summary.expired})` : ''}`), tab('history', '🕘 History'),
       h('button', { class: search ? 'active' : '', onClick: () => openKeyboard({ title: 'Find something', value: search, maxLength: 40, onDone: (v) => { search = v.trim(); if (search && view === 'areas') view = 'all'; paint(); } }) }, search ? `🔍 “${search}” ✕` : '🔍 Find'));
     head.replaceChildren(...(summary && view === 'areas' ? /** @type {HTMLElement[]} */ ([
-      h('span', { class: 'chip' }, `📦 ${summary.items} things kept`),
+      ...LEVELS.filter(([id]) => id !== 'enough').map(([id, label, is]) => {
+        const count = rows.filter((r) => is(r.item)).length;
+        return count ? h('button', { class: id === 'out' ? 'chip bad' : 'chip', onClick: () => { view = id; paint(); } }, `${label}: ${count}`) : null;
+      }),
+      h('span', { class: 'chip' }, `${summary.items} things kept`),
       summary.expired ? h('span', { class: 'chip bad' }, `⚠️ ${summary.expired} past date`) : null,
       summary.wastedThisMonth ? h('span', { class: 'chip' }, `🗑️ ${summary.wastedThisMonth} thrown away this month`) : null,
     ].filter(Boolean)) : []));
@@ -90,6 +103,8 @@ export function renderStock(root) {
       (!needle || item.name.toLowerCase().includes(needle)) && (
         view === 'all' ? true
           : view === 'low' ? isLow(item)
+            : view === 'out' ? item.quantity <= 0
+            : view === 'loads' ? !isLow(item) && isLoads(item)
             : view === 'expiring' ? useSoon(item)
               : item.location === view));
     if (view === 'expiring') shown.sort((a, b) => String(a.item.expires).localeCompare(String(b.item.expires)));
@@ -97,6 +112,10 @@ export function renderStock(root) {
     if (inArea) children.push(quickAdd(view));
     children.push(shown.length === 0
       ? h('p', { class: 'muted' }, search ? `Nothing called “${search}”.` : inArea ? `Nothing in ${area(view).name.toLowerCase()} yet. Tap something above to add it.` : 'Nothing here.')
+      : view === 'all' ? h('div', { class: 'agenda' }, ...LEVELS.map(([, label, is]) => {
+        const here = shown.filter((r) => is(r.item));
+        return here.length ? h('section', null, h('h3', null, `${label} (${here.length})`), h('div', { class: 'stock-list' }, ...here.map(({ item, runsOut }) => stockRow(item, runsOut)))) : '';
+      }))
       : h('div', { class: 'stock-list' }, ...shown.map(({ item, runsOut }) => stockRow(item, runsOut))));
     body.replaceChildren(...children);
   }
@@ -183,6 +202,18 @@ export function renderStock(root) {
     } catch (e) { toast(/** @type {Error} */ (e).message); }
   }
 
+  /** Types several things at once, which go where things like them are kept (or in the area that's open). */
+  function addSeveral() {
+    openKeyboard({ title: 'What have you got? e.g. Milk, 6 eggs, bread', maxLength: 1000, multiline: true, onDone: async (text) => {
+      if (!text.trim()) return;
+      try {
+        const { added } = await api.addSeveralStock(text, locations.includes(view) ? view : null, me());
+        toast(`Added ${added.join(', ')}`);
+        await load();
+      } catch (e) { toast(/** @type {Error} */ (e).message); }
+    } });
+  }
+
   /** @param {StockItem | null} item */
   function editor(item) {
     const data = {
@@ -247,6 +278,7 @@ export function renderStock(root) {
       title,
       h('span', { class: 'spacer' }),
       h('button', { onClick: openAssistant }, askLabel()),
+      h('button', { onClick: addSeveral }, '+ Add several'),
       h('button', { class: 'primary', onClick: () => editor(null) }, '+ Add item')),
     tabs, head, body));
   load();

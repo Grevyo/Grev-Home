@@ -287,7 +287,11 @@ public static partial class AgentHost
         {
             if (sessions.Who(http) != grevId) return Problem("Lock the screen and unlock as yourself first.", StatusCodes.Status403Forbidden);
             if (request.Problem() is { } error) return Problem(error);
-            return store.SetWork(grevId, request with { DaysOff = store.GetMember(grevId)?.Work?.DaysOff }) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
+            return store.SetWork(grevId, request with
+            {
+                DaysOff = store.GetMember(grevId)?.Work?.DaysOff,
+                More = request.More?.Select(m => m with { DaysOff = null, More = null }).ToArray(),
+            }) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
         });
 
         // From the calendar, so like other shared events anyone in the family can change it.

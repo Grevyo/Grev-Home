@@ -166,14 +166,14 @@ export function renderSettings(root) {
             const who = (/** @type {string | null} */ id) => (status.members.find((m) => m.grevId === id) || { name: 'Family' }).name;
             list.replaceChildren(h('h2', null, 'Calendars'),
               ...(sources.length ? sources.map((/** @type {any} */ s) => h('div', { class: 'list-item' },
-                h('span', { style: { flex: '1' } }, s.private ? '🔒 ' : '', s.name, h('span', { class: 'muted' }, `  · ${who(s.memberId)} · ${s.eventCount} events · ${s.host}${s.canEdit ? '' : ' · read-only'}`),
+                h('span', { style: { flex: '1' } }, s.private ? '🔒 ' : '', s.name, h('span', { class: 'muted' }, `  · ${who(s.memberId)} · ${s.eventCount} events · ${s.isFile ? 'imported file' : s.host}${s.canEdit ? '' : ' · read-only'}`),
                   h('div', { class: s.lastError ? 'error-text' : 'muted small-text' },
                     s.lastError || (s.lastSync ? `Updated ${`${dateText(new Date(s.lastSync), { day: 'numeric', month: 'short', year: 'numeric' })}, ${formatTime(new Date(s.lastSync), status.timeFormat)}`}` : 'Not downloaded yet'))),
                 s.private || (state.member && s.memberId === state.member.grevId) ? h('button', { onClick: async () => {
                   try { await api.setCalendarPrivate(s.id, !s.private); toast(s.private ? 'Shared with the family' : 'Only you can see it now'); } catch (e) { toast(/** @type {Error} */ (e).message); }
                   paintList();
                 } }, s.private ? 'Share' : 'Make private') : '',
-                h('button', { onClick: async () => { try { await api.syncCalendarSource(s.id); toast('Updated'); } catch (e) { toast(/** @type {Error} */ (e).message); } paintList(); } }, 'Update'),
+                s.isFile ? '' : h('button', { onClick: async () => { try { await api.syncCalendarSource(s.id); toast('Updated'); } catch (e) { toast(/** @type {Error} */ (e).message); } paintList(); } }, 'Update'),
                 h('button', { class: 'danger', onClick: async () => { await api.removeCalendarSource(s.id); toast(`${s.name} removed`); paintList(); } }, 'Remove')))
                 : [h('p', { class: 'muted' }, 'No other calendars yet. Events added on this screen are kept on this screen.')]));
           } catch (e) { list.replaceChildren(h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); }
@@ -183,19 +183,43 @@ export function renderSettings(root) {
         const data = { name: '', url: '', memberId: /** @type {string | null} */ (state.member ? state.member.grevId : null) };
         const name = textField({ placeholder: 'Name, e.g. Work or School', maxLength: 40, onChange: (v) => { data.name = v; } });
         const url = textField({ placeholder: 'Secret iCal address (https://… or webcal://…)', maxLength: 2000, onChange: (v) => { data.url = v; } });
-        const whoChoices = h('div', { class: 'choices' });
-        const paintWho = () => whoChoices.replaceChildren(
-          h('button', { class: data.memberId === null ? 'choice on' : 'choice', onClick: () => { data.memberId = null; paintWho(); } }, 'Family'),
-          ...status.members.map((m) => h('button', { class: data.memberId === m.grevId ? 'choice on' : 'choice', onClick: () => { data.memberId = m.grevId; paintWho(); } },
-            h('span', { class: 'dot', style: { background: m.colour } }), m.name)));
-        paintWho();
+        /** @param {{ memberId: string | null }} of */
+        const whoChoices = (of) => {
+          const choices = h('div', { class: 'choices' });
+          const paintWho = () => choices.replaceChildren(
+            h('button', { class: of.memberId === null ? 'choice on' : 'choice', onClick: () => { of.memberId = null; paintWho(); } }, 'Family'),
+            ...status.members.map((m) => h('button', { class: of.memberId === m.grevId ? 'choice on' : 'choice', onClick: () => { of.memberId = m.grevId; paintWho(); } },
+              h('span', { class: 'dot', style: { background: m.colour } }), m.name)));
+          paintWho();
+          return choices;
+        };
+        const file = { memberId: data.memberId };
+        const found = h('div');
+        const look = async () => {
+          try {
+            /** @type {{ root: string, path: string, name: string, drive: string }[]} */
+            const files = await api.calendarFiles();
+            found.replaceChildren(...(files.length ? files.map((f) => h('div', { class: 'list-item' }, h('span', { style: { flex: '1' } }, f.name, h('span', { class: 'muted' }, `  · ${f.drive}`)),
+              h('button', { onClick: async () => {
+                try {
+                  const added = await api.importCalendarFile({ root: f.root, path: f.path, memberId: file.memberId });
+                  toast(`${added.name} imported: ${added.eventCount} events`);
+                  show();
+                } catch (e) { toast(/** @type {Error} */ (e).message); }
+              } }, 'Import'))) : [h('p', { class: 'muted' }, 'No calendar files found. Plug in a USB stick with the file on it and look again.')]));
+          } catch (e) { toast(/** @type {Error} */ (e).message); }
+        };
+        const fileCard = h('div', { class: 'card' }, h('h2', null, 'Import a calendar file'),
+          h('p', { class: 'muted' }, 'Copies the events of a calendar file (.ics) on a USB stick. Importing the same file again replaces them.'),
+          h('label', null, 'Whose calendar?'), whoChoices(file), found,
+          h('div', { class: 'row' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onClick: look }, 'Look for files')));
         const addCard = h('div', { class: 'card' }, h('h2', null, 'Add a calendar link'),
           h('p', { class: 'muted' }, 'Shows a Google, Outlook or iCloud calendar here. It is read-only on the screen and updates every 15 minutes.'),
           h('div', { class: 'kv how' },
             h('span', null, 'Google'), h('span', null, 'calendar.google.com → Settings → your calendar → “Secret address in iCal format”'),
             h('span', null, 'Outlook'), h('span', null, 'outlook.com → Settings → Calendar → Shared calendars → Publish a calendar → ICS link'),
             h('span', null, 'iCloud'), h('span', null, 'Calendar app → share the calendar → Public Calendar → copy the link')),
-          name.el, url.el, h('label', null, 'Whose calendar?'), whoChoices,
+          name.el, url.el, h('label', null, 'Whose calendar?'), whoChoices(data),
           h('div', { class: 'row' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onClick: async () => {
             if (!data.name.trim() || !data.url.trim()) { toast('Enter a name and the address.'); return; }
             try {
@@ -204,7 +228,7 @@ export function renderSettings(root) {
               show();
             } catch (e) { toast(/** @type {Error} */ (e).message); }
           } }, 'Add calendar')));
-        return [list, connectCalendar(status.members, show), addCard];
+        return [list, connectCalendar(status.members, show), addCard, fileCard];
       }
 
       case 'location': {

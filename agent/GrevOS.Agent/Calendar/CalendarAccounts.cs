@@ -11,10 +11,11 @@ using GrevOS.Agent.Store;
 namespace GrevOS.Agent.Calendar;
 
 /// <summary>An event to save in someone's online calendar. Times: UTC instants, or whole days (end is the day after).</summary>
-public sealed record RemoteEvent(string Title, bool AllDay, DateTime Start, DateTime End, string? Location, string? Repeat);
+/// <param name="Notes">Only for new events: a change leaves the notes as they are.</param>
+public sealed record RemoteEvent(string Title, bool AllDay, DateTime Start, DateTime End, string? Location, string? Repeat, string? Notes = null);
 
 /// <summary>One calendar in an account: how the account knows it, its name, and whether its events can be changed.</summary>
-public sealed record RemoteCalendar(string Remote, string Name, bool CanEdit);
+public sealed record RemoteCalendar(string Remote, string Name, bool CanEdit, string? Colour = null);
 
 /// <param name="State">none, waiting, done or failed.</param>
 /// <param name="Code">Outlook: the code to type at <paramref name="Url"/> on a phone.</param>
@@ -180,9 +181,9 @@ public sealed class CalendarAccountService
         {
             ICloud => await Cloud(account).CalendarsAsync(ct),
             Google => Items(await SendAsync(account, HttpMethod.Get, GoogleApi + "users/me/calendarList?maxResults=250", null, ct), "items")
-                .Select(c => new RemoteCalendar(Text(c, "id") ?? "", Text(c, "summaryOverride") ?? Text(c, "summary") ?? "Google", Text(c, "accessRole") is "owner" or "writer")).ToList(),
+                .Select(c => new RemoteCalendar(Text(c, "id") ?? "", Text(c, "summaryOverride") ?? Text(c, "summary") ?? "Google", Text(c, "accessRole") is "owner" or "writer", Text(c, "backgroundColor"))).ToList(),
             _ => Items(await SendAsync(account, HttpMethod.Get, GraphApi + "calendars?$top=100", null, ct), "value")
-                .Select(c => new RemoteCalendar(Text(c, "id") ?? "", Text(c, "name") ?? "Outlook", IsTrue(c, "canEdit"))).ToList(),
+                .Select(c => new RemoteCalendar(Text(c, "id") ?? "", Text(c, "name") ?? "Outlook", IsTrue(c, "canEdit"), Text(c, "hexColor"))).ToList(),
         };
         if (calendars.Count == 0) throw new CalendarAccountException("No calendars were found in that account.");
         _calendar.SaveAccount(account);
@@ -204,7 +205,7 @@ public sealed class CalendarAccountService
         var to = DateTime.UtcNow.AddDays(400).ToString("yyyy-MM-dd'T'00:00:00'Z'", CultureInfo.InvariantCulture);
         var first = google
             ? $"{GoogleApi}calendars/{Uri.EscapeDataString(remote)}/events?singleEvents=true&maxResults=2500&timeMin={from}&timeMax={to}"
-            : $"{GraphApi}calendars/{Uri.EscapeDataString(remote)}/calendarView?$top=500&$select=id,subject,start,end,isAllDay,isCancelled,location,bodyPreview&startDateTime={from}&endDateTime={to}";
+            : $"{GraphApi}calendars/{Uri.EscapeDataString(remote)}/calendarView?$top=500&$select=id,subject,start,end,isAllDay,isCancelled,location,bodyPreview,showAs,categories,organizer,attendees,onlineMeeting,isReminderOn,reminderMinutesBeforeStart&startDateTime={from}&endDateTime={to}";
         var ics = new StringBuilder("BEGIN:VCALENDAR\n");
         var url = first;
         for (var page = 0; url is not null && page < 20; page++)
@@ -237,7 +238,36 @@ public sealed class CalendarAccountService
             .Append("\nSUMMARY:").Append(Ics.Escape(Text(e, google ? "summary" : "subject") ?? ""));
         if (!string.IsNullOrEmpty(place)) ics.Append("\nLOCATION:").Append(Ics.Escape(place));
         if (Text(e, google ? "description" : "bodyPreview") is { Length: > 0 } notes) ics.Append("\nDESCRIPTION:").Append(Ics.Escape(notes));
+        AppendDetails(ics, e, google);
         ics.Append("\nEND:VEVENT\n");
+    }
+
+    /// <summary>Google's colours for events, by the number it gives them.</summary>
+    private static readonly string[] GoogleColours = ["#7986cb", "#33b679", "#8e24aa", "#e67c73", "#f6bf26", "#f4511e", "#039be5", "#616161", "#3f51b5", "#0b8043", "#d50000"];
+
+    private static void AppendDetails(StringBuilder ics, JsonElement e, bool google)
+    {
+        static string Plain(string? text) => (text ?? "").ReplaceLineEndings(" ").Replace("\"", "");
+        static JsonElement Part(JsonElement from, string name) => from.ValueKind == JsonValueKind.Object && from.TryGetProperty(name, out var part) ? part : default;
+        void Person(string kind, JsonElement person, string? answer)
+        {
+            var who = google ? person : Part(person, "emailAddress");
+            var (name, email) = (Plain(Text(who, google ? "displayName" : "name")), Plain(Text(who, google ? "email" : "address")));
+            if (name.Length + email.Length == 0) return;
+            var status = answer switch { "accepted" or "organizer" => "ACCEPTED", "declined" => "DECLINED", "tentative" or "tentativelyAccepted" => "TENTATIVE", _ => "NEEDS-ACTION" };
+            ics.Append('\n').Append(kind).Append(";CN=\"").Append(name.Length > 0 ? name : email).Append("\";PARTSTAT=").Append(status).Append(":mailto:").Append(email);
+        }
+
+        if (Part(e, "organizer") is { ValueKind: JsonValueKind.Object } organiser) Person("ORGANIZER", organiser, null);
+        foreach (var guest in Items(e, "attendees")) Person("ATTENDEE", guest, google ? Text(guest, "responseStatus") : Text(Part(guest, "status"), "response"));
+        if ((google ? Text(e, "hangoutLink") : Text(Part(e, "onlineMeeting"), "joinUrl")) is { Length: > 0 } link) ics.Append("\nURL:").Append(Plain(link));
+        if (Text(e, google ? "status" : "showAs") == "tentative") ics.Append("\nSTATUS:TENTATIVE");
+        if (google && int.TryParse(Text(e, "colorId"), out var colour) && colour >= 1 && colour <= GoogleColours.Length) ics.Append("\nCOLOR:").Append(GoogleColours[colour - 1]);
+        var categories = Items(e, "categories").Where(c => c.ValueKind == JsonValueKind.String).Select(c => Ics.Escape(c.GetString()!)).ToList();
+        if (categories.Count > 0) ics.Append("\nCATEGORIES:").AppendJoin(',', categories);
+        var alerts = google ? Items(Part(e, "reminders"), "overrides").Select(r => Number(r, "minutes", -1))
+            : IsTrue(e, "isReminderOn") ? [Number(e, "reminderMinutesBeforeStart", -1)] : [];
+        foreach (var minutes in alerts.Where(m => m >= 0)) ics.Append("\nBEGIN:VALARM\nTRIGGER:-PT").Append(minutes).Append("M\nEND:VALARM");
     }
 
     public async Task CreateAsync(string sourceId, RemoteEvent ev, CancellationToken ct)
@@ -253,7 +283,7 @@ public sealed class CalendarAccountService
     public async Task UpdateAsync(string sourceId, string uid, RemoteEvent ev, CancellationToken ct)
     {
         var (account, remote) = Editable(sourceId);
-        ev = ev with { Repeat = null };
+        ev = ev with { Repeat = null, Notes = null };
         if (account.Kind == ICloud) await Cloud(account).UpdateAsync(remote, uid, ev, ct);
         else await SendAsync(account, HttpMethod.Patch, EventUrl(account, remote, uid), account.Kind == Google ? GoogleBody(ev) : OutlookBody(ev), ct);
         await _calendar.SyncAsync(sourceId, ct);
@@ -295,6 +325,7 @@ public sealed class CalendarAccountService
             ? new JsonObject { ["date"] = Day(t), ["dateTime"] = null, ["timeZone"] = null }
             : new JsonObject { ["date"] = null, ["dateTime"] = Wall(t), ["timeZone"] = Zone };
         var body = new JsonObject { ["summary"] = ev.Title, ["location"] = ev.Location ?? "", ["start"] = When(ev.Start), ["end"] = When(ev.End) };
+        if (ev.Notes is not null) body["description"] = ev.Notes;
         if (ev.Repeat is not null) body["recurrence"] = new JsonArray($"RRULE:FREQ={ev.Repeat.ToUpperInvariant()}");
         return body;
     }
@@ -307,6 +338,7 @@ public sealed class CalendarAccountService
             ["subject"] = ev.Title, ["isAllDay"] = ev.AllDay, ["start"] = When(ev.Start), ["end"] = When(ev.End),
             ["location"] = new JsonObject { ["displayName"] = ev.Location ?? "" },
         };
+        if (ev.Notes is not null) body["body"] = new JsonObject { ["contentType"] = "text", ["content"] = ev.Notes };
         if (ev.Repeat is null) return body;
         var day = ev.AllDay ? ev.Start : Local(ev.Start);
         var pattern = new JsonObject { ["interval"] = 1, ["type"] = ev.Repeat switch { "monthly" => "absoluteMonthly", "yearly" => "absoluteYearly", var r => r } };
