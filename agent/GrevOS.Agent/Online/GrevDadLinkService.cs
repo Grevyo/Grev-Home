@@ -15,21 +15,24 @@ public sealed record GrevDadLinkInfo(bool Linked, string? Username, string? Disp
 public sealed record PendingLinkInfo(string UserCode, string VerificationUri, string VerificationUriComplete, DateTimeOffset ExpiresAt);
 
 /// <summary>
-/// Links this screen to a grev.dad account and collects what members send to it (YouTube videos for now).
+/// Links this screen, or one person on it, to a grev.dad account and collects what is sent from there.
 /// Linking is a device-code flow: grev.dad gives a code, a member approves it at grev.dad/link, and this
 /// screen collects a device token once. The token is kept in the household database and is only sent to
 /// grev.dad. Removing the link on either side stops it working.
 /// </summary>
 public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, VideoService videos, Organiser.OrganiserService organiser, SystemInfoService system,
-    IHttpClientFactory httpClients, ILogger<GrevDadLinkService> log)
+    IHttpClientFactory httpClients, ILogger<GrevDadLinkService> log, string? member = null)
 {
     public const string HttpClientName = "grevdad";
-    private const string TokenKey = "grevdad.token";
-    private const string DeviceKey = "grevdad.deviceId";
-    private const string UsernameKey = "grevdad.username";
-    private const string DisplayNameKey = "grevdad.displayName";
-    private const string LastSyncKey = "grevdad.lastSync";
-    private const string AppliedKey = "grevdad.applied"; // done here, but not confirmed to grev.dad yet
+    private const string ScreenUsernameKey = "grevdad.username";
+    private readonly string TokenKey = Key(member, "token");
+    private readonly string DeviceKey = Key(member, "deviceId");
+    private readonly string UsernameKey = Key(member, "username");
+    private readonly string DisplayNameKey = Key(member, "displayName");
+    private readonly string LastSyncKey = Key(member, "lastSync");
+    private readonly string AppliedKey = Key(member, "applied"); // done here, but not confirmed to grev.dad yet
+
+    private static string Key(string? member, string name) => member is null ? $"grevdad.{name}" : $"grevdad.{member}.{name}";
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private PendingLink? _pending;
@@ -55,10 +58,11 @@ public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, Vi
         await _gate.WaitAsync(ct);
         try
         {
-            if (IsLinked) return "This screen is already linked. Remove the link first.";
+            if (IsLinked) return "Already linked. Remove the link first.";
             var household = store.HouseholdName ?? "";
-            using var response = await Client().PostAsJsonAsync(Url("/api/grevos/link/start"),
-                new { deviceName = household.Length > 0 ? $"{household} screen" : "Grev Home screen", household }, ct);
+            var screen = household.Length > 0 ? $"{household} screen" : "Grev Home screen";
+            if (member is not null && store.GetMember(member) is { } person) screen = $"{person.Name} on {screen}";
+            using var response = await Client().PostAsJsonAsync(Url("/api/grevos/link/start"), new { deviceName = screen, household }, ct);
             if (!response.IsSuccessStatusCode) return "grev.dad didn't answer. Check the Wi-Fi and try again.";
             var data = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
             var info = new PendingLinkInfo(Str(data, "userCode"), Str(data, "verificationUri"), Str(data, "verificationUriComplete"),
@@ -210,16 +214,18 @@ public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, Vi
         var text = Str(change, "text").Trim();
         if (text.Length is > 0 and <= 120)
         {
-            if (!items.Any(i => !i.Done && string.Equals(i.Text, text, StringComparison.OrdinalIgnoreCase))) organiser.AddItem(list, text, null);
+            if (!items.Any(i => !i.Done && string.Equals(i.Text, text, StringComparison.OrdinalIgnoreCase))) organiser.AddItem(list, text, member);
         }
         else if (change.TryGetProperty("done", out var done) && items.FirstOrDefault(i => i.Id == Str(change, "item")) is { } item
-            && item.Done != (done.ValueKind == JsonValueKind.True)) organiser.ToggleItem(list, item.Id, null);
+            && item.Done != (done.ValueKind == JsonValueKind.True)) organiser.ToggleItem(list, item.Id, member);
     }
 
     /// <summary>Puts the shared lists (never private ones) on grev.dad for the family's phones, when they have changed.</summary>
     private async Task SendListsAsync(CancellationToken ct)
     {
-        var lists = organiser.GetLists().Take(30).Select(l => new
+        // Someone whose account the whole screen is linked to as well already has the lists from that.
+        var twice = member is not null && store.GetSetting(UsernameKey) is { Length: > 0 } me && me == store.GetSetting(ScreenUsernameKey);
+        var lists = organiser.GetLists().Take(twice ? 0 : 30).Select(l => new
         {
             id = l.Id, name = l.Name, icon = l.Icon,
             items = organiser.GetItems(l.Id).Take(200).Select(i => new { id = i.Id, text = i.Text, done = i.Done }),
@@ -255,8 +261,19 @@ public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, Vi
             ? value.GetString() ?? "" : "";
 }
 
+/// <summary>The whole screen's grev.dad link, and each person's own.</summary>
+public sealed class GrevDadLinks(GrevDadLinkService screen, HomeStore store, IServiceProvider services)
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, GrevDadLinkService> _people = new();
+
+    public GrevDadLinkService For(string? member) =>
+        member is null ? screen : _people.GetOrAdd(member, id => ActivatorUtilities.CreateInstance<GrevDadLinkService>(services, id));
+
+    public IReadOnlyList<GrevDadLinkService> All() => [screen, .. store.GetMembers().Select(m => For(m.GrevId))];
+}
+
 /// <summary>Checks grev.dad every minute for things sent to this screen (every few seconds while a code is shown).</summary>
-public sealed class GrevDadSyncWorker(GrevDadLinkService link, ILogger<GrevDadSyncWorker> log) : BackgroundService
+public sealed class GrevDadSyncWorker(GrevDadLinks links, ILogger<GrevDadSyncWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -266,17 +283,19 @@ public sealed class GrevDadSyncWorker(GrevDadLinkService link, ILogger<GrevDadSy
             var lastSync = DateTimeOffset.MinValue;
             while (!stoppingToken.IsCancellationRequested)
             {
-                try
+                var all = links.All();
+                var due = DateTimeOffset.UtcNow - lastSync >= TimeSpan.FromSeconds(60);
+                if (due) lastSync = DateTimeOffset.UtcNow;
+                foreach (var link in all)
                 {
-                    if (link.IsPending) await link.PollPendingAsync(stoppingToken);
-                    if (link.IsLinked && DateTimeOffset.UtcNow - lastSync >= TimeSpan.FromSeconds(60))
+                    try
                     {
-                        lastSync = DateTimeOffset.UtcNow;
-                        await link.SyncAsync(stoppingToken);
+                        if (link.IsPending) await link.PollPendingAsync(stoppingToken);
+                        if (due && link.IsLinked) await link.SyncAsync(stoppingToken);
                     }
+                    catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "grev.dad sync failed"); }
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "grev.dad sync failed"); }
-                await Task.Delay(TimeSpan.FromSeconds(link.IsPending ? 3 : 10), stoppingToken);
+                await Task.Delay(TimeSpan.FromSeconds(all.Any(l => l.IsPending) ? 3 : 10), stoppingToken);
             }
         }
         catch (OperationCanceledException) { }

@@ -6,12 +6,15 @@ import { h, toast, avatar, textField, askPin, choosePin, colours } from '../ui.j
 import { state, go, refreshStatus, resetIdle } from '../main.js';
 import { birthdaySheet, birthdayText } from './settings.js';
 import { workCard } from './work.js';
+import { grevDadCard } from './grevdad.js';
 
 const LOCK_TIMES = /** @type {[number, string][]} */ ([[1, '1 minute'], [2, '2 minutes'], [5, '5 minutes'], [10, '10 minutes'], [30, '30 minutes'], [60, '1 hour']]);
 
 /** @param {HTMLElement} root */
 export function renderAccount(root) {
   const body = h('div', { class: 'organiser-body' });
+  const grevDad = h('div', { class: 'card' }, h('h2', null, 'grev.dad'), h('p', { class: 'muted' }, 'Loading…'));
+  const stop = state.member ? grevDadCard(grevDad, state.member.grevId) : undefined;
 
   /** Runs a change, then shows the saved settings. @param {() => Promise<any>} change @param {string} done */
   async function save(change, done) {
@@ -82,6 +85,7 @@ export function renderAccount(root) {
           me.hasPin ? h('button', { class: 'danger', onClick: removePin }, 'Remove') : null)),
       workCard(me, (work) => save(() => api.saveWork(me.grevId, work), work ? 'Work hours saved' : 'Work hours removed')),
       lockCard(me.autoLock, (minutes) => profile({ autoLock: minutes })),
+      grevDad,
       h('div', { class: 'card' }, h('h2', null, 'Private things'),
         h('p', { class: 'muted' }, 'What you add is shared with the Family account. Mark an event, list, note or your own calendar link as private and only you see it, once you have unlocked.')));
   }
@@ -92,4 +96,5 @@ export function renderAccount(root) {
       h('span', { class: 'title' }, 'Account settings')),
     body));
   paint();
+  return stop;
 }

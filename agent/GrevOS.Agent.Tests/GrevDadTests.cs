@@ -147,6 +147,41 @@ public sealed class GrevDadLinkTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Each_person_links_their_own_account_as_themselves()
+    {
+        var admin = await Link();
+        var path = $"/api/members/{admin}/grevdad";
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client.GetAsync(path)).StatusCode);
+        var session = (await (await Client.PostAsJsonAsync($"/api/members/{admin}/unlock", new { pin = "1234" })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("session").GetString();
+        async Task<JsonElement> Send(HttpMethod method, string end, object? body = null)
+        {
+            using var request = new HttpRequestMessage(method, path + end) { Content = body is null ? null : JsonContent.Create(body) };
+            request.Headers.Add("X-GrevOS-Member", session);
+            var response = await Client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        Assert.False((await Send(HttpMethod.Get, "")).GetProperty("linked").GetBoolean());
+        _agent.Feeds.Responses[$"{Base}/api/grevos/link/status"] = (HttpStatusCode.OK, Approved.Replace("device-token-1", "device-token-2").Replace("\"grev\"", "\"sam\""));
+        await Send(HttpMethod.Post, "/link", new { adminGrevId = admin, adminPin = "1234" });
+        Assert.Equal("sam", (await Send(HttpMethod.Get, "")).GetProperty("username").GetString());
+        Assert.Equal("grev", (await Client.GetFromJsonAsync<JsonElement>("/api/grevdad")).GetProperty("username").GetString());
+
+        // What comes from their phone is theirs.
+        var list = (await Client.GetFromJsonAsync<JsonElement>("/api/lists"))[0].GetProperty("id").GetString();
+        _agent.Feeds.Responses[$"{Base}/api/grevos/device"] = (HttpStatusCode.OK, """{"ok":true}""");
+        _agent.Feeds.Responses[$"{Base}/api/grevos/device/lists"] = (HttpStatusCode.OK, """{"ok":true}""");
+        _agent.Feeds.Responses[$"{Base}/api/grevos/device/inbox"] = (HttpStatusCode.OK, JsonSerializer.Serialize(new { items = new[] { new { id = "1", kind = "list", list, text = "Bread" } } }));
+        await Send(HttpMethod.Post, "/sync", new { });
+        Assert.Equal("Bearer device-token-2", _agent.Feeds.Seen.Last(r => r.Url.EndsWith("/device/lists", StringComparison.Ordinal)).Auth);
+        Assert.Equal(admin, (await Client.GetFromJsonAsync<JsonElement>($"/api/lists/{list}/items"))[0].GetProperty("addedBy").GetString());
+
+        Assert.False((await Send(HttpMethod.Post, "/remove", new { })).GetProperty("linked").GetBoolean());
+        Assert.True((await Client.GetFromJsonAsync<JsonElement>("/api/grevdad")).GetProperty("linked").GetBoolean());
+    }
+
+    [Fact]
     public async Task Removing_needs_an_admin_and_tells_grev_dad()
     {
         var admin = await Link();

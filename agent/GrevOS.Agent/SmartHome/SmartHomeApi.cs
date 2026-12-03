@@ -13,26 +13,20 @@ public static partial class AgentHost
         api.MapPut("/smarthome", async (SmartHomeSaveRequest request, HomeStore store, SmartHomeService home, CancellationToken ct) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin)) return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            if (!string.IsNullOrWhiteSpace(request.Username)
+                && await home.SignInAsync(request.Url ?? "", request.Username.Trim(), request.Password ?? "", ct) is { } refused) return Problem(refused);
             var error = home.Save(request.Url ?? "", request.Token);
             if (error is not null) return Problem(error);
             var (location, problem) = await home.TestAsync(home.Url!, null, ct);
             return Results.Ok(new { connected = home.Connected, url = home.Url, hasToken = home.HasToken, favourites = home.Favourites, location, problem });
         });
 
-        api.MapPost("/smarthome/remove", (AdminApproval request, HomeStore store, SmartHomeService home) =>
+        api.MapPost("/smarthome/remove", async (AdminApproval request, HomeStore store, SmartHomeService home, CancellationToken ct) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin)) return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            await home.SignOutAsync(ct);
             home.Save(null, null);
             return Results.Ok(new { connected = false });
-        });
-
-        api.MapPost("/smarthome/test", async (SmartHomeSaveRequest request, SmartHomeService home, CancellationToken ct) =>
-        {
-            var url = string.IsNullOrWhiteSpace(request.Url) ? home.Url : request.Url.Trim();
-            if (url is null || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
-                return Problem("Enter Home Assistant's address, e.g. http://homeassistant.local:8123.");
-            var (location, error) = await home.TestAsync(url, request.Token, ct);
-            return Results.Ok(new { ok = error is null, location, error });
         });
 
         api.MapGet("/smarthome/devices", async (SmartHomeService home, CancellationToken ct) =>
@@ -59,6 +53,6 @@ public static partial class AgentHost
     }
 }
 
-public sealed record SmartHomeSaveRequest(string? Url, string? Token, string? AdminGrevId, string? AdminPin);
+public sealed record SmartHomeSaveRequest(string? Url, string? Token, string? AdminGrevId, string? AdminPin, string? Username = null, string? Password = null);
 public sealed record FavouritesRequest(List<string>? EntityIds);
 public sealed record DeviceActionRequest(string? Action, double? Value, string? AdminGrevId, string? AdminPin);

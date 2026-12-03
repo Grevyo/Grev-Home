@@ -47,6 +47,9 @@ export const unlocked = () => unlock.token !== '' && Date.now() < unlock.until;
 export function forgetUnlock() { unlock = { token: '', until: 0 }; }
 const unlockHeader = () => (unlocked() ? { 'X-GrevOS-Unlock': unlock.token } : undefined);
 
+/** @param {string} [member] */
+const grevdadPath = (member) => (member ? `/api/members/${member}/grevdad` : '/api/grevdad');
+
 export const api = {
   status: () => request('GET', '/api/status'),
   system: () => request('GET', '/api/system'),
@@ -55,18 +58,22 @@ export const api = {
   updates: () => request('GET', '/api/updates'),
   checkUpdates: () => request('POST', '/api/updates/check'),
   installUpdate: () => request('POST', '/api/updates/install'),
-  grevdad: () => request('GET', '/api/grevdad'),
+  // grev.dad: the whole screen's link, or with a member, their own.
+  /** @param {string} [member] */
+  grevdad: (member) => request('GET', grevdadPath(member)),
   installer: () => request('GET', '/api/installer'),
   /** @param {string} disk @param {string | null} password */
   startInstall: (disk, password) => request('POST', '/api/installer/start', { disk, password }),
   /** @param {boolean} restart */
   installerPower: (restart) => request('POST', restart ? '/api/installer/restart' : '/api/installer/poweroff', {}),
-  /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
-  linkGrevdad: (approval) => request('POST', '/api/grevdad/link', approval),
-  cancelGrevdadLink: () => request('POST', '/api/grevdad/cancel', {}),
-  syncGrevdad: () => request('POST', '/api/grevdad/sync', {}),
-  /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
-  removeGrevdad: (approval) => request('POST', '/api/grevdad/remove', approval),
+  /** @param {{ adminGrevId: string, adminPin: string | null }} approval @param {string} [member] */
+  linkGrevdad: (approval, member) => request('POST', `${grevdadPath(member)}/link`, approval),
+  /** @param {string} [member] */
+  cancelGrevdadLink: (member) => request('POST', `${grevdadPath(member)}/cancel`, {}),
+  /** @param {string} [member] */
+  syncGrevdad: (member) => request('POST', `${grevdadPath(member)}/sync`, {}),
+  /** @param {{ adminGrevId?: string, adminPin?: string | null }} approval @param {string} [member] */
+  removeGrevdad: (approval, member) => request('POST', `${grevdadPath(member)}/remove`, approval),
   videos: () => request('GET', '/api/videos'),
   /** @param {string} link */
   addVideo: (link) => request('POST', '/api/videos', { link }),
@@ -262,12 +269,10 @@ export const api = {
   undoRedeem: (id, approval) => request('POST', `/api/rewards/redemptions/${id}/undo`, approval),
   // ---- smart home (Home Assistant) ----
   smartHome: () => request('GET', '/api/smarthome'),
-  /** @param {string} url @param {string | null} token @param {{ adminGrevId: string, adminPin: string | null }} approval */
-  saveSmartHome: (url, token, approval) => request('PUT', '/api/smarthome', { url, token, ...approval }),
+  /** @param {{ url: string, token?: string, username?: string, password?: string }} change @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  saveSmartHome: (change, approval) => request('PUT', '/api/smarthome', { ...change, ...approval }),
   /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
   removeSmartHome: (approval) => request('POST', '/api/smarthome/remove', approval),
-  /** @param {string} url @param {string | null} token */
-  testSmartHome: (url, token) => request('POST', '/api/smarthome/test', { url, token }),
   smartHomeDevices: () => request('GET', '/api/smarthome/devices'),
   /** @param {string[]} entityIds */
   smartHomeFavourites: (entityIds) => request('PUT', '/api/smarthome/favourites', { entityIds }),

@@ -40,6 +40,8 @@ So the new Grev Home must **not** use the `grev-home` names. Plan:
 
 - **On the screen:** Settings → grev.dad → *Link this screen* (needs an admin). The screen shows a code
   such as `ABCD-2345` and the address `grev.dad/link`.
+- **Each person's own account:** tap your name at the top right of the home screen → *Link my account* (an admin
+  approves it, since it shows that account the family's shared lists). Anyone can remove their own.
 - **On grev.dad:** a signed-in member opens `grev.dad/link` (or the **GrevOS** tab), types the code and
   presses *Link this screen*. The screen notices within a few seconds and collects its device token once.
   grev.dad keeps only a SHA-256 hash of the token.

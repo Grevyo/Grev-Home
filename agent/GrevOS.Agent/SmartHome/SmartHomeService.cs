@@ -13,8 +13,8 @@ public sealed record Device(string EntityId, string Domain, string Name, string 
 
 /// <summary>
 /// Smart home control through Home Assistant's REST API. Home Assistant already talks to Zigbee, Z-Wave, MQTT,
-/// Matter, Hue, Tuya, Sonos and hundreds more, so Grev Home only needs to talk to Home Assistant: the address and
-/// a long-lived access token (made in Home Assistant under Profile → Security).
+/// Matter, Hue, Tuya, Sonos and hundreds more, so Grev Home only needs to talk to Home Assistant. An admin signs in
+/// with their Home Assistant username and password (which aren't kept), or pastes a long-lived access token.
 /// </summary>
 public sealed partial class SmartHomeService(HomeStore store, IHttpClientFactory http)
 {
@@ -39,7 +39,8 @@ public sealed partial class SmartHomeService(HomeStore store, IHttpClientFactory
     };
 
     public string? Url => store.GetSetting("smarthome.url");
-    public bool HasToken => !string.IsNullOrEmpty(store.GetSetting("smarthome.token"));
+    public bool HasToken => !string.IsNullOrEmpty(store.GetSetting("smarthome.token")) || SignedIn;
+    private bool SignedIn => !string.IsNullOrEmpty(store.GetSetting("smarthome.refresh"));
     public bool Connected => Url is not null && HasToken;
 
     public IReadOnlyList<string> Favourites =>
@@ -49,13 +50,116 @@ public sealed partial class SmartHomeService(HomeStore store, IHttpClientFactory
 
     public string? Save(string? url, string? token)
     {
-        if (url is null) { store.SetSetting("smarthome.url", null); store.SetSetting("smarthome.token", null); store.SetSetting("smarthome.favourites", null); return null; }
-        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
-            return "Enter Home Assistant's address, e.g. http://homeassistant.local:8123.";
-        if (string.IsNullOrEmpty(token) && !HasToken) return "Paste a long-lived access token from Home Assistant (Profile → Security).";
-        store.SetSetting("smarthome.url", uri.GetLeftPart(UriPartial.Path).TrimEnd('/'));
-        if (!string.IsNullOrEmpty(token)) store.SetSetting("smarthome.token", token.Trim());
+        if (url is null)
+        {
+            foreach (var key in new[] { "url", "token", "favourites", "refresh", "client", "lists" }) store.SetSetting("smarthome." + key, null);
+            _access = null;
+            return null;
+        }
+        if (Address(url) is not { } address) return "Enter Home Assistant's address, e.g. http://homeassistant.local:8123.";
+        if (string.IsNullOrEmpty(token) && !HasToken) return "Sign in with your Home Assistant username and password.";
+        store.SetSetting("smarthome.url", address);
+        if (!string.IsNullOrEmpty(token))
+        {
+            store.SetSetting("smarthome.token", token.Trim());
+            store.SetSetting("smarthome.refresh", null);
+            _access = null;
+        }
         return null;
+    }
+
+    /// <summary>An address as typed: "zimaos.local" means http://zimaos.local:8123, where Home Assistant is.</summary>
+    public static string? Address(string typed)
+    {
+        typed = typed.Trim();
+        var plain = !typed.Contains("://");
+        if (!Uri.TryCreate(plain ? "http://" + typed : typed, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return null;
+        return plain && uri.IsDefaultPort ? $"http://{uri.Host}:8123" : uri.GetLeftPart(UriPartial.Authority);
+    }
+
+    /// <summary>
+    /// Signs in as Home Assistant's own page does, and keeps only the token that gives (it can be taken away in Home
+    /// Assistant under Profile → Security). Returns what went wrong.
+    /// </summary>
+    public async Task<string?> SignInAsync(string url, string username, string password, CancellationToken ct)
+    {
+        if (Address(url) is not { } address) return "Enter Home Assistant's address, e.g. http://homeassistant.local:8123.";
+        var client = address + "/";
+        try
+        {
+            using var web = http.CreateClient(HttpClientName);
+            using var started = await web.PostAsJsonAsync(address + "/auth/login_flow",
+                new { client_id = client, handler = new[] { "homeassistant", null }, redirect_uri = client }, ct);
+            if (!started.IsSuccessStatusCode)
+                return $"Home Assistant answered {(int)started.StatusCode}. If it's new, open {address} on your phone or computer and create your account first.";
+            var flow = (await started.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("flow_id").GetString();
+            using var answered = await web.PostAsJsonAsync($"{address}/auth/login_flow/{flow}", new { client_id = client, username, password }, ct);
+            if (!answered.IsSuccessStatusCode) return $"Home Assistant didn't let you in ({(int)answered.StatusCode}).";
+            var answer = await answered.Content.ReadFromJsonAsync<JsonElement>(ct);
+            if (answer.GetProperty("type").GetString() != "create_entry")
+                return answer.TryGetProperty("step_id", out var step) && step.GetString() == "init"
+                    ? "That username or password is not right."
+                    : "That account uses two-step sign-in. Use an access token instead.";
+            using var given = await web.PostAsync(address + "/auth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "authorization_code", ["code"] = answer.GetProperty("result").GetString()!, ["client_id"] = client,
+            }), ct);
+            if (!given.IsSuccessStatusCode) return $"Home Assistant didn't let you in ({(int)given.StatusCode}).";
+            var tokens = await given.Content.ReadFromJsonAsync<JsonElement>(ct);
+            store.SetSetting("smarthome.refresh", tokens.GetProperty("refresh_token").GetString());
+            store.SetSetting("smarthome.client", client);
+            store.SetSetting("smarthome.token", null);
+            Keep(tokens);
+            return null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return $"Couldn't reach Home Assistant at {address}. Check the address, and that it's running.";
+        }
+    }
+
+    /// <summary>Tells Home Assistant this screen no longer needs its sign-in, if it can be reached.</summary>
+    public async Task SignOutAsync(CancellationToken ct)
+    {
+        if (!SignedIn) return;
+        try
+        {
+            using var web = http.CreateClient(HttpClientName);
+            using var _ = await web.PostAsync(Url + "/auth/revoke", new FormUrlEncodedContent(new Dictionary<string, string> { ["token"] = store.GetSetting("smarthome.refresh")! }), ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { /* forgotten here anyway */ }
+    }
+
+    private (string Token, DateTimeOffset Until)? _access;
+
+    private void Keep(JsonElement tokens) => _access = (tokens.GetProperty("access_token").GetString()!,
+        DateTimeOffset.UtcNow.AddSeconds(tokens.GetProperty("expires_in").GetInt32() - 60));
+
+    /// <summary>The pasted token, or after signing in, one that Home Assistant renews every half hour.</summary>
+    private async Task<string?> TokenAsync(CancellationToken ct)
+    {
+        if (!SignedIn) return store.GetSetting("smarthome.token");
+        if (_access is { } access && access.Until > DateTimeOffset.UtcNow) return access.Token;
+        using var web = http.CreateClient(HttpClientName);
+        using var response = await web.PostAsync(Url + "/auth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token", ["refresh_token"] = store.GetSetting("smarthome.refresh")!, ["client_id"] = store.GetSetting("smarthome.client")!,
+        }), ct);
+        if (response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Forbidden)
+            throw new HttpRequestException("this screen was signed out: sign in again in Settings → Smart home");
+        response.EnsureSuccessStatusCode();
+        Keep(await response.Content.ReadFromJsonAsync<JsonElement>(ct));
+        return _access!.Value.Token;
+    }
+
+    /// <summary>Asks Home Assistant for something (or with a body, to do something). Null if it can't.</summary>
+    public async Task<JsonNode?> AskAsync(string path, JsonObject? body, CancellationToken ct)
+    {
+        if (!Connected) return null;
+        using var client = await ClientAsync(ct);
+        using var response = body is null ? await client.GetAsync(Url + path, ct)
+            : await client.PostAsync(Url + path, new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json"), ct);
+        return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<JsonNode>(ct) : null;
     }
 
     public void SetFavourites(IEnumerable<string> ids) =>
@@ -66,7 +170,7 @@ public sealed partial class SmartHomeService(HomeStore store, IHttpClientFactory
     {
         try
         {
-            using var client = Client(string.IsNullOrEmpty(token) ? store.GetSetting("smarthome.token") : token);
+            using var client = Client(string.IsNullOrEmpty(token) ? await TokenAsync(ct) : token);
             using var response = await client.GetAsync(url.TrimEnd('/') + "/api/config", ct);
             if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized) return (null, "Home Assistant refused the token.");
             if (!response.IsSuccessStatusCode) return (null, $"Home Assistant answered {(int)response.StatusCode}.");
@@ -85,7 +189,7 @@ public sealed partial class SmartHomeService(HomeStore store, IHttpClientFactory
         if (!Connected) return ([], "Smart home isn't set up. An admin can connect Home Assistant in Settings → Smart home.");
         try
         {
-            using var client = Client(store.GetSetting("smarthome.token"));
+            using var client = await ClientAsync(ct);
             using var response = await client.GetAsync(Url + "/api/states", ct);
             if (!response.IsSuccessStatusCode) return ([], $"Home Assistant answered {(int)response.StatusCode}.");
             var states = await response.Content.ReadFromJsonAsync<JsonArray>(ct) ?? [];
@@ -123,7 +227,7 @@ public sealed partial class SmartHomeService(HomeStore store, IHttpClientFactory
         }
         try
         {
-            using var client = Client(store.GetSetting("smarthome.token"));
+            using var client = await ClientAsync(ct);
             using var response = await client.PostAsync($"{Url}/api/services/{domain}/{service}",
                 new StringContent(data.ToJsonString(), System.Text.Encoding.UTF8, "application/json"), ct);
             return response.IsSuccessStatusCode ? null : $"Home Assistant answered {(int)response.StatusCode}.";
@@ -188,6 +292,8 @@ public sealed partial class SmartHomeService(HomeStore store, IHttpClientFactory
 
     private static int DomainOrder(string domain) => Array.IndexOf(
         ["light", "switch", "climate", "cover", "fan", "scene", "script", "media_player", "lock", "input_boolean", "button", "binary_sensor", "sensor"], domain);
+
+    private async Task<HttpClient> ClientAsync(CancellationToken ct) => Client(await TokenAsync(ct));
 
     private HttpClient Client(string? token)
     {

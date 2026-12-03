@@ -7,6 +7,7 @@ import { wifiCard } from './wifi.js';
 import { connectCalendar } from './calendar-connect.js';
 import { adminApproval } from '../admin.js';
 import { aiSettings } from './ai-settings.js';
+import { grevDadCard } from './grevdad.js';
 import { smartHomeSettings } from './smarthome.js';
 import { screenCard, soundCard, bluetoothCard, powerCard } from './device-settings.js';
 import { appearanceCard, photoSettings, standbySettings } from './look-settings.js';
@@ -219,62 +220,7 @@ export function renderSettings(root) {
 
       case 'grevdad': {
         const card = h('div', { class: 'card' }, h('h2', null, 'grev.dad'), h('p', { class: 'muted' }, 'Loading…'));
-        let timer = 0;
-        let stopped = false;
-        paneCleanup = () => { stopped = true; clearTimeout(timer); };
-        /** @param {any} info */
-        const paint = (info) => {
-          clearTimeout(timer);
-          const message = info.message ? h('p', { class: 'error-text' }, info.message) : '';
-          if (info.linked) {
-            const who = info.displayName ? `${info.displayName}${info.username ? ` (@${info.username})` : ''}` : 'a grev.dad account';
-            card.replaceChildren(h('h2', null, 'grev.dad'),
-              h('div', { class: 'kv' },
-                h('span', null, 'Linked to'), h('span', null, who),
-                h('span', null, 'Last checked'), h('span', null, info.lastSync ? new Date(info.lastSync).toLocaleString() : 'Not yet')),
-              h('p', { class: 'muted small-text' }, 'On your phone, grev.dad/grevos has your shared lists, to add to and tick off while you’re out, and sends cooking videos to the YouTube Kitchen. It all gets here within a minute. Private lists stay on this screen.'),
-              h('div', { class: 'row' },
-                h('button', { onClick: async () => {
-                  try { const r = await api.syncGrevdad(); paint(r.info); toast(r.added ? `${r.added} new video${r.added === 1 ? '' : 's'} added.` : 'Nothing new.'); }
-                  catch (e) { toast(/** @type {Error} */ (e).message); }
-                } }, 'Check now'),
-                h('span', { class: 'spacer' }),
-                h('button', { class: 'danger', onClick: async () => {
-                  const approval = await adminApproval();
-                  if (!approval) return;
-                  try { paint(await api.removeGrevdad(approval)); toast('This screen is no longer linked.'); } catch (e) { toast(/** @type {Error} */ (e).message); }
-                } }, 'Remove link')));
-            return;
-          }
-          if (info.pending) {
-            const p = info.pending;
-            card.replaceChildren(h('h2', null, 'Link this screen'),
-              h('p', null, 'On your phone or computer, go to'),
-              h('p', { class: 'link-url' }, p.verificationUri.replace(/^https?:\/\//, '')),
-              h('p', null, 'sign in, and enter this code:'),
-              h('p', { class: 'link-code' }, p.userCode),
-              h('p', { class: 'muted small-text' }, `Waiting for you to approve it… The code works until ${new Date(p.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`),
-              h('div', { class: 'row' }, h('button', { onClick: async () => { try { paint(await api.cancelGrevdadLink()); } catch (e) { toast(/** @type {Error} */ (e).message); } } }, 'Cancel')));
-            timer = setTimeout(async () => {
-              if (stopped) return;
-              try {
-                const next = await api.grevdad();
-                if (next.linked) toast('Linked to grev.dad.');
-                paint(next);
-              } catch { paint(info); }
-            }, 3000);
-            return;
-          }
-          card.replaceChildren(h('h2', null, 'grev.dad'),
-            h('p', null, 'Link this screen to your family’s grev.dad account. Then your phone has your shared lists while you’re out, and can send cooking videos to the YouTube Kitchen.'),
-            message,
-            h('div', { class: 'row' }, h('button', { class: 'primary', onClick: async () => {
-              const approval = await adminApproval();
-              if (!approval) return;
-              try { paint(await api.linkGrevdad(approval)); } catch (e) { toast(/** @type {Error} */ (e).message); }
-            } }, 'Link this screen')));
-        };
-        api.grevdad().then(paint).catch((e) => card.replaceChildren(h('h2', null, 'grev.dad'), h('p', { class: 'muted' }, e.message)));
+        paneCleanup = grevDadCard(card);
         return [card];
       }
 

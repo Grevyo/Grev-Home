@@ -84,6 +84,7 @@ public static partial class AgentHost
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.2");
         });
         builder.Services.AddSingleton<GrevDadLinkService>();
+        builder.Services.AddSingleton<GrevDadLinks>();
         builder.Services.AddHostedService<GrevDadSyncWorker>();
         builder.Services.AddSingleton<CalendarService>();
         builder.Services.AddSingleton<CalendarAccountService>();
@@ -107,6 +108,8 @@ public static partial class AgentHost
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
         });
         builder.Services.AddSingleton<GrevOS.Agent.SmartHome.SmartHomeService>();
+        builder.Services.AddSingleton<GrevOS.Agent.SmartHome.ListSync>();
+        builder.Services.AddHostedService<GrevOS.Agent.SmartHome.ListSyncWorker>();
         builder.Services.AddHttpClient(GrevOS.Agent.Photos.PhotoService.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(20);
@@ -320,7 +323,7 @@ public static partial class AgentHost
                     ? Results.Ok(new { unlocked = true, session = sessions.Start(grevId) })
                     : Problem(store.GetMember(grevId)?.PinKind == "words" ? "That password is not right." : "That PIN is not right.", StatusCodes.Status403Forbidden));
 
-        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records, GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.PollService polls, GrevOS.Agent.Family.SchoolService school, AppSessionService apps, MemberSessions sessions) =>
+        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records, GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.PollService polls, GrevOS.Agent.Family.SchoolService school, AppSessionService apps, MemberSessions sessions, GrevDadLinks links) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
             {
@@ -330,6 +333,7 @@ public static partial class AgentHost
             if (admins.Count == 1 && admins[0].GrevId == grevId) return Problem("The last admin cannot be removed.");
             if (!store.RemoveMember(grevId)) return Results.NotFound();
             sessions.Forget(grevId);
+            _ = links.For(grevId).RemoveAsync(CancellationToken.None); // grev.dad may be slow to answer
             calendar.ForgetMember(grevId);
             organiser.ForgetMember(grevId);
             inventory.ForgetMember(grevId);
