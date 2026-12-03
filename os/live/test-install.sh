@@ -215,7 +215,7 @@ picture grevos-web-app
 touch_vm 50 60 50 60
 web_shows "a link in a web app opens" /second.html 1
 sleep 3
-touch_vm 12 3 12 3
+touch_vm 19 7 19 7
 web_shows "tapping Back goes back a page" /first-probably 2
 touch_vm 5 3 5 3
 check "tapping the logo closes the web app" 'for _ in $(seq 1 20); do pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null || exit 0; sleep 1; done; exit 1'
