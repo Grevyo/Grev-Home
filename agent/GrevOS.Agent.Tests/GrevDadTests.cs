@@ -130,6 +130,23 @@ public sealed class GrevDadLinkTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_change_grev_dad_sends_again_does_not_undo_what_was_done_here_since()
+    {
+        await Link();
+        var list = (await Client.GetFromJsonAsync<JsonElement>("/api/lists"))[0].GetProperty("id").GetString();
+        _agent.Feeds.Responses[$"{Base}/api/grevos/device"] = (HttpStatusCode.OK, """{"ok":true}""");
+        _agent.Feeds.Responses[$"{Base}/api/grevos/device/lists"] = (HttpStatusCode.OK, """{"ok":true}""");
+        _agent.Feeds.Responses[$"{Base}/api/grevos/device/inbox"] = (HttpStatusCode.OK, JsonSerializer.Serialize(new { items = new[] { new { id = "1", kind = "list", list, text = "Bread" } } }));
+        _agent.Feeds.Responses[$"{Base}/api/grevos/device/inbox/ack"] = (HttpStatusCode.InternalServerError, "");
+        await Client.PostAsJsonAsync("/api/grevdad/sync", new { });
+        var bread = (await Client.GetFromJsonAsync<JsonElement>($"/api/lists/{list}/items"))[0].GetProperty("id").GetString();
+        await Client.PostAsJsonAsync($"/api/lists/{list}/items/{bread}/toggle", new { });
+
+        await Client.PostAsJsonAsync("/api/grevdad/sync", new { });
+        Assert.True((await Client.GetFromJsonAsync<JsonElement>($"/api/lists/{list}/items"))[0].GetProperty("done").GetBoolean());
+    }
+
+    [Fact]
     public async Task Removing_needs_an_admin_and_tells_grev_dad()
     {
         var admin = await Link();

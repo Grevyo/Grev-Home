@@ -94,10 +94,12 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
     {
         if (!Uri.TryCreate(address.Contains("://", StringComparison.Ordinal) ? address.Trim() : "http://" + address.Trim(), UriKind.Absolute, out var server)
             || server.Scheme is not ("http" or "https") || server.Host.Length == 0) return null;
-        // The saved key only goes to the server it is for.
-        if (string.IsNullOrEmpty(key)) key = Uri.TryCreate(Connection?.Url, UriKind.Absolute, out var saved) && saved.Host == server.Host ? store.GetSetting("ai.key") : null;
-        var ports = server.IsDefaultPort ? ServerPorts : [server.Port, .. ServerPorts.Where(p => p != server.Port)];
-        var found = await Task.WhenAll(ports.Select(port => IdentifyAsync($"http://{server.Host}:{port}", key, ct)));
+        // The saved key only goes to the server it is for, and no key for a secure address goes over plain http.
+        if (string.IsNullOrEmpty(key)) key = Uri.TryCreate(Connection?.Url, UriKind.Absolute, out var saved) && saved.Host == server.Host && saved.Scheme == server.Scheme ? store.GetSetting("ai.key") : null;
+        var secure = server.Scheme == "https";
+        var own = secure || !server.IsDefaultPort ? new[] { IdentifyAsync(server.GetLeftPart(UriPartial.Authority), key, ct) } : [];
+        var others = ServerPorts.Where(p => p != server.Port).Select(port => IdentifyAsync($"http://{server.Host}:{port}", secure ? null : key, ct));
+        var found = await Task.WhenAll(own.Concat(others));
         return found.OfType<AiFound>().ToList();
     }
 

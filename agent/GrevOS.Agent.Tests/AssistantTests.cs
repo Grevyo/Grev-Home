@@ -223,6 +223,12 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
             found.Select(f => $"{f.GetProperty("type")} {f.GetProperty("url")} {f.GetProperty("needsKey").GetBoolean()}"));
         Assert.Equal(["llama3.2", "qwen3:8b"], found[0].GetProperty("models").EnumerateArray().Select(m => m.GetString()));
         Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/ai/find", new { address = "ftp://zima.test" })).StatusCode);
+
+        // A secure address is tried as it is, and its key never goes over plain http.
+        agent.Feeds.Responses["https://secure.test/v1/models"] = (HttpStatusCode.OK, """{"data":[{"id":"m"}]}""");
+        response = await Client.PostAsJsonAsync("/api/ai/find", new { address = "https://secure.test", key = "k" });
+        Assert.Equal("https://secure.test/v1", (await response.Content.ReadFromJsonAsync<JsonElement>())[0].GetProperty("url").GetString());
+        Assert.DoesNotContain(agent.Feeds.Seen, s => s.Url.StartsWith("http://secure.test", StringComparison.Ordinal) && s.Auth is not null);
     }
 
     [Fact]

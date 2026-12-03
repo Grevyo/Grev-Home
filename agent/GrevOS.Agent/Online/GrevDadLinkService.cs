@@ -29,6 +29,7 @@ public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, Vi
     private const string UsernameKey = "grevdad.username";
     private const string DisplayNameKey = "grevdad.displayName";
     private const string LastSyncKey = "grevdad.lastSync";
+    private const string AppliedKey = "grevdad.applied"; // done here, but not confirmed to grev.dad yet
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private PendingLink? _pending;
@@ -163,6 +164,7 @@ public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, Vi
             }
 
             var done = new List<string>();
+            var applied = (store.GetSetting(AppliedKey) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
             var added = 0;
             if (inbox.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
             {
@@ -170,6 +172,7 @@ public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, Vi
                 {
                     var id = Str(item, "id");
                     if (id.Length == 0) continue;
+                    if (applied.Contains(id)) { done.Add(id); continue; } // sent again: things may have changed here since
                     if (Str(item, "kind") == "video")
                     {
                         var (video, error) = await videos.AddAsync(Str(item, "link"), ct);
@@ -178,6 +181,8 @@ public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, Vi
                     }
                     if (Str(item, "kind") == "list") ChangeList(item);
                     done.Add(id); // confirmed even if it couldn't be used, so it isn't sent again and again
+                    applied.Add(id);
+                    store.SetSetting(AppliedKey, string.Join(',', applied));
                 }
             }
             await SendListsAsync(ct); // before confirming, so the phone never sees a list without what was just done to it
@@ -185,7 +190,8 @@ public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, Vi
             {
                 using var ack = DeviceRequest(HttpMethod.Post, "/api/grevos/device/inbox/ack");
                 ack.Content = JsonContent.Create(new { ids = done });
-                using var _ = await Client().SendAsync(ack, ct);
+                using var confirmed = await Client().SendAsync(ack, ct);
+                if (confirmed.IsSuccessStatusCode) store.SetSetting(AppliedKey, null);
             }
             store.SetSetting(LastSyncKey, DateTimeOffset.UtcNow.ToString("O"));
             _message = null;
@@ -195,7 +201,7 @@ public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, Vi
         finally { _gate.Release(); }
     }
 
-    /// <summary>Something added to or ticked on a shared list from a phone. Safe to do twice.</summary>
+    /// <summary>Something added to or ticked on a shared list from a phone.</summary>
     private void ChangeList(JsonElement change)
     {
         var list = Str(change, "list");
@@ -229,7 +235,7 @@ public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, Vi
     private void Forget(string? message)
     {
         _sentLists = null;
-        foreach (var key in new[] { TokenKey, DeviceKey, UsernameKey, DisplayNameKey, LastSyncKey }) store.SetSetting(key, null);
+        foreach (var key in new[] { TokenKey, DeviceKey, UsernameKey, DisplayNameKey, LastSyncKey, AppliedKey }) store.SetSetting(key, null);
         _message = message;
     }
 
