@@ -19,6 +19,7 @@ requests="${GREVOS_APP_REQUESTS:-/run/grevos-apps/request.json}"
 status_dir="${GREVOS_APP_STATUS_DIR:-${RUNTIME_DIRECTORY:-/run/grevos-kiosk}}"
 status="$status_dir/apps.json"
 catalogue="${GREVOS_STORE_CATALOGUE:-/usr/share/grevos/store/catalogue.json}"
+members="$(dirname "$requests")/members.json"  # family members still here, for deleting removed members' sign-ins
 data="${HOME:-/home/grevhome}/.local/share/grevos-apps"
 
 # Flathub apps need the session's D-Bus and sound (PipeWire), which systemd starts for the kiosk user.
@@ -139,12 +140,30 @@ forget_app() { # id: a removed web app's sign-ins and history
     log "Forgot what $id kept"
 }
 
+# Deletes the sign-ins of everyone not in the agent's list of members still here (members.json, next to the
+# requests). Nothing is deleted without a readable list, so a missing or broken file can't wipe anyone's.
+prune_people() {
+    local list p dir
+    list="$(jq -r '.profiles[]?' "$members" 2>/dev/null)" || return 0
+    jq -e '.profiles | type == "array"' "$members" >/dev/null 2>&1 || return 0
+    for dir in "$data"/*/people/*/; do
+        [ -d "$dir" ] || continue
+        p="$(basename "$dir")"
+        [[ "$p" =~ ^gh-[0-9a-f]{12}$ ]] || continue
+        grep -qxF "$p" <<<"$list" && continue
+        if [ "$who" = "$p" ]; then stop_app; write_status idle "" ""; fi
+        rm -rf "${dir:?}"
+        log "Forgot the sign-ins of $p"
+    done
+}
+
 forget_member() { # profile: a removed family member's sign-ins in every app
     local profile="$1"
     [[ "$profile" =~ ^gh-[0-9a-f]{12}$ ]] || return 0
     if [ "$who" = "$profile" ]; then stop_app; write_status idle "" ""; fi
     rm -rf "${data:?}"/*/people/"$profile"
     log "Forgot the sign-ins of $profile"
+    prune_people
 }
 
 wait_for_request() {
@@ -161,6 +180,7 @@ mkdir -p "$data"
 # A request left from before the kiosk (re)started was for that session: don't act on it again.
 handled="$(jq -r '.id // empty' "$requests" 2>/dev/null || true)"
 write_status idle "" ""
+prune_people # anyone removed while the screen was off
 log "Ready"
 
 while :; do

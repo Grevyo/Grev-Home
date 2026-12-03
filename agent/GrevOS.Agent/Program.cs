@@ -270,7 +270,7 @@ public static partial class AgentHost
             money.ForgetMember(grevId);
             polls.ForgetMember(grevId);
             school.ForgetMember(grevId);
-            apps.ForgetMember(grevId); // their sign-ins in GrevStore apps
+            apps.ForgetMember(grevId, store.GetMembers().Select(m => m.GrevId)); // their sign-ins in GrevStore apps
             return Results.Ok(new { removed = true });
         });
 

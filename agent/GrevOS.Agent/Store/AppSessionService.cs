@@ -72,9 +72,22 @@ public sealed class AppSessionService
         if (Status() is not null) Write("forget", id);
     }
 
-    /// <summary>Asks the launcher to delete a removed family member's web sign-ins in every app.</summary>
-    public void ForgetMember(string memberId)
+    private string MembersFile => Path.Combine(options.SystemPath(options.AppRequestDirectory), "members.json");
+
+    /// <summary>
+    /// Asks the launcher to delete a removed family member's web sign-ins in every app. It also gets the whole list
+    /// of members still here (members.json), and deletes the sign-ins of anyone not on it, so a clean-up isn't lost
+    /// when two members are removed before the launcher reads the first request (or while the screen is off).
+    /// </summary>
+    public void ForgetMember(string memberId, IEnumerable<string> remainingMemberIds)
     {
+        lock (gate)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(MembersFile)!);
+            var tmp = MembersFile + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(new { profiles = remainingMemberIds.Select(Profile).ToList() }, Json));
+            File.Move(tmp, MembersFile, overwrite: true);
+        }
         if (Status() is not null) Write("forget-member", null, Profile(memberId));
     }
 

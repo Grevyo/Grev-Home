@@ -201,6 +201,18 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
         Assert.Equal(adminId.ToLowerInvariant(), LastRequest().GetProperty("profile").GetString());
         Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/apps/netflix/open", new { memberId = "GH-000000000000" })).StatusCode);
 
+        // Removing a member asks the launcher to delete their sign-ins, and lists who is still here (so a clean-up
+        // isn't lost if another removal overwrites the request).
+        var kid = (await (await Client.PostAsJsonAsync("/api/members", new { name = "Kid", colour = "#FF8800", adminGrevId = adminId, adminPin = "1234" }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("grevId").GetString()!;
+        (await Client.PostAsJsonAsync($"/api/members/{kid}/remove", new { adminGrevId = adminId, adminPin = "1234" })).EnsureSuccessStatusCode();
+        Assert.Equal("forget-member", LastRequest().GetProperty("action").GetString());
+        Assert.Equal(kid.ToLowerInvariant(), LastRequest().GetProperty("profile").GetString());
+        var members = JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(RequestFile)!, "members.json"))).RootElement;
+        var profiles = members.GetProperty("profiles").EnumerateArray().Select(p => p.GetString()).ToList();
+        Assert.Contains(adminId.ToLowerInvariant(), profiles);
+        Assert.DoesNotContain(kid.ToLowerInvariant(), profiles);
+
         // Firefox is built in: it opens without being added.
         Assert.Equal(HttpStatusCode.Accepted, (await Client.PostAsync("/api/apps/firefox/open", null)).StatusCode);
 
