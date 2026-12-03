@@ -61,7 +61,7 @@ echo "Installer finished."
 echo "==> Booting the installed system"
 qemu-system-x86_64 "${machine[@]}" -vga std \
     -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
-    -device virtio-multitouch-pci -qmp "unix:$work/qmp.sock,server,nowait"     -display none -serial "file:$out/boot.log" -monitor "unix:$work/monitor.sock,server,nowait" &
+    -audiodev none,id=sound -device intel-hda -device hda-duplex,audiodev=sound -device virtio-multitouch-pci -qmp "unix:$work/qmp.sock,server,nowait"     -display none -serial "file:$out/boot.log" -monitor "unix:$work/monitor.sock,server,nowait" &
 vm_pid=$!
 
 ssh_vm() {
@@ -107,6 +107,10 @@ check "nightly updates are switched on" 'systemctl is-enabled --quiet grevos-upd
 check "GrevStore app launcher is running in the kiosk" 'pgrep -u grevhome -f /usr/lib/grevos/kiosk/app-launcher'
 check "the launcher reports Grev Home showing" 'jq -e ".state == \"idle\"" /run/grevos-kiosk/apps.json'
 check "PipeWire plays sound in the kiosk session" 'pgrep -u grevhome -x pipewire && pgrep -u grevhome -x wireplumber'
+check "Grev Home can set the volume" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
+    curl -fs -X PUT -H "X-GrevOS-Token: $t" -H "Content-Type: application/json" -d "{\"volume\":30,\"muted\":false}" http://127.0.0.1:8470/api/sound >/dev/null || exit 1
+    for _ in $(seq 1 15); do jq -e ".volume == 30" /run/grevos-kiosk/sound.json && exit 0; sleep 1; done; exit 1'
+check "the Bluetooth service can be reached" 'test -x /usr/bin/bluetoothctl && systemctl is-enabled --quiet bluetooth'
 check "the agent may start the app installer, which refuses apps outside the catalogue" "echo '$password' | sudo -S -p '' -u grevos systemctl start grevos-store-install@steam.service 2>&1 | grep -q 'control process exited'"
 # A finger on the VM's touchscreen: from one place to another, in hundredths of the screen.
 touch_vm() { # x1 y1 x2 y2

@@ -6,5 +6,6 @@
 if ! grep -qw grevos.installer /proc/cmdline 2>/dev/null; then
     /usr/lib/grevos/kiosk/internal-display-only &
     /usr/lib/grevos/kiosk/app-launcher &
+    /usr/lib/grevos/kiosk/sound-level &
 fi
 exec "$@"
