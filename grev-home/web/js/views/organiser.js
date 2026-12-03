@@ -174,7 +174,7 @@ export function renderOrganiser(root) {
       } catch (e) { fail(e); }
     } },
       h('span', { class: 'tick' }, c.done ? '✓' : ''),
-      h('span', { class: 'text' }, c.title, h('small', null, c.repeat === 'daily' ? 'Every day' : c.repeat === 'weekly' ? `Every ${WEEKDAYS[c.weekday]}` : 'Just this once')),
+      h('span', { class: 'text' }, c.title, h('small', null, `${c.repeat === 'daily' ? 'Every day' : c.repeat === 'weekly' ? `Every ${WEEKDAYS[c.weekday]}` : 'Just this once'}${c.rota ? ' · 🔄 taking turns' : ''}`)),
       h('span', { class: 'points' }, `${c.points} pt`));
 
     const today = startOfDay(new Date());
@@ -208,17 +208,23 @@ export function renderOrganiser(root) {
   }
 
   function paintChoreForm() {
-    const draft = { title: '', memberId: /** @type {string | null} */ (null), points: 1, repeat: 'daily', weekday: choreDay.getDay() };
+    const draft = { title: '', memberId: /** @type {string | null} */ (null), points: 1, repeat: 'daily', weekday: choreDay.getDay(), rota: /** @type {string[] | null} */ (null) };
     const title = textField({ placeholder: 'Chore, e.g. Feed the cat', maxLength: 80, onChange: (v) => { draft.title = v; } });
     const form = h('div', { class: 'editor' });
     /** @param {string} label @param {boolean} on @param {() => void} pick @param {string} [colour] */
     const choice = (label, on, pick, colour) => h('button', { class: on ? 'choice on' : 'choice', onClick: () => { pick(); paintForm(); } },
       colour ? h('span', { class: 'dot', style: { background: colour } }) : null, label);
-    const paintForm = () => form.replaceChildren(
+    const paintForm = () => form.replaceChildren(...[
       h('label', null, 'Chore'), title.el,
       h('label', null, 'Whose job'),
-      h('div', { class: 'choices' }, choice('Anyone', draft.memberId === null, () => { draft.memberId = null; }, FAMILY_COLOUR),
-        ...members.map((m) => choice(m.name, draft.memberId === m.grevId, () => { draft.memberId = m.grevId; }, m.colour))),
+      h('div', { class: 'choices' }, choice('Anyone', draft.memberId === null && !draft.rota, () => { draft.memberId = null; draft.rota = null; }, FAMILY_COLOUR),
+        ...members.map((m) => choice(m.name, !draft.rota && draft.memberId === m.grevId, () => { draft.memberId = m.grevId; draft.rota = null; }, m.colour)),
+        members.length > 1 ? choice('🔄 Take turns', !!draft.rota, () => { draft.rota = draft.rota || members.filter((m) => !m.isAdmin).map((m) => m.grevId); draft.memberId = null; }) : null),
+      draft.rota ? h('label', null, `Who takes turns (${draft.repeat === 'weekly' ? 'a week each' : 'a day each'})`) : null,
+      draft.rota ? h('div', { class: 'choices' }, ...members.map((m) => choice(m.name, (draft.rota || []).includes(m.grevId), () => {
+        const rota = draft.rota || [];
+        draft.rota = rota.includes(m.grevId) ? rota.filter((x) => x !== m.grevId) : [...rota, m.grevId];
+      }, m.colour))) : null,
       h('label', null, 'Points'),
       h('div', { class: 'choices' }, ...[1, 2, 3, 5, 10].map((p) => choice(`${p}`, draft.points === p, () => { draft.points = p; }))),
       h('label', null, 'How often'),
@@ -231,13 +237,14 @@ export function renderOrganiser(root) {
         h('button', { class: 'ghost', onClick: paintChores }, 'Cancel'), h('span', { class: 'spacer' }),
         h('button', { class: 'primary', onClick: async () => {
           if (!draft.title.trim()) { toast('Give the chore a name.'); return; }
+          if (draft.rota && draft.rota.length < 2) { toast('Choose at least two people to take turns.'); return; }
           try {
-            await api.addChore({ title: draft.title, memberId: draft.memberId, points: draft.points, repeat: draft.repeat, weekday: draft.weekday, day: dayKey(choreDay) });
+            await api.addChore({ title: draft.title, memberId: draft.memberId, points: draft.points, repeat: draft.repeat, weekday: draft.weekday, day: dayKey(choreDay), rota: draft.rota });
             toast('Chore added');
             paintChores();
           } catch (e) { fail(e); }
         } }, 'Add chore')),
-      h('p', { class: 'muted' }, 'To remove a chore, press and hold it on the chores page.'));
+      h('p', { class: 'muted' }, 'To remove a chore, press and hold it on the chores page.')].filter((x) => x !== null));
     paintForm();
     body.replaceChildren(h('div', { class: 'card editor-card' }, h('h2', null, 'New chore'), form));
   }

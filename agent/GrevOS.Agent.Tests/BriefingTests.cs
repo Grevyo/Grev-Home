@@ -80,3 +80,35 @@ public sealed class AlarmTests(AgentFixture agent) : IClassFixture<AgentFixture>
         (await client.PostAsJsonAsync("/api/records/alarm", new { title = "Medicine", extra = new Dictionary<string, string> { ["time"] = "08:30" } })).EnsureSuccessStatusCode();
     }
 }
+
+public sealed class ChoreRotaTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "grevos-rota-" + Guid.NewGuid().ToString("N"));
+    public void Dispose() { try { Directory.Delete(_dir, true); } catch (IOException) { } }
+
+    [Fact]
+    public void A_rota_chore_takes_turns_and_points_go_to_whoever_had_the_turn()
+    {
+        var organiser = new GrevOS.Agent.Organiser.OrganiserService(new AgentOptions { DataDirectory = _dir });
+        var dishes = organiser.AddChore("Empty the dishwasher", null, 2, "daily", null, null, ["ava", "leo"]);
+        var bins = organiser.AddChore("Bins out", null, 3, "weekly", 2, null, ["ava", "leo", "sam"]);
+        var monday = new DateOnly(2026, 12, 7);
+
+        var today = organiser.GetChoresFor(monday).Single(c => c.Id == dishes.Id).MemberId;
+        var tomorrow = organiser.GetChoresFor(monday.AddDays(1)).Single(c => c.Id == dishes.Id).MemberId;
+        Assert.NotEqual(today, tomorrow);
+        Assert.Equal(today, organiser.GetChoresFor(monday.AddDays(2)).Single(c => c.Id == dishes.Id).MemberId);
+
+        // Weekly: the same person all week, the next person next week.
+        var tuesday = monday.AddDays(1);
+        var thisWeek = organiser.GetChoresFor(tuesday).Single(c => c.Id == bins.Id).MemberId;
+        var nextWeek = organiser.GetChoresFor(tuesday.AddDays(7)).Single(c => c.Id == bins.Id).MemberId;
+        Assert.NotEqual(thisWeek, nextWeek);
+
+        organiser.ToggleChore(dishes.Id, monday, null);
+        Assert.Equal(today, organiser.GetPoints(monday, monday).Single().MemberId);
+
+        organiser.ForgetMember("leo");
+        Assert.Equal("ava", organiser.GetChoresFor(monday.AddDays(1)).Single(c => c.Id == dishes.Id).MemberId); // only Ava left
+    }
+}

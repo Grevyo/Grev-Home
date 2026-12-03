@@ -52,8 +52,10 @@ public static partial class AgentHost
             if (request.Repeat == "weekly" && request.Weekday is not (>= 0 and <= 6)) return Problem("Choose the day of the week.");
             var due = ParseDayOrToday(request.Day);
             if (request.Repeat == "once" && due is null) return Problem("Choose the day.");
+            var rota = request.Rota?.Distinct().ToList();
+            if (rota is { Count: > 0 } && (rota.Count > 12 || rota.Any(m => store.GetMember(m) is null))) return Problem("Choose who takes turns from the family.");
             return Results.Ok(o.AddChore(request.Title.Trim(), request.MemberId, request.Points, request.Repeat!, request.Weekday,
-                due?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+                due?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), rota));
         });
 
         api.MapDelete("/chores/{id}", (string id, OrganiserService o) => o.RemoveChore(id) ? Results.Ok(new { removed = true }) : Results.NotFound());
@@ -99,6 +101,6 @@ public static partial class AgentHost
 public sealed record NewListRequest(string? Name, string? Icon);
 public sealed record NewItemRequest(string? Text, string? MemberId);
 public sealed record MemberAction(string? MemberId);
-public sealed record NewChoreRequest(string? Title, string? MemberId, int Points, string? Repeat, int? Weekday, string? Day);
+public sealed record NewChoreRequest(string? Title, string? MemberId, int Points, string? Repeat, int? Weekday, string? Day, List<string>? Rota = null);
 public sealed record ChoreToggleRequest(string? Day, string? MemberId);
 public sealed record MealRequest(string? Day, string? Slot, string? Text);
