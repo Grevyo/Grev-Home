@@ -24,7 +24,7 @@ public sealed record PointsBalance(string MemberId, int Earned, int Spent, int B
 public static class RecordKinds
 {
     /// <summary>Kinds anyone can see on the screen.</summary>
-    public static readonly string[] Open = ["note", "countdown", "contact", "info", "reward", "plant", "parcel", "recipe", "bin"];
+    public static readonly string[] Open = ["note", "countdown", "contact", "info", "reward", "plant", "parcel", "recipe", "bin", "reminder"];
 
     /// <summary>Kinds that stay hidden until an admin unlocks them with their PIN (money and health).</summary>
     public static readonly string[] Protected = ["bill", "medication"];
@@ -43,6 +43,7 @@ public static class RecordKinds
         ["parcel"] = ["carrier", "tracking"],
         ["recipe"] = ["emoji", "serves", "time", "method", "link"],
         ["bin"] = ["colour"],
+        ["reminder"] = ["time", "emoji"],
         ["bill"] = ["provider", "account"],
         ["medication"] = ["dose", "times", "stock"],
     };
@@ -171,7 +172,7 @@ public sealed class RecordsService
     /// <summary>Things coming up in the next few days, for the home screen: countdowns, plants to water, parcels.</summary>
     public IReadOnlyList<(FamilyRecord Record, DateOnly Due)> ComingUp(DateOnly today, int days, bool includeProtected)
     {
-        var kinds = includeProtected ? new[] { "countdown", "plant", "parcel", "bin", "bill" } : ["countdown", "plant", "parcel", "bin"];
+        var kinds = includeProtected ? new[] { "countdown", "plant", "parcel", "bin", "reminder", "bill" } : ["countdown", "plant", "parcel", "bin", "reminder"];
         return kinds.SelectMany(List).Where(r => !r.Done)
             .Select(r => (Record: r, Due: DueOn(r, today)))
             .Where(x => x.Due is { } d && d <= today.AddDays(days) && (x.Record.Kind is "plant" or "bill" || d >= today))

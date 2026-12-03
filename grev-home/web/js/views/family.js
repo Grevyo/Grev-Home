@@ -58,6 +58,12 @@ export const KINDS = {
     extra: [{ key: 'carrier', label: 'Carrier, e.g. Royal Mail', max: 40 }, { key: 'tracking', label: 'Tracking number', max: 60 }],
     doneLabel: '✅ Arrived', empty: 'Note down parcels you are waiting for.',
   },
+  reminder: {
+    name: 'Reminders', icon: '🔔', blurb: 'A chime and a message at a time', add: '+ Reminder', titleLabel: 'Remind us to…, e.g. Call the dentist',
+    date: 'Day', dateRequired: true, repeat: true, member: 'For (optional)', body: 'Details (optional)',
+    extra: [{ key: 'time', label: 'Time (24-hour, e.g. 15:00)', max: 5 }, { key: 'emoji', label: 'Picture', kind: 'choice', options: ['🔔', '💊', '📞', '🦷', '🚗', '🎒', '🐾', '💧', '🏃', '🧺'] }],
+    empty: 'Set a reminder and Grev Home chimes and shows it at that time, on any screen.',
+  },
   bin: {
     name: 'Bin days', icon: '🗑️', blurb: 'Which bins go out when', add: '+ Bin', titleLabel: 'Bin, e.g. Recycling',
     date: 'Next collection', dateRequired: true, repeat: true,
@@ -347,7 +353,7 @@ export function renderEmergency(root) {
 
 /** The family hub: every household tool in one place. @param {HTMLElement} root */
 export function renderHub(root) {
-  const order = ['note', 'countdown', 'bin', 'contact', 'info', 'recipe', 'reward', 'plant', 'parcel', 'bill', 'medication'];
+  const order = ['note', 'reminder', 'countdown', 'bin', 'contact', 'info', 'recipe', 'reward', 'plant', 'parcel', 'bill', 'medication'];
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
       h('button', { onClick: () => go('home') }, '← Home'),

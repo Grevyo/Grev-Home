@@ -118,6 +118,7 @@ public static partial class AgentHost
         if (date is not null && RecordsService.Parse(date) is null) return (null, "Dates must look like 2026-12-03.");
         if (kind is "countdown" && date is null) return (null, "Choose the date.");
         if (kind is "bin" && date is null) return (null, "Choose the next collection day.");
+        if (kind is "reminder" && date is null) return (null, "Choose the day.");
         var repeat = string.IsNullOrWhiteSpace(r.Repeat) ? "none" : r.Repeat;
         if (!RecordKinds.Repeats.Contains(repeat)) return (null, "Repeat must be none, weekly, fortnightly, monthly or yearly.");
         if (r.Amount is < 0 or > 10_000_000 || r.Amount is double a && double.IsNaN(a)) return (null, "That amount doesn't look right.");
@@ -132,6 +133,8 @@ public static partial class AgentHost
             if (value.Length > (key == "method" ? 4000 : 200)) return (null, key == "method" ? "Keep the method to 4000 characters or fewer." : "Keep each field to 200 characters or fewer.");
             extra[key] = value.Trim();
         }
+        if (kind == "reminder" && (!extra.TryGetValue("time", out var time) || !System.Text.RegularExpressions.Regex.IsMatch(time, @"^(?:[01]\d|2[0-3]):[0-5]\d$")))
+            return (null, "Choose the time, e.g. 15:00.");
         if (kind == "plant" && extra.TryGetValue("everyDays", out var every) && (!int.TryParse(every, out var n) || n is < 1 or > 365))
             return (null, "Water every 1 to 365 days.");
         var now = DateTimeOffset.UtcNow;

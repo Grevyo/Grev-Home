@@ -22,6 +22,7 @@ import { renderEmergency } from './views/family.js';
 import { renderFiles } from './views/files.js';
 import { renderPhotos } from './views/photos.js';
 import { setRadioOpener } from './player.js';
+import { startReminders } from './reminders.js';
 
 const IDLE_LOCK_MS = 2 * 60 * 1000;
 
@@ -131,6 +132,7 @@ async function start() {
       go(status.installer ? 'installer' : status.setupComplete ? 'lock' : 'setup');
       resetIdle();
       watchPowerButton();
+      if (!status.installer) startReminders();
       return;
     } catch {
       root.textContent = attempt < 3 ? '' : 'Waiting for Grevbian…';

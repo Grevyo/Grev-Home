@@ -80,3 +80,19 @@ public sealed class BinDayTests(AgentFixture agent) : IClassFixture<AgentFixture
         Assert.Contains("shopping list", bags.GetProperty("reply").GetString());
     }
 }
+
+public sealed class ReminderTests(AgentFixture agent) : IClassFixture<AgentFixture>
+{
+    [Fact]
+    public async Task A_reminder_needs_a_day_and_a_time()
+    {
+        var client = agent.Client;
+        var today = DateOnly.FromDateTime(DateTime.Now).ToString("yyyy-MM-dd");
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/records/reminder", new { title = "Dentist", date = today })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/records/reminder", new { title = "Dentist", date = today, extra = new Dictionary<string, string> { ["time"] = "25:00" } })).StatusCode);
+        var ok = await client.PostAsJsonAsync("/api/records/reminder", new { title = "Call the dentist", date = today, repeat = "weekly", extra = new Dictionary<string, string> { ["time"] = "15:00" } });
+        Assert.Equal(System.Net.HttpStatusCode.OK, ok.StatusCode);
+        var list = await client.GetFromJsonAsync<JsonElement>("/api/records/reminder");
+        Assert.Equal(today, list.GetProperty("records")[0].GetProperty("due").GetString());
+    }
+}
