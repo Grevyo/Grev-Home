@@ -196,7 +196,8 @@ export function renderCalendar(root) {
     if (existing) {
       try {
         const stored = existing.sourceId ? existing : await api.calendarEvent(existing.eventId);
-        draft.title = stored.title;
+        // loadEvents puts a lock in front of a private event's title, which must not be saved to the real calendar.
+        draft.title = existing.sourceId && existing.private ? stored.title.replace('🔒 ', '') : stored.title;
         draft.allDay = stored.allDay;
         draft.memberId = stored.memberId;
         draft.repeat = stored.repeat;
