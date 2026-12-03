@@ -78,8 +78,8 @@ chown -R grevhome "$fake"
 runuser -u grevhome -- env HOME=/home/grevhome PATH="$fake/bin:$PATH" GREVOS_APP_REQUESTS="$fake/requests/request.json" \
     GREVOS_APP_STATUS_DIR="$fake/status" /usr/lib/grevos/kiosk/app-launcher >/tmp/launcher.log 2>&1 &
 launcher=$!
-request() { # id action app
-    printf '{"id":"%s","action":"%s","app":"%s"}' "$1" "$2" "${3:-}" > "$fake/requests/request.tmp"
+request() { # id action app [profile]
+    printf '{"id":"%s","action":"%s","app":"%s","profile":"%s"}' "$1" "$2" "${3:-}" "${4:-family}" > "$fake/requests/request.tmp"
     mv "$fake/requests/request.tmp" "$fake/requests/request.json"
     for _ in $(seq 1 20); do [ "$(jq -r .request "$fake/status/apps.json" 2>/dev/null)" = "$1" ] && return 0; sleep 0.5; done
     return 1
@@ -91,6 +91,12 @@ check "opening Netflix starts Firefox full screen on Netflix" sh -c "jq -e '.sta
 check "Firefox gets a Netflix profile that plays protected video" grep -q 'media.eme.enabled", true' /home/grevhome/.local/share/grevos-apps/netflix/firefox/user.js
 request r2 open steam
 check "the launcher refuses apps outside the catalogue and keeps Netflix open" sh -c "jq -e '.state == \"running\" and .app == \"netflix\" and (.message | length > 0)' $fake/status/apps.json >/dev/null"
+request r2b open netflix gh-0a1b2c3d4e5f
+check "Netflix reopens with one member's own sign-ins" sh -c "jq -e '.state == \"running\" and .app == \"netflix\"' $fake/status/apps.json >/dev/null && grep -q 'netflix/people/gh-0a1b2c3d4e5f/firefox' $fake/args"
+request r2c open netflix ../../etc
+check "the launcher refuses odd profiles" sh -c "jq -e '(.message | length > 0)' $fake/status/apps.json >/dev/null"
+request r2d forget-member "" gh-0a1b2c3d4e5f
+check "a removed member's sign-ins are deleted" sh -c "! test -e /home/grevhome/.local/share/grevos-apps/netflix/people/gh-0a1b2c3d4e5f && jq -e '.state == \"idle\"' $fake/status/apps.json >/dev/null"
 request r3 close
 check "closing the app shows Grev Home again" sh -c "jq -e '.state == \"idle\"' $fake/status/apps.json >/dev/null && ! kill -0 \$(cat $fake/pid) 2>/dev/null"
 kill "$launcher" 2>/dev/null || true

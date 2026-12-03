@@ -4,6 +4,7 @@
 import { api } from './api.js';
 import { stop as stopRadio } from './player.js';
 import { h, toast } from './ui.js';
+import { state } from './main.js';
 
 /**
  * @typedef {{ id: string, name: string, kind: 'browser' | 'web' | 'flatpak', icon: string, colour: string,
@@ -38,7 +39,9 @@ const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms)
 let opening = false;
 
 /**
- * Opens an app full screen. While it starts, Grev Home shows how to come back.
+ * Opens an app full screen, signed in as whoever unlocked: web apps (YouTube, Facebook, Netflix…) and Firefox keep
+ * each person's sign-ins apart, and "Family" has its own shared ones. Flathub apps share one set for everyone.
+ * While it starts, Grev Home shows how to come back.
  * @param {StoreApp} app
  */
 export async function openApp(app) {
@@ -48,10 +51,11 @@ export async function openApp(app) {
   const splash = h('div', { class: 'app-splash' },
     appIcon(app, true),
     h('h1', null, `Opening ${app.name}…`),
+    app.kind !== 'flatpak' ? h('p', { class: 'app-splash-who' }, state.member ? `Signed in as ${state.member.name}` : 'Family sign-ins') : '',
     h('div', { class: 'swipe-hint' }, h('span', { class: 'swipe-arrow' }, '↑'), h('span', null, 'To come back to Grev Home, swipe up from the bottom edge of the screen')));
   document.body.append(splash);
   try {
-    const { request } = await api.openApp(app.id);
+    const { request } = await api.openApp(app.id, state.member ? state.member.grevId : null);
     // The kiosk's launcher answers within a second or two; the window takes a little longer to appear.
     for (let i = 0; i < 40; i++) {
       await sleep(500);

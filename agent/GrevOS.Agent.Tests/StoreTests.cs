@@ -194,6 +194,12 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
         Assert.Equal("open", request.GetProperty("action").GetString());
         Assert.Equal("netflix", request.GetProperty("app").GetString());
         Assert.Equal((await open.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("request").GetString(), request.GetProperty("id").GetString());
+        Assert.Equal("family", request.GetProperty("profile").GetString()); // no one unlocked: the family's sign-ins
+
+        // Opened by someone who unlocked: their own sign-ins.
+        Assert.Equal(HttpStatusCode.Accepted, (await Client.PostAsJsonAsync("/api/apps/netflix/open", new { memberId = adminId })).StatusCode);
+        Assert.Equal(adminId.ToLowerInvariant(), LastRequest().GetProperty("profile").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/apps/netflix/open", new { memberId = "GH-000000000000" })).StatusCode);
 
         // Firefox is built in: it opens without being added.
         Assert.Equal(HttpStatusCode.Accepted, (await Client.PostAsync("/api/apps/firefox/open", null)).StatusCode);

@@ -51,13 +51,16 @@ public sealed class AppSessionService
         }
     }
 
-    /// <summary>Asks the launcher to open an app. Returns the request id, or an error.</summary>
-    public (string? Request, string? Error) Open(string id)
+    /// <summary>
+    /// Asks the launcher to open an app, signed in as one family member (each keeps their own web sign-ins) or, with no
+    /// member, the family's shared sign-ins. Returns the request id, or an error.
+    /// </summary>
+    public (string? Request, string? Error) Open(string id, string? memberId = null)
     {
         if (store.Find(id) is not { } app) return (null, "That app is not in GrevStore.");
         if (!store.CanOpen(id)) return (null, $"{app.Name} isn't on this screen yet. Add it in GrevStore.");
         if (Status() is null) return (null, "Apps can't open right now. Restart the screen and try again.");
-        return (Write("open", id), null);
+        return (Write("open", id, Profile(memberId)), null);
     }
 
     /// <summary>Asks the launcher to close the open app, if any. Returns the request id.</summary>
@@ -69,6 +72,15 @@ public sealed class AppSessionService
         if (Status() is not null) Write("forget", id);
     }
 
+    /// <summary>Asks the launcher to delete a removed family member's web sign-ins in every app.</summary>
+    public void ForgetMember(string memberId)
+    {
+        if (Status() is not null) Write("forget-member", null, Profile(memberId));
+    }
+
+    /// <summary>The launcher's name for whose sign-ins to use: "gh-…" for a member (lower case), "family" for everyone.</summary>
+    public static string Profile(string? memberId) => memberId is null ? "family" : memberId.ToLowerInvariant();
+
     public void CloseIfOpen(string reason)
     {
         if (Status() is not { State: "running" } session) return;
@@ -76,14 +88,14 @@ public sealed class AppSessionService
         Close();
     }
 
-    private string Write(string action, string? app)
+    private string Write(string action, string? app, string? profile = null)
     {
         var request = Guid.NewGuid().ToString("N");
         lock (gate)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(RequestFile)!);
             var tmp = RequestFile + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(new { id = request, action, app, time = DateTimeOffset.UtcNow }, Json));
+            File.WriteAllText(tmp, JsonSerializer.Serialize(new { id = request, action, app, profile, time = DateTimeOffset.UtcNow }, Json));
             File.Move(tmp, RequestFile, overwrite: true);
         }
         return request;
