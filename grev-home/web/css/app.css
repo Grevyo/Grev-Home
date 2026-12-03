@@ -586,3 +586,11 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .viewer-prev, .viewer-next { top: 50%; transform: translateY(-50%); width: 72px; height: 120px; padding: 0; font-size: 56px; }
 .viewer-prev { left: 16px; }
 .viewer-next { right: 16px; }
+
+/* ---- shopping aisles, meal planning and recipes ---- */
+.aisles { display: flex; flex-direction: column; gap: 14px; }
+.aisle .label { margin-bottom: 6px; }
+.meal-sheet { width: min(900px, 94vw); max-height: 92vh; overflow-y: auto; }
+.recipe-view { display: flex; flex-direction: column; gap: 8px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); border-radius: 18px; padding: 14px 18px; }
+.recipe-view ul { margin: 0; padding-left: 26px; font-size: 21px; line-height: 1.5; }
+.recipe-method { white-space: pre-wrap; font-size: 20px; line-height: 1.5; margin: 0; }

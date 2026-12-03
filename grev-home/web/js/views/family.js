@@ -58,6 +58,16 @@ export const KINDS = {
     extra: [{ key: 'carrier', label: 'Carrier, e.g. Royal Mail', max: 40 }, { key: 'tracking', label: 'Tracking number', max: 60 }],
     doneLabel: '✅ Arrived', empty: 'Note down parcels you are waiting for.',
   },
+  recipe: {
+    name: 'Recipes', icon: '📖', blurb: 'Family favourites for the meal plan', add: '+ Recipe', titleLabel: 'Recipe, e.g. Spag bol',
+    body: 'Ingredients, one per line (e.g. 500g mince)',
+    extra: [
+      { key: 'emoji', label: 'Picture', kind: 'choice', options: ['🍝', '🍛', '🥘', '🍲', '🍕', '🌮', '🥗', '🍔', '🍳', '🍰'] },
+      { key: 'serves', label: 'Serves', kind: 'number', max: 2 }, { key: 'time', label: 'Time, e.g. 40 min', max: 20 },
+      { key: 'method', label: 'Method', max: 4000 }, { key: 'link', label: 'Web page (optional)', max: 200 },
+    ],
+    empty: 'Save the meals your family likes. Plan one in Meals and its ingredients can go on the shopping list.',
+  },
   bill: {
     name: 'Bills', icon: '💷', blurb: 'Bills and subscriptions', add: '+ Bill', titleLabel: 'Bill, e.g. Council tax', amount: 'Amount (£)', money: true,
     date: 'Next due', repeat: true, body: 'Notes',
@@ -331,7 +341,7 @@ export function renderEmergency(root) {
 
 /** The family hub: every household tool in one place. @param {HTMLElement} root */
 export function renderHub(root) {
-  const order = ['note', 'countdown', 'contact', 'info', 'reward', 'plant', 'parcel', 'bill', 'medication'];
+  const order = ['note', 'countdown', 'contact', 'info', 'recipe', 'reward', 'plant', 'parcel', 'bill', 'medication'];
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
       h('button', { onClick: () => go('home') }, '← Home'),

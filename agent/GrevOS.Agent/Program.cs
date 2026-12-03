@@ -84,6 +84,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<InventoryService>();
         builder.Services.AddSingleton<GrevOS.Agent.Family.RecordsService>();
         builder.Services.AddSingleton<HouseholdCommands>();
+        builder.Services.AddSingleton<MealShopping>();
         builder.Services.AddHttpClient(AiAgentService.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(120); // local models on small machines can be slow
@@ -352,6 +353,7 @@ public static partial class AgentHost
         MapHomeLayoutApi(api);
         MapRadioApi(api);
         MapFilesApi(api);
+        MapMealShoppingApi(api);
     }
 
     private static bool IsAdminApproved(HomeStore store, string? adminGrevId, string? adminPin) =>

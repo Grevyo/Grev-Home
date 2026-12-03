@@ -1,0 +1,55 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using GrevOS.Agent.Kitchen;
+
+namespace GrevOS.Agent.Tests;
+
+public sealed class MealShoppingTests(AgentFixture agent) : IClassFixture<AgentFixture>
+{
+    private HttpClient Client => agent.Client;
+
+    [Theory]
+    [InlineData("2 tins of chopped tomatoes", "Chopped tomatoes")]
+    [InlineData("500g beef mince", "Beef mince")]
+    [InlineData("1 large onion, chopped", "Onion")]
+    [InlineData("- Spaghetti", "Spaghetti")]
+    [InlineData("3 cloves garlic", "Garlic")]
+    public void Ingredient_names_lose_their_amounts(string line, string name) => Assert.Equal(name, MealShopping.IngredientName(line));
+
+    [Fact]
+    public async Task A_planned_meal_puts_its_recipe_on_the_shopping_list_except_what_the_house_has()
+    {
+        var recipe = await Client.PostAsJsonAsync("/api/records/recipe", new
+        {
+            title = "Spag bol",
+            body = "Ingredients:\n500g beef mince\n1 large onion, chopped\n2 tins of chopped tomatoes\nSpaghetti",
+            extra = new Dictionary<string, string> { ["serves"] = "4", ["method"] = "Brown the mince. Add the onion and tomatoes. Simmer for 30 minutes." },
+        });
+        recipe.EnsureSuccessStatusCode();
+        (await Client.PostAsJsonAsync("/api/inventory", new { name = "Spaghetti", location = "cupboard", quantity = 2, unit = "packs" })).EnsureSuccessStatusCode();
+        var monday = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd");
+        (await Client.PutAsJsonAsync("/api/meals", new { day = monday, slot = "dinner", text = "Spag bol" })).EnsureSuccessStatusCode();
+        (await Client.PutAsJsonAsync("/api/meals", new { day = monday, slot = "lunch", text = "Beans on toast" })).EnsureSuccessStatusCode();
+
+        var result = await (await Client.PostAsJsonAsync("/api/meals/shopping", new { from = monday, days = 1 })).Content.ReadFromJsonAsync<JsonElement>();
+        var added = result.GetProperty("added").EnumerateArray().Select(e => e.GetString()).ToList();
+        Assert.Equal(["Beef mince", "Onion", "Chopped tomatoes"], added);
+        Assert.Contains("Spaghetti", result.GetProperty("have").EnumerateArray().Select(e => e.GetString()));
+        Assert.Contains("Beans on toast", result.GetProperty("noRecipe").EnumerateArray().Select(e => e.GetString()));
+
+        // Tick two and put them away: they go into home supplies and off the list.
+        var lists = await Client.GetFromJsonAsync<JsonElement>("/api/lists");
+        var shopping = lists.EnumerateArray().First(l => l.GetProperty("name").GetString()!.Contains("Shop", StringComparison.OrdinalIgnoreCase)).GetProperty("id").GetString();
+        var items = await Client.GetFromJsonAsync<JsonElement>($"/api/lists/{shopping}/items");
+        foreach (var item in items.EnumerateArray().Where(i => i.GetProperty("text").GetString() is "Onion" or "Beef mince"))
+            await Client.PostAsJsonAsync($"/api/lists/{shopping}/items/{item.GetProperty("id").GetString()}/toggle", new { memberId = (string?)null });
+        var put = await (await Client.PostAsJsonAsync($"/api/lists/{shopping}/put-away", new { memberId = (string?)null })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(2, put.GetProperty("put").GetArrayLength());
+        var stock = await Client.GetFromJsonAsync<JsonElement>("/api/inventory");
+        var names = stock.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("item").GetProperty("name").GetString()).ToList();
+        Assert.Contains("Onion", names);
+        Assert.Contains("Beef mince", names);
+        items = await Client.GetFromJsonAsync<JsonElement>($"/api/lists/{shopping}/items");
+        Assert.DoesNotContain(items.EnumerateArray(), i => i.GetProperty("text").GetString() == "Onion");
+    }
+}

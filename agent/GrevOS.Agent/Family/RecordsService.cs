@@ -24,7 +24,7 @@ public sealed record PointsBalance(string MemberId, int Earned, int Spent, int B
 public static class RecordKinds
 {
     /// <summary>Kinds anyone can see on the screen.</summary>
-    public static readonly string[] Open = ["note", "countdown", "contact", "info", "reward", "plant", "parcel"];
+    public static readonly string[] Open = ["note", "countdown", "contact", "info", "reward", "plant", "parcel", "recipe"];
 
     /// <summary>Kinds that stay hidden until an admin unlocks them with their PIN (money and health).</summary>
     public static readonly string[] Protected = ["bill", "medication"];
@@ -41,6 +41,7 @@ public static class RecordKinds
         ["reward"] = ["emoji"],
         ["plant"] = ["everyDays", "where"],
         ["parcel"] = ["carrier", "tracking"],
+        ["recipe"] = ["emoji", "serves", "time", "method", "link"],
         ["bill"] = ["provider", "account"],
         ["medication"] = ["dose", "times", "stock"],
     };

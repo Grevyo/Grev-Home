@@ -103,7 +103,8 @@ public static partial class AgentHost
         if (title.Length == 0) return (null, kind == "note" ? "Write the message." : "Give it a name.");
         if (title.Length > (kind == "note" ? 300 : 80)) return (null, "That's too long.");
         var body = string.IsNullOrWhiteSpace(r.Body) ? null : r.Body.Trim();
-        if (body is { Length: > 1000 }) return (null, "Notes must be 1000 characters or fewer.");
+        if (body is { Length: > 1000 } && kind != "recipe") return (null, "Notes must be 1000 characters or fewer.");
+        if (body is { Length: > 3000 }) return (null, "Keep the ingredients to 3000 characters or fewer.");
         var date = string.IsNullOrWhiteSpace(r.Date) ? null : r.Date.Trim();
         if (date is not null && RecordsService.Parse(date) is null) return (null, "Dates must look like 2026-12-03.");
         if (kind is "countdown" && date is null) return (null, "Choose the date.");
@@ -118,7 +119,7 @@ public static partial class AgentHost
         {
             if (!allowed.Contains(key)) return (null, $"Unknown field: {key}.");
             if (string.IsNullOrWhiteSpace(value)) continue;
-            if (value.Length > 200) return (null, "Keep each field to 200 characters or fewer.");
+            if (value.Length > (key == "method" ? 4000 : 200)) return (null, key == "method" ? "Keep the method to 4000 characters or fewer." : "Keep each field to 200 characters or fewer.");
             extra[key] = value.Trim();
         }
         if (kind == "plant" && extra.TryGetValue("everyDays", out var every) && (!int.TryParse(every, out var n) || n is < 1 or > 365))
