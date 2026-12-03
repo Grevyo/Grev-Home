@@ -271,7 +271,13 @@ public sealed class HomeStore
         var result = command.ExecuteScalar();
         if (result is null) return false;               // no such member
         if (result is DBNull) return true;              // member has no PIN
-        return pin is not null && PinHasher.Verify(pin, (string)result);
+        if (pin is null || !PinHasher.Verify(pin, (string)result)) return false;
+
+        // A PIN from before its length was kept: now the lock screen can open on its last digit.
+        command.CommandText = "UPDATE members SET pin_kind = $kind WHERE grev_id = $id AND pin_kind IS NULL";
+        command.Parameters.AddWithValue("$kind", PinKindOf(pin));
+        command.ExecuteNonQuery();
+        return true;
     }
 
     public bool RemoveMember(string grevId)

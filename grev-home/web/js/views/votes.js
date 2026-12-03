@@ -3,7 +3,7 @@
 // Whoever is unlocked votes as themselves; on the lock-free family screen, tap who's voting first.
 import { api } from '../api.js';
 import { h, toast, avatar, textField } from '../ui.js';
-import { state, go } from '../main.js';
+import { state } from '../main.js';
 import { confirmSheet } from './files.js';
 import { celebrate } from './routines.js';
 
@@ -142,7 +142,7 @@ export function renderVotes(root) {
   }
 
   root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' }, h('button', { onClick: () => go('back') }, '← Back'), h('span', { class: 'title' }, 'Family votes'), h('span', { class: 'spacer' }),
+    h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'Family votes'), h('span', { class: 'spacer' }),
       h('button', { class: 'primary', onClick: newPoll }, '🗳️ New vote')),
     body));
   load();

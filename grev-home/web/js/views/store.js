@@ -3,7 +3,7 @@
 // apps in the GrevStore catalogue can be added, and an admin approves adding and removing.
 import { api } from '../api.js';
 import { h, toast } from '../ui.js';
-import { go } from '../main.js';
+import { onBack } from '../main.js';
 import { adminApproval } from '../admin.js';
 import { appIcon, openApp } from '../apps.js';
 
@@ -39,7 +39,7 @@ export function renderStore(root, startWith) {
   let busy = false;
 
   const title = h('span', { class: 'title' }, 'GrevStore');
-  const back = h('button', { onClick: () => { if (detail) { detail = null; paint(); } else go('back'); } }, '← Back');
+  onBack(() => { const was = detail; detail = null; if (was) paint(); return !!was; });
   const body = h('div', { class: 'store-body' }, h('p', { class: 'muted' }, 'Loading…'));
 
   async function load() {
@@ -75,7 +75,6 @@ export function renderStore(root, startWith) {
 
   function paint() {
     if (!data) return;
-    back.textContent = detail ? '← GrevStore' : '← Back';
     const app = detail ? data.apps.find((a) => a.id === detail) : null;
     title.textContent = app ? app.name : 'GrevStore';
     body.replaceChildren(...(app ? productPage(app) : catalogue(data.apps)));
@@ -155,7 +154,7 @@ export function renderStore(root, startWith) {
       app.state === 'available' ? h('div', { class: 'muted small-text' }, 'An admin approves adding and removing apps.') : null)];
   }
 
-  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, back, title, h('span', { class: 'spacer' })), body));
+  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, title, h('span', { class: 'spacer' })), body));
   load();
   return () => { stopped = true; clearTimeout(timer); };
 }

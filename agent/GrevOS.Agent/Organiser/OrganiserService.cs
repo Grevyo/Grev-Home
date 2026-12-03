@@ -204,6 +204,14 @@ public sealed class OrganiserService
         return chore;
     }
 
+    /// <summary>A chore from the calendar, added or changed; what has been done of it stays.</summary>
+    public void KeepChore(string id, string title, string? memberId, int points, string repeat, DateOnly day) => Execute("""
+        INSERT INTO chores(id, title, member_id, points, repeat, weekday, due_day, created) VALUES($id, $title, $member, $points, $repeat, $weekday, $due, $now)
+        ON CONFLICT(id) DO UPDATE SET title = excluded.title, member_id = excluded.member_id, points = excluded.points,
+            repeat = excluded.repeat, weekday = excluded.weekday, due_day = excluded.due_day
+        """, ("$id", id), ("$title", title), ("$member", memberId), ("$points", points), ("$repeat", repeat),
+        ("$weekday", repeat == "weekly" ? (int)day.DayOfWeek : null), ("$due", repeat == "once" ? day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null), ("$now", Now()));
+
     /// <summary>Whose turn a rota chore is on a day: the next member each day (daily) or each week (weekly).</summary>
     public static string WhoseTurn(IReadOnlyList<string> rota, string repeat, DateOnly day) =>
         rota[(repeat == "weekly" ? day.DayNumber / 7 : day.DayNumber) % rota.Count];

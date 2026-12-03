@@ -120,7 +120,7 @@ export function renderGuests(root) {
   }
 
   root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' }, h('button', { onClick: () => go('back') }, '← Back'), h('span', { class: 'title' }, 'Guests'), h('span', { class: 'spacer' }),
+    h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'Guests'), h('span', { class: 'spacer' }),
       h('button', { onClick: edit }, '✏️ Edit')),
     body));
   paint();

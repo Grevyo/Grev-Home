@@ -159,6 +159,13 @@ export function openPinPad(options) {
     const max = options.length || 8;
     let checking = false;
     const paint = () => dots.replaceChildren(...Array.from({ length: Math.max(min, pin.length) }, (_, i) => h('i', { class: i < pin.length ? 'on' : '' })));
+    /** Without a length, any digit from the fourth could be the last one, so it tries quietly. */
+    const tryOut = async () => {
+      const typed = pin;
+      if (!options.check || typed.length < min || await options.check(typed) || !grid.isConnected) return;
+      closeOverlay();
+      resolve(typed);
+    };
     const submit = async () => {
       if (pin.length < min) { error.textContent = `Enter at least ${min} digits.`; return; }
       if (checking) return;
@@ -175,13 +182,13 @@ export function openPinPad(options) {
     const press = (d) => {
       if (checking || pin.length >= max) return;
       pin += d; error.textContent = ''; paint();
-      if (options.length && pin.length === max) submit();
+      if (options.length && pin.length === max) submit(); else if (!options.length) tryOut();
     };
     const grid = h('div', { class: 'grid' },
       ...['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => h('button', { onClick: () => press(d) }, d)),
       h('button', { class: 'ghost', onClick: () => { if (!checking) { pin = pin.slice(0, -1); paint(); } } }, '⌫'),
       h('button', { onClick: () => press('0') }, '0'),
-      h('button', { class: 'primary', onClick: submit }, '✓'));
+      options.length ? '' : h('button', { class: 'primary', onClick: submit }, '✓'));
     paint();
     overlay().replaceChildren(h('div', { class: 'pinpad' },
       h('h2', null, options.title), dots, error, grid,
@@ -216,7 +223,10 @@ function openPassword(options) {
  */
 export function askPin(member, title, check) {
   return member.pinKind === 'words' ? openPassword({ title, check })
-    : openPinPad({ title, check, length: member.pinKind ? Number(member.pinKind) : undefined });
+    : openPinPad({ title, check, length: member.pinKind ? Number(member.pinKind) : undefined }).then((pin) => {
+      if (pin) member.pinKind = String(pin.length); // an old PIN, from before its length was kept
+      return pin;
+    });
 }
 
 /**
@@ -256,6 +266,9 @@ export function formatDate(date) {
 let dateFormat = 'words';
 /** How dates are written, from Settings → Display. @param {string} format */
 export function setDateFormat(format) { dateFormat = format; }
+
+/** The order dates are typed in. @returns {('day' | 'month' | 'year')[]} */
+export function dateOrder() { return dateFormat === 'ymd' ? ['year', 'month', 'day'] : dateFormat === 'mdy' ? ['month', 'day', 'year'] : ['day', 'month', 'year']; }
 
 /** A day in the chosen format: "3 December", or with numbers. The options say which parts are wanted. @param {Date} date @param {Intl.DateTimeFormatOptions} options */
 export function dateText(date, options) {

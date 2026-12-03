@@ -4,19 +4,22 @@
 import { api } from '../api.js';
 import { h, toast, textField, formatTime, closeOverlay, dateText, openKeyboard, colours } from '../ui.js';
 import { qrCanvas } from '../qr.js';
-import { state, go } from '../main.js';
+import { state, onBack } from '../main.js';
+import { dateField, numberField, timeField } from '../pickers.js';
 import { timeOn, shiftMinutes, hoursOn, allHours } from './work.js';
 import {
   startOfDay, addDays, startOfWeek, dayKey, parseDay, sameDay, eventStart, eventsOnDay,
-  eventColour, personColour, eventWho, eventEnd, timeLabel, loadEvents, duration, FAMILY_COLOUR,
+  eventColour, personColour, eventWho, eventEnd, timeLabel, loadEvents, duration, FAMILY_COLOUR, EVENT_KINDS,
 } from '../cal.js';
 
 /** @typedef {import('../cal.js').CalEvent} CalEvent */
 
 const LENGTHS = [15, 30, 45, 60, 90, 120, 180, 240];
-const REPEATS = [[null, 'Never'], ['daily', 'Every day'], ['weekly', 'Every week'], ['monthly', 'Every month'], ['yearly', 'Every year']];
+const REPEATS = [[null, 'Never'], ['daily', 'Every day'], ['weekdays', 'Monday to Friday'], ['weekly', 'Every week'], ['fortnightly', 'Every 2 weeks'], ['monthly', 'Every month'], ['yearly', 'Every year']];
 
 const VIEWS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year'], ['agenda', 'List']];
+const CHORE_REPEATS = ['daily', 'weekly'];
+const ALERTS = [0, 10, 30, 60, 120, 1440]; // minutes before
 const HOUR = 64; // how tall an hour is in the day and week views
 
 /** @type {'agenda' | 'day' | 'week' | 'month' | 'year'} the view last used */
@@ -46,7 +49,6 @@ export function renderCalendar(root) {
   const viewButtons = h('div', { class: 'segmented' });
   const body = h('div', { class: 'calendar-body' });
   const toolbar = h('div', { class: 'topbar calendar-bar' },
-    h('button', { onClick: () => go('back') }, '← Back'),
     viewButtons,
     h('span', { class: 'spacer' }),
     h('button', { onClick: () => move(-1), 'aria-label': 'Back' }, '‹'),
@@ -361,10 +363,10 @@ export function renderCalendar(root) {
       e.organiser ? h('p', { class: 'muted' }, `Organised by ${e.organiser}`) : null,
       e.guests && e.guests.length ? h('p', { class: 'muted' }, `👥 ${e.guests.map((g) => (g.answer ? `${g.name} ${answers[g.answer]}` : g.name)).join(', ')}`) : null,
       e.categories && e.categories.length ? h('p', { class: 'muted' }, `🏷️ ${e.categories.join(', ')}`) : null,
-      e.alerts && e.alerts.length ? h('p', { class: 'muted' }, `🔔 ${e.alerts.map((m) => (m ? `${duration(m)} before` : 'When it starts')).join(', ')}`) : null,
+      e.alerts && e.alerts.some((m) => m >= 0) ? h('p', { class: 'muted' }, `🔔 ${e.alerts.map((m) => (m ? `${duration(m)} before` : 'When it starts')).join(', ')}`) : null,
       link ? h('div', { class: 'row' }, h('div', { class: 'guest-qr' }, link), h('span', { class: 'muted' }, 'Scan to open its link on a phone.')) : null,
       h('p', { class: 'muted' }, pattern ? `From ${eventWho(e, members)}’s work pattern, in their account settings.`
-        : !e.sourceId ? `${eventWho(e, members)}${e.repeat ? ` · Repeats ${e.repeat}` : ''}`
+        : !e.sourceId ? `${eventWho(e, members)}${e.repeat ? ` · Repeats ${e.repeat === 'weekdays' ? 'Monday to Friday' : e.repeat === 'fortnightly' ? 'every 2 weeks' : e.repeat}` : ''}`
           : `From the “${e.sourceName}” calendar (${eventWho(e, members)}).${e.editable ? '' : ' It can’t be changed here.'}`),
       h('div', { class: 'row' },
         pattern ? h('button', { onClick: async () => {
@@ -392,12 +394,17 @@ export function renderCalendar(root) {
 
     const draft = {
       title: '',
+      kind: /** @type {string | null} */ (null),
       allDay: false,
       start: startDefault,
       minutes: 60,
       days: 1,
-      memberId: state.member ? state.member.grevId : /** @type {string | null} */ (null),
+      people: state.member ? [state.member.grevId] : /** @type {string[]} */ ([]), // nobody chosen: the whole family
+      guests: /** @type {string[]} */ ([]),
+      alerts: [10],
+      points: 1,
       repeat: /** @type {string | null} */ (null),
+      until: /** @type {string | null} */ (null),
       location: '',
       notes: '',
       colour: /** @type {string | null} */ (null),
@@ -417,13 +424,18 @@ export function renderCalendar(root) {
         // loadEvents puts a lock in front of a private event's title, which must not be saved to the real calendar.
         draft.title = existing.sourceId && existing.private ? stored.title.replace('🔒 ', '') : stored.title;
         draft.allDay = stored.allDay;
-        draft.memberId = stored.memberId;
+        draft.people = stored.memberId ? [stored.memberId] : [];
         draft.repeat = stored.repeat;
         draft.private = stored.private;
         draft.shift = stored.shift;
         draft.location = stored.location || '';
         draft.notes = stored.notes || '';
         draft.colour = existing.sourceId ? null : stored.colour;
+        if (stored.details) {
+          const { kind, people, guests, alerts, until, points } = stored.details;
+          Object.assign(draft, { kind, guests: guests || [], alerts: alerts || [10], until, points: points || 1 });
+          if (people) draft.people = people.filter((/** @type {string} */ id) => members.some((m) => m.grevId === id));
+        }
         if (stored.allDay) {
           draft.start = parseDay(stored.start);
           draft.days = Math.max(1, Math.round((parseDay(stored.end).getTime() - draft.start.getTime()) / 86400000));
@@ -442,6 +454,8 @@ export function renderCalendar(root) {
     /** @param {string} label @param {boolean} on @param {() => void} pick @param {string} [colour] */
     const choice = (label, on, pick, colour) => h('button', { class: on ? 'choice on' : 'choice', onClick: () => { pick(); paint(); } },
       colour ? h('span', { class: 'dot', style: { background: colour } }) : null, label);
+    /** @template T @param {T[]} list @param {T} item */
+    const toggled = (list, item) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
 
     // Extra shifts start with that person's usual hours.
     const workers = members.filter((m) => m.work || (state.member && m.grevId === state.member.grevId));
@@ -450,102 +464,128 @@ export function renderCalendar(root) {
       draft.shift = true;
       draft.allDay = false;
       draft.source = null;
-      draft.memberId = m.grevId;
+      draft.people = [m.grevId];
       draft.start = timeOn(draft.start, hours ? hours.start : '09:00');
       draft.minutes = hours ? shiftMinutes(hours) : 480;
     };
-    const paintShift = () => {
+
+    const typeChoices = () => (existing && (draft.source || draft.shift) ? [] : [h('label', null, 'What kind'), h('div', { class: 'choices' },
+      choice('📅 Event', !draft.kind && !draft.shift, () => { draft.kind = null; draft.shift = false; }),
+      ...(draft.source ? [] : Object.entries(EVENT_KINDS).map(([id, [icon, name]]) => choice(`${icon} ${name}`, draft.kind === id && !draft.shift, () => {
+        Object.assign(draft, { kind: id, shift: false });
+        if (id === 'birthday' || id === 'trip') { draft.allDay = true; draft.start = startOfDay(draft.start); }
+        if (id === 'birthday') draft.repeat = 'yearly';
+        if (id === 'chore') { draft.until = null; if (draft.repeat && !CHORE_REPEATS.includes(draft.repeat)) draft.repeat = null; }
+      }))),
+      !existing && workers.length ? choice('💼 Work shift', draft.shift, () => startShift(workers.find((m) => m.grevId === draft.people[0]) || workers[0])) : '')]);
+
+    const dateRow = () => dateField({ title: 'Date', value: dayKey(draft.start), onChange: (v) => {
+      const to = parseDay(v || dayKey(draft.start));
+      draft.start = new Date(to.getFullYear(), to.getMonth(), to.getDate(), draft.start.getHours(), draft.start.getMinutes());
+      paint();
+    } }).el;
+    const timeRows = () => {
       const end = new Date(draft.start.getTime() + draft.minutes * 60000);
-      const worker = workers.find((m) => m.grevId === draft.memberId);
+      const clock = (/** @type {Date} */ d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      return h('div', { class: 'times' },
+        h('div', null, h('label', null, 'Start'), timeField({ title: 'Start', value: clock(draft.start), onChange: (v) => { draft.start = timeOn(draft.start, v || '00:00'); paint(); } })),
+        h('div', null, h('label', null, 'Finish'), timeField({ title: 'Finish', value: clock(end),
+          note: () => (sameDay(end, draft.start) ? '' : sameDay(end, addDays(draft.start, 1)) ? ' (next day)' : ` (${dateText(end, { day: 'numeric', month: 'short' })})`),
+          onChange: (v, moved) => {
+            const whole = Math.floor(draft.minutes / 1440) * 1440; // an event that goes on for days keeps them
+            const until = timeOn(draft.start, v || '00:00').getTime() - draft.start.getTime();
+            draft.minutes = moved !== null ? Math.max(0, draft.minutes + moved) : whole + ((until / 60000 + 1440) % 1440);
+            if (draft.shift) draft.minutes = Math.min(1440, draft.minutes || 1440);
+            paint();
+          } })));
+    };
+    const actions = (/** @type {string} */ add) => h('div', { class: 'row actions' },
+      h('button', { class: 'ghost', onClick: () => { paintBody(); } }, 'Cancel'),
+      existing ? h('button', { class: 'danger', onClick: remove }, draft.repeat ? 'Delete all repeats' : 'Delete') : null,
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'primary', onClick: save }, existing ? 'Save' : add));
+
+    const paintShift = () => {
+      const worker = workers.find((m) => m.grevId === draft.people[0]);
       const usual = worker && worker.work ? allHours(worker.work) : [];
-      /** @param {string} text @param {(minutes: number) => void} change */
-      const time = (text, change) => h('div', { class: 'stepper' },
-        ...[[-60, '−1 h'], [-15, '−15']].map(([m, label]) => h('button', { onClick: () => { change(Number(m)); paint(); } }, label)),
-        h('span', { class: 'time' }, text),
-        ...[[15, '+15'], [60, '+1 h']].map(([m, label]) => h('button', { onClick: () => { change(Number(m)); paint(); } }, label)));
       form.replaceChildren(
-        existing ? '' : h('div', { class: 'choices' }, choice('Event', false, () => { draft.shift = false; draft.minutes = 60; }), choice('💼 Work shift', true, () => {})),
+        ...typeChoices(),
         h('label', null, 'Who'),
-        h('div', { class: 'choices' }, ...workers.map((m) => choice(m.name, draft.memberId === m.grevId, () => startShift(m), m.colour))),
-        h('label', null, 'Date'),
-        h('div', { class: 'stepper' },
-          h('button', { onClick: () => { draft.start = addDays(draft.start, -1); paint(); } }, '‹'),
-          h('span', null, dateText(draft.start, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })),
-          h('button', { onClick: () => { draft.start = addDays(draft.start, 1); paint(); } }, '›'),
-          h('button', { onClick: () => { draft.start = addDays(draft.start, 7); paint(); } }, '+1 week')),
+        h('div', { class: 'choices' }, ...workers.map((m) => choice(m.name, draft.people[0] === m.grevId, () => startShift(m), m.colour))),
+        h('label', null, 'Date'), dateRow(),
         ...(worker && usual.length > 1 ? [h('label', null, 'Usual hours'), h('div', { class: 'choices' }, ...usual.map((w) =>
           choice(`${formatTime(timeOn(draft.start, w.start), format)} – ${formatTime(timeOn(draft.start, w.end), format)}`,
             draft.start.getTime() === timeOn(draft.start, w.start).getTime() && draft.minutes === shiftMinutes(w), () => startShift(worker, w))))] : []),
-        h('label', null, 'Start'), time(formatTime(draft.start, format), (m) => { draft.start = new Date(draft.start.getTime() + m * 60000); draft.minutes = Math.min(1440, Math.max(15, draft.minutes - m)); }),
-        h('label', null, 'Finish'), time(`${formatTime(end, format)}${sameDay(end, draft.start) ? '' : ' (next day)'}`, (m) => { draft.minutes = Math.min(1440, Math.max(15, draft.minutes + m)); }),
-        h('div', { class: 'row actions' },
-          h('button', { class: 'ghost', onClick: () => { paintBody(); } }, 'Cancel'),
-          existing ? h('button', { class: 'danger', onClick: remove }, 'Delete') : null,
-          h('span', { class: 'spacer' }),
-          h('button', { class: 'primary', onClick: save }, existing ? 'Save' : 'Add shift')));
+        timeRows(),
+        actions('Add shift'));
     };
 
     const paint = () => {
       if (draft.shift) { paintShift(); return; }
-      const end = draft.allDay ? addDays(draft.start, draft.days) : new Date(draft.start.getTime() + draft.minutes * 60000);
+      const chore = draft.kind === 'chore';
+      const repeats = REPEATS.filter(([id]) => !id || (chore ? CHORE_REPEATS.includes(id) : !draft.source || !['weekdays', 'fortnightly'].includes(id)));
       form.replaceChildren(
-        !existing && workers.length ? h('div', { class: 'choices' }, choice('Event', true, () => {}),
-          choice('💼 Work shift', false, () => startShift(workers.find((m) => m.grevId === draft.memberId) || workers[0]))) : '',
-        h('label', null, 'Event'), title.el,
-        ...(sources.length ? [h('label', null, 'Calendar'), h('div', { class: 'choices' },
+        ...typeChoices(),
+        h('label', null, 'Name'), title.el,
+        ...(sources.length && !draft.kind ? [h('label', null, 'Calendar'), h('div', { class: 'choices' },
           choice('This screen', draft.source === null, () => { draft.source = null; }),
-          ...sources.map((s) => choice(s.name, draft.source === s.id, () => { draft.source = s.id; }, eventColour(/** @type {any} */ (s), members))))] : []),
-        ...(draft.source ? [] : [h('label', null, 'Who'),
+          ...sources.map((s) => choice(s.name, draft.source === s.id, () => { draft.source = s.id; if (draft.repeat === 'weekdays' || draft.repeat === 'fortnightly') draft.repeat = null; }, eventColour(/** @type {any} */ (s), members))))] : []),
+        ...(draft.source ? [] : [h('label', null, chore ? 'Whose job' : 'Who’s going'),
           h('div', { class: 'choices' },
-            choice('Family', draft.memberId === null, () => { draft.memberId = null; }, FAMILY_COLOUR),
-            ...members.map((m) => choice(m.name, draft.memberId === m.grevId, () => { draft.memberId = m.grevId; }, m.colour)))]),
-        ...(state.member && !draft.source ? [h('label', null, 'Who can see it'), h('div', { class: 'choices' },
-          choice('Everyone', !draft.private, () => { draft.private = false; }),
-          choice('🔒 Only me', draft.private, () => { draft.private = true; }))] : []),
+            choice(chore ? 'Anyone' : 'Everyone', !draft.people.length, () => { draft.people = []; }, FAMILY_COLOUR),
+            ...members.map((m) => choice(m.name, draft.people.includes(m.grevId), () => { draft.people = chore && !draft.people.includes(m.grevId) ? [m.grevId] : toggled(draft.people, m.grevId); }, m.colour)))]),
+        ...(draft.source || chore ? [] : [h('label', null, 'Guests'), h('div', { class: 'choices' },
+          ...draft.guests.map((name) => choice(`👤 ${name}  ✕`, true, () => { draft.guests = draft.guests.filter((g) => g !== name); })),
+          h('button', { class: 'choice', onClick: () => openKeyboard({ title: 'Guest’s name', maxLength: 60, onDone: (v) => {
+            if (v.trim() && !draft.guests.includes(v.trim())) draft.guests.push(v.trim());
+            paint();
+          } }) }, '＋ Add a guest'))]),
+        ...(chore ? [h('label', null, 'Points'), numberField({ title: 'Points', value: draft.points, min: 1, max: 20, onChange: (n) => { draft.points = n || 1; } })] : []),
         h('label', null, 'When'),
         h('div', { class: 'choices' },
-          choice('At a time', !draft.allDay, () => { draft.allDay = false; }),
+          choice('At a time', !draft.allDay, () => { if (draft.allDay) draft.start = timeOn(draft.start, '09:00'); draft.allDay = false; }),
           choice('All day', draft.allDay, () => { draft.allDay = true; draft.start = startOfDay(draft.start); })),
-        h('div', { class: 'stepper' },
-          h('button', { onClick: () => { draft.start = addDays(draft.start, -1); paint(); } }, '‹'),
-          h('span', null, dateText(draft.start, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })),
-          h('button', { onClick: () => { draft.start = addDays(draft.start, 1); paint(); } }, '›'),
-          h('button', { onClick: () => { draft.start = addDays(draft.start, 7); paint(); } }, '+1 week')),
         draft.allDay
-          ? h('div', { class: 'stepper' },
-            h('button', { onClick: () => { draft.days = Math.max(1, draft.days - 1); paint(); } }, '−'),
-            h('span', null, draft.days === 1 ? 'One day' : `${draft.days} days, until ${dateText(addDays(end, -1), { weekday: 'short', day: 'numeric', month: 'short' })}`),
-            h('button', { onClick: () => { draft.days = Math.min(366, draft.days + 1); paint(); } }, '+'))
-          : h('div', null,
-            h('div', { class: 'stepper' },
-              h('button', { onClick: () => { draft.start = new Date(draft.start.getTime() - 60 * 60000); paint(); } }, '−1 h'),
-              h('button', { onClick: () => { draft.start = new Date(draft.start.getTime() - 15 * 60000); paint(); } }, '−15'),
-              h('span', { class: 'time' }, `${formatTime(draft.start, format)} – ${formatTime(end, format)}${sameDay(end, draft.start) || end.getTime() === addDays(startOfDay(draft.start), 1).getTime() ? '' : ' (next day)'}`),
-              h('button', { onClick: () => { draft.start = new Date(draft.start.getTime() + 15 * 60000); paint(); } }, '+15'),
-              h('button', { onClick: () => { draft.start = new Date(draft.start.getTime() + 60 * 60000); paint(); } }, '+1 h')),
+          ? h('div', { class: 'times' },
+            h('div', null, h('label', null, 'First day'), dateRow()),
+            h('div', null, h('label', null, 'Last day'), dateField({ title: 'Last day', value: dayKey(addDays(draft.start, draft.days - 1)), onChange: (v) => {
+              draft.days = Math.min(366, Math.max(1, Math.round((parseDay(v || dayKey(draft.start)).getTime() - draft.start.getTime()) / 86400000) + 1));
+              paint();
+            } }).el))
+          : h('div', null, dateRow(), timeRows(),
             h('div', { class: 'choices' }, ...LENGTHS.map((m) =>
               choice(m < 60 ? `${m} min` : `${m / 60} h`.replace('1.5 h', '1½ h'), draft.minutes === m, () => { draft.minutes = m; })))),
         ...(existing && draft.source ? [] : [h('label', null, 'Repeat'),
-          h('div', { class: 'choices' }, ...REPEATS.map(([id, label]) => choice(/** @type {string} */ (label), draft.repeat === id, () => { draft.repeat = id; })))]),
+          h('div', { class: 'choices' }, ...repeats.map(([id, label]) => choice(/** @type {string} */ (label), draft.repeat === id, () => { draft.repeat = id; })))]),
+        ...(draft.repeat && !draft.source && !chore ? [h('label', null, 'Repeats until'),
+          dateField({ title: 'Repeats until', value: draft.until, optional: true, onChange: (v) => { draft.until = v; } }).el] : []),
+        ...(draft.source || draft.allDay ? [] : [h('label', null, 'Remind us'), h('div', { class: 'choices' },
+          choice('No', draft.alerts.includes(-1), () => { draft.alerts = [-1]; }),
+          ...ALERTS.map((m) => choice(m ? `${duration(m)} before` : 'When it starts', draft.alerts.includes(m), () => {
+            draft.alerts = toggled(draft.alerts.filter((a) => a >= 0), m);
+            if (!draft.alerts.length) draft.alerts = [-1];
+          })))]),
         h('label', null, 'Place'), place.el,
         ...(existing && draft.source ? [] : [h('label', null, 'Notes'), notes.el]),
+        ...(state.member && !draft.source ? [h('label', null, 'Who can see it'), h('div', { class: 'choices' },
+          choice('Everyone', !draft.private, () => { draft.private = false; }),
+          choice('🔒 Only me', draft.private, () => { draft.private = true; }))] : []),
         ...(draft.source ? [] : [h('label', null, 'Colour'), h('div', { class: 'choices swatches' },
           h('button', { class: draft.colour ? 'choice wide' : 'choice wide on', onClick: () => { draft.colour = null; paint(); } }, 'Whoever it’s for'),
           ...colours.map((c) => h('button', { class: draft.colour === c ? 'choice on' : 'choice', 'aria-label': c, style: { background: c }, onClick: () => { draft.colour = c; paint(); } })))]),
-        h('div', { class: 'row actions' },
-          h('button', { class: 'ghost', onClick: () => { paintBody(); } }, 'Cancel'),
-          existing ? h('button', { class: 'danger', onClick: remove }, draft.repeat ? 'Delete all repeats' : 'Delete') : null,
-          h('span', { class: 'spacer' }),
-          h('button', { class: 'primary', onClick: save }, existing ? 'Save' : 'Add to calendar')));
+        actions('Add to calendar'));
     };
 
     const save = async () => {
       if (draft.shift) { draft.title = 'Work'; draft.repeat = null; draft.private = false; }
-      if (!draft.title.trim()) { toast('Give the event a name.'); return; }
+      if (!draft.title.trim()) { toast('Give it a name.'); return; }
       const body = draft.allDay
         ? { title: draft.title, allDay: true, start: dayKey(draft.start), end: dayKey(addDays(draft.start, draft.days)) }
         : { title: draft.title, allDay: false, start: draft.start.toISOString(), end: new Date(draft.start.getTime() + draft.minutes * 60000).toISOString() };
-      const full = { ...body, memberId: draft.memberId, repeat: draft.repeat, location: draft.location || null, notes: (existing && draft.source ? null : draft.notes) || null, colour: draft.source ? null : draft.colour, private: draft.private && !draft.source, shift: draft.shift };
+      const { kind, people, alerts, points } = draft;
+      const full = { ...body, memberId: people.length === 1 ? people[0] : null, repeat: draft.repeat, location: draft.location || null, notes: (existing && draft.source ? null : draft.notes) || null,
+        colour: draft.source ? null : draft.colour, private: draft.private && !draft.source, shift: draft.shift,
+        details: draft.source || draft.shift ? null : { kind, people: people.length > 1 ? people : null, guests: kind === 'chore' ? null : draft.guests, alerts: draft.allDay ? null : alerts, until: draft.repeat ? draft.until : null, points: kind === 'chore' ? points : null } };
       try {
         if (draft.source) await (existing ? api.updateSourceEvent(draft.source, existing.eventId, full) : api.addSourceEvent(draft.source, full));
         else if (existing) await api.updateCalendarEvent(existing.eventId, full);
@@ -577,6 +617,7 @@ export function renderCalendar(root) {
   }
 
   root.append(h('div', { class: 'screen' }, toolbar, body));
+  onBack(() => { const open = !!body.querySelector('.editor, .found'); if (open) refresh(); return open; });
   refresh();
 
   // Keep "today" right if the screen stays on the calendar overnight, and pick up calendar link updates.

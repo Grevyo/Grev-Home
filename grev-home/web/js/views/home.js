@@ -87,7 +87,7 @@ function tileSet(appsLoaded) {
 
 /** @param {HTMLElement} root */
 export function renderCategory(root) {
-  const category = CATEGORIES.find((c) => c.id === state.category) || CATEGORIES[0];
+  const category = CATEGORIES.find((c) => c.id === state.part) || CATEGORIES[0];
   return tilePage(root, category.id, category.name, (apps) => (category.id === 'apps' ? [...category.tiles.slice(0, -1), ...apps, 'store'] : category.tiles));
 }
 
@@ -126,12 +126,10 @@ function tilePage(root, page, title, standard) {
       }
       return el;
     }));
-    // While editing, the tiles keep the height they have without the edit bar and the tiles that aren't on the page.
+    // While editing, the tiles keep the height they have without the tiles that aren't on the page.
     grid.style.gridAutoRows = '';
-    editBar.style.display = 'none';
     draw(on);
     const height = getComputedStyle(grid).gridTemplateRows.split(' ')[0];
-    editBar.style.display = '';
     if (!editing) return;
     if (on.length) grid.style.gridAutoRows = height;
     draw([...on, ...off]);
@@ -193,7 +191,6 @@ function tilePage(root, page, title, standard) {
   grid.addEventListener('click', (e) => { if (editing && !(e.target instanceof Element && e.target.closest('.tile-edit'))) { e.stopPropagation(); e.preventDefault(); } }, true);
 
   const editButton = /** @type {HTMLButtonElement} */ (h('button', { disabled: true, onClick: () => setEditing(!editing) }, '✏️ Edit'));
-  const editBar = h('div', { class: 'edit-bar' });
   /** @param {boolean} on */
   async function setEditing(on) {
     if (!on) {
@@ -202,24 +199,24 @@ function tilePage(root, page, title, standard) {
         toast('Saved');
       } catch (e) { toast(/** @type {Error} */ (e).message); }
     }
+    if (!grid.isConnected) return;
     editing = on;
     editButton.textContent = on ? '✓ Done' : '✏️ Edit';
     editButton.className = on ? 'primary' : '';
-    editBar.replaceChildren(...(on ? [
-      h('span', { class: 'muted' }, `Add or remove tiles, or hold and drag to move them. ${who ? `This is ${who.name}'s page.` : 'This is the family page (unlock as someone to make your own).'}`),
-      h('span', { class: 'spacer' }),
+    if (on) toast(`Hold and drag a tile to move it. ${who ? `This is ${who.name}'s page.` : 'This is the family page.'}`);
+    barActions(...(on ? [
       h('button', { onClick: editSidePanel }, 'Side bar'),
       h('button', { class: 'ghost', onClick: async () => {
         await api.resetLayout(page, owner).catch(() => {});
         await load().catch(() => {});
         toast(who ? "Back to the family's page" : 'Back to the standard page');
       } }, '↺ Reset'),
-    ] : []));
+    ] : []), editButton);
     paint();
   }
 
   barActions(editButton);
-  root.append(h('div', { class: 'screen' }, title ? h('h1', null, title) : '', editBar, grid));
+  root.append(h('div', { class: 'screen' }, title ? h('h1', null, title) : '', grid));
   paintSaved();
 
   return tiles.stop;

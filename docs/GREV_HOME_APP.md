@@ -19,16 +19,16 @@ The resting screen.
 - Running timers stay visible.
 - Unlock per member (tap your avatar, then PIN if you set one) or open **family mode** for shared things.
 - Everything is shared with the Family account unless a member marks it private (events, lists, notes, their own calendar links). Private items only show after that member unlocks.
-- Each member is an admin, an adult or a child (Settings → Family). Their work pattern (account settings) puts their shifts on the calendar, and the lock screen says who is working.
-- The bar along the top of every page has the time, Wi-Fi, the battery when it isn't charging, and notifications. Tap those for the notifications, volume and brightness.
-- Tap your name in that bar for account settings: name, colour, birthday, a 4, 6 or 8 digit PIN or a password, and how long before the screen locks.
+- Each member is an admin, an adult or a child (Settings → Admin, which only admins see). Their work pattern (account settings) puts their shifts on the calendar, and the lock screen says who is working.
+- The bar along the top of every page has the time, Wi-Fi, the battery when it isn't charging, and notifications. Tap those for the notifications, volume and brightness. ← and → go back and forward through the pages.
+- Tap your name in that bar for account settings: name, colour, birthday, a 4, 6 or 8 digit PIN or a password, and how long without a touch before the screen locks. The power button only turns the screen off.
 
 ### Front page
 After unlocking, a panel down the left leads to Home, the categories (Plans, Kitchen, Family, House, Apps), Settings
 and Lock. It stays there on every screen.
 
 - Home shows a few tiles worth a glance: clock, weather, coming up, chores and dinner.
-- Everything else is on its category's page. "Back" in an app returns there.
+- Everything else is on its category's page.
 - Edit adds, removes and moves the tiles on Home and on each category's page, and the buttons on the side bar. The family's are shared; each member can also have their own.
 
 ### App view
@@ -42,7 +42,7 @@ Browse, install, update and remove apps (see [GREV_STORE.md](GREV_STORE.md)).
 Wi-Fi, brightness, volume, screen schedule, household members, grev.dad link, themes, updates, about and
 Device health (battery charge and wear, temperatures with the 24-hour high, storage, memory, and each recent stop:
 shut down properly or lost power/crashed, with the temperature and battery just before). Admin-only sections are protected by an admin member's PIN.
-About has an Open terminal button (admin PIN) that opens a terminal over Grev Home as the kiosk user;
+Admin has an Open terminal button (admin PIN) that opens a terminal over Grev Home as the kiosk user;
 `su - grev` with the admin password gives sudo.
 
 ## Tiles

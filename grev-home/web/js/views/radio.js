@@ -2,7 +2,6 @@
 // Internet radio: favourites, popular stations in your country, and search.
 import { api } from '../api.js';
 import { h, toast, openKeyboard } from '../ui.js';
-import { go } from '../main.js';
 import { play, stop, nowPlaying, isPlaying, onPlayerChange, setVolume, volume } from '../player.js';
 
 /** @typedef {import('../player.js').Station} Station */
@@ -70,7 +69,6 @@ export function renderRadio(root) {
   const off = onPlayerChange(paint);
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('button', { onClick: () => go('back') }, '← Back'),
       h('span', { class: 'title' }, '📻 Radio'),
       h('span', { class: 'spacer' }),
       h('button', { onClick: () => openKeyboard({ title: 'Station name, e.g. BBC Radio 2', maxLength: 60, onDone: (v) => { if (v.trim()) search(v.trim()); } }) }, '🔍 Search'),

@@ -4,7 +4,7 @@
 // them can play as a slideshow, and the lock screen shows them in standby (Settings → Photos).
 import { api, unlocked } from '../api.js';
 import { h, toast } from '../ui.js';
-import { go } from '../main.js';
+import { go, onBack } from '../main.js';
 import { adminApproval } from '../admin.js';
 import { swipe } from './files.js';
 
@@ -91,7 +91,7 @@ export function renderPhotos(root) {
   const tabs = h('div', { class: 'segmented' });
   const tools = h('div', { class: 'row' });
   const body = h('div', { class: 'photos-body' });
-  const back = h('button', { onClick: () => { if (album) { album = null; picking = null; paint(); } else go('back'); } }, '← Back');
+  onBack(() => { const was = album; album = null; picking = null; if (was) paint(); return !!was; });
 
   async function load() {
     body.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
@@ -114,7 +114,6 @@ export function renderPhotos(root) {
   }
 
   function paint() {
-    back.textContent = album ? '← Albums' : '← Back';
     tabs.replaceChildren(
       h('button', { class: tab === 'local' ? 'active' : '', onClick: () => { tab = 'local'; album = null; picking = null; load(); } }, '🖥️ On this screen'),
       h('button', { class: tab === 'immich' ? 'active' : '', onClick: () => { tab = 'immich'; album = null; picking = null; load(); } }, '☁️ Immich'));
@@ -191,7 +190,7 @@ export function renderPhotos(root) {
   }
 
   root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' }, back, h('span', { class: 'title' }, 'Photos'), h('span', { class: 'spacer' }), tabs),
+    h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'Photos'), h('span', { class: 'spacer' }), tabs),
     tools, body));
   load();
   return () => { stopped = true; };

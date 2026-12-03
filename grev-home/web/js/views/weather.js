@@ -2,7 +2,7 @@
 // The weather screen: now, the next 24 hours, the week, sunrise and sunset, UV, wind, and plain advice.
 import { api } from '../api.js';
 import { h, toast, formatTime } from '../ui.js';
-import { state, go } from '../main.js';
+import { state } from '../main.js';
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 /** @param {number} deg */
@@ -51,7 +51,6 @@ export function renderWeather(root) {
   };
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('button', { onClick: () => go('back') }, '← Back'),
       h('span', { class: 'title' }, 'Weather'),
       h('span', { class: 'spacer' })),
     body));

@@ -3,7 +3,7 @@
 // notifications, with the volume and brightness. The volume buttons show the volume on any screen.
 import { api } from './api.js';
 import { h, avatar, formatTime, dateText } from './ui.js';
-import { state, go } from './main.js';
+import { state, go, travel, canTravel } from './main.js';
 import { askLabel, openAssistant } from './assistant.js';
 import { notifications, onNotifications, seenNotifications, clearNotifications } from './notifications.js';
 import { soundCard, brightnessCard } from './views/device-settings.js';
@@ -27,10 +27,13 @@ const batteryIcon = h('span', { class: 'battery' }, h('span', { class: 'battery-
 const mutedIcon = h('span', { 'aria-label': 'Muted' }, '🔇');
 const bell = h('span');
 const actions = h('span', { class: 'row' });
+const arrow = (/** @type {-1 | 1} */ step, /** @type {string} */ name, /** @type {string} */ sign) =>
+  /** @type {HTMLButtonElement} */ (h('button', { class: 'arrow', 'aria-label': name, onClick: () => travel(step) }, sign));
+const [back, forward] = [arrow(-1, 'Back', '←'), arrow(1, 'Forward', '→')];
 const account = h('button', { class: 'chip', 'aria-label': 'Account settings', onClick: () => go('account') });
 const ask = h('button', { class: 'ask-grev', onClick: () => openAssistant() });
 const bar = h('header', { class: 'status-bar' },
-  h('button', { class: 'logo', 'aria-label': 'Home', onClick: () => go('home') }, h('img', { src: 'assets/grev-home-wordmark.png', alt: '' })),
+  h('button', { class: 'logo', 'aria-label': 'Home', onClick: () => go('home') }, h('img', { src: 'assets/grev-home-wordmark.png', alt: '' })), back, forward,
   h('span', { class: 'spacer' }), actions, ask, account,
   h('button', { class: 'status', 'aria-label': 'Notifications and volume', onClick: openPanel }, bell, mutedIcon, wifiIcon, batteryIcon, time));
 
@@ -50,13 +53,18 @@ function paint() {
 }
 
 /** @param {HTMLElement[]} buttons this screen's own, such as Edit on the home page */
-export function barActions(...buttons) { actions.replaceChildren(...buttons); }
+export function barActions(...buttons) {
+  actions.replaceChildren(...buttons);
+  ask.hidden = buttons.length > 1; // to make room
+}
 
 export function statusBar() {
   const who = state.member;
   account.replaceChildren(who ? avatar(who) : h('span', { class: 'avatar', style: { background: 'linear-gradient(135deg,#2fc7ff,#8b5cf6)' } }, '🏠'), who ? who.name : 'Family');
   ask.textContent = askLabel();
   barActions();
+  back.disabled = !canTravel(-1);
+  forward.disabled = !canTravel(1);
   paint();
   return bar;
 }

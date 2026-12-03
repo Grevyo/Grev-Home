@@ -3,7 +3,8 @@
 // holidays and INSET days. Today and the lock screen use these, so bags and lunches aren't asked for on days off.
 import { api } from '../api.js';
 import { h, toast, avatar, textField } from '../ui.js';
-import { state, go } from '../main.js';
+import { dateField } from '../pickers.js';
+import { state } from '../main.js';
 import { celebrate } from './routines.js';
 import { confirmSheet } from './files.js';
 
@@ -137,13 +138,12 @@ export function renderSchool(root) {
     const title = textField({ placeholder: 'What is it? e.g. Learn 10 spellings', maxLength: 100 });
     const layer = h('div', { class: 'assistant-layer centre' });
     const sheet = h('div', { class: 'sheet homework-sheet' });
-    const dateInput = /** @type {HTMLInputElement} */ (h('input', { type: 'date', class: 'field date', value: due }));
-    dateInput.addEventListener('change', () => { if (dateInput.value) { due = dateInput.value; paintSheet(); } });
+    const date = dateField({ title: 'Due', value: due, onChange: (v) => { due = v || due; paintSheet(); } });
     const quick = /** @type {[string, string][]} */ ([
       ['Tomorrow', key(new Date(Date.now() + 86400000))], ['Friday', next(5)], ['Next Monday', next(1)],
     ]);
     const paintSheet = () => {
-      dateInput.value = due;
+      date.set(due);
       sheet.replaceChildren(
         h('h2', null, '📚 New homework'),
         h('label', null, 'Whose'),
@@ -152,7 +152,7 @@ export function renderSchool(root) {
         h('div', { class: 'chips' }, ...subjects.map((s) => h('button', { class: subject === s ? 'chip active' : 'chip', onClick: () => { subject = s; paintSheet(); } }, `${SUBJECT_ICONS[s] || '📝'} ${s}`))),
         title.el,
         h('label', null, `Due: ${dueLabel(due)}`),
-        h('div', { class: 'row' }, ...quick.map(([label, day]) => h('button', { class: due === day ? 'chip active' : 'chip', onClick: () => { due = day; paintSheet(); } }, label)), dateInput),
+        h('div', { class: 'row' }, ...quick.map(([label, day]) => h('button', { class: due === day ? 'chip active' : 'chip', onClick: () => { due = day; paintSheet(); } }, label))), date.el,
         h('div', { class: 'row actions' },
           h('button', { class: 'primary', onClick: async () => {
             if (!title.get().trim()) { toast('Say what the homework is.'); return; }
@@ -169,9 +169,9 @@ export function renderSchool(root) {
   function addBreak() {
     let title = 'Half term';
     const today = key(new Date());
-    const from = /** @type {HTMLInputElement} */ (h('input', { type: 'date', class: 'field date', value: today }));
-    const to = /** @type {HTMLInputElement} */ (h('input', { type: 'date', class: 'field date', value: today }));
-    from.addEventListener('change', () => { if (to.value < from.value) to.value = from.value; });
+    let [from, to] = [today, today];
+    const first = dateField({ title: 'First day off', value: from, onChange: (v) => { from = v || from; if (to < from) { to = from; last.set(to); } } });
+    const last = dateField({ title: 'Last day off', value: to, onChange: (v) => { to = v || to; } });
     const name = textField({ value: title, placeholder: 'Name, e.g. Half term', maxLength: 60, onChange: (v) => { title = v; } });
     const layer = h('div', { class: 'assistant-layer centre' });
     const chips = h('div', { class: 'chips' });
@@ -180,10 +180,10 @@ export function renderSchool(root) {
     layer.append(h('div', { class: 'sheet' },
       h('h2', null, '🏖️ Add a holiday or day off'),
       chips, name.el,
-      h('div', { class: 'row break-dates' }, h('label', null, 'First day off'), from, h('label', null, 'Last day off'), to),
+      h('label', null, 'First day off'), first.el, h('label', null, 'Last day off'), last.el,
       h('div', { class: 'row actions' },
         h('button', { class: 'primary', onClick: async () => {
-          try { await api.addBreak({ title: title.trim(), from: from.value, to: to.value || from.value }); layer.remove(); } catch (e) { toast(/** @type {Error} */ (e).message); return; }
+          try { await api.addBreak({ title: title.trim(), from, to: to < from ? from : to }); layer.remove(); } catch (e) { toast(/** @type {Error} */ (e).message); return; }
           await load();
         } }, 'Add'),
         h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Cancel'))));
@@ -191,7 +191,7 @@ export function renderSchool(root) {
   }
 
   root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' }, h('button', { onClick: () => go('back') }, '← Back'), h('span', { class: 'title' }, 'School'), h('span', { class: 'spacer' }),
+    h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'School'), h('span', { class: 'spacer' }),
       h('button', { class: 'primary', onClick: () => addHomework() }, '📚 New homework')),
     body));
   paint();

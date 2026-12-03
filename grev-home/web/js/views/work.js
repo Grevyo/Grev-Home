@@ -2,9 +2,10 @@
 // Account settings → Work: someone's usual hours and the days they work, which show on the calendar by themselves.
 // Days with different hours (finishing earlier on Fridays) are more sets of hours on top of the first.
 import { api } from '../api.js';
-import { h, toast, formatTime, dateText } from '../ui.js';
+import { h, toast, dateText } from '../ui.js';
+import { dateField, numberField, timeField } from '../pickers.js';
 import { state } from '../main.js';
-import { addDays, dayKey, eventStart, loadEvents, parseDay, startOfDay, timeLabel } from '../cal.js';
+import { addDays, dayKey, eventStart, loadEvents, startOfDay, timeLabel } from '../cal.js';
 
 /**
  * @typedef {{ start: string, end: string, kind: 'none' | 'weekly' | 'rotating', days: number[] | null, on: number, off: number, first: string | null }} Hours
@@ -45,19 +46,10 @@ export function workCard(me, save) {
 
   /** @param {string} label @param {boolean} on @param {() => void} pick */
   const choice = (label, on, pick) => h('button', { class: on ? 'choice on' : 'choice', onClick: () => { pick(); paint(); } }, label);
-  /** @param {string} text @param {[string, () => void][]} less @param {[string, () => void][]} more */
-  const stepper = (text, less, more) => {
-    const button = (/** @type {[string, () => void]} */ [label, change]) => h('button', { onClick: () => { change(); paint(); } }, label);
-    return h('div', { class: 'stepper' }, ...less.map(button), h('span', { class: 'time' }, text), ...more.map(button));
-  };
   /** @param {Hours} work @param {'start' | 'end'} which */
   const hours = (work, which) => {
-    const move = (/** @type {number} */ minutes) => () => {
-      const at = (Number(work[which].slice(0, 2)) * 60 + Number(work[which].slice(3)) + minutes + 1440) % 1440;
-      work[which] = `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
-    };
-    return stepper(formatTime(timeOn(new Date(), work[which]), format) + (which === 'end' && work.end <= work.start ? ' (next day)' : ''),
-      [['−1 h', move(-60)], ['−15', move(-15)]], [['+15', move(15)], ['+1 h', move(60)]]);
+    return timeField({ title: which === 'start' ? 'Usual start' : 'Usual finish', value: work[which],
+      note: (v) => (which === 'end' && v <= work.start ? ' (next day)' : ''), onChange: (v) => { work[which] = v || work[which]; paint(); } });
   };
   /** A day has one set of hours: choosing it here takes it from the others. @param {Hours} work @param {number} day */
   const pickDay = (work, day) => {
@@ -69,8 +61,6 @@ export function workCard(me, save) {
   /** @param {Hours} work @param {number} index */
   const setOf = (work, index) => {
     const days = work.days || [];
-    const first = parseDay(/** @type {string} */ (work.first));
-    const moveFirst = (/** @type {number} */ n) => () => { work.first = dayKey(addDays(first, n)); };
     return h('div', { class: index ? 'editor more-hours' : 'editor' },
       index ? h('div', { class: 'row' }, h('h3', null, 'Different hours'), h('span', { class: 'spacer' }),
         h('button', { onClick: () => { sets.splice(index, 1); paint(); } }, 'Remove')) : '',
@@ -88,10 +78,10 @@ export function workCard(me, save) {
       work.kind === 'weekly' ? h('div', { class: 'choices' }, ...[1, 2, 3, 4, 5, 6, 0].map((d) =>
         choice(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d], days.includes(d), () => pickDay(work, d)))) : '',
       ...(work.kind === 'rotating' ? [
-        stepper(`${work.on} on`, [['−', () => { work.on = Math.max(1, work.on - 1); }]], [['+', () => { work.on = Math.min(31, work.on + 1); }]]),
-        stepper(`${work.off} off`, [['−', () => { work.off = Math.max(1, work.off - 1); }]], [['+', () => { work.off = Math.min(31, work.off + 1); }]]),
+        numberField({ title: 'Days on', value: work.on, min: 1, max: 31, unit: (n) => `${n} on`, onChange: (n) => { work.on = n || 1; } }),
+        numberField({ title: 'Days off', value: work.off, min: 1, max: 31, unit: (n) => `${n} off`, onChange: (n) => { work.off = n || 1; } }),
         h('label', null, 'First shift'),
-        stepper(dateText(first, { weekday: 'long', day: 'numeric', month: 'long' }), [['‹', moveFirst(-1)]], [['›', moveFirst(1)]]),
+        dateField({ title: 'First shift', value: work.first, onChange: (v) => { work.first = v; } }).el,
         h('p', { class: 'muted' }, '2 on and 4 off moves back a day each week: Monday and Tuesday, then Sunday and Monday, then Saturday and Sunday.'),
       ] : []));
   };

@@ -3,7 +3,7 @@
 // Grown-ups approve money in and out (it mirrors real coins); children move their own money into goals.
 import { api } from '../api.js';
 import { h, toast, avatar, textField, dateText } from '../ui.js';
-import { state, go } from '../main.js';
+import { state, go, onBack } from '../main.js';
 import { adminApproval } from '../admin.js';
 import { confirmSheet } from './files.js';
 
@@ -69,7 +69,7 @@ export function renderMoney(root) {
   let stopped = false;
   const body = h('div', { class: 'money-body' });
   const title = h('span', { class: 'title' }, 'Pocket money');
-  const back = h('button', { onClick: () => { if (open) { open = null; paint(); } else go('back'); } }, '← Back');
+  onBack(() => { const was = open; open = null; if (was) paint(); return !!was; });
 
   const member = (/** @type {string} */ id) => status.members.find((m) => m.grevId === id) || null;
   // Children first, then grown-ups who have money here.
@@ -126,14 +126,13 @@ export function renderMoney(root) {
   }
 
   function paint() {
-    back.textContent = open ? '← Pocket money' : '← Back';
     if (!data) { body.replaceChildren(h('p', { class: 'muted' }, 'Loading…')); return; }
     if (open) { paintChild(open); return; }
     title.textContent = 'Pocket money';
     const list = people();
     if (!list.length) {
       body.replaceChildren(h('div', { class: 'card' }, h('h2', null, 'No children yet'),
-        h('p', { class: 'muted' }, 'Add the children in Settings → Family, then set their pocket money here.'),
+        h('p', { class: 'muted' }, 'An admin adds the children in Settings → Admin, then set their pocket money here.'),
         h('button', { onClick: () => go('settings') }, '⚙️ Open Settings')));
       return;
     }
@@ -223,7 +222,7 @@ export function renderMoney(root) {
     document.body.append(layer);
   }
 
-  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, back, title, h('span', { class: 'spacer' })), body));
+  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, title, h('span', { class: 'spacer' })), body));
   paint();
   load();
   return () => { stopped = true; };

@@ -4,7 +4,8 @@
 // stock goes on the shopping list by itself, and use-by dates are watched.
 import { api } from '../api.js';
 import { h, toast, textField, openKeyboard, dateText } from '../ui.js';
-import { state, go } from '../main.js';
+import { dateField, numberField } from '../pickers.js';
+import { state, onBack } from '../main.js';
 
 /**
  * @typedef {{ id: string, name: string, location: string, quantity: number, unit: string, min: number | null,
@@ -65,7 +66,7 @@ export function renderStock(root) {
   let view = 'areas';
   let search = '';
   const title = h('span', { class: 'title' }, 'Home supplies');
-  const back = h('button', { onClick: () => { if (view === 'areas') go('back'); else { view = 'areas'; search = ''; paint(); } } }, '← Back');
+  onBack(() => { const was = view; view = 'areas'; search = ''; if (was !== 'areas') paint(); return was !== 'areas'; });
   const tabs = h('div', { class: 'segmented stock-tabs' });
   const head = h('div', { class: 'row stock-summary' });
   const body = h('div', { class: 'organiser-body' });
@@ -80,7 +81,6 @@ export function renderStock(root) {
 
   function paint() {
     const inArea = locations.includes(view);
-    back.textContent = view === 'areas' ? '← Back' : '← All areas';
     title.textContent = inArea ? placeName(view) : view === 'out' ? 'Run out' : view === 'loads' ? 'Loads of' : view === 'low' ? 'Running low' : view === 'expiring' ? 'Use soon' : view === 'history' ? 'Supplies history' : view === 'all' ? 'Everything' : 'Home supplies';
     const tab = (/** @type {string} */ id, /** @type {string} */ label) => h('button', { class: view === id ? 'active' : '', onClick: () => { view = id; paint(); } }, label);
     tabs.replaceChildren(tab('areas', '🏠 Areas'), tab('all', '📋 Everything'), tab('low', `🛒 Running low${summary && summary.low ? ` (${summary.low})` : ''}`),
@@ -224,23 +224,16 @@ export function renderStock(root) {
     const close = () => layer.remove();
     const name = textField({ value: data.name, placeholder: 'Name, e.g. Milk', maxLength: 60, onChange: (v) => { data.name = v; } });
     const unit = textField({ value: data.unit, placeholder: 'Unit (optional), e.g. pints, g', maxLength: 15, onChange: (v) => { data.unit = v; } });
-    const qty = h('span', { class: 'qty big' }, String(data.quantity));
-    const min = h('span', { class: 'qty' }, data.min === null ? 'off' : String(data.min));
     const places = h('div', { class: 'choices' });
     const paintPlaces = () => places.replaceChildren(...locations.map((l) => h('button', { class: data.location === l ? 'choice on' : 'choice', onClick: () => { data.location = l; paintPlaces(); } }, placeName(l))),
       h('button', { class: 'choice', onClick: () => openKeyboard({ title: 'New place, e.g. Garage freezer', maxLength: 30, onDone: (v) => { if (v.trim()) { data.location = v.trim().toLowerCase(); if (!locations.includes(data.location)) locations.push(data.location); paintPlaces(); } } }) }, '+ New place'));
     paintPlaces();
-    const dateInput = (/** @type {string | null} */ value, /** @type {(v: string | null) => void} */ set) => {
-      const input = /** @type {HTMLInputElement} */ (h('input', { type: 'date', class: 'field date', value: value || '' }));
-      input.addEventListener('change', () => set(input.value || null));
-      return input;
-    };
+    const dateInput = (/** @type {string | null} */ value, /** @type {(v: string | null) => void} */ set) =>
+      dateField({ title: 'Date', value, optional: true, onChange: set }).el;
     const kinds = h('div', { class: 'choices' });
     const paintKinds = () => kinds.replaceChildren(...[['use-by', 'Use by'], ['best-before', 'Best before']].map(([k, label]) =>
       h('button', { class: data.expiryKind === k ? 'choice on' : 'choice', onClick: () => { data.expiryKind = k; paintKinds(); } }, label)));
     paintKinds();
-    const step = (/** @type {number} */ d) => { data.quantity = Math.max(0, Math.round((data.quantity + d) * 100) / 100); qty.textContent = String(data.quantity); };
-    const stepMin = (/** @type {number} */ d) => { const v = Math.max(-1, (data.min === null ? -1 : data.min) + d); data.min = v < 0 ? null : v; min.textContent = data.min === null ? 'off' : String(data.min); };
     const save = async () => {
       if (!data.name.trim()) { toast('Give it a name.'); return; }
       try {
@@ -254,11 +247,10 @@ export function renderStock(root) {
       name.el,
       h('label', null, 'Where'), places,
       h('label', null, 'How many'),
-      h('div', { class: 'stepper' }, h('button', { onClick: () => step(-1) }, '−1'), h('button', { onClick: () => step(-0.5) }, '−½'), qty,
-        h('button', { onClick: () => step(0.5) }, '+½'), h('button', { onClick: () => step(1) }, '+1')),
+      numberField({ title: 'How many', value: data.quantity, steps: [-1, -0.5, 0.5, 1], decimals: true, onChange: (n) => { data.quantity = n || 0; } }),
       unit.el,
       h('label', null, 'Add to the shopping list when down to'),
-      h('div', { class: 'stepper' }, h('button', { onClick: () => stepMin(-1) }, '−'), min, h('button', { onClick: () => stepMin(1) }, '+')),
+      numberField({ title: 'Down to', value: data.min, none: 'Off', decimals: true, onChange: (n) => { data.min = n; } }),
       h('label', null, 'Date on the pack'),
       h('div', { class: 'row' }, dateInput(data.expires, (v) => { data.expires = v; }), kinds),
       data.location === 'freezer' || (item && item.frozenOn) ? h('label', null, 'Went in the freezer on') : null,
@@ -273,7 +265,6 @@ export function renderStock(root) {
 
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      back,
       title,
       h('span', { class: 'spacer' }),
       h('button', { onClick: addSeveral }, '+ Add several'),

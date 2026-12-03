@@ -2,7 +2,7 @@
 // Organiser app: shared family lists, chores with points, and the week's meal plan.
 import { api } from '../api.js';
 import { h, toast, avatar, openKeyboard, textField, dateText } from '../ui.js';
-import { state, go } from '../main.js';
+import { state, go, onBack } from '../main.js';
 import { startOfDay, addDays, startOfWeek, dayKey, sameDay, FAMILY_COLOUR } from '../cal.js';
 import { openRecords } from './family.js';
 import { openMade } from './made.js';
@@ -31,9 +31,7 @@ const AISLES = /** @type {[string, string[]][]} */ ([
 const aisleOf = (text) => { const t = ` ${text.toLowerCase()}`; return (AISLES.find(([, words]) => words.some((w) => t.includes(w))) || ['🛍️ Everything else'])[0]; };
 
 /** @param {string} [tab] */
-export function organiserScreen(tab) { pendingTab = tab || null; go('organiser'); }
-/** @type {string | null} */
-let pendingTab = null;
+export function organiserScreen(tab) { go('organiser', tab || 'lists'); }
 
 /** @param {HTMLElement} root */
 export function renderOrganiser(root) {
@@ -41,8 +39,7 @@ export function renderOrganiser(root) {
   const members = status.members;
   const me = state.member;
   /** @type {'lists' | 'chores' | 'meals'} */
-  let tab = /** @type {any} */ (pendingTab) || 'lists';
-  pendingTab = null;
+  let tab = /** @type {any} */ (state.part) || 'lists';
 
   const tabs = h('div', { class: 'segmented' });
   const body = h('div', { class: 'organiser-body' });
@@ -56,7 +53,7 @@ export function renderOrganiser(root) {
 
   function paint() {
     tabs.replaceChildren(...[['lists', '🛒 Lists'], ['chores', '✅ Chores'], ['meals', '🍽️ Meals']].map(([id, label]) =>
-      h('button', { class: tab === id ? 'active' : '', onClick: () => { tab = /** @type {any} */ (id); paint(); } }, label)));
+      h('button', { class: tab === id ? 'active' : '', onClick: () => { tab = /** @type {any} */ (id); state.part = id; paint(); } }, label)));
     body.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
     if (tab === 'lists') paintLists();
     else if (tab === 'chores') paintChores();
@@ -394,8 +391,9 @@ export function renderOrganiser(root) {
   }
 
   root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' }, h('button', { onClick: () => go('back') }, '← Back'), h('span', { class: 'title' }, 'Organiser'), h('span', { class: 'spacer' }), tabs),
+    h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'Organiser'), h('span', { class: 'spacer' }), tabs),
     body));
+  onBack(() => { const open = !!body.querySelector('.editor-card'); if (open) paint(); return open; });
   paint();
   return () => clearTimeout(holdTimer);
 }

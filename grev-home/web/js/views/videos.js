@@ -3,7 +3,7 @@
 // timers alongside so they can be set and watched without leaving the video.
 import { api } from '../api.js';
 import { h, toast, openKeyboard } from '../ui.js';
-import { go } from '../main.js';
+import { go, onBack } from '../main.js';
 import { startTimer, stopTimer, timerSummaries } from './kitchen.js';
 
 /** @typedef {{ id: string, kind: 'video' | 'playlist', youtubeId: string, title: string, channel: string | null, thumbnail: string }} Video */
@@ -26,7 +26,7 @@ function embedUrl(v) {
 export function renderVideos(root) {
   const body = h('div', { class: 'videos-body' });
   const title = h('span', { class: 'title' }, 'YouTube Kitchen');
-  const back = h('button', { onClick: () => (playing ? showList() : go('back')) }, '← Back');
+  onBack(() => { const was = playing; if (was) showList(); return was; });
   let panelTimer = 0;
 
   const addVideo = () => openKeyboard({
@@ -42,7 +42,6 @@ export function renderVideos(root) {
   async function showList() {
     playing = false;
     clearInterval(panelTimer);
-    back.textContent = '← Back';
     title.textContent = 'YouTube Kitchen';
     body.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
     /** @type {Video[]} */
@@ -75,7 +74,6 @@ export function renderVideos(root) {
   /** @param {Video} v */
   function play(v) {
     playing = true;
-    back.textContent = '← Videos';
     title.textContent = v.title;
     const frame = h('iframe', {
       class: 'video-frame', src: embedUrl(v), title: v.title, allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen',
@@ -99,7 +97,7 @@ export function renderVideos(root) {
         h('button', { onClick: () => go('kitchen') }, 'More timers…'))));
   }
 
-  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, back, title), body));
+  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, title), body));
   showList();
   return () => { playing = false; clearInterval(panelTimer); };
 }

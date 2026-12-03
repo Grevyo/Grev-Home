@@ -118,7 +118,7 @@ async function check() {
       if (due.length && start - now > -60000 && !shown.has(key)) {
         shown.add(key);
         const mins = Math.max(0, Math.round((start - now) / 60000));
-        const who = nameOf(e.memberId);
+        const who = e.people && e.people.length ? e.people.map(nameOf).join(', ') : nameOf(e.memberId);
         banner('📅', e.title, `${mins === 0 ? 'Starting now' : `In ${duration(mins > 90 ? Math.round(mins / 60) * 60 : mins)}`} · ${formatTime(eventStart(e), status.timeFormat)}${who ? ` · ${who}` : ''}${e.location ? ` · ${e.location}` : ''}`, colourOf(e.memberId), e.private);
       }
     }

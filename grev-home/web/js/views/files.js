@@ -4,7 +4,6 @@
 // standby. Unlocked with an admin's PIN for ten minutes, like bills and medicines.
 import { api, unlocked, forgetUnlock } from '../api.js';
 import { h, toast, openKeyboard, dateText } from '../ui.js';
-import { go } from '../main.js';
 import { adminApproval } from '../admin.js';
 
 /**
@@ -222,7 +221,6 @@ export function renderFiles(root) {
 
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('button', { onClick: () => go('back') }, '← Back'),
       h('span', { class: 'title' }, 'Files'),
       h('span', { class: 'spacer' }),
       lockButton),

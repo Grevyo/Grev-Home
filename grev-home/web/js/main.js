@@ -49,8 +49,10 @@ export const state = {
   member: null,
   /** @type {string} */
   screen: 'loading',
-  /** The category page (side-panel.js) last opened, or '' for the home page. "Back" goes there. */
-  category: '',
+  /** Which part of the screen: the category page, Settings' section, the organiser's tab or the kind of record. */
+  part: '',
+  /** The button lit on the side bar. */
+  side: 'home',
 };
 
 /** @type {(() => void) | null} */
@@ -66,23 +68,59 @@ export async function refreshStatus() {
 /** Screens that fill the display, with no side bar or top bar. */
 const FULL = ['installer', 'setup', 'lock'];
 
-/** Shows a screen. 'back' is the home or category page the current one was opened from.
- * @param {'back' | 'category' | 'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather' | 'radio' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'money' | 'votes' | 'guests' | 'school' | 'account'} screen */
-export function go(screen) {
-  if (screen === 'back') screen = state.category ? 'category' : 'home';
-  if (screen === 'home' || screen === 'lock') state.category = '';
+/** Where everyone has been since unlocking, for ← and → on the top bar. @type {{ screen: any, part: string, side: string }[]} */
+let visited = [];
+let at = -1;
+/** @type {(() => boolean) | null} */
+let closePart = null;
+
+/** For a screen with something open on it: ← closes that first. @param {() => boolean} close whether there was anything to close */
+export function onBack(close) { closePart = close; }
+
+/** Whether ← or → has somewhere to go. @param {-1 | 1} step */
+export const canTravel = (step) => !!visited[at + step];
+
+/** ← and → on the top bar. @param {-1 | 1} step */
+export function travel(step) {
+  if (step < 0 && closePart && closePart()) return;
+  if (!canTravel(step)) return;
+  const { screen, part, side } = state;
+  visited[at] = { screen, part, side };
+  at += step;
+  show(visited[at]);
+}
+
+/** Shows a screen, or one part of it.
+ * @param {'category' | 'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather' | 'radio' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'money' | 'votes' | 'guests' | 'school' | 'account'} screen @param {string} [part] */
+export function go(screen, part = '') {
+  const from = { screen: state.screen, part: state.part, side: state.side };
+  const to = { screen, part, side: screen === 'category' ? `page:${part}` : screen === 'home' || screen === 'settings' ? screen : state.side };
+  if (FULL.includes(screen)) {
+    visited = [];
+    at = -1;
+  } else if (at < 0 || from.screen !== screen || from.part !== part) {
+    if (at >= 0) visited[at] = from;
+    visited = [...visited.slice(0, ++at), to];
+  }
+  show(to);
+}
+
+/** @param {{ screen: any, part: string, side: string }} to */
+function show(to) {
+  const { screen } = to;
   if (cleanup) { cleanup(); cleanup = null; }
+  closePart = null;
   closeOverlay();
   // Sheets and the photo viewer belong to the screen that opened them (and must never stay over the lock screen).
   document.querySelectorAll('body > .assistant-layer, body > .viewer').forEach((el) => el.remove());
-  state.screen = screen;
+  Object.assign(state, to);
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
   const full = FULL.includes(screen);
   const stage = full ? root : h('main', { class: 'stage' });
   root.classList.toggle('with-panel', !full);
   root.replaceChildren(...(full ? [] : [sidePanel(), h('div', { class: 'page' }, statusBar(), stage)]));
   const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, category: renderCategory, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather, radio: renderRadio, emergency: renderEmergency, files: renderFiles, photos: renderPhotos, routines: renderRoutines, today: renderToday, money: renderMoney, votes: renderVotes, guests: renderGuests, school: renderSchool, account: renderAccount };
-  cleanup = views[screen](stage) || null;
+  cleanup = /** @type {any} */ (views)[screen](stage) || null;
 }
 
 /** @param {Member | null} member @param {string} [session] from unlocking, for their private things */
@@ -104,32 +142,37 @@ export function lock() {
 
 // Return to the lock screen after a while without touches: as long as whoever unlocked has chosen.
 let idleTimer = 0;
+let touched = Date.now();
+const lockAfter = () => (state.member ? state.member.autoLock : state.status ? state.status.familyAutoLock : 2) * 60 * 1000;
 export function resetIdle() {
   clearTimeout(idleTimer);
-  const minutes = state.member ? state.member.autoLock : state.status ? state.status.familyAutoLock : 2;
-  idleTimer = setTimeout(() => {
-    if (state.screen === 'kitchen' && activeTimers() > 0) { resetIdle(); return; } // keep running timers in view
-    if (state.screen === 'videos' && videoPlaying()) { resetIdle(); return; } // don't lock in the middle of a recipe
-    if (document.querySelector('.viewer video')) { resetIdle(); return; } // or a family video
-    if (state.screen !== 'lock' && state.screen !== 'setup' && state.screen !== 'installer' && state.screen !== 'loading') lock();
-  }, minutes * 60 * 1000);
+  touched = Date.now();
+  idleTimer = setTimeout(lockIdle, lockAfter());
+}
+function lockIdle() {
+  if (state.screen === 'kitchen' && activeTimers() > 0) { resetIdle(); return; } // keep running timers in view
+  if (state.screen === 'videos' && videoPlaying()) { resetIdle(); return; } // don't lock in the middle of a recipe
+  if (document.querySelector('.viewer video')) { resetIdle(); return; } // or a family video
+  if (state.screen !== 'lock' && state.screen !== 'setup' && state.screen !== 'installer' && state.screen !== 'loading') lock();
 }
 ['pointerdown', 'keydown'].forEach((type) => window.addEventListener(type, resetIdle, { passive: true }));
 
-// Power button: a tap locks Grev Home and turns the screen off; touching the screen or another tap wakes it.
+// Power button: a tap turns the screen off; touching the screen or another tap wakes it. It locks like it does with the
+// screen on: after as long without touches as whoever unlocked has chosen.
 // (Holding the button for a few seconds turns the device off; systemd-logind does that.)
 const sleepLayer = /** @type {HTMLElement} */ (document.getElementById('sleep'));
 function sleepScreen() {
-  if (state.screen !== 'setup' && state.screen !== 'loading') lock();
   sleepLayer.classList.add('on');
   api.sleepDisplay().catch(() => {});
 }
-function wakeScreen() {
+/** @param {boolean} [byItself] a reminder woke it */
+function wakeScreen(byItself) {
+  if (Date.now() - touched > lockAfter()) lockIdle(); // the device may have slept through the timer
   sleepLayer.classList.remove('on');
   api.wakeDisplay().catch(() => {});
-  resetIdle();
+  if (!byItself) resetIdle();
 }
-sleepLayer.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); wakeScreen(); });
+sleepLayer.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); wakeScreen(!e.isTrusted); });
 async function watchPowerButton() {
   let seen = -1;
   for (;;) {
