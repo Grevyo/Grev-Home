@@ -6,7 +6,10 @@ public sealed record BluetoothDevice(string Address, string Name, string Icon, b
 
 public sealed record BluetoothStatus(bool Available, bool On, IReadOnlyList<BluetoothDevice> Devices);
 
-/// <summary>Bluetooth speakers, headphones and keyboards, through BlueZ's D-Bus service (busctl).</summary>
+/// <summary>
+/// Bluetooth speakers, headphones and the like, through BlueZ's D-Bus service (busctl). There is no pairing agent, so
+/// devices that need a PIN or code typed (many keyboards) can't be paired.
+/// </summary>
 public sealed class BluetoothService(ICommandRunner runner)
 {
     private sealed record Found(string Adapter, bool On, Dictionary<string, (string Path, BluetoothDevice Device)> Devices);
@@ -36,7 +39,7 @@ public sealed class BluetoothService(ICommandRunner runner)
     public async Task<BluetoothStatus> ConnectAsync(string address, CancellationToken ct)
     {
         var (path, device) = (await DeviceAsync(address, ct)).Device;
-        if (!device.Paired) await CallAsync(path, "org.bluez.Device1", "Pair", [], $"{device.Name} didn't pair. Put it in pairing mode and try again.", ct);
+        if (!device.Paired) await CallAsync(path, "org.bluez.Device1", "Pair", [], $"{device.Name} didn't pair. Put it in pairing mode and try again. Devices that need a code can't be used.", ct);
         await SetAsync(path, "org.bluez.Device1", "Trusted", true, $"{device.Name} can't be remembered.", ct);
         await CallAsync(path, "org.bluez.Device1", "Connect", [], $"{device.Name} didn't connect. Check it is on and close by.", ct);
         return await GetAsync(ct);
