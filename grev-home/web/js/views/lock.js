@@ -63,7 +63,9 @@ export function renderLock(root) {
     try {
       const today = startOfDay(new Date());
       const now = Date.now();
-      const [events, meals, bins] = await Promise.all([loadEvents(today, addDays(today, 1)), api.meals(dayKey(today), 1), api.nextBins().catch(() => null)]);
+      const [events, meals, bins, day] = await Promise.all([loadEvents(today, addDays(today, 1)), api.meals(dayKey(today), 1), api.nextBins().catch(() => null), api.briefing('').catch(() => null)]);
+      // From the day's briefing: what to pack or take, and what to take out of the freezer.
+      const todo = day ? day.items.filter((/** @type {any} */ i) => i.kind === 'bag' || i.icon === '🧊') : [];
       const next = events.filter((/** @type {any} */ e) => !e.allDay && eventEnd(e).getTime() > now).slice(0, 2);
       const allDay = events.filter((/** @type {any} */ e) => e.allDay).slice(0, 1);
       const dinner = meals.find((/** @type {any} */ m) => m.slot === 'dinner');
@@ -71,7 +73,11 @@ export function renderLock(root) {
         ...[...allDay, ...next].map((e) => h('span', { class: 'lock-chip' },
           h('span', { class: 'dot', style: { background: eventColour(e, status.members) } }), `${timeLabel(e, status.timeFormat, today)}  ${e.title}`)),
         dinner ? h('span', { class: 'lock-chip' }, `🍽️  ${dinner.text}`) : '',
-        binChip(bins));
+        binChip(bins),
+        ...todo.map((/** @type {any} */ i) => {
+          const who = i.memberId ? status.members.find((m) => m.grevId === i.memberId) : null;
+          return h('span', { class: 'lock-chip' }, who ? h('span', { class: 'dot', style: { background: who.colour } }) : '', `${i.icon}  ${who ? `${who.name} · ` : ''}${i.text}`);
+        }));
     } catch { upcoming.replaceChildren(); }
   };
   const loadWeather = async () => {
