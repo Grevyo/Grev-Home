@@ -28,7 +28,7 @@ export function renderHome(root) {
   const storeTile = add(launchTile('🛍️', 'GrevStore', 'Add apps like Netflix', () => go('store')));
   const tiles = h('div', { class: 'tiles' },
     add(clockTile(status.timeFormat)),
-    add(weatherTile()),
+    add(weatherTile(() => go('weather'))),
     add(agendaTile(status.members, status.timeFormat, () => go('calendar'))),
     add(dateTile()),
     add(launchTile('📅', 'Calendar', 'Family calendar', () => go('calendar'))),

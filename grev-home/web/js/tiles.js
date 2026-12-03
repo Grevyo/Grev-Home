@@ -33,7 +33,8 @@ export function dateTile() {
   return { el: h('div', { class: 'tile' }, h('div', { class: 'label' }, 'Today'), day, date, month), stop: () => clearInterval(timer) };
 }
 
-export function weatherTile() {
+/** @param {() => void} [open] */
+export function weatherTile(open) {
   const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', flex: '1' } }, h('div', { class: 'small' }, 'Loading weather…'));
   const load = async () => {
     try {
@@ -56,7 +57,7 @@ export function weatherTile() {
   };
   load();
   const timer = setInterval(load, 10 * 60 * 1000);
-  return { el: h('div', { class: 'tile wide' }, h('div', { class: 'label' }, 'Weather'), body), stop: () => clearInterval(timer) };
+  return { el: h(open ? 'button' : 'div', { class: 'tile wide', onClick: open }, h('div', { class: 'label' }, 'Weather'), body), stop: () => clearInterval(timer) };
 }
 
 /**

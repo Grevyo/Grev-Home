@@ -4,11 +4,16 @@ using GrevOS.Agent.Data;
 
 namespace GrevOS.Agent.Online;
 
-public sealed record WeatherNow(double Temperature, double FeelsLike, int Code, string Summary, string Icon, double WindSpeed, bool IsDay);
+public sealed record WeatherNow(double Temperature, double FeelsLike, int Code, string Summary, string Icon, double WindSpeed, bool IsDay,
+    int? Humidity = null, int? WindDirection = null, double? WindGusts = null);
 
-public sealed record WeatherDay(string Date, double Max, double Min, int Code, string Summary, string Icon, int RainChance);
+public sealed record WeatherDay(string Date, double Max, double Min, int Code, string Summary, string Icon, int RainChance,
+    string? Sunrise = null, string? Sunset = null, double? UvMax = null, double? RainMm = null, double? WindMax = null);
 
-public sealed record WeatherReport(string Place, WeatherNow Now, IReadOnlyList<WeatherDay> Days, DateTimeOffset Fetched, bool Stale);
+public sealed record WeatherHour(string Time, double Temperature, int Code, string Icon, int RainChance);
+
+public sealed record WeatherReport(string Place, WeatherNow Now, IReadOnlyList<WeatherDay> Days, DateTimeOffset Fetched, bool Stale,
+    IReadOnlyList<WeatherHour>? Hours = null, IReadOnlyList<string>? Tips = null);
 
 /// <summary>
 /// Weather and place search from Open-Meteo (free, no API key). The last good report is kept in memory and
@@ -78,11 +83,19 @@ public sealed class WeatherService(HttpClient http, AgentOptions options, HomeSt
     {
         var inv = CultureInfo.InvariantCulture;
         var url = $"{options.WeatherBaseUrl}/v1/forecast?latitude={place.Latitude.ToString(inv)}&longitude={place.Longitude.ToString(inv)}" +
-                  "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day" +
-                  "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
-                  "&timezone=auto&forecast_days=5";
-        using var document = JsonDocument.Parse(await http.GetStringAsync(url, cancellationToken));
-        var current = document.RootElement.GetProperty("current");
+                  "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day,relative_humidity_2m,wind_direction_10m,wind_gusts_10m" +
+                  "&hourly=temperature_2m,weather_code,precipitation_probability,is_day" +
+                  "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max,precipitation_sum,wind_speed_10m_max" +
+                  "&timezone=auto&forecast_days=7&wind_speed_unit=mph";
+        return Parse(await http.GetStringAsync(url, cancellationToken), place.Name, DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>Reads an Open-Meteo forecast. Wind is in mph.</summary>
+    public static WeatherReport Parse(string json, string placeName, DateTimeOffset fetched)
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        var current = root.GetProperty("current");
         var code = current.GetProperty("weather_code").GetInt32();
         var isDay = current.GetProperty("is_day").GetInt32() == 1;
         var now = new WeatherNow(
@@ -92,15 +105,17 @@ public sealed class WeatherService(HttpClient http, AgentOptions options, HomeSt
             WeatherCodes.Summary(code),
             WeatherCodes.Icon(code, isDay),
             current.GetProperty("wind_speed_10m").GetDouble(),
-            isDay);
+            isDay,
+            (int?)Number(current, "relative_humidity_2m"),
+            (int?)Number(current, "wind_direction_10m"),
+            Number(current, "wind_gusts_10m"));
 
-        var daily = document.RootElement.GetProperty("daily");
+        var daily = root.GetProperty("daily");
         var dates = daily.GetProperty("time").EnumerateArray().Select(d => d.GetString()!).ToArray();
         var days = new List<WeatherDay>();
         for (var i = 0; i < dates.Length; i++)
         {
             var dayCode = daily.GetProperty("weather_code")[i].GetInt32();
-            var rain = daily.GetProperty("precipitation_probability_max")[i];
             days.Add(new WeatherDay(
                 dates[i],
                 daily.GetProperty("temperature_2m_max")[i].GetDouble(),
@@ -108,11 +123,57 @@ public sealed class WeatherService(HttpClient http, AgentOptions options, HomeSt
                 dayCode,
                 WeatherCodes.Summary(dayCode),
                 WeatherCodes.Icon(dayCode, true),
-                rain.ValueKind == JsonValueKind.Number ? rain.GetInt32() : 0));
+                (int)(Number(daily, "precipitation_probability_max", i) ?? 0),
+                Text(daily, "sunrise", i), Text(daily, "sunset", i), Number(daily, "uv_index_max", i),
+                Number(daily, "precipitation_sum", i), Number(daily, "wind_speed_10m_max", i)));
         }
 
-        return new WeatherReport(place.Name, now, days, DateTimeOffset.UtcNow, false);
+        // The next 24 hours, from the current hour.
+        var hours = new List<WeatherHour>();
+        if (root.TryGetProperty("hourly", out var hourly) && hourly.TryGetProperty("time", out var times))
+        {
+            var currentHour = current.TryGetProperty("time", out var t) && t.GetString() is { Length: >= 13 } ct ? ct[..13] : null;
+            var all = times.EnumerateArray().Select(x => x.GetString()!).ToArray();
+            var from = currentHour is null ? 0 : Math.Max(0, Array.FindIndex(all, x => x.StartsWith(currentHour, StringComparison.Ordinal)));
+            for (var i = from; i < all.Length && hours.Count < 24; i++)
+            {
+                var hourCode = (int)(Number(hourly, "weather_code", i) ?? 0);
+                hours.Add(new WeatherHour(all[i], Number(hourly, "temperature_2m", i) ?? 0, hourCode,
+                    WeatherCodes.Icon(hourCode, Number(hourly, "is_day", i) != 0), (int)(Number(hourly, "precipitation_probability", i) ?? 0)));
+            }
+        }
+        return new WeatherReport(placeName, now, days, fetched, false, hours, Tips(now, days, hours));
     }
+
+    /// <summary>Plain advice for the family: coats, umbrellas, sun cream, washing.</summary>
+    public static IReadOnlyList<string> Tips(WeatherNow now, IReadOnlyList<WeatherDay> days, IReadOnlyList<WeatherHour> hours)
+    {
+        var tips = new List<string>();
+        if (days.Count == 0) return tips;
+        var today = days[0];
+        var daytime = hours.Take(12).ToList();
+        var rainSoon = daytime.Where(h => h.RainChance >= 60).Select(h => h.Time).FirstOrDefault();
+        if (rainSoon is { Length: >= 16 }) tips.Add($"☔ Rain likely from about {rainSoon[11..16]}: take an umbrella.");
+        else if (today.RainChance >= 50) tips.Add("☔ Showers possible today: take an umbrella.");
+        if (today.Min <= 1) tips.Add("🧊 Frost likely: allow time to de-ice the car.");
+        else if (now.FeelsLike < 8) tips.Add("🧥 Cold out: wear a warm coat.");
+        if (today.UvMax is >= 6) tips.Add("🧴 High UV: sun cream and hats.");
+        else if (today.UvMax is >= 3 && today.Max >= 18) tips.Add("🧢 Moderate UV around midday.");
+        if (today.WindMax is >= 40) tips.Add("💨 Very windy: secure the bins and garden furniture.");
+        var dry = daytime.Count > 0 && daytime.All(h => h.RainChance < 25);
+        if (dry && today.Max >= 12 && today.WindMax is >= 8) tips.Add("👕 Good drying day for the washing.");
+        return tips;
+    }
+
+    private static double? Number(JsonElement parent, string name, int? index = null)
+    {
+        if (!parent.TryGetProperty(name, out var value)) return null;
+        if (index is int i) value = value.ValueKind == JsonValueKind.Array && i < value.GetArrayLength() ? value[i] : default;
+        return value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
+    }
+
+    private static string? Text(JsonElement parent, string name, int index) =>
+        parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array && index < value.GetArrayLength() ? value[index].GetString() : null;
 
     private WeatherReport? LoadCache()
     {

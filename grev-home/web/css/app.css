@@ -462,3 +462,25 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .photo-frame::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.1) 40%, rgba(0, 0, 0, 0.6)); }
 .lock.photos { color: #fff; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6); }
 .lock.photos .date, .lock.photos .hint { color: rgba(255, 255, 255, 0.85); }
+
+/* ---- Weather screen ---- */
+.weather-body { display: flex; flex-direction: column; gap: 16px; }
+.weather-now.card { display: flex; flex-direction: row; align-items: center; gap: 28px; flex-wrap: wrap; text-align: left; }
+.weather-icon { font-size: 110px; line-height: 1; }
+.weather-temp { font-size: 96px; font-weight: 300; line-height: 1; }
+.weather-now .medium { font-size: 30px; }
+.weather-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; flex: 1; min-width: 380px; }
+.fact { display: flex; align-items: center; gap: 12px; }
+.fact-icon { font-size: 34px; }
+.fact-value { font-size: 24px; }
+.weather-tips { display: flex; flex-wrap: wrap; gap: 10px; }
+.chip.tip { padding: 10px 18px; font-size: 21px; }
+.hours { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; }
+.hour { min-width: 74px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border-radius: 14px; }
+.hour b { font-size: 24px; font-weight: 500; }
+.hour-icon { font-size: 32px; }
+.rainy { color: #5cc8ff; }
+.day-row { display: grid; grid-template-columns: 180px 54px 1fr 110px 120px; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 22px; }
+.day-row:first-of-type { border-top: none; }
+.day-temps { text-align: right; font-size: 24px; }
+.weather-body h3 { margin: 0 0 8px; font-weight: 500; color: var(--muted); }
