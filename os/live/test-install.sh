@@ -155,10 +155,12 @@ sleep 15 # let Firefox draw its window
 picture grevos-firefox
 check "Firefox is in a frame with a Home button and a keyboard" 'pgrep -u grevhome -x sway && pgrep -u grevhome -x waybar && pgrep -u grevhome -x squeekboard'
 check "Firefox is still open, and the launcher knows" 'pgrep -u grevhome -f "firefox-esr --no-remote" && jq -e ".state == \"running\" and .app == \"firefox\"" /run/grevos-kiosk/apps.json'
+osk_visible="echo '$password' | sudo -S -p '' -u grevhome env XDG_RUNTIME_DIR=/run/user/\$(id -u grevhome) busctl --user get-property sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 Visible"
+check "the on-screen keyboard opens by itself for a text box" "$osk_visible | grep -q true"
 touch_vm 94 3 94 3
 sleep 4
 picture grevos-keyboard
-check "tapping Keyboard shows the on-screen keyboard" "echo '$password' | sudo -S -p '' -u grevhome env XDG_RUNTIME_DIR=/run/user/\$(id -u grevhome) busctl --user get-property sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 Visible | grep -q true"
+check "tapping Keyboard hides it" "$osk_visible | grep -q false"
 touch_vm 5 3 5 3
 check "tapping Grev Home closes the app" "$firefox_closed"
 check "Firefox opens again" "$open_firefox"
