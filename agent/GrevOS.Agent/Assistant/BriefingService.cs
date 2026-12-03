@@ -24,7 +24,7 @@ public sealed record Briefing(string Greeting, string Date, IReadOnlyList<Briefi
 /// After 7pm it looks at tomorrow instead.
 /// </summary>
 public sealed partial class BriefingService(WeatherService weather, CalendarService calendar, OrganiserService organiser,
-    RecordsService records, InventoryService inventory, MoneyService money, HomeStore store)
+    RecordsService records, InventoryService inventory, MoneyService money, PollService polls, HomeStore store)
 {
     private static readonly CultureInfo En = CultureInfo.InvariantCulture; // the agent runs without culture data; its names are English
 
@@ -165,6 +165,13 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
             var who = Join(paid.Select(a => $"{members.First(m => m.GrevId == a.MemberId).Name} {MoneyService.Pounds(a.Weekly)}"));
             items.Add(new BriefingItem("coming", "🐷", $"Pocket money day: {who}", Go: "money"));
             said.Add($"It's pocket money day{(tomorrow ? " tomorrow" : "")}.");
+        }
+
+        // Family votes still open
+        foreach (var poll in polls.List().Where(p => p.Closed is null).Take(3))
+        {
+            var waiting = members.Count(m => poll.Votes.All(v => v.MemberId != m.GrevId));
+            items.Add(new BriefingItem("coming", poll.Emoji, $"Vote: {poll.Question}{(waiting > 0 ? $" ({waiting} still to vote)" : "")}", Go: "votes"));
         }
 
         // Supplies

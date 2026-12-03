@@ -245,6 +245,15 @@ export const api = {
   // ---- standby: photos and videos on the lock screen ----
   standby: () => request('GET', '/api/media/standby'),
   nextBins: () => request('GET', '/api/bins/next'),
+  polls: () => request('GET', '/api/polls'),
+  /** @param {{ question: string, emoji: string, options: string[], memberId: string | null }} poll */
+  addPoll: (poll) => request('POST', '/api/polls', poll),
+  /** @param {string} id @param {string} memberId @param {number} option */
+  vote: (id, memberId, option) => request('POST', `/api/polls/${encodeURIComponent(id)}/vote`, { memberId, option }),
+  /** @param {string} id */
+  closePoll: (id) => request('POST', `/api/polls/${encodeURIComponent(id)}/close`),
+  /** @param {string} id */
+  removePoll: (id) => request('DELETE', `/api/polls/${encodeURIComponent(id)}`),
   money: () => request('GET', '/api/money'),
   /** @param {string} memberId */
   moneyHistory: (memberId) => request('GET', `/api/money/${encodeURIComponent(memberId)}/history`),

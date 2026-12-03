@@ -127,3 +127,32 @@ public sealed class MoneyApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
         Assert.Equal("Bought Slime kit", history[0].GetProperty("note").GetString());
     }
 }
+
+public sealed class PollTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "grevos-polls-" + Guid.NewGuid().ToString("N"));
+    public void Dispose() { try { Directory.Delete(_dir, true); } catch (IOException) { } }
+
+    [Fact]
+    public void Everyone_gets_one_vote_they_can_change_or_take_back()
+    {
+        var polls = new PollService(new AgentOptions { DataDirectory = _dir });
+        var poll = polls.Add("What's for tea?", "🍽️", ["Pizza", "Tacos", "Fish fingers"], "mum");
+        polls.Vote(poll.Id, "mum", 0);
+        polls.Vote(poll.Id, "ava", 1);
+        polls.Vote(poll.Id, "leo", 1);
+        Assert.Equal([1], polls.Get(poll.Id)!.Leading);
+
+        polls.Vote(poll.Id, "leo", 0); // changed his mind
+        Assert.Equal([0], polls.Get(poll.Id)!.Leading);
+        Assert.Equal(3, polls.Get(poll.Id)!.Votes.Count);
+
+        polls.Vote(poll.Id, "leo", 0); // tapping it again takes the vote back
+        Assert.Equal(2, polls.Get(poll.Id)!.Votes.Count);
+        Assert.Equal([0, 1], polls.Get(poll.Id)!.Leading); // a tie
+
+        Assert.NotNull(polls.Vote(poll.Id, "ava", 5).Error);
+        polls.Close(poll.Id);
+        Assert.Equal("That vote has finished.", polls.Vote(poll.Id, "leo", 2).Error);
+    }
+}

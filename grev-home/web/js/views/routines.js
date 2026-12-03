@@ -37,6 +37,17 @@ function ticks(id) {
 /** @param {string} id @param {Set<number>} done */
 function saveTicks(id, done) { localStorage.setItem(`routine:${id}`, JSON.stringify({ day: todayKey(), done: [...done] })); }
 
+/** Confetti over the whole screen for a few seconds. */
+export function celebrate() {
+  const layer = h('div', { class: 'confetti' });
+  const colours = ['#2FC7FF', '#8B5CF6', '#FF5C7A', '#FF9F1C', '#3EE08F', '#F7D046'];
+  for (let i = 0; i < 80; i++) {
+    layer.append(h('i', { style: { left: `${Math.random() * 100}%`, background: colours[i % colours.length], animationDelay: `${Math.random() * 0.8}s`, animationDuration: `${2 + Math.random() * 1.5}s` } }));
+  }
+  document.body.append(layer);
+  setTimeout(() => layer.remove(), 4000);
+}
+
 /** @param {HTMLElement} root */
 export function renderRoutines(root) {
   const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
@@ -104,16 +115,6 @@ export function renderRoutines(root) {
           },
         }, h('span', { class: 'step-icon' }, icon), h('span', { class: 'step-words' }, words), h('span', { class: 'step-tick' }, isDone ? '✓' : String(i + 1)));
       })));
-  }
-
-  function celebrate() {
-    const layer = h('div', { class: 'confetti' });
-    const colours = ['#2FC7FF', '#8B5CF6', '#FF5C7A', '#FF9F1C', '#3EE08F', '#F7D046'];
-    for (let i = 0; i < 80; i++) {
-      layer.append(h('i', { style: { left: `${Math.random() * 100}%`, background: colours[i % colours.length], animationDelay: `${Math.random() * 0.8}s`, animationDuration: `${2 + Math.random() * 1.5}s` } }));
-    }
-    document.body.append(layer);
-    setTimeout(() => layer.remove(), 4000);
   }
 
   root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, back, title, h('span', { class: 'spacer' })), body));

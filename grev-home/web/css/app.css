@@ -708,3 +708,23 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .goal-card .row.wrap button { padding: 0 18px; }
 .money-card .medium { font-size: 24px; font-weight: 600; }
 .money-saved { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Family votes */
+.votes-body { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; padding-bottom: 20px; }
+.voter-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.poll-card { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); }
+.poll-card h2 { margin: 0; }
+.poll-card.closed { opacity: 0.85; }
+.poll-emoji { font-size: 40px; }
+.poll-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.poll-option { position: relative; display: flex; align-items: center; gap: 12px; height: auto; min-height: 72px; padding: 12px 18px; border-radius: 18px; text-align: left; overflow: hidden; font-size: 22px; }
+.poll-option:disabled { opacity: 1; }
+.poll-fill { position: absolute; inset: 0 auto 0 0; background: rgba(47, 199, 255, 0.16); transition: width 0.4s; }
+.poll-option.winning .poll-fill { background: rgba(62, 224, 143, 0.22); }
+.poll-option.mine { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(47, 199, 255, 0.35); }
+.poll-text { position: relative; flex: 1; font-weight: 600; }
+.poll-voters { position: relative; display: flex; gap: 4px; }
+.poll-voters .avatar { width: 36px; height: 36px; font-size: 17px; }
+.poll-count { position: relative; min-width: 28px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.poll-sheet { max-height: 90vh; overflow-y: auto; }
+.poll-answer .field { flex: 1; }
