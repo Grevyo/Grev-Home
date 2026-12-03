@@ -30,7 +30,7 @@ public sealed class MealShoppingTests(AgentFixture agent) : IClassFixture<AgentF
     {
         var added = await (await Client.PostAsJsonAsync("/api/inventory/several", new { text = "6 free range eggs, Streaky bacon\n3 tins of sweetcorn" })).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(["Free range eggs", "Streaky bacon", "Sweetcorn"], added.GetProperty("added").EnumerateArray().Select(a => a.GetString()));
-        var recipe = await (await Client.PostAsJsonAsync("/api/records/recipe", new { title = "Big breakfast", body = "2 free range eggs\nStreaky bacon\n1 tin of sweetcorn\nHash browns" })).Content.ReadFromJsonAsync<JsonElement>();
+        var recipe = await (await Client.PostAsJsonAsync("/api/records/recipe", new { title = "Big breakfast", body = "1 free range eggs\nStreaky bacon\n1 tin of sweetcorn\nHash browns\n1 free range eggs" })).Content.ReadFromJsonAsync<JsonElement>();
         var made = (await Client.GetFromJsonAsync<JsonElement>($"/api/meals/made/{recipe.GetProperty("id").GetString()}")).EnumerateArray().ToList();
         Assert.Equal([4, 1, 2, 0], made.Select(i => i.GetProperty("left").GetDouble()));
         string? Id(int i) => made[i].GetProperty("itemId").GetString();

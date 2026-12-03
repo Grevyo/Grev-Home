@@ -1,5 +1,6 @@
 // @ts-check
-// Linking to a grev.dad account: the whole screen (Settings → grev.dad), or one person (their account settings).
+// Linking your own grev.dad account: in your account settings, and Settings → grev.dad. The whole screen could be linked
+// before, and that can still be removed.
 import { api } from '../api.js';
 import { h, toast } from '../ui.js';
 import { adminApproval } from '../admin.js';
@@ -19,7 +20,7 @@ export function grevDadCard(card, member) {
     const message = info.message ? h('p', { class: 'error-text' }, info.message) : '';
     if (info.linked) {
       const who = info.displayName ? `${info.displayName}${info.username ? ` (@${info.username})` : ''}` : 'a grev.dad account';
-      card.replaceChildren(h('h2', null, 'grev.dad'),
+      card.replaceChildren(h('h2', null, member ? 'Your grev.dad account' : 'This screen’s old grev.dad link'),
         h('div', { class: 'kv' },
           h('span', null, 'Linked to'), h('span', null, who),
           h('span', null, 'Last checked'), h('span', null, info.lastSync ? new Date(info.lastSync).toLocaleString() : 'Not yet')),
@@ -38,7 +39,7 @@ export function grevDadCard(card, member) {
     }
     if (info.pending) {
       const p = info.pending;
-      card.replaceChildren(h('h2', null, member ? 'Link your grev.dad account' : 'Link this screen'),
+      card.replaceChildren(h('h2', null, 'Link your grev.dad account'),
         h('p', null, 'On your phone or computer, go to'),
         h('p', { class: 'link-url' }, p.verificationUri.replace(/^https?:\/\//, '')),
         h('p', null, 'sign in, and enter this code:'),
@@ -55,15 +56,14 @@ export function grevDadCard(card, member) {
       }, 3000);
       return;
     }
+    if (!member) { card.remove(); return; }
     card.replaceChildren(h('h2', null, 'grev.dad'),
-      h('p', null, member
-        ? 'Link your own grev.dad account. Then your phone has the family’s shared lists while you’re out, and can send cooking videos here.'
-        : 'Link this screen to your family’s grev.dad account. Then your phone has your shared lists while you’re out, and can send cooking videos to the YouTube Kitchen. Everyone can also link their own account: tap your name at the top right of the home screen.'),
+      h('p', null, 'Link your own grev.dad account. Then your phone has the family’s shared lists while you’re out, and can send cooking videos here.'),
       message,
       h('div', { class: 'row' }, h('button', { class: 'primary', onClick: async () => {
         const approval = await adminApproval();
         if (approval) await run(() => api.linkGrevdad(approval, member));
-      } }, member ? 'Link my account' : 'Link this screen')));
+      } }, 'Link my account')));
   };
   api.grevdad(member).then(paint).catch((e) => card.replaceChildren(h('h2', null, 'grev.dad'), h('p', { class: 'muted' }, e.message)));
   return () => { stopped = true; clearTimeout(timer); };

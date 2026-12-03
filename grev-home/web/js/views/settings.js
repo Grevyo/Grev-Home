@@ -9,7 +9,7 @@ import { adminApproval } from '../admin.js';
 import { aiSettings } from './ai-settings.js';
 import { grevDadCard } from './grevdad.js';
 import { smartHomeSettings } from './smarthome.js';
-import { screenCard, soundCard, bluetoothCard, powerCard } from './device-settings.js';
+import { screenCard, brightnessCard, soundCard, bluetoothCard, powerCard } from './device-settings.js';
 import { appearanceCard, photoSettings, standbySettings } from './look-settings.js';
 
 const ROLES = /** @type {['admin' | 'adult' | 'child', string][]} */ ([['admin', 'Admin'], ['adult', 'Adult'], ['child', 'Child']]);
@@ -34,6 +34,10 @@ function roleSheet(member, done) {
     h('button', { onClick: closeOverlay }, 'Cancel')));
 }
 
+let section = 'display';
+/** Opens one part of the settings. @param {string} id */
+export function openSettings(id) { section = id; go('settings'); }
+
 /** @param {HTMLElement} root */
 export function renderSettings(root) {
   const sections = [
@@ -54,7 +58,8 @@ export function renderSettings(root) {
     ['about', 'ℹ️  About'],
     ['power', '⏻  Power'],
   ];
-  let current = 'display';
+  let current = section;
+  section = 'display';
   /** @type {(() => void) | null} */
   let paneCleanup = null;
   const nav = h('nav');
@@ -72,25 +77,12 @@ export function renderSettings(root) {
     const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
     switch (id) {
       case 'display': {
-        const slider = /** @type {HTMLInputElement} */ (h('input', { type: 'range', min: '5', max: '100', step: '1' }));
-        const label = h('span', { class: 'muted' }, '…');
-        api.brightness().then((b) => {
-          slider.value = String(b.percent);
-          label.textContent = b.available ? `${b.percent}%` : 'Brightness control is not available on this device.';
-          slider.disabled = !b.available;
-        }).catch((e) => { label.textContent = e.message; });
-        let pending = 0;
-        slider.addEventListener('input', () => {
-          label.textContent = `${slider.value}%`;
-          clearTimeout(pending);
-          pending = setTimeout(() => api.setBrightness(Number(slider.value)).catch((e) => toast(e.message)), 120);
-        });
         const formatButton = (/** @type {'12h' | '24h'} */ f) => h('button', {
           class: status.timeFormat === f ? 'primary' : '',
           onClick: async () => { await api.setTimeFormat(f); await refreshStatus(); show(); },
         }, f === '24h' ? '24-hour (14:30)' : '12-hour (2:30 pm)');
         return [
-          h('div', { class: 'card' }, h('h2', null, 'Brightness'), slider, label),
+          brightnessCard(),
           screenCard(),
           h('div', { class: 'card' }, h('h2', null, 'Clock'), h('div', { class: 'row' }, formatButton('24h'), formatButton('12h'))),
           h('div', { class: 'card' }, h('h2', null, 'Dates'), h('div', { class: 'choices' },
@@ -249,8 +241,12 @@ export function renderSettings(root) {
 
       case 'grevdad': {
         const card = h('div', { class: 'card' }, h('h2', null, 'grev.dad'), h('p', { class: 'muted' }, 'Loading…'));
-        paneCleanup = grevDadCard(card);
-        return [card];
+        if (state.member) paneCleanup = grevDadCard(card, state.member.grevId);
+        else card.replaceChildren(h('h2', null, 'grev.dad'), h('p', null, 'Everyone links their own grev.dad account. Lock the screen, unlock as yourself, then come back here.'));
+        // A link from when the whole screen could have one keeps working until it's removed.
+        const old = h('div');
+        api.grevdad().then((info) => { if (info.linked) { old.className = 'card'; grevDadCard(old); } }).catch(() => {});
+        return [card, old];
       }
 
       case 'ai': {

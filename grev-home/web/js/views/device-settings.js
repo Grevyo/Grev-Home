@@ -55,6 +55,24 @@ export function screenCard() {
 }
 
 /** @returns {HTMLElement} */
+export function brightnessCard() {
+  const slider = /** @type {HTMLInputElement} */ (h('input', { type: 'range', min: '5', max: '100', step: '1', 'aria-label': 'Brightness' }));
+  const label = h('span', { class: 'muted' }, '…');
+  api.brightness().then((b) => {
+    slider.value = String(b.percent);
+    label.textContent = b.available ? `${b.percent}%` : 'Brightness control is not available on this device.';
+    slider.disabled = !b.available;
+  }).catch((e) => { label.textContent = e.message; });
+  let pending = 0;
+  slider.addEventListener('input', () => {
+    label.textContent = `${slider.value}%`;
+    clearTimeout(pending);
+    pending = setTimeout(() => api.setBrightness(Number(slider.value)).catch((e) => toast(e.message)), 120);
+  });
+  return h('div', { class: 'card' }, h('h2', null, 'Brightness'), slider, label);
+}
+
+/** @returns {HTMLElement} */
 export function soundCard() {
   const slider = /** @type {HTMLInputElement} */ (h('input', { type: 'range', min: '0', max: '100', step: '1', 'aria-label': 'Volume' }));
   const label = h('span', { class: 'muted' }, '…');
@@ -64,6 +82,7 @@ export function soundCard() {
     label.textContent = muted ? 'Muted' : `${slider.value}%`;
     mute.textContent = muted ? '🔊 Unmute' : '🔇 Mute';
   };
+  const microphone = h('p', { class: 'muted small-text' });
   const save = () => api.setSound(Number(slider.value), muted).catch((e) => toast(e.message));
   let pending = 0;
   slider.addEventListener('input', () => { muted = false; paint(); clearTimeout(pending); pending = setTimeout(save, 120); });
@@ -71,9 +90,10 @@ export function soundCard() {
   api.sound().then((s) => {
     slider.value = String(s.volume); muted = s.muted; paint();
     if (!s.available) label.textContent = 'No speaker was found yet.';
+    microphone.textContent = s.microphone ? 'The microphone is ready.' : 'No microphone was found yet.';
   }).catch((e) => { label.textContent = e.message; });
   return h('div', { class: 'card' }, h('h2', null, 'Volume'), slider, h('div', { class: 'row' }, label, h('span', { class: 'spacer' }), mute),
-    h('p', { class: 'muted small-text' }, 'For everything: Grev Home, radio, videos and apps.'));
+    h('p', { class: 'muted small-text' }, 'For everything: Grev Home, radio, videos and apps.'), microphone);
 }
 
 /** @returns {HTMLElement} */

@@ -5,6 +5,7 @@
 import { api } from './api.js';
 import { h, formatTime } from './ui.js';
 import { state } from './main.js';
+import { addNotification } from './notifications.js';
 import { loadEvents, startOfDay, addDays, eventStart, duration } from './cal.js';
 
 const EVENT_LEAD = 10; // minutes
@@ -51,6 +52,7 @@ function banner(icon, title, detail, colour, isPrivate) {
     h('span', { class: 'reminder-text' }, h('b', null, title), h('span', null, detail)),
     h('span', { class: 'reminder-ok' }, 'OK'));
   host.append(el);
+  addNotification(icon, title, detail, !!isPrivate);
   chime();
   // Wake a sleeping screen so the reminder is seen.
   const sleep = document.getElementById('sleep');

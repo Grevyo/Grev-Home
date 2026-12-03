@@ -87,16 +87,45 @@ p { font-size: 22px; margin: 0; line-height: 1.4; }
 
 /* ---- side panel ---- */
 #app.with-panel { display: flex; }
-.stage { flex: 1; min-width: 0; height: 100%; }
+.page { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }
+.stage { flex: 1; min-height: 0; }
 .side-panel { width: 124px; flex: none; height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 20px 10px; background: rgba(0, 0, 0, 0.22); border-right: 1px solid var(--line); }
 .side-panel button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 84px; flex: none; padding: 6px 0; font-size: 18px; color: var(--muted); background: transparent; border-color: transparent; }
+.side-panel .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 1.1; }
 .side-panel .icon { font-size: 32px; line-height: 1.1; }
 .side-panel button.active { color: var(--text); border-color: var(--accent); background: rgba(47, 199, 255, 0.14); }
+
+/* ---- the top bar, its notifications, and the volume ---- */
+.status-bar { display: flex; align-items: center; gap: 10px; height: 56px; flex: none; padding: 0 16px 0 24px; background: rgba(0, 0, 0, 0.22); border-bottom: 1px solid var(--line); }
+.status-bar button { min-height: 44px; padding: 0 16px; font-size: 18px; border-radius: 12px; white-space: nowrap; }
+.status-bar .logo { padding: 0; border: none; background: none; }
+.status-bar .logo img { height: 54px; display: block; }
+.status-bar .chip { padding: 0 14px 0 6px; border-radius: 999px; }
+.status-bar .avatar { width: 32px; height: 32px; font-size: 16px; }
+.status-bar .row { gap: 10px; }
+.status-bar .status { display: flex; align-items: center; gap: 14px; }
+.status-bar .status > [hidden] { display: none; }
+.status b { font-size: 20px; }
+.wifi-icon svg { display: block; width: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.wifi-icon.off { color: var(--danger); }
+.battery { display: flex; align-items: center; gap: 6px; }
+.battery-icon { width: 30px; height: 15px; padding: 2px; border: 2px solid currentColor; border-radius: 4px; }
+.battery-icon i { display: block; height: 100%; background: currentColor; border-radius: 1px; }
+.battery.low { color: var(--danger); }
+.notification-panel { width: min(520px, 94vw); height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: var(--gap); padding: 20px; background: var(--bg-2); border-left: 1px solid var(--line); }
+.notification-panel > * { flex: none; }
+.notification-panel > .row { flex-wrap: nowrap; gap: 10px; }
+.notification-panel > .row button:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notification-panel > .row .round { flex: none; }
+#volume { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 95; display: flex; align-items: center; gap: 14px; padding: 14px 22px; border-radius: 999px; background: var(--panel-solid); border: 1px solid var(--line); font-size: 22px; }
+#volume progress { width: 240px; accent-color: var(--accent); }
+.side-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.side-edit > * { max-height: 60vh; overflow-y: auto; align-content: flex-start; }
 
 /* ---- home and category tiles ---- */
 .tiles {
   flex: 1; display: grid; gap: var(--gap); grid-template-columns: repeat(4, 1fr); grid-auto-rows: minmax(170px, 1fr); grid-auto-flow: row dense;
-  overflow-y: auto; padding-bottom: 8px;
+  overflow: hidden auto; padding-bottom: 8px;
 }
 .tile {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 24px;

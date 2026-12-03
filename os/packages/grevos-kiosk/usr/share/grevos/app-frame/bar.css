@@ -1,3 +1,4 @@
-* { font-family: "Noto Sans", "Noto Color Emoji", sans-serif; font-size: 18px; border: none; border-radius: 0; min-height: 0; }
+* { font-family: "Noto Sans", "Noto Color Emoji", sans-serif; font-size: 13px; border: none; border-radius: 0; min-height: 0; }
 window#waybar { background: #0d1430; color: #eef3ff; }
-#custom-home, #custom-keyboard { margin: 5px 8px; padding: 0 22px; border-radius: 12px; background: #24325f; }
+#custom-home, #custom-keyboard { padding: 0 16px; background: #1a2550; }
+#clock, #battery, #network, #pulseaudio { padding: 0 8px; }

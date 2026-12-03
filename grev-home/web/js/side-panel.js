@@ -1,10 +1,14 @@
 // @ts-check
-// The panel down the left of every screen after unlocking: Home, Calendar, the categories, Settings and Lock.
-import { h } from './ui.js';
+// The side bar, down the left of every screen after unlocking. Home, Settings and Lock are always on it. Each family
+// member (or the family) chooses the rest: the categories, and any feature or app.
+import { api } from './api.js';
+import { h, toast } from './ui.js';
 import { state, go, lock } from './main.js';
+import { FEATURES, arrange } from './features.js';
+import { homeApps, openApp } from './apps.js';
 
 /**
- * The categories, and the tiles on each one's page (views/home.js makes the tiles). GrevStore apps go in "apps".
+ * The categories, and the tiles on each one's page until someone changes it (views/home.js). GrevStore apps go in "apps".
  * @type {{ id: string, icon: string, name: string, tiles: string[] }[]}
  */
 export const CATEGORIES = [
@@ -14,20 +18,93 @@ export const CATEGORIES = [
   { id: 'house', icon: '💡', name: 'House', tiles: ['smarthome', 'guests', 'files'] },
   { id: 'apps', icon: '🎬', name: 'Apps', tiles: ['browser', 'photos', 'radio', 'store'] },
 ];
+const STANDARD = ['calendar', ...CATEGORIES.map((c) => `page:${c.id}`)];
 
-/** @param {string} id a category */
-export function openCategory(id) { state.category = id; go('category'); }
+/** @typedef {{ icon: string, name: string, open: () => void }} Item */
+/** GrevStore apps, once their list has loaded. @type {Record<string, Item>} */
+let apps = {};
+let shown = STANDARD;
+/** Whose side bar this is. */
+let owner = '';
+/** The button whose screen this is. */
+let opened = 'home';
+const panel = h('nav', { class: 'side-panel', 'aria-label': 'Grev Home' });
+
+/** @returns {Record<string, Item>} */
+const items = () => ({
+  ...Object.fromEntries(CATEGORIES.map((c) => [`page:${c.id}`, { icon: c.icon, name: c.name, open: () => { state.category = c.id; go('category'); } }])),
+  ...FEATURES,
+  ...apps,
+});
+
+function paint() {
+  if (state.screen === 'home' || state.screen === 'settings') opened = state.screen;
+  if (state.screen === 'category') opened = `page:${state.category}`;
+  /** @param {string} id @param {Item} item */
+  const button = (id, { icon, name, open }) => h('button', { class: id === opened ? 'active' : '', 'aria-current': id === opened ? 'page' : null, onClick: () => {
+    if (id !== 'browser' && !id.startsWith('app:')) { opened = id; state.category = ''; } // apps open over the screen that's there
+    open();
+  } }, h('span', { class: 'icon' }, icon), h('span', { class: 'name' }, name));
+  const all = items();
+  panel.replaceChildren(
+    button('home', { icon: '🏡', name: 'Home', open: () => go('home') }),
+    ...shown.filter((id) => Object.hasOwn(all, id)).map((id) => button(id, all[id])),
+    h('span', { class: 'spacer' }),
+    button('settings', { icon: '⚙️', name: 'Settings', open: () => go('settings') }),
+    button('lock', { icon: '🔒', name: 'Lock', open: lock }));
+}
+
+async function load() {
+  const whose = owner;
+  const { layout } = await api.layout('side', whose);
+  if (whose !== owner) return;
+  shown = arrange(layout, STANDARD);
+  paint();
+  const data = await api.store();
+  apps = Object.fromEntries(homeApps(data).map((app) => [`app:${app.id}`, { icon: app.icon, name: app.name, open: () => openApp(app) }]));
+  paint();
+}
 
 export function sidePanel() {
-  const here = state.screen === 'settings' || state.screen === 'calendar' ? state.screen : state.category || 'home';
-  /** @param {string} id @param {string} icon @param {string} name @param {() => void} open */
-  const item = (id, icon, name, open) => h('button', { class: id === here ? 'active' : '', 'aria-current': id === here ? 'page' : null, onClick: open },
-    h('span', { class: 'icon' }, icon), h('span', null, name));
-  return h('nav', { class: 'side-panel', 'aria-label': 'Grev Home' },
-    item('home', '🏡', 'Home', () => go('home')),
-    item('calendar', '📅', 'Calendar', () => { state.category = ''; go('calendar'); }),
-    ...CATEGORIES.map((c) => item(c.id, c.icon, c.name, () => openCategory(c.id))),
-    h('span', { class: 'spacer' }),
-    item('settings', '⚙️', 'Settings', () => go('settings')),
-    item('lock', '🔒', 'Lock', lock));
+  const now = state.member ? state.member.grevId : 'family';
+  if (owner !== now) { owner = now; shown = STANDARD; load().catch(() => {}); }
+  paint();
+  return panel;
+}
+
+/** Choose what's on the side bar, and the order. */
+export async function editSidePanel() {
+  const screen = state.screen;
+  await load().catch(() => {}); // with any app added since
+  if (state.screen !== screen) return;
+  const all = items();
+  let on = shown.filter((id) => Object.hasOwn(all, id));
+  const layer = h('div', { class: 'assistant-layer centre' });
+  const list = h('div', { class: 'side-edit' });
+  const draw = () => {
+    /** @param {number} from @param {number} to */
+    const move = (from, to) => () => { on.splice(to, 0, ...on.splice(from, 1)); draw(); };
+    list.replaceChildren(
+      h('div', null, ...on.map((id, i) => h('div', { class: 'list-item' }, h('span', null, all[id].icon), h('span', { style: { flex: '1' } }, all[id].name),
+        h('button', { class: 'round', disabled: i === 0, 'aria-label': `${all[id].name} up`, onClick: move(i, i - 1) }, '↑'),
+        h('button', { class: 'round', disabled: i === on.length - 1, 'aria-label': `${all[id].name} down`, onClick: move(i, i + 1) }, '↓'),
+        h('button', { class: 'round', 'aria-label': `Remove ${all[id].name}`, onClick: () => { on = on.filter((x) => x !== id); draw(); } }, '✕')))),
+      h('div', { class: 'choices' }, ...Object.keys(all).filter((id) => !on.includes(id)).map((id) =>
+        h('button', { class: 'choice', onClick: () => { on.push(id); draw(); } }, `＋ ${all[id].icon} ${all[id].name}`))));
+  };
+  draw();
+  /** @param {() => Promise<any>} change */
+  const finish = async (change) => {
+    try { await change(); await load(); layer.remove(); } catch (e) { toast(/** @type {Error} */ (e).message); }
+  };
+  layer.append(h('div', { class: 'sheet meal-sheet' },
+    h('h2', null, 'Side bar'),
+    h('p', { class: 'muted' }, `${state.member ? `This is ${state.member.name}’s.` : 'This is the family’s. Unlock as yourself to make your own.'} Home, Settings and Lock always stay.`),
+    list,
+    h('div', { class: 'row actions' },
+      h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Cancel'),
+      h('button', { class: 'ghost', onClick: () => finish(() => api.resetLayout('side', owner)) }, '↺ Reset'),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'primary', onClick: () => finish(() => api.saveLayout('side', owner, on, STANDARD.filter((id) => !on.includes(id)))) }, 'Save'))));
+  document.body.append(layer);
 }
