@@ -1,7 +1,7 @@
 // @ts-check
 // Account settings → Work: someone's usual hours and the days they work, which show on the calendar by themselves.
 import { api } from '../api.js';
-import { h, toast, formatTime } from '../ui.js';
+import { h, toast, formatTime, dateText } from '../ui.js';
 import { state } from '../main.js';
 import { addDays, dayKey, eventStart, loadEvents, parseDay, startOfDay, timeLabel } from '../cal.js';
 
@@ -65,7 +65,7 @@ export function workCard(me, save) {
         stepper(`${work.on} on`, [['−', () => { work.on = Math.max(1, work.on - 1); }]], [['+', () => { work.on = Math.min(31, work.on + 1); }]]),
         stepper(`${work.off} off`, [['−', () => { work.off = Math.max(1, work.off - 1); }]], [['+', () => { work.off = Math.min(31, work.off + 1); }]]),
         h('label', null, 'First shift'),
-        stepper(first.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }), [['‹', moveFirst(-1)]], [['›', moveFirst(1)]]),
+        stepper(dateText(first, { weekday: 'long', day: 'numeric', month: 'long' }), [['‹', moveFirst(-1)]], [['›', moveFirst(1)]]),
         h('p', { class: 'muted' }, '2 on and 4 off moves back a day each week: Monday and Tuesday, then Sunday and Monday, then Saturday and Sunday.'),
       ] : []),
       next,
@@ -80,7 +80,7 @@ export function workCard(me, save) {
     const today = startOfDay(new Date());
     loadEvents(today, addDays(today, 28)).then((events) => {
       const shifts = events.filter((e) => e.shift && e.memberId === me.grevId && eventStart(e) >= today).slice(0, 6);
-      if (shifts.length) next.textContent = `Next: ${shifts.map((e) => `${eventStart(e).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} ${timeLabel(e, format)}`).join(', ')}`;
+      if (shifts.length) next.textContent = `Next: ${shifts.map((e) => `${dateText(eventStart(e), { weekday: 'short', day: 'numeric', month: 'short' })} ${timeLabel(e, format)}`).join(', ')}`;
     }, () => {});
   }
   return h('div', { class: 'card' }, h('h2', null, 'Work'),

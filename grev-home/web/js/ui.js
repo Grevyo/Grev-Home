@@ -250,5 +250,20 @@ export function formatTime(date, format) {
 
 /** @param {Date} date */
 export function formatDate(date) {
-  return date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  return dateText(date, { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+let dateFormat = 'words';
+/** How dates are written, from Settings → Display. @param {string} format */
+export function setDateFormat(format) { dateFormat = format; }
+
+/** A day in the chosen format: "3 December", or with numbers. The options say which parts are wanted. @param {Date} date @param {Intl.DateTimeFormatOptions} options */
+export function dateText(date, options) {
+  if (dateFormat === 'words') return date.toLocaleDateString('en-GB', options);
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const year = date.getFullYear();
+  const numbers = dateFormat === 'ymd' ? `${year}-${month}-${day}`
+    : [...(dateFormat === 'mdy' ? [month, day] : [day, month]), ...(options.year ? [year] : [])].join('/');
+  return options.weekday ? `${date.toLocaleDateString('en-GB', { weekday: options.weekday })} ${numbers}` : numbers;
 }

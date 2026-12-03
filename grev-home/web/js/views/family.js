@@ -2,7 +2,7 @@
 // Household records: the message board, countdowns and birthdays, contacts, household info, rewards, plants,
 // parcels, and (behind an admin's PIN) bills and medicines. One screen drives them all from the kind's fields.
 import { api, unlocked } from '../api.js';
-import { h, toast, textField, avatar } from '../ui.js';
+import { h, toast, textField, avatar, dateText } from '../ui.js';
 import { state, go } from '../main.js';
 import { adminApproval } from '../admin.js';
 
@@ -125,7 +125,7 @@ const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 /** @param {string} day */
 export const daysFrom = (day) => Math.round((Date.parse(day) - Date.parse(todayKey())) / 86400000);
 /** @param {string} day */
-const shortDate = (day) => new Date(day).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+const shortDate = (day) => dateText(new Date(day), { weekday: 'short', day: 'numeric', month: 'short' });
 
 /** "today", "tomorrow", "in 5 days", "2 days ago". @param {number} d */
 export function inDays(d) {
@@ -240,7 +240,7 @@ export function renderRecords(root) {
     if (kind !== 'reward' || !extras || !extras.redemptions.length) return null;
     return h('div', { class: 'reward-history' }, h('h3', null, 'Spent recently'),
       ...extras.redemptions.slice(0, 10).map((/** @type {any} */ x) => h('div', { class: 'small history-line' },
-        `${new Date(x.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · ${memberOf(x.memberId)?.name || 'Someone'} · ${x.reward} (${x.points} points)`,
+        `${dateText(new Date(x.at), { day: 'numeric', month: 'short' })} · ${memberOf(x.memberId)?.name || 'Someone'} · ${x.reward} (${x.points} points)`,
         h('button', { class: 'ghost small-button', onClick: async () => {
           const approval = await adminApproval(); if (!approval) return;
           try { await api.undoRedeem(x.id, approval); toast('Points given back'); load(); } catch (e) { toast(/** @type {Error} */ (e).message); }

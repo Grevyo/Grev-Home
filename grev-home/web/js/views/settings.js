@@ -1,7 +1,7 @@
 // @ts-check
 // Settings: display, Wi-Fi, family members, location and about. Admin-only changes ask for an admin PIN.
 import { api, setMemberSession } from '../api.js';
-import { h, toast, avatar, textField, choosePin, colours, closeOverlay } from '../ui.js';
+import { h, toast, avatar, textField, choosePin, colours, closeOverlay, dateText, formatTime } from '../ui.js';
 import { state, go, refreshStatus } from '../main.js';
 import { wifiCard } from './wifi.js';
 import { connectCalendar } from './calendar-connect.js';
@@ -93,6 +93,11 @@ export function renderSettings(root) {
           h('div', { class: 'card' }, h('h2', null, 'Brightness'), slider, label),
           screenCard(),
           h('div', { class: 'card' }, h('h2', null, 'Clock'), h('div', { class: 'row' }, formatButton('24h'), formatButton('12h'))),
+          h('div', { class: 'card' }, h('h2', null, 'Dates'), h('div', { class: 'choices' },
+            ...[['words', '31 December'], ['dmy', 'dd/mm/yyyy'], ['mdy', 'mm/dd/yyyy'], ['ymd', 'yyyy-mm-dd']].map(([f, text]) =>
+              h('button', { class: status.dateFormat === f ? 'choice on' : 'choice', onClick: async () => {
+                try { await api.setDateFormat(f); await refreshStatus(); show(); } catch (e) { toast(/** @type {Error} */ (e).message); }
+              } }, text)))),
           appearanceCard(),
         ];
       }
@@ -163,7 +168,7 @@ export function renderSettings(root) {
               ...(sources.length ? sources.map((/** @type {any} */ s) => h('div', { class: 'list-item' },
                 h('span', { style: { flex: '1' } }, s.private ? '🔒 ' : '', s.name, h('span', { class: 'muted' }, `  · ${who(s.memberId)} · ${s.eventCount} events · ${s.host}${s.canEdit ? '' : ' · read-only'}`),
                   h('div', { class: s.lastError ? 'error-text' : 'muted small-text' },
-                    s.lastError || (s.lastSync ? `Updated ${new Date(s.lastSync).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not downloaded yet'))),
+                    s.lastError || (s.lastSync ? `Updated ${`${dateText(new Date(s.lastSync), { day: 'numeric', month: 'short', year: 'numeric' })}, ${formatTime(new Date(s.lastSync), status.timeFormat)}`}` : 'Not downloaded yet'))),
                 s.private || (state.member && s.memberId === state.member.grevId) ? h('button', { onClick: async () => {
                   try { await api.setCalendarPrivate(s.id, !s.private); toast(s.private ? 'Shared with the family' : 'Only you can see it now'); } catch (e) { toast(/** @type {Error} */ (e).message); }
                   paintList();
@@ -363,7 +368,7 @@ function healthCards(d) {
     h('div', { class: 'track' }, h('div', { class: `fill ${tone}`, style: { width: `${Math.max(2, Math.min(100, percent))}%` } })));
   /** @param {[string, string][]} rows */
   const kv = (rows) => h('div', { class: 'kv' }, ...rows.flatMap(([k, v]) => [h('span', null, k), h('span', null, v)]));
-  const when = (/** @type {string} */ at) => new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const when = (/** @type {string} */ at) => `${dateText(new Date(at), { weekday: 'short', day: 'numeric', month: 'short' })}, ${formatTime(new Date(at), state.status ? state.status.timeFormat : '24h')}`;
 
   const cards = [];
   cards.push(h('div', { class: d.warnings.length ? 'card health-warnings' : 'card health-ok' },

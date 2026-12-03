@@ -1,7 +1,7 @@
 // @ts-check
 // Built-in front page tiles. Each returns { el, stop } so timers end when the page changes.
 import { api } from './api.js';
-import { h, formatTime } from './ui.js';
+import { h, formatTime, dateText } from './ui.js';
 import { startOfDay, addDays, sameDay, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from './cal.js';
 
 /** @param {string} format */
@@ -11,7 +11,7 @@ export function clockTile(format) {
   const tick = () => {
     const now = new Date();
     time.textContent = formatTime(now, format);
-    date.textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+    date.textContent = dateText(now, { weekday: 'long', day: 'numeric', month: 'long' });
   };
   tick();
   const timer = setInterval(tick, 1000);

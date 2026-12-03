@@ -3,7 +3,7 @@
 // that is plugged in. Copy photos and videos off a stick into Photos or Videos and the lock screen shows them in
 // standby. Unlocked with an admin's PIN for ten minutes, like bills and medicines.
 import { api, unlocked, forgetUnlock } from '../api.js';
-import { h, toast, openKeyboard } from '../ui.js';
+import { h, toast, openKeyboard, dateText } from '../ui.js';
 import { go } from '../main.js';
 import { adminApproval } from '../admin.js';
 
@@ -171,7 +171,7 @@ export function renderFiles(root) {
     }
     layer.append(h('div', { class: 'sheet files-sheet' },
       h('h2', null, `${ICONS[e.kind]} ${e.name}`),
-      h('p', { class: 'muted' }, e.kind === 'folder' ? 'Folder' : `${sizeText(e.size)} · changed ${new Date(e.modified).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`),
+      h('p', { class: 'muted' }, e.kind === 'folder' ? 'Folder' : `${sizeText(e.size)} · changed ${dateText(new Date(e.modified), { day: 'numeric', month: 'short', year: 'numeric' })}`),
       h('div', { class: 'files-sheet-actions' }, ...buttons),
       h('button', { class: 'ghost', onClick: close }, 'Cancel')));
     layer.addEventListener('pointerdown', (ev) => { if (ev.target === layer) close(); });
