@@ -58,6 +58,12 @@ export const KINDS = {
     extra: [{ key: 'carrier', label: 'Carrier, e.g. Royal Mail', max: 40 }, { key: 'tracking', label: 'Tracking number', max: 60 }],
     doneLabel: '✅ Arrived', empty: 'Note down parcels you are waiting for.',
   },
+  routine: {
+    name: 'Routines', icon: '🌅', blurb: 'Morning and bedtime, step by step', add: '+ Routine', titleLabel: 'Routine, e.g. Morning',
+    member: 'Whose (optional)', body: 'Steps, one per line (e.g. Brush teeth)',
+    extra: [{ key: 'emoji', label: 'Picture', kind: 'choice', options: ['🌅', '🌙', '🎒', '🛁', '🏫', '⚽', '🧸', '📚'] }, { key: 'time', label: 'Starts at (e.g. 07:00, optional)', max: 5 }],
+    empty: 'Make morning and bedtime routines with pictures. Children tap each step off on the screen.',
+  },
   reminder: {
     name: 'Reminders', icon: '🔔', blurb: 'A chime and a message at a time', add: '+ Reminder', titleLabel: 'Remind us to…, e.g. Call the dentist',
     date: 'Day', dateRequired: true, repeat: true, member: 'For (optional)', body: 'Details (optional)',
@@ -271,7 +277,7 @@ export function renderRecords(root) {
         paint();
         fields.push(h('label', null, f.label), box);
       } else {
-        fields.push(textField({ value: data.extra[f.key] || '', placeholder: f.label, maxLength: f.max || 60, onChange: (v) => { data.extra[f.key] = v; } }).el);
+        fields.push(textField({ value: data.extra[f.key] || '', placeholder: f.label, maxLength: f.max || 60, multiline: (f.max || 0) > 500, onChange: (v) => { data.extra[f.key] = v; } }).el);
       }
     }
     if (info.member && state.status) {
@@ -281,7 +287,7 @@ export function renderRecords(root) {
       paint();
       fields.push(h('label', null, info.member), people);
     }
-    if (info.body) fields.push(textField({ value: data.body || '', placeholder: info.body, maxLength: 1000, onChange: (v) => { data.body = v || null; } }).el);
+    if (info.body) fields.push(textField({ value: data.body || '', placeholder: info.body, maxLength: kind === 'recipe' ? 3000 : 1000, multiline: true, onChange: (v) => { data.body = v || null; } }).el);
     if (info.pin) {
       const pin = h('button', { class: data.pinned ? 'choice on' : 'choice', onClick: () => { data.pinned = !data.pinned; pin.className = data.pinned ? 'choice on' : 'choice'; } }, '📌 Pin to the top');
       fields.push(pin);

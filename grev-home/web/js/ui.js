@@ -79,13 +79,13 @@ const symbols = [
 
 /**
  * Show the on-screen keyboard.
- * @param {{ value?: string, password?: boolean, maxLength?: number, onDone: (value: string) => void, onCancel?: () => void, title?: string }} options
+ * @param {{ value?: string, password?: boolean, maxLength?: number, onDone: (value: string) => void, onCancel?: () => void, title?: string, multiline?: boolean }} options
  */
 export function openKeyboard(options) {
   let value = options.value || '';
   let shift = false;
   let symbolMode = false;
-  const preview = h('div', { class: 'preview field focused' });
+  const preview = h('div', { class: options.multiline ? 'preview field focused multi' : 'preview field focused' });
   const keysHost = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
 
   const updatePreview = () => {
@@ -109,6 +109,7 @@ export function openKeyboard(options) {
         h('button', { class: 'wide', onClick: () => { shift = !shift; render(); } }, shift ? '⇧ ON' : '⇧'),
         h('button', { class: 'wide', onClick: () => { symbolMode = !symbolMode; render(); } }, symbolMode ? 'abc' : '#+='),
         h('button', { class: 'space', onClick: () => type(' ') }, 'space'),
+        options.multiline ? h('button', { class: 'wide', onClick: () => { if (!options.maxLength || value.length < options.maxLength) { value += '\n'; updatePreview(); } } }, '↵ New line') : '',
         h('button', { class: 'wide', onClick: () => { value = value.slice(0, -1); updatePreview(); } }, '⌫'),
         h('button', { class: 'wide ghost', onClick: () => { closeOverlay(); options.onCancel && options.onCancel(); } }, 'Cancel'),
         h('button', { class: 'wide primary', onClick: () => { closeOverlay(); options.onDone(value); } }, 'Done')),
@@ -121,12 +122,12 @@ export function openKeyboard(options) {
 
 /**
  * A tappable text field that opens the on-screen keyboard.
- * @param {{ value?: string, placeholder: string, password?: boolean, maxLength?: number, onChange?: (value: string) => void }} options
+ * @param {{ value?: string, placeholder: string, password?: boolean, maxLength?: number, onChange?: (value: string) => void, multiline?: boolean }} options
  * @returns {{ el: HTMLElement, get: () => string, set: (v: string) => void }}
  */
 export function textField(options) {
   let value = options.value || '';
-  const el = h('button', { class: 'field', type: 'button' });
+  const el = h('button', { class: options.multiline ? 'field multi' : 'field', type: 'button' });
   const paint = () => {
     el.textContent = value ? (options.password ? '•'.repeat(value.length) : value) : options.placeholder;
     el.classList.toggle('placeholder', !value);
@@ -134,6 +135,7 @@ export function textField(options) {
   el.addEventListener('click', () => openKeyboard({
     value,
     password: options.password,
+    multiline: options.multiline,
     maxLength: options.maxLength,
     title: options.placeholder,
     onDone: (v) => { value = v; paint(); options.onChange && options.onChange(v); },

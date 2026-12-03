@@ -21,6 +21,7 @@ import { renderRadio } from './views/radio.js';
 import { renderEmergency } from './views/family.js';
 import { renderFiles } from './views/files.js';
 import { renderPhotos } from './views/photos.js';
+import { renderRoutines } from './views/routines.js';
 import { setRadioOpener } from './player.js';
 import { startReminders } from './reminders.js';
 
@@ -50,7 +51,7 @@ export async function refreshStatus() {
   return state.status;
 }
 
-/** @param {'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather' | 'radio' | 'emergency' | 'files' | 'photos'} screen */
+/** @param {'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather' | 'radio' | 'emergency' | 'files' | 'photos' | 'routines'} screen */
 export function go(screen) {
   if (cleanup) { cleanup(); cleanup = null; }
   closeOverlay();
@@ -59,7 +60,7 @@ export function go(screen) {
   state.screen = screen;
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
   root.replaceChildren();
-  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather, radio: renderRadio, emergency: renderEmergency, files: renderFiles, photos: renderPhotos };
+  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather, radio: renderRadio, emergency: renderEmergency, files: renderFiles, photos: renderPhotos, routines: renderRoutines };
   cleanup = views[screen](root) || null;
 }
 

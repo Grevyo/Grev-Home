@@ -7,8 +7,19 @@ import { state } from './main.js';
 import { loadEvents, startOfDay, addDays, eventStart } from './cal.js';
 
 const EVENT_LEAD_MS = 10 * 60 * 1000;
-/** Reminders already shown (by event or record id and time), so each shows once. */
-const shown = new Set();
+/** Reminders already shown (by event or record id and time), so each shows once, even after Grev Home restarts. */
+const shown = (() => {
+  /** @type {Set<string>} */
+  let keys;
+  try { keys = new Set(JSON.parse(localStorage.getItem('reminders-shown') || '[]')); } catch { keys = new Set(); }
+  return {
+    has: (/** @type {string} */ k) => keys.has(k),
+    add: (/** @type {string} */ k) => {
+      keys.add(k);
+      localStorage.setItem('reminders-shown', JSON.stringify([...keys].slice(-200)));
+    },
+  };
+})();
 /** @type {AudioContext | null} */
 let audio = null;
 

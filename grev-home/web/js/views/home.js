@@ -57,6 +57,7 @@ export function renderHome(root) {
     ['dinner', () => add(dinnerTile(() => organiserScreen('meals')))],
     ['notes', () => add(notesTile(() => openRecords('note')))],
     ['week', () => add(weekTile(() => openRecords('countdown')))],
+    ['routines', () => add(launchTile('🌅', 'Routines', 'Morning and bedtime, step by step', () => go('routines')))],
     ['hub', () => add(launchTile('🏡', 'Family hub', 'Notes, contacts, rewards', () => go('hub')))],
     ['lists', () => add(launchTile('🛒', 'Lists', 'Shopping and to-dos', () => organiserScreen('lists')))],
     ['timers', () => add(launchTile('⏲️', 'Timers', 'Cooking, teeth, screen time', () => go('kitchen')))],
