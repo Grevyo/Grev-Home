@@ -57,6 +57,15 @@ public static partial class AgentHost
         });
 
         // Bills and medicines open for ten minutes after an admin's PIN.
+        // The next bin day, for the lock screen ("Bins out tonight") and Ask Grev.
+        api.MapGet("/bins/next", (RecordsService records) =>
+        {
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            return records.NextBins(today) is { } next
+                ? Results.Ok(new { day = RecordsService.Day(next.Day), daysAway = next.Day.DayNumber - today.DayNumber, bins = next.Bins.Select(b => new { b.Title, colour = b.Extra.GetValueOrDefault("colour") }) })
+                : Results.NoContent();
+        });
+
         api.MapPost("/records/unlock", (AdminApproval request, HomeStore store, RecordsService records) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
@@ -108,8 +117,9 @@ public static partial class AgentHost
         var date = string.IsNullOrWhiteSpace(r.Date) ? null : r.Date.Trim();
         if (date is not null && RecordsService.Parse(date) is null) return (null, "Dates must look like 2026-12-03.");
         if (kind is "countdown" && date is null) return (null, "Choose the date.");
+        if (kind is "bin" && date is null) return (null, "Choose the next collection day.");
         var repeat = string.IsNullOrWhiteSpace(r.Repeat) ? "none" : r.Repeat;
-        if (!RecordKinds.Repeats.Contains(repeat)) return (null, "Repeat must be none, weekly, monthly or yearly.");
+        if (!RecordKinds.Repeats.Contains(repeat)) return (null, "Repeat must be none, weekly, fortnightly, monthly or yearly.");
         if (r.Amount is < 0 or > 10_000_000 || r.Amount is double a && double.IsNaN(a)) return (null, "That amount doesn't look right.");
         if (kind == "reward" && r.Amount is not (>= 1 and <= 1000)) return (null, "Rewards cost between 1 and 1000 points.");
         if (r.MemberId is not null && store.GetMember(r.MemberId) is null) return (null, "That family member was not found.");

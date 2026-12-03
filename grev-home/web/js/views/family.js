@@ -58,6 +58,12 @@ export const KINDS = {
     extra: [{ key: 'carrier', label: 'Carrier, e.g. Royal Mail', max: 40 }, { key: 'tracking', label: 'Tracking number', max: 60 }],
     doneLabel: '✅ Arrived', empty: 'Note down parcels you are waiting for.',
   },
+  bin: {
+    name: 'Bin days', icon: '🗑️', blurb: 'Which bins go out when', add: '+ Bin', titleLabel: 'Bin, e.g. Recycling',
+    date: 'Next collection', dateRequired: true, repeat: true,
+    extra: [{ key: 'colour', label: 'Bin colour', kind: 'colour', options: ['#2F6FED', '#3EE08F', '#6B4423', '#9AA4B2', '#1F1F1F', '#8B5CF6', '#F7D046'] }],
+    empty: 'Add your bins and how often they are collected. The lock screen reminds you the evening before.',
+  },
   recipe: {
     name: 'Recipes', icon: '📖', blurb: 'Family favourites for the meal plan', add: '+ Recipe', titleLabel: 'Recipe, e.g. Spag bol',
     body: 'Ingredients, one per line (e.g. 500g mince)',
@@ -223,7 +229,7 @@ export function renderRecords(root) {
   function editor(record) {
     const data = {
       title: record ? record.title : '', body: record ? record.body : null, date: record ? record.date : (kind === 'plant' ? todayKey() : null),
-      repeat: record ? record.repeat : (kind === 'countdown' ? 'yearly' : kind === 'bill' ? 'monthly' : 'none'),
+      repeat: record ? record.repeat : (kind === 'countdown' ? 'yearly' : kind === 'bill' ? 'monthly' : kind === 'bin' ? 'fortnightly' : 'none'),
       amount: record ? record.amount : null, memberId: record ? record.memberId : (kind === 'note' && state.member ? state.member.grevId : null),
       pinned: record ? record.pinned : false, extra: /** @type {Record<string, string>} */ ({ ...(record ? record.extra : {}) }),
     };
@@ -244,7 +250,7 @@ export function renderRecords(root) {
     }
     if (info.repeat) {
       const repeats = h('div', { class: 'choices' });
-      const paint = () => repeats.replaceChildren(...[['none', 'Once'], ['weekly', 'Every week'], ['monthly', 'Every month'], ['yearly', 'Every year']].map(([k, label]) =>
+      const paint = () => repeats.replaceChildren(...[['none', 'Once'], ['weekly', 'Every week'], ['fortnightly', 'Every 2 weeks'], ['monthly', 'Every month'], ['yearly', 'Every year']].map(([k, label]) =>
         h('button', { class: data.repeat === k ? 'choice on' : 'choice', onClick: () => { data.repeat = k; paint(); } }, label)));
       paint();
       fields.push(h('label', null, 'Repeats'), repeats);
@@ -341,7 +347,7 @@ export function renderEmergency(root) {
 
 /** The family hub: every household tool in one place. @param {HTMLElement} root */
 export function renderHub(root) {
-  const order = ['note', 'countdown', 'contact', 'info', 'recipe', 'reward', 'plant', 'parcel', 'bill', 'medication'];
+  const order = ['note', 'countdown', 'bin', 'contact', 'info', 'recipe', 'reward', 'plant', 'parcel', 'bill', 'medication'];
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
       h('button', { onClick: () => go('home') }, '← Home'),

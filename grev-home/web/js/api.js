@@ -241,6 +241,7 @@ export const api = {
   photoAlbum: (id) => request('GET', `/api/photos/album${id ? `?id=${encodeURIComponent(id)}` : ''}`),
   // ---- standby: photos and videos on the lock screen ----
   standby: () => request('GET', '/api/media/standby'),
+  nextBins: () => request('GET', '/api/bins/next'),
   mediaLibrary: () => request('GET', '/api/media/library'),
   mediaSettings: () => request('GET', '/api/media/settings'),
   /** @param {{ local: boolean, immich: boolean, videos: boolean, seconds: number, shuffle: boolean }} settings @param {{ adminGrevId: string, adminPin: string | null }} approval */

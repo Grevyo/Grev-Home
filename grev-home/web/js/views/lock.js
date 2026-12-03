@@ -12,6 +12,20 @@ import { startOfDay, addDays, eventEnd, eventColour, timeLabel, loadEvents, dayK
 const NIGHT_BRIGHTNESS = 8;
 
 
+/**
+ * "Bins out tonight" from 4pm the day before until collection morning.
+ * @param {{ daysAway: number, bins: { title: string, colour: string | null }[] } | null} next
+ */
+function binChip(next) {
+  if (!next) return '';
+  const hour = new Date().getHours();
+  const show = (next.daysAway === 1 && hour >= 16) || (next.daysAway === 0 && hour < 11);
+  if (!show) return '';
+  return h('span', { class: 'lock-chip bins' },
+    ...next.bins.map((b) => h('span', { class: 'dot', style: { background: b.colour || '#9AA4B2' } })),
+    `🗑️  ${next.daysAway === 1 ? 'Bins out tonight' : 'Bin day today'}: ${next.bins.map((b) => b.title).join(', ')}`);
+}
+
 /** @param {HTMLElement} root */
 export function renderLock(root) {
   const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
@@ -49,14 +63,15 @@ export function renderLock(root) {
     try {
       const today = startOfDay(new Date());
       const now = Date.now();
-      const [events, meals] = await Promise.all([loadEvents(today, addDays(today, 1)), api.meals(dayKey(today), 1)]);
+      const [events, meals, bins] = await Promise.all([loadEvents(today, addDays(today, 1)), api.meals(dayKey(today), 1), api.nextBins().catch(() => null)]);
       const next = events.filter((/** @type {any} */ e) => !e.allDay && eventEnd(e).getTime() > now).slice(0, 2);
       const allDay = events.filter((/** @type {any} */ e) => e.allDay).slice(0, 1);
       const dinner = meals.find((/** @type {any} */ m) => m.slot === 'dinner');
       upcoming.replaceChildren(
         ...[...allDay, ...next].map((e) => h('span', { class: 'lock-chip' },
           h('span', { class: 'dot', style: { background: eventColour(e, status.members) } }), `${timeLabel(e, status.timeFormat, today)}  ${e.title}`)),
-        dinner ? h('span', { class: 'lock-chip' }, `🍽️  ${dinner.text}`) : '');
+        dinner ? h('span', { class: 'lock-chip' }, `🍽️  ${dinner.text}`) : '',
+        binChip(bins));
     } catch { upcoming.replaceChildren(); }
   };
   const loadWeather = async () => {

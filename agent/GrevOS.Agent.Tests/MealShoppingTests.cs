@@ -53,3 +53,30 @@ public sealed class MealShoppingTests(AgentFixture agent) : IClassFixture<AgentF
         Assert.DoesNotContain(items.EnumerateArray(), i => i.GetProperty("text").GetString() == "Onion");
     }
 }
+
+public sealed class BinDayTests(AgentFixture agent) : IClassFixture<AgentFixture>
+{
+    [Fact]
+    public async Task Fortnightly_bins_come_round_and_Grev_says_which_go_out()
+    {
+        var client = agent.Client;
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var none = await (await client.PostAsJsonAsync("/api/command", new { text = "which bins go out?" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("don't know", none.GetProperty("reply").GetString());
+
+        var tomorrow = today.AddDays(1);
+        (await client.PostAsJsonAsync("/api/records/bin", new { title = "Recycling", date = tomorrow.AddDays(-28).ToString("yyyy-MM-dd"), repeat = "fortnightly", extra = new Dictionary<string, string> { ["colour"] = "#2F6FED" } })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/records/bin", new { title = "Garden waste", date = tomorrow.AddDays(7).ToString("yyyy-MM-dd"), repeat = "fortnightly" })).EnsureSuccessStatusCode();
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/records/bin", new { title = "No date", repeat = "weekly" })).StatusCode);
+
+        var next = await client.GetFromJsonAsync<JsonElement>("/api/bins/next");
+        Assert.Equal(1, next.GetProperty("daysAway").GetInt32());
+        Assert.Equal("Recycling", next.GetProperty("bins")[0].GetProperty("title").GetString());
+
+        var reply = await (await client.PostAsJsonAsync("/api/command", new { text = "Which bins go out?" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Recycling is collected tomorrow, so they go out tonight.", reply.GetProperty("reply").GetString());
+        // Bin bags are shopping, not bin day.
+        var bags = await (await client.PostAsJsonAsync("/api/command", new { text = "we need bin bags" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("shopping list", bags.GetProperty("reply").GetString());
+    }
+}
