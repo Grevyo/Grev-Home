@@ -7,7 +7,7 @@ import { wifiCard } from './wifi.js';
 import { adminApproval } from '../admin.js';
 import { aiSettings } from './ai-settings.js';
 import { smartHomeSettings } from './smarthome.js';
-import { appearanceCard, photoSettings } from './look-settings.js';
+import { appearanceCard, photoSettings, standbySettings } from './look-settings.js';
 
 /** @param {HTMLElement} root */
 export function renderSettings(root) {
@@ -21,6 +21,7 @@ export function renderSettings(root) {
     ['ai', '✨  AI agent'],
     ['smarthome', '💡  Smart home'],
     ['photos', '🖼️  Photos'],
+    ['files', '🗂️  Files'],
     ['updates', '⬆️  Updates'],
     ['about', 'ℹ️  About'],
   ];
@@ -245,7 +246,16 @@ export function renderSettings(root) {
       case 'photos': {
         const card = h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Loading…'));
         photoSettings(card);
-        return [card];
+        const standby = h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Loading…'));
+        standbySettings(standby);
+        return [standby, card];
+      }
+
+      case 'files': {
+        return [h('div', { class: 'card' },
+          h('h2', null, 'Files'),
+          h('p', { class: 'muted' }, 'Photos, videos, documents and music kept on this screen, and USB sticks when one is plugged in. Admins unlock Files with their PIN.'),
+          h('div', { class: 'row' }, h('button', { class: 'primary', onClick: () => go('files') }, '🗂️ Open Files'), h('button', { onClick: () => go('photos') }, '🖼️ Open Photos')))];
       }
 
       case 'updates': {

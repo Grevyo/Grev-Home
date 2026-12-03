@@ -1,15 +1,30 @@
 // @ts-check
 // Lock screen: big clock, date, weather, what is coming up, and the family members to unlock as.
 // During the night hours (Settings → Display) it dims itself and turns the backlight down, and puts it back when
-// unlocked. With photos connected (Settings → Photos), the family's photos fade behind the clock by day.
+// unlocked. By day the family's photos and videos (Settings → Photos) fade behind the clock.
 import { api } from '../api.js';
 import { h, avatar, openPinPad, formatTime, formatDate } from '../ui.js';
 import { state, unlockAs } from '../main.js';
 import { isNightTime } from '../appearance.js';
+import { mediaSrc } from './photos.js';
 import { startOfDay, addDays, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
 
 const NIGHT_BRIGHTNESS = 8;
 
+
+/**
+ * "Bins out tonight" from 4pm the day before until collection morning.
+ * @param {{ daysAway: number, bins: { title: string, colour: string | null }[] } | null} next
+ */
+function binChip(next) {
+  if (!next) return '';
+  const hour = new Date().getHours();
+  const show = (next.daysAway === 1 && hour >= 16) || (next.daysAway === 0 && hour < 11);
+  if (!show) return '';
+  return h('span', { class: 'lock-chip bins' },
+    ...next.bins.map((b) => h('span', { class: 'dot', style: { background: b.colour || '#9AA4B2' } })),
+    `🗑️  ${next.daysAway === 1 ? 'Bins out tonight' : 'Bin day today'}: ${next.bins.map((b) => b.title).join(', ')}`);
+}
 
 /** @param {HTMLElement} root */
 export function renderLock(root) {
@@ -48,14 +63,15 @@ export function renderLock(root) {
     try {
       const today = startOfDay(new Date());
       const now = Date.now();
-      const [events, meals] = await Promise.all([loadEvents(today, addDays(today, 1)), api.meals(dayKey(today), 1)]);
+      const [events, meals, bins] = await Promise.all([loadEvents(today, addDays(today, 1)), api.meals(dayKey(today), 1), api.nextBins().catch(() => null)]);
       const next = events.filter((/** @type {any} */ e) => !e.allDay && eventEnd(e).getTime() > now).slice(0, 2);
       const allDay = events.filter((/** @type {any} */ e) => e.allDay).slice(0, 1);
       const dinner = meals.find((/** @type {any} */ m) => m.slot === 'dinner');
       upcoming.replaceChildren(
         ...[...allDay, ...next].map((e) => h('span', { class: 'lock-chip' },
           h('span', { class: 'dot', style: { background: eventColour(e, status.members) } }), `${timeLabel(e, status.timeFormat, today)}  ${e.title}`)),
-        dinner ? h('span', { class: 'lock-chip' }, `🍽️  ${dinner.text}`) : '');
+        dinner ? h('span', { class: 'lock-chip' }, `🍽️  ${dinner.text}`) : '',
+        binChip(bins));
     } catch { upcoming.replaceChildren(); }
   };
   const loadWeather = async () => {
@@ -78,28 +94,49 @@ export function renderLock(root) {
     if (pin) unlockAs(member);
   };
 
-  // Photo frame: a new photo every 30 seconds, by day only.
+  // Standby: the family's photos and videos behind the clock, by day only. From Photos and Videos on this screen
+  // and from Immich (Settings → Photos). Photos stay up for the chosen time; videos play to the end, muted.
   const frame = h('div', { class: 'photo-frame' });
-  /** @type {string[]} */
-  let photoIds = [];
-  let photoIndex = 0;
-  const showPhoto = async () => {
-    if (!photoIds.length || screen.classList.contains('night')) { frame.replaceChildren(); screen.classList.remove('photos'); return; }
-    try {
-      const url = await api.photoUrl(photoIds[photoIndex++ % photoIds.length]);
-      const img = /** @type {HTMLImageElement} */ (h('img', { src: url, alt: '' }));
-      img.addEventListener('load', () => {
-        frame.append(img);
-        requestAnimationFrame(() => img.classList.add('show'));
-        screen.classList.add('photos');
-        const old = [...frame.querySelectorAll('img')].slice(0, -1);
-        setTimeout(() => old.forEach((o) => { URL.revokeObjectURL(/** @type {HTMLImageElement} */ (o).src); o.remove(); }), 2000);
-      }, { once: true });
-    } catch { /* that photo couldn't be fetched; try the next one next time */ }
+  /** @type {import('./photos.js').MediaItem[]} */
+  let media = [];
+  let mediaIndex = 0;
+  let seconds = 30;
+  let frameTimer = 0;
+  const nextMedia = () => {
+    clearTimeout(frameTimer);
+    if (!media.length || screen.classList.contains('night')) {
+      frame.replaceChildren(); screen.classList.remove('photos');
+      frameTimer = setTimeout(nextMedia, 60 * 1000);
+      return;
+    }
+    const item = media[mediaIndex++ % media.length];
+    const show = (/** @type {HTMLElement} */ el) => {
+      frame.append(el);
+      requestAnimationFrame(() => el.classList.add('show'));
+      screen.classList.add('photos');
+      const old = [...frame.children].slice(0, -1);
+      setTimeout(() => old.forEach((o) => o.remove()), 2000);
+    };
+    if (item.kind === 'video') {
+      const video = /** @type {HTMLVideoElement} */ (h('video', { src: mediaSrc(item), muted: true, autoplay: true, playsinline: true }));
+      video.muted = true;
+      video.addEventListener('playing', () => show(video), { once: true });
+      video.addEventListener('ended', nextMedia, { once: true });
+      video.addEventListener('error', nextMedia, { once: true });
+      frameTimer = setTimeout(nextMedia, 3 * 60 * 1000); // a very long video: move on after three minutes
+    } else {
+      const img = /** @type {HTMLImageElement} */ (h('img', { src: mediaSrc(item), alt: '' }));
+      img.addEventListener('load', () => show(img), { once: true });
+      frameTimer = setTimeout(nextMedia, seconds * 1000);
+    }
   };
-  let photoTimer = 0;
   if (!status.appearance || status.appearance.photoFrame) {
-    api.photos().then((/** @type {{ ids: string[] }} */ p) => { photoIds = p.ids || []; showPhoto(); photoTimer = setInterval(showPhoto, 30 * 1000); }).catch(() => {});
+    api.standby().then((/** @type {{ items: import('./photos.js').MediaItem[], settings: { seconds: number, shuffle: boolean } }} */ s) => {
+      media = s.items || [];
+      seconds = s.settings.seconds || 30;
+      if (s.settings.shuffle) media.sort(() => Math.random() - 0.5);
+      nextMedia();
+    }).catch(() => {});
   }
 
   tick();
@@ -121,8 +158,8 @@ export function renderLock(root) {
   screen.append(frame);
 
   return () => {
-    clearInterval(photoTimer);
-    frame.querySelectorAll('img').forEach((o) => URL.revokeObjectURL(/** @type {HTMLImageElement} */ (o).src));
+    clearTimeout(frameTimer);
+    frame.replaceChildren();
     clearInterval(clock);
     clearInterval(weatherTimer);
     if (dayBrightness !== null) api.setBrightness(dayBrightness).catch(() => {});

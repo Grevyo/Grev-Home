@@ -1,0 +1,59 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using GrevOS.Agent.Assistant;
+
+namespace GrevOS.Agent.Tests;
+
+public sealed class BriefingTests(AgentFixture agent) : IClassFixture<AgentFixture>
+{
+    [Theory]
+    [InlineData("Good morning", true)]
+    [InlineData("hey grev, what's on today?", true)]
+    [InlineData("What's happening tomorrow", true)]
+    [InlineData("brief me", true)]
+    [InlineData("morning briefing", true)]
+    [InlineData("what's on the shopping list", false)]
+    [InlineData("good morning to the kitchen lights", false)]
+    public void Knows_when_it_is_asked_for_the_day(string text, bool asked) => Assert.Equal(asked, BriefingService.IsAsk(text));
+
+    [Fact]
+    public async Task Tomorrow_brings_together_the_calendar_dinner_chores_and_countdowns()
+    {
+        var client = agent.Client;
+        var tomorrow = DateOnly.FromDateTime(DateTime.Now).AddDays(1);
+        var day = tomorrow.ToString("yyyy-MM-dd");
+        var swimming = tomorrow.ToDateTime(new TimeOnly(10, 0), DateTimeKind.Local).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+        var swimmingEnd = tomorrow.ToDateTime(new TimeOnly(11, 0), DateTimeKind.Local).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+        (await client.PostAsJsonAsync("/api/calendar/events", new { title = "Swimming", allDay = false, start = swimming, end = swimmingEnd, location = "Leisure centre" })).EnsureSuccessStatusCode();
+        (await client.PutAsJsonAsync("/api/meals", new { day, slot = "dinner", text = "Fish pie" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/chores", new { title = "Feed the cat", points = 1, repeat = "once", day })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/records/countdown", new { title = "Holiday", date = tomorrow.AddDays(1).ToString("yyyy-MM-dd"), repeat = "none", extra = new Dictionary<string, string> { ["emoji"] = "🏖️" } })).EnsureSuccessStatusCode();
+
+        (await client.PostAsJsonAsync("/api/records/bin", new { title = "Black bin", date = day, repeat = "weekly" })).EnsureSuccessStatusCode();
+        var weekday = ((int)tomorrow.DayOfWeek).ToString();
+        var otherDay = (((int)tomorrow.DayOfWeek + 2) % 7).ToString();
+        (await client.PostAsJsonAsync("/api/records/bag", new { title = "PE kit", extra = new Dictionary<string, string> { ["days"] = $"{otherDay},{weekday}" } })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/records/bag", new { title = "Library book", extra = new Dictionary<string, string> { ["days"] = otherDay } })).EnsureSuccessStatusCode();
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/records/bag", new { title = "Recorder", extra = new Dictionary<string, string> { ["days"] = "8" } })).StatusCode);
+
+        var briefing = await client.GetFromJsonAsync<JsonElement>("/api/briefing?tomorrow=true");
+        Assert.True(briefing.GetProperty("tomorrow").GetBoolean());
+        var items = briefing.GetProperty("items").EnumerateArray().ToList();
+        var swim = items.Single(i => i.GetProperty("kind").GetString() == "event");
+        Assert.Equal("Swimming · Leisure centre", swim.GetProperty("text").GetString());
+        Assert.Equal("10:00", swim.GetProperty("time").GetString());
+        Assert.Contains(items, i => i.GetProperty("text").GetString() == "Dinner: Fish pie");
+        Assert.Contains(items, i => i.GetProperty("text").GetString() == "1 chore to do: Feed the cat");
+        Assert.Contains(items, i => i.GetProperty("text").GetString() == "Holiday the day after");
+
+        Assert.Contains(items, i => i.GetProperty("text").GetString() == "Black bin collected tomorrow: put out tonight");
+        Assert.Contains(items, i => i.GetProperty("text").GetString() == "Pack for tomorrow: PE kit");
+
+        var spoken = briefing.GetProperty("spoken").GetString()!;
+        Assert.Contains("There is 1 thing on the calendar tomorrow. The first is Swimming at 10am.", spoken);
+        Assert.Contains("Dinner tomorrow is Fish pie.", spoken);
+
+        var asked = await (await client.PostAsJsonAsync("/api/ai/ask", new { message = "What's on tomorrow?" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("Swimming at 10am", asked.GetProperty("reply").GetString());
+    }
+}

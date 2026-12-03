@@ -22,6 +22,7 @@ function badge(app) {
   if (app.state === 'installing') return h('span', { class: 'badge busy' }, 'Installing…');
   if (app.state === 'removing') return h('span', { class: 'badge busy' }, 'Removing…');
   if (app.state === 'failed') return h('span', { class: 'badge bad' }, 'Needs another try');
+  if (app.isDefaultBrowser) return h('span', { class: 'badge on' }, '✓ Default browser');
   if (app.onHome) return h('span', { class: 'badge on' }, '✓ On Grev Home');
   if (app.builtIn) return h('span', { class: 'badge' }, 'Built in');
   return null;
@@ -80,6 +81,23 @@ export function renderStore(root, startWith) {
     body.replaceChildren(...(app ? productPage(app) : catalogue(data.apps)));
   }
 
+  /** @param {StoreApp} app */
+  async function makeDefault(app) {
+    if (busy) return;
+    const approval = await adminApproval();
+    if (!approval) return;
+    busy = true;
+    try {
+      await api.setDefaultBrowser(app.id, approval);
+      toast(`The Internet tile opens ${app.name} now`);
+    } catch (e) {
+      toast(/** @type {Error} */ (e).message);
+    } finally {
+      busy = false;
+    }
+    await load();
+  }
+
   /** @param {StoreApp[]} apps */
   function catalogue(apps) {
     const categories = [...new Set(apps.map((a) => a.category))];
@@ -107,7 +125,9 @@ export function renderStore(root, startWith) {
         break;
       case 'installed':
         actions.append(open);
-        if (app.builtIn) actions.append(app.onHome ? remove('Take off the home screen') : add('Add to Grev Home'));
+        if (app.isBrowser && !app.isDefaultBrowser) actions.append(h('button', { onClick: () => makeDefault(app) }, 'Make it the default browser'));
+        if (app.isDefaultBrowser) { /* it is the Internet tile; it can't be taken off or removed while it is the default */ }
+        else if (app.builtIn) actions.append(app.onHome ? remove('Take off the home screen') : add('Add to Grev Home'));
         else actions.append(remove('Remove'));
         break;
       case 'failed':
@@ -131,6 +151,7 @@ export function renderStore(root, startWith) {
       busyNow && app.message ? h('div', { class: 'muted small-text' }, app.message) : null,
       app.state === 'failed' && app.message ? h('div', { class: 'error-text' }, app.message) : null,
       actions,
+      app.isDefaultBrowser ? h('div', { class: 'muted small-text' }, 'This is the browser the Internet tile on the home screen opens. To change it, install another browser and make that the default.') : null,
       app.state === 'available' ? h('div', { class: 'muted small-text' }, 'An admin approves adding and removing apps.') : null)];
   }
 

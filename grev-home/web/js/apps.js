@@ -2,15 +2,16 @@
 // GrevStore apps on the screen. An opened app covers Grev Home full screen; swiping up from the bottom edge (or
 // a tap on the power button) closes it, and Grev Home is there again.
 import { api } from './api.js';
+import { stop as stopRadio } from './player.js';
 import { h, toast } from './ui.js';
 
 /**
  * @typedef {{ id: string, name: string, kind: 'browser' | 'web' | 'flatpak', icon: string, colour: string,
  *   category: string, size: string | null, summary: string, description: string,
  *   state: 'available' | 'installing' | 'installed' | 'removing' | 'failed', onHome: boolean, builtIn: boolean,
- *   message: string | null }} StoreApp
+ *   message: string | null, isBrowser: boolean, isDefaultBrowser: boolean }} StoreApp
  * @typedef {{ state: 'idle' | 'running' | 'failed', app: string | null, message: string | null, request: string | null }} AppSession
- * @typedef {{ apps: StoreApp[], home: string[], session: AppSession | null }} StoreData
+ * @typedef {{ apps: StoreApp[], home: string[], defaultBrowser: string, session: AppSession | null }} StoreData
  */
 
 /** The app's icon on its colour. @param {{ icon: string, colour: string }} app @param {boolean} [big] */
@@ -18,11 +19,19 @@ export function appIcon(app, big) {
   return h('span', { class: big ? 'app-icon big' : 'app-icon', style: { background: app.colour } }, app.icon);
 }
 
-/** The apps on the home screen, in the order they were added. @param {StoreData} data @returns {StoreApp[]} */
+/**
+ * The apps on the home screen, in the order they were added. The default browser isn't one of them: it is the
+ * Internet tile. @param {StoreData} data @returns {StoreApp[]}
+ */
 export function homeApps(data) {
   return data.home
     .map((id) => data.apps.find((a) => a.id === id))
-    .filter(/** @returns {a is StoreApp} */ (a) => !!a && a.onHome && (a.state === 'installed' || a.state === 'installing'));
+    .filter(/** @returns {a is StoreApp} */ (a) => !!a && a.onHome && a.id !== data.defaultBrowser && (a.state === 'installed' || a.state === 'installing'));
+}
+
+/** The default browser (Firefox until the family picks another). @param {StoreData} data */
+export function defaultBrowser(data) {
+  return data.apps.find((a) => a.id === data.defaultBrowser) || data.apps.find((a) => a.kind === 'browser') || null;
 }
 
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
@@ -35,6 +44,7 @@ let opening = false;
 export async function openApp(app) {
   if (opening) return;
   opening = true;
+  stopRadio(); // the app has the speakers now
   const splash = h('div', { class: 'app-splash' },
     appIcon(app, true),
     h('h1', null, `Opening ${app.name}…`),

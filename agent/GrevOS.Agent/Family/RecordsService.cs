@@ -24,12 +24,12 @@ public sealed record PointsBalance(string MemberId, int Earned, int Spent, int B
 public static class RecordKinds
 {
     /// <summary>Kinds anyone can see on the screen.</summary>
-    public static readonly string[] Open = ["note", "countdown", "contact", "info", "reward", "plant", "parcel"];
+    public static readonly string[] Open = ["note", "countdown", "contact", "info", "reward", "plant", "parcel", "recipe", "bin", "reminder", "routine", "bag"];
 
     /// <summary>Kinds that stay hidden until an admin unlocks them with their PIN (money and health).</summary>
     public static readonly string[] Protected = ["bill", "medication"];
 
-    public static readonly string[] Repeats = ["none", "weekly", "monthly", "yearly"];
+    public static readonly string[] Repeats = ["none", "weekly", "fortnightly", "monthly", "yearly"];
 
     /// <summary>Extra fields each kind may carry, and how long each may be.</summary>
     public static readonly IReadOnlyDictionary<string, string[]> ExtraFields = new Dictionary<string, string[]>
@@ -41,6 +41,11 @@ public static class RecordKinds
         ["reward"] = ["emoji"],
         ["plant"] = ["everyDays", "where"],
         ["parcel"] = ["carrier", "tracking"],
+        ["recipe"] = ["emoji", "serves", "time", "method", "link"],
+        ["bin"] = ["colour"],
+        ["reminder"] = ["time", "emoji"],
+        ["routine"] = ["time", "emoji"],
+        ["bag"] = ["days", "emoji"],
         ["bill"] = ["provider", "account"],
         ["medication"] = ["dose", "times", "stock"],
     };
@@ -169,11 +174,24 @@ public sealed class RecordsService
     /// <summary>Things coming up in the next few days, for the home screen: countdowns, plants to water, parcels.</summary>
     public IReadOnlyList<(FamilyRecord Record, DateOnly Due)> ComingUp(DateOnly today, int days, bool includeProtected)
     {
-        var kinds = includeProtected ? new[] { "countdown", "plant", "parcel", "bill" } : ["countdown", "plant", "parcel"];
+        var kinds = includeProtected ? new[] { "countdown", "plant", "parcel", "bin", "reminder", "bill" } : ["countdown", "plant", "parcel", "bin", "reminder"];
         return kinds.SelectMany(List).Where(r => !r.Done)
             .Select(r => (Record: r, Due: DueOn(r, today)))
             .Where(x => x.Due is { } d && d <= today.AddDays(days) && (x.Record.Kind is "plant" or "bill" || d >= today))
             .Select(x => (x.Record, x.Due!.Value)).OrderBy(x => x.Item2).ToList();
+    }
+
+    /// <summary>What goes in the school bag (or swimming bag) on a day: PE kit on Mondays, a library book on Thursdays.</summary>
+    public IReadOnlyList<FamilyRecord> BagFor(DateOnly day) =>
+        List("bag").Where(b => !b.Done && b.Extra.TryGetValue("days", out var days) && days.Split(',').Contains(((int)day.DayOfWeek).ToString(CultureInfo.InvariantCulture))).ToList();
+
+    /// <summary>The next bin collection: the day, and every bin going out that day.</summary>
+    public (DateOnly Day, IReadOnlyList<FamilyRecord> Bins)? NextBins(DateOnly today)
+    {
+        var due = List("bin").Select(b => (Bin: b, Due: DueOn(b, today))).Where(x => x.Due is { } d && d >= today).ToList();
+        if (due.Count == 0) return null;
+        var day = due.Min(x => x.Due!.Value);
+        return (day, due.Where(x => x.Due == day).Select(x => x.Bin).ToList());
     }
 
     // ---- rewards --------------------------------------------------------------------------------------
@@ -222,6 +240,7 @@ public sealed class RecordsService
     private static DateOnly Advance(DateOnly d, string repeat) => repeat switch
     {
         "weekly" => d.AddDays(7),
+        "fortnightly" => d.AddDays(14),
         "monthly" => d.AddMonths(1),
         "yearly" => d.AddYears(1),
         _ => d,

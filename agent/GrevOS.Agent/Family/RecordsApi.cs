@@ -57,6 +57,15 @@ public static partial class AgentHost
         });
 
         // Bills and medicines open for ten minutes after an admin's PIN.
+        // The next bin day, for the lock screen ("Bins out tonight") and Ask Grev.
+        api.MapGet("/bins/next", (RecordsService records) =>
+        {
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            return records.NextBins(today) is { } next
+                ? Results.Ok(new { day = RecordsService.Day(next.Day), daysAway = next.Day.DayNumber - today.DayNumber, bins = next.Bins.Select(b => new { b.Title, colour = b.Extra.GetValueOrDefault("colour") }) })
+                : Results.NoContent();
+        });
+
         api.MapPost("/records/unlock", (AdminApproval request, HomeStore store, RecordsService records) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
@@ -103,12 +112,15 @@ public static partial class AgentHost
         if (title.Length == 0) return (null, kind == "note" ? "Write the message." : "Give it a name.");
         if (title.Length > (kind == "note" ? 300 : 80)) return (null, "That's too long.");
         var body = string.IsNullOrWhiteSpace(r.Body) ? null : r.Body.Trim();
-        if (body is { Length: > 1000 }) return (null, "Notes must be 1000 characters or fewer.");
+        if (body is { Length: > 1000 } && kind != "recipe") return (null, "Notes must be 1000 characters or fewer.");
+        if (body is { Length: > 3000 }) return (null, "Keep the ingredients to 3000 characters or fewer.");
         var date = string.IsNullOrWhiteSpace(r.Date) ? null : r.Date.Trim();
         if (date is not null && RecordsService.Parse(date) is null) return (null, "Dates must look like 2026-12-03.");
         if (kind is "countdown" && date is null) return (null, "Choose the date.");
+        if (kind is "bin" && date is null) return (null, "Choose the next collection day.");
+        if (kind is "reminder" && date is null) return (null, "Choose the day.");
         var repeat = string.IsNullOrWhiteSpace(r.Repeat) ? "none" : r.Repeat;
-        if (!RecordKinds.Repeats.Contains(repeat)) return (null, "Repeat must be none, weekly, monthly or yearly.");
+        if (!RecordKinds.Repeats.Contains(repeat)) return (null, "Repeat must be none, weekly, fortnightly, monthly or yearly.");
         if (r.Amount is < 0 or > 10_000_000 || r.Amount is double a && double.IsNaN(a)) return (null, "That amount doesn't look right.");
         if (kind == "reward" && r.Amount is not (>= 1 and <= 1000)) return (null, "Rewards cost between 1 and 1000 points.");
         if (r.MemberId is not null && store.GetMember(r.MemberId) is null) return (null, "That family member was not found.");
@@ -118,9 +130,13 @@ public static partial class AgentHost
         {
             if (!allowed.Contains(key)) return (null, $"Unknown field: {key}.");
             if (string.IsNullOrWhiteSpace(value)) continue;
-            if (value.Length > 200) return (null, "Keep each field to 200 characters or fewer.");
+            if (value.Length > (key == "method" ? 4000 : 200)) return (null, key == "method" ? "Keep the method to 4000 characters or fewer." : "Keep each field to 200 characters or fewer.");
             extra[key] = value.Trim();
         }
+        if (kind == "reminder" && (!extra.TryGetValue("time", out var time) || !System.Text.RegularExpressions.Regex.IsMatch(time, @"^(?:[01]\d|2[0-3]):[0-5]\d$")))
+            return (null, "Choose the time, e.g. 15:00.");
+        if (kind == "bag" && (!extra.TryGetValue("days", out var days) || days.Split(',') is var parts && (parts.Length > 7 || parts.Any(d => d is not ("0" or "1" or "2" or "3" or "4" or "5" or "6")))))
+            return (null, "Choose the days it's needed.");
         if (kind == "plant" && extra.TryGetValue("everyDays", out var every) && (!int.TryParse(every, out var n) || n is < 1 or > 365))
             return (null, "Water every 1 to 365 days.");
         var now = DateTimeOffset.UtcNow;

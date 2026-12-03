@@ -133,6 +133,33 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
+    public async Task Firefox_is_the_default_browser_until_another_installed_browser_is_chosen()
+    {
+        var store = await Client.GetFromJsonAsync<JsonElement>("/api/store");
+        Assert.Equal("firefox", store.GetProperty("defaultBrowser").GetString());
+        Assert.True((await App("firefox")).GetProperty("isDefaultBrowser").GetBoolean());
+        Assert.True((await App("chromium")).GetProperty("isBrowser").GetBoolean());
+        Assert.False((await App("netflix")).GetProperty("isBrowser").GetBoolean());
+
+        // Not installed yet, not a browser, or no admin: refused.
+        if (File.Exists(Path.Combine(StatusDir, "chromium.json"))) File.Delete(Path.Combine(StatusDir, "chromium.json"));
+        Assert.Equal(HttpStatusCode.Conflict, (await Client.PostAsJsonAsync("/api/store/chromium/default-browser", Approval())).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Client.PostAsJsonAsync("/api/store/netflix/default-browser", Approval())).StatusCode);
+        InstallerSays("chromium", "installed");
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client.PostAsJsonAsync("/api/store/chromium/default-browser", Approval("9999"))).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await Client.PostAsJsonAsync("/api/store/chromium/default-browser", Approval())).StatusCode);
+        store = await Client.GetFromJsonAsync<JsonElement>("/api/store");
+        Assert.Equal("chromium", store.GetProperty("defaultBrowser").GetString());
+        Assert.False((await App("firefox")).GetProperty("isDefaultBrowser").GetBoolean());
+
+        // Uninstalled: back to Firefox.
+        File.Delete(Path.Combine(StatusDir, "chromium.json"));
+        store = await Client.GetFromJsonAsync<JsonElement>("/api/store");
+        Assert.Equal("firefox", store.GetProperty("defaultBrowser").GetString());
+    }
+
+    [Fact]
     public async Task An_install_that_never_finished_shows_as_failed()
     {
         InstallerSays("tuxpaint", "installing", DateTimeOffset.UtcNow.AddHours(-3));

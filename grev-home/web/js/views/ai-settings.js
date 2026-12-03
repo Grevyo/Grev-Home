@@ -63,7 +63,7 @@ export async function aiSettings(card) {
       h('label', null, 'Key'), keyField.el,
       h('label', null, 'Name'), name.el,
       h('label', null, 'What the agent may do'),
-      h('div', { class: 'choices' }, toggle('shareHousehold', "See today's calendar, the shopping list and kitchen stock"), toggle('allowActions', 'Add to lists, update stock and add calendar events')),
+      h('div', { class: 'choices' }, toggle('shareHousehold', "See today's calendar, the shopping list and home supplies"), toggle('allowActions', 'Add to lists, update stock and add calendar events')),
       result,
       h('div', { class: 'row' },
         h('button', { onClick: test }, 'Test connection'),

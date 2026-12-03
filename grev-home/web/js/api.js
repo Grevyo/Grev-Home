@@ -133,6 +133,13 @@ export const api = {
   meals: (from, days) => request('GET', `/api/meals?from=${from}&days=${days}`),
   /** @param {string} day @param {string} slot @param {string} text */
   setMeal: (day, slot, text) => request('PUT', '/api/meals', { day, slot, text }),
+  /** @param {string} from @param {number} days @param {string | null} memberId */
+  mealShopping: (from, days, memberId) => request('POST', '/api/meals/shopping', { from, days, memberId }),
+  mealIdeas: () => request('GET', '/api/meals/ideas'),
+  /** @param {string} from @param {string} slot */
+  fillMeals: (from, slot) => request('POST', '/api/meals/fill', { from, slot }),
+  /** @param {string} id @param {string | null} memberId */
+  putAway: (id, memberId) => request('POST', `/api/lists/${encodeURIComponent(id)}/put-away`, { memberId }),
   calendarSources: () => request('GET', '/api/calendar/sources'),
   /** @param {{ name: string, url: string, memberId: string | null }} body */
   addCalendarSource: (body) => request('POST', '/api/calendar/sources', body),
@@ -145,6 +152,8 @@ export const api = {
   installApp: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/install`, approval),
   /** @param {string} id @param {{ adminGrevId: string, adminPin: string | null }} approval */
   removeApp: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/remove`, approval),
+  /** @param {string} id @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  setDefaultBrowser: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/default-browser`, approval),
   /** @param {string} id */
   openApp: (id) => request('POST', `/api/apps/${encodeURIComponent(id)}/open`, {}),
   closeApp: () => request('POST', '/api/apps/close', {}),
@@ -226,6 +235,58 @@ export const api = {
     if (!response.ok) throw new ApiError('Photo not available.', response.status);
     return URL.createObjectURL(await response.blob());
   },
+  /** A photo from Immich, as an address an <img> can use. @param {string} id */
+  immichImageSrc: (id) => `/api/photos/${encodeURIComponent(id)}?t=${token}`,
+  /** A video from Immich, streamed through the agent. @param {string} id */
+  immichVideoSrc: (id) => `/api/photos/${encodeURIComponent(id)}/video?t=${token}`,
+  photoAlbums: () => request('GET', '/api/photos/albums'),
+  /** @param {string | null} id null: a random selection */
+  photoAlbum: (id) => request('GET', `/api/photos/album${id ? `?id=${encodeURIComponent(id)}` : ''}`),
+  // ---- standby: photos and videos on the lock screen ----
+  standby: () => request('GET', '/api/media/standby'),
+  nextBins: () => request('GET', '/api/bins/next'),
+  polls: () => request('GET', '/api/polls'),
+  /** @param {{ question: string, emoji: string, options: string[], memberId: string | null }} poll */
+  addPoll: (poll) => request('POST', '/api/polls', poll),
+  /** @param {string} id @param {string} memberId @param {number} option */
+  vote: (id, memberId, option) => request('POST', `/api/polls/${encodeURIComponent(id)}/vote`, { memberId, option }),
+  /** @param {string} id */
+  closePoll: (id) => request('POST', `/api/polls/${encodeURIComponent(id)}/close`),
+  /** @param {string} id */
+  removePoll: (id) => request('DELETE', `/api/polls/${encodeURIComponent(id)}`),
+  money: () => request('GET', '/api/money'),
+  /** @param {string} memberId */
+  moneyHistory: (memberId) => request('GET', `/api/money/${encodeURIComponent(memberId)}/history`),
+  /** @param {string} memberId @param {any} body amount in pence, kind, note and an admin's approval */
+  moneyChange: (memberId, body) => request('POST', `/api/money/${encodeURIComponent(memberId)}/change`, body),
+  /** @param {string} memberId @param {any} body weekly (pence), payDay (0 Sunday) and an admin's approval */
+  setPocketMoney: (memberId, body) => request('PUT', `/api/money/${encodeURIComponent(memberId)}/pocket-money`, body),
+  /** @param {{ memberId: string, title: string, emoji: string, target: number }} goal */
+  addGoal: (goal) => request('POST', '/api/money/goals', goal),
+  /** @param {string} id @param {number} amount pence; negative takes money out */
+  moveToGoal: (id, amount) => request('POST', `/api/money/goals/${encodeURIComponent(id)}/move`, { amount }),
+  /** @param {string} id @param {any} approval */
+  goalReached: (id, approval) => request('POST', `/api/money/goals/${encodeURIComponent(id)}/reached`, approval),
+  /** @param {string} id */
+  removeGoal: (id) => request('DELETE', `/api/money/goals/${encodeURIComponent(id)}`),
+  /** @param {string} query */
+  briefing: (query) => request('GET', `/api/briefing${query ? `?${query}` : ''}`),
+  mediaLibrary: () => request('GET', '/api/media/library'),
+  mediaSettings: () => request('GET', '/api/media/settings'),
+  /** @param {{ local: boolean, immich: boolean, videos: boolean, seconds: number, shuffle: boolean }} settings @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  saveMediaSettings: (settings, approval) => request('PUT', '/api/media/settings', { ...settings, ...approval }),
+  /** A photo or video in the family's Photos or Videos folder. @param {string} path */
+  localMediaSrc: (path) => `/api/media/local?path=${encodeURIComponent(path)}&t=${token}`,
+  // ---- family files (admins: unlocked with unlockRecords) ----
+  fileRoots: () => request('GET', '/api/files/roots', undefined, unlockHeader()),
+  /** @param {string} root @param {string} path */
+  listFiles: (root, path) => request('GET', `/api/files/list?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`, undefined, unlockHeader()),
+  /** @param {string} root @param {string} path */
+  fileSrc: (root, path) => `/api/files/raw?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}&t=${token}&u=${unlocked() ? unlock.token : ''}`,
+  /** @param {'folder' | 'rename' | 'delete' | 'move' | 'copy'} action @param {{ root?: string, path: string, name?: string, to?: string }} body */
+  fileAction: (action, body) => request('POST', `/api/files/${action}`, body, unlockHeader()),
+  /** @param {string[]} ids @param {string} to */
+  saveFromImmich: (ids, to) => request('POST', '/api/files/from-immich', { ids, to }, unlockHeader()),
   // ---- home screen layout ('family' or a member's GrevID) ----
   /** @param {string} owner */
   homeLayout: (owner) => request('GET', `/api/home/layout/${encodeURIComponent(owner)}`),
@@ -233,4 +294,10 @@ export const api = {
   saveHomeLayout: (owner, layout) => request('PUT', `/api/home/layout/${encodeURIComponent(owner)}`, layout),
   /** @param {string} owner */
   resetHomeLayout: (owner) => request('DELETE', `/api/home/layout/${encodeURIComponent(owner)}`),
+  // ---- radio ----
+  /** @param {string | null} q @param {string | null} country */
+  radioSearch: (q, country) => request('GET', `/api/radio/search?${new URLSearchParams({ ...(q ? { q } : {}), ...(country ? { country } : {}) })}`),
+  radioFavourites: () => request('GET', '/api/radio/favourites'),
+  /** @param {any[]} stations */
+  saveRadioFavourites: (stations) => request('PUT', '/api/radio/favourites', stations),
 };

@@ -26,6 +26,7 @@ public sealed class AgentOptions
 
     /// <summary>Base URL for weather (GREVOS_WEATHER_URL).</summary>
     public string WeatherBaseUrl { get; init; } = "https://api.open-meteo.com";
+    public string RadioBaseUrl { get; init; } = "https://all.api.radio-browser.info";
 
     /// <summary>Base URL for place search (GREVOS_GEOCODING_URL).</summary>
     public string GeocodingBaseUrl { get; init; } = "https://geocoding-api.open-meteo.com";
@@ -69,6 +70,7 @@ public sealed class AgentOptions
             SystemRoot = Env("GREVOS_SYSROOT") ?? defaults.SystemRoot,
             RunCommands = !string.Equals(Env("GREVOS_COMMANDS"), "off", StringComparison.OrdinalIgnoreCase),
             WeatherBaseUrl = Env("GREVOS_WEATHER_URL") ?? defaults.WeatherBaseUrl,
+            RadioBaseUrl = Env("GREVOS_RADIO_URL") ?? defaults.RadioBaseUrl,
             GeocodingBaseUrl = Env("GREVOS_GEOCODING_URL") ?? defaults.GeocodingBaseUrl,
             UpdateFeedUrl = Env("GREVOS_UPDATE_URL") ?? defaults.UpdateFeedUrl,
             GrevDadUrl = Env("GREVOS_GREVDAD_URL") ?? defaults.GrevDadUrl,

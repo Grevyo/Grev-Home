@@ -26,7 +26,7 @@ public sealed record StockSummary(int Items, int Low, int ExpiringSoon, int Expi
 /// </summary>
 public sealed class InventoryService
 {
-    public static readonly string[] DefaultLocations = ["fridge", "freezer", "cupboard", "drinks", "cleaning", "toiletries"];
+    public static readonly string[] DefaultLocations = ["fridge", "freezer", "cupboard", "drinks", "toiletries", "baby", "cleaning", "laundry", "medicine", "pets"];
     public static readonly string[] Reasons = ["used", "added", "wasted", "out", "counted", "bought"];
 
     private readonly string _connectionString;
@@ -183,13 +183,21 @@ public sealed class InventoryService
         string[] fridge = ["milk", "cheese", "butter", "yoghurt", "yogurt", "cream", "egg", "ham", "chicken", "bacon", "sausage", "lettuce", "salad", "juice", "mince", "fish"];
         string[] freezer = ["frozen", "ice cream", "peas", "chips", "fish fingers", "ice"];
         string[] drinks = ["cola", "coke", "lemonade", "squash", "beer", "wine", "water", "tea", "coffee"];
-        string[] cleaning = ["bleach", "washing up", "detergent", "spray", "bin bags", "sponge", "dishwasher"];
-        string[] toiletries = ["toothpaste", "shampoo", "soap", "toilet roll", "toilet paper", "deodorant", "razor", "shower gel"];
+        string[] cleaning = ["bleach", "washing up", "spray", "bin bag", "sponge", "dishwasher", "cloths", "kitchen roll", "polish"];
+        string[] laundry = ["washing powder", "laundry", "detergent", "fabric softener", "conditioner pods", "stain remover", "tumble dryer"];
+        string[] toiletries = ["toothpaste", "toothbrush", "shampoo", "conditioner", "soap", "toilet roll", "toilet paper", "loo roll", "deodorant", "razor", "shower gel", "tissues", "sanitary", "tampons", "cotton"];
+        string[] baby = ["nappy", "nappies", "diaper", "wipes", "formula", "baby", "nappy cream", "sudocrem", "calpol sachets"];
+        string[] medicine = ["paracetamol", "ibuprofen", "calpol", "plaster", "medicine", "antihistamine", "piriton", "lemsip", "cough", "thermometer", "bandage", "germolene"];
+        string[] pets = ["dog food", "cat food", "litter", "dog treat", "cat treat", "pet food", "poo bags", "fish food"];
+        if (baby.Any(n.Contains)) return "baby";
+        if (pets.Any(n.Contains)) return "pets";
+        if (medicine.Any(n.Contains)) return "medicine";
+        if (laundry.Any(n.Contains)) return "laundry";
         if (freezer.Any(n.Contains)) return "freezer";
         if (fridge.Any(n.Contains)) return "fridge";
         if (drinks.Any(n.Contains)) return "drinks";
-        if (cleaning.Any(n.Contains)) return "cleaning";
         if (toiletries.Any(n.Contains)) return "toiletries";
+        if (cleaning.Any(n.Contains)) return "cleaning";
         return "cupboard";
     }
 

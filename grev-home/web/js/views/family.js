@@ -9,11 +9,14 @@ import { adminApproval } from '../admin.js';
 /**
  * @typedef {{ id: string, kind: string, title: string, body: string | null, date: string | null, repeat: string, amount: number | null,
  *   memberId: string | null, pinned: boolean, done: boolean, extra: Record<string, string>, created: string, updated: string }} FamilyRecord
- * @typedef {{ key: string, label: string, kind?: 'text' | 'number' | 'choice' | 'colour', options?: string[], max?: number }} ExtraField
+ * @typedef {{ key: string, label: string, kind?: 'text' | 'number' | 'choice' | 'colour' | 'days', options?: string[], max?: number }} ExtraField
  * @typedef {{ name: string, icon: string, blurb: string, add: string, titleLabel: string, titleMax?: number, body?: string,
  *   date?: string, dateRequired?: boolean, repeat?: boolean, amount?: string, money?: boolean, member?: string, pin?: boolean,
  *   extra?: ExtraField[], doneLabel?: string, locked?: boolean, empty: string }} KindInfo
  */
+
+/** Weekdays as the agent numbers them (0 is Sunday), Monday first. */
+const WEEKDAYS = /** @type {[string, string][]} */ ([['1', 'Mon'], ['2', 'Tue'], ['3', 'Wed'], ['4', 'Thu'], ['5', 'Fri'], ['6', 'Sat'], ['0', 'Sun']]);
 
 const NOTE_COLOURS = ['#F7D046', '#FF9F1C', '#FF5C7A', '#3EE08F', '#2FC7FF', '#C9A7FF'];
 
@@ -57,6 +60,40 @@ export const KINDS = {
     name: 'Parcels', icon: '📦', blurb: 'Deliveries on the way', add: '+ Parcel', titleLabel: 'What is coming', date: 'Expected',
     extra: [{ key: 'carrier', label: 'Carrier, e.g. Royal Mail', max: 40 }, { key: 'tracking', label: 'Tracking number', max: 60 }],
     doneLabel: '✅ Arrived', empty: 'Note down parcels you are waiting for.',
+  },
+  routine: {
+    name: 'Routines', icon: '🌅', blurb: 'Morning and bedtime, step by step', add: '+ Routine', titleLabel: 'Routine, e.g. Morning',
+    member: 'Whose (optional)', body: 'Steps, one per line (e.g. Brush teeth)',
+    extra: [{ key: 'emoji', label: 'Picture', kind: 'choice', options: ['🌅', '🌙', '🎒', '🛁', '🏫', '⚽', '🧸', '📚'] }, { key: 'time', label: 'Starts at (e.g. 07:00, optional)', max: 5 }],
+    empty: 'Make morning and bedtime routines with pictures. Children tap each step off on the screen.',
+  },
+  bag: {
+    name: 'School bags', icon: '🎒', blurb: 'PE kit, library books, swimming', add: '+ Something to take', titleLabel: 'What, e.g. PE kit',
+    member: 'Whose', body: 'Notes (optional)',
+    extra: [{ key: 'days', label: 'Needed on', kind: 'days' }, { key: 'emoji', label: 'Picture', kind: 'choice', options: ['🎒', '👟', '📚', '🏊', '🎻', '🍎', '💷', '🧥', '⚽', '🩰'] }],
+    empty: 'Add what the children need to take on each day, like PE kit on Mondays. The Today screen says what to pack the evening before.',
+  },
+  reminder: {
+    name: 'Reminders', icon: '🔔', blurb: 'A chime and a message at a time', add: '+ Reminder', titleLabel: 'Remind us to…, e.g. Call the dentist',
+    date: 'Day', dateRequired: true, repeat: true, member: 'For (optional)', body: 'Details (optional)',
+    extra: [{ key: 'time', label: 'Time (24-hour, e.g. 15:00)', max: 5 }, { key: 'emoji', label: 'Picture', kind: 'choice', options: ['🔔', '💊', '📞', '🦷', '🚗', '🎒', '🐾', '💧', '🏃', '🧺'] }],
+    empty: 'Set a reminder and Grev Home chimes and shows it at that time, on any screen.',
+  },
+  bin: {
+    name: 'Bin days', icon: '🗑️', blurb: 'Which bins go out when', add: '+ Bin', titleLabel: 'Bin, e.g. Recycling',
+    date: 'Next collection', dateRequired: true, repeat: true,
+    extra: [{ key: 'colour', label: 'Bin colour', kind: 'colour', options: ['#2F6FED', '#3EE08F', '#6B4423', '#9AA4B2', '#1F1F1F', '#8B5CF6', '#F7D046'] }],
+    empty: 'Add your bins and how often they are collected. The lock screen reminds you the evening before.',
+  },
+  recipe: {
+    name: 'Recipes', icon: '📖', blurb: 'Family favourites for the meal plan', add: '+ Recipe', titleLabel: 'Recipe, e.g. Spag bol',
+    body: 'Ingredients, one per line (e.g. 500g mince)',
+    extra: [
+      { key: 'emoji', label: 'Picture', kind: 'choice', options: ['🍝', '🍛', '🥘', '🍲', '🍕', '🌮', '🥗', '🍔', '🍳', '🍰'] },
+      { key: 'serves', label: 'Serves', kind: 'number', max: 2 }, { key: 'time', label: 'Time, e.g. 40 min', max: 20 },
+      { key: 'method', label: 'Method', max: 4000 }, { key: 'link', label: 'Web page (optional)', max: 200 },
+    ],
+    empty: 'Save the meals your family likes. Plan one in Meals and its ingredients can go on the shopping list.',
   },
   bill: {
     name: 'Bills', icon: '💷', blurb: 'Bills and subscriptions', add: '+ Bill', titleLabel: 'Bill, e.g. Council tax', amount: 'Amount (£)', money: true,
@@ -159,6 +196,7 @@ export function renderRecords(root) {
     if (kind === 'bill') bits.push(r.amount !== null ? `£${r.amount.toFixed(2)}` : null, due && d !== null ? `due ${inDays(d)}` : null, r.repeat !== 'none' ? r.repeat : null, r.extra.provider || null);
     if (kind === 'contact') bits.push(r.extra.role || null, r.extra.phone || null, r.extra.email || null);
     if (kind === 'reward') bits.push(`${r.amount} points`);
+    if (kind === 'bag') bits.push(WEEKDAYS.filter(([d]) => (r.extra.days || '').split(',').includes(d)).map(([, label]) => label).join(', ') || null, who ? who.name : null);
     if (kind === 'medication') bits.push(who ? `For ${who.name}` : null, r.extra.dose || null, r.extra.times || null, r.extra.stock ? `${r.extra.stock} left` : null);
     if (kind === 'info' && r.body) bits.push(r.body.length > 90 ? `${r.body.slice(0, 90)}…` : r.body);
     const icon = r.extra.emoji || info.icon;
@@ -213,7 +251,7 @@ export function renderRecords(root) {
   function editor(record) {
     const data = {
       title: record ? record.title : '', body: record ? record.body : null, date: record ? record.date : (kind === 'plant' ? todayKey() : null),
-      repeat: record ? record.repeat : (kind === 'countdown' ? 'yearly' : kind === 'bill' ? 'monthly' : 'none'),
+      repeat: record ? record.repeat : (kind === 'countdown' ? 'yearly' : kind === 'bill' ? 'monthly' : kind === 'bin' ? 'fortnightly' : 'none'),
       amount: record ? record.amount : null, memberId: record ? record.memberId : (kind === 'note' && state.member ? state.member.grevId : null),
       pinned: record ? record.pinned : false, extra: /** @type {Record<string, string>} */ ({ ...(record ? record.extra : {}) }),
     };
@@ -234,12 +272,23 @@ export function renderRecords(root) {
     }
     if (info.repeat) {
       const repeats = h('div', { class: 'choices' });
-      const paint = () => repeats.replaceChildren(...[['none', 'Once'], ['weekly', 'Every week'], ['monthly', 'Every month'], ['yearly', 'Every year']].map(([k, label]) =>
+      const paint = () => repeats.replaceChildren(...[['none', 'Once'], ['weekly', 'Every week'], ['fortnightly', 'Every 2 weeks'], ['monthly', 'Every month'], ['yearly', 'Every year']].map(([k, label]) =>
         h('button', { class: data.repeat === k ? 'choice on' : 'choice', onClick: () => { data.repeat = k; paint(); } }, label)));
       paint();
       fields.push(h('label', null, 'Repeats'), repeats);
     }
     for (const f of info.extra || []) {
+      if (f.kind === 'days') {
+        const box = h('div', { class: 'choices' });
+        const chosen = () => new Set((data.extra[f.key] || '').split(',').filter(Boolean));
+        const paint = () => box.replaceChildren(...WEEKDAYS.map(([d, label]) => h('button', {
+          class: chosen().has(d) ? 'choice on' : 'choice',
+          onClick: () => { const set = chosen(); if (set.has(d)) set.delete(d); else set.add(d); data.extra[f.key] = WEEKDAYS.map(([x]) => x).filter((x) => set.has(x)).join(','); paint(); },
+        }, label)));
+        paint();
+        fields.push(h('label', null, f.label), box);
+        continue;
+      }
       if (f.kind === 'choice' || f.kind === 'colour') {
         const box = h('div', { class: f.kind === 'colour' ? 'choices swatches' : 'choices' });
         const paint = () => box.replaceChildren(...(f.options || []).map((o) => h('button', {
@@ -249,7 +298,7 @@ export function renderRecords(root) {
         paint();
         fields.push(h('label', null, f.label), box);
       } else {
-        fields.push(textField({ value: data.extra[f.key] || '', placeholder: f.label, maxLength: f.max || 60, onChange: (v) => { data.extra[f.key] = v; } }).el);
+        fields.push(textField({ value: data.extra[f.key] || '', placeholder: f.label, maxLength: f.max || 60, multiline: (f.max || 0) > 500, onChange: (v) => { data.extra[f.key] = v; } }).el);
       }
     }
     if (info.member && state.status) {
@@ -259,7 +308,7 @@ export function renderRecords(root) {
       paint();
       fields.push(h('label', null, info.member), people);
     }
-    if (info.body) fields.push(textField({ value: data.body || '', placeholder: info.body, maxLength: 1000, onChange: (v) => { data.body = v || null; } }).el);
+    if (info.body) fields.push(textField({ value: data.body || '', placeholder: info.body, maxLength: kind === 'recipe' ? 3000 : 1000, multiline: true, onChange: (v) => { data.body = v || null; } }).el);
     if (info.pin) {
       const pin = h('button', { class: data.pinned ? 'choice on' : 'choice', onClick: () => { data.pinned = !data.pinned; pin.className = data.pinned ? 'choice on' : 'choice'; } }, '📌 Pin to the top');
       fields.push(pin);
@@ -292,15 +341,55 @@ export function renderRecords(root) {
   load();
 }
 
+/** In an emergency: who to call and the things everyone needs to know. @param {HTMLElement} root */
+export function renderEmergency(root) {
+  const body = h('div', { class: 'organiser-body emergency-body' });
+  const load = async () => {
+    try {
+      const [contacts, info] = await Promise.all([api.records('contact'), api.records('info')]);
+      const order = ['Emergency', 'Doctor', 'Family', 'School', 'Trades', 'Friends', 'Other'];
+      const people = /** @type {FamilyRecord[]} */ (contacts.records.map((/** @type {any} */ x) => x.record))
+        .filter((c) => c.extra.phone).sort((a, b) => (order.indexOf(a.extra.role || 'Other') - order.indexOf(b.extra.role || 'Other')));
+      const notes = /** @type {FamilyRecord[]} */ (info.records.map((/** @type {any} */ x) => x.record));
+      body.replaceChildren(
+        h('div', { class: 'emergency-banner' },
+          h('div', { class: 'em-number' }, '999'),
+          h('div', null, h('div', { class: 'medium' }, 'Fire, police, ambulance or coastguard'), h('div', { class: 'small' }, '112 also works across Europe. Stay calm, say where you are, and stay on the line.'))),
+        h('div', { class: 'em-row' },
+          h('div', { class: 'em-small' }, h('b', null, '111'), h('span', null, 'NHS: urgent but not an emergency')),
+          h('div', { class: 'em-small' }, h('b', null, '101'), h('span', null, 'Police: not an emergency')),
+          h('div', { class: 'em-small' }, h('b', null, '105'), h('span', null, 'Power cut'))),
+        h('h3', { class: 'device-group' }, 'Family contacts'),
+        people.length ? h('div', { class: 'em-contacts' }, ...people.map((c) => h('div', { class: 'em-contact' },
+          h('div', { class: 'small muted' }, c.extra.role || 'Contact'), h('div', { class: 'medium' }, c.title), h('div', { class: 'em-phone' }, c.extra.phone))))
+          : h('p', { class: 'muted' }, 'Add contacts with phone numbers in Family hub → Contacts (choose "Emergency" for the most important).'),
+        h('h3', { class: 'device-group' }, 'Good to know'),
+        notes.length ? h('div', { class: 'record-list' }, ...notes.map((n) => h('div', { class: 'record-row' }, h('span', { class: 'icon' }, n.extra.emoji || '🏠'),
+          h('div', { class: 'record-main' }, h('div', { class: 'medium' }, n.title), n.body ? h('div', { class: 'small' }, n.body) : null))))
+          : h('p', { class: 'muted' }, 'Add things like where the stopcock and fuse box are in Family hub → Household info.'));
+    } catch (e) { toast(/** @type {Error} */ (e).message); }
+  };
+  root.append(h('div', { class: 'screen' },
+    h('div', { class: 'topbar' },
+      h('button', { onClick: () => go('hub') }, '← Family hub'),
+      h('span', { class: 'title' }, '🚨 Emergency'),
+      h('span', { class: 'spacer' })),
+    body));
+  load();
+}
+
 /** The family hub: every household tool in one place. @param {HTMLElement} root */
 export function renderHub(root) {
-  const order = ['note', 'countdown', 'contact', 'info', 'reward', 'plant', 'parcel', 'bill', 'medication'];
+  const order = ['note', 'reminder', 'countdown', 'bin', 'bag', 'contact', 'info', 'recipe', 'reward', 'plant', 'parcel', 'bill', 'medication'];
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
       h('button', { onClick: () => go('home') }, '← Home'),
       h('span', { class: 'title' }, 'Family hub'),
       h('span', { class: 'spacer' })),
-    h('div', { class: 'tiles hub-tiles' }, ...order.map((k) => {
+    h('div', { class: 'tiles hub-tiles' },
+      h('button', { class: 'tile launch emergency-tile', onClick: () => go('emergency') },
+        h('span', { class: 'icon' }, '🚨'), h('div', { class: 'medium' }, 'Emergency'), h('div', { class: 'small' }, 'Who to call, what to know')),
+      ...order.map((k) => {
       const info = KINDS[k];
       return h('button', { class: 'tile launch', onClick: () => openRecords(k) },
         h('span', { class: 'icon' }, info.icon), h('div', { class: 'medium' }, info.name), h('div', { class: 'small' }, info.locked ? `🔒 ${info.blurb}` : info.blurb));

@@ -140,11 +140,23 @@ fi
 echo "==> Network details"
 ssh_vm 'ls -l /etc/resolv.conf; cat /etc/resolv.conf; date -u; nmcli -t -f DEVICE,STATE,CONNECTION device' 2>&1 | sed 's/^/    /' || true
 ssh_vm 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1); curl -s -m 30 -H "X-GrevOS-Token: $t" "http://127.0.0.1:8470/api/places?q=London" | head -c 300; echo' 2>&1 | sed 's/^/    places: /' || true
+# The updater started above may really be installing a newer release (a CI build sorts below the release it
+# follows). Restarting in the middle of that cancels the restart, so let it finish first.
+for _ in $(seq 1 120); do
+    ssh_vm 'jq -e ".state | IN(\"checking\", \"downloading\", \"installing\") | not" /var/lib/grevos-update/status.json' >/dev/null 2>&1 && break
+    sleep 5
+done
+ssh_vm 'cat /var/lib/grevos-update/status.json' 2>&1 | sed 's/^/    update: /' || true
 echo "==> Restarting the installed system (it must start every time, not only the first)"
 first_boot="$(ssh_vm 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null || true)"
 ssh_vm "echo '$password' | sudo -S -p '' systemctl reboot" >/dev/null 2>&1 || true
-sleep 20
-for _ in $(seq 1 60); do ssh_vm true 2>/dev/null && break; sleep 5; done
+# Wait for a new boot, not just for SSH: right after the reboot command the old system can still answer
+# while it shuts down.
+for _ in $(seq 1 72); do
+    sleep 5
+    now_boot="$(ssh_vm 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null || true)"
+    [ -n "$now_boot" ] && [ "$now_boot" != "$first_boot" ] && break
+done
 check "starts again after a restart" "test -n '$first_boot' && test \"\$(cat /proc/sys/kernel/random/boot_id)\" != '$first_boot'"
 for _ in $(seq 1 24); do ssh_vm 'curl -fs http://127.0.0.1:8470/api/health' >/dev/null 2>&1 && break; sleep 5; done
 check "GrevOS Agent answers after a restart" 'curl -fs http://127.0.0.1:8470/api/health'

@@ -1,0 +1,39 @@
+#!/bin/bash
+# Mounts a USB drive's partition read-only under /media/<label> for Files in Grev Home (or unmounts it).
+# Read-only: nothing on the stick can be changed or lost, and pulling it out without asking is safe.
+#   grevos-usb-mount start|stop <kernel name, e.g. sdb1>
+set -eu
+action="$1" dev="$2"
+[[ "$dev" =~ ^[a-z0-9]+$ ]] || exit 1
+state="/run/grevos-usb"
+mkdir -p "$state"
+
+if [ "$action" = stop ]; then
+    if [ -f "$state/$dev" ]; then
+        dir="$(cat "$state/$dev")"
+        umount -l "$dir" 2>/dev/null || true
+        rmdir "$dir" 2>/dev/null || true
+        rm -f "$state/$dev"
+    fi
+    exit 0
+fi
+
+fstype="$(lsblk -no FSTYPE "/dev/$dev" | head -1)"
+label="$(lsblk -no LABEL "/dev/$dev" | head -1 | tr -cd 'A-Za-z0-9 _.-' | sed 's/^[ .]*//; s/ *$//')"
+[ -n "$label" ] || label="USB drive"
+dir="/media/$label"
+[ ! -e "$dir" ] || dir="/media/$label ($dev)"
+case "$fstype" in
+    vfat|exfat) type="$fstype"; opts="ro,nosuid,nodev,noexec,uid=grevos,gid=grevos,umask=0222" ;;
+    ntfs|ntfs3) type="ntfs3"; opts="ro,nosuid,nodev,noexec,uid=grevos,gid=grevos,umask=0222" ;;
+    ext2|ext3|ext4|btrfs|xfs|f2fs) type="$fstype"; opts="ro,nosuid,nodev,noexec" ;;
+    *) logger -t grevos-usb "Not mounting $dev: $fstype isn't supported"; exit 0 ;;
+esac
+mkdir -p "$dir"
+if mount -t "$type" -o "$opts" "/dev/$dev" "$dir"; then
+    echo "$dir" > "$state/$dev"
+    logger -t grevos-usb "Mounted $dev at $dir"
+else
+    rmdir "$dir" 2>/dev/null || true
+    logger -t grevos-usb "Couldn't mount $dev"
+fi

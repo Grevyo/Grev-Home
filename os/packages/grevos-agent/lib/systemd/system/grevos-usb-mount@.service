@@ -1,0 +1,10 @@
+[Unit]
+Description=Mount USB drive %I for Grev Home (read-only)
+BindsTo=dev-%i.device
+After=dev-%i.device
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/grevos/usb/grevos-usb-mount start %I
+ExecStop=/usr/lib/grevos/usb/grevos-usb-mount stop %I

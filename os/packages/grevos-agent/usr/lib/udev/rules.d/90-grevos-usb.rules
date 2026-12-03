@@ -1,0 +1,4 @@
+# USB sticks and drives: mount each partition read-only under /media/<label>, so Files in Grev Home can copy
+# photos, videos and documents from it. It is unmounted when it is pulled out.
+ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_BUS}=="usb", ENV{ID_FS_USAGE}=="filesystem", TAG+="systemd", ENV{SYSTEMD_WANTS}+="grevos-usb-mount@%k.service"
+ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ENV{ID_BUS}=="usb", ENV{ID_FS_USAGE}=="filesystem", TAG+="systemd", ENV{SYSTEMD_WANTS}+="grevos-usb-mount@%k.service"

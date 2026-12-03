@@ -13,12 +13,14 @@ public sealed record CommandResult(bool Handled, string Reply, IReadOnlyList<str
 /// "we've run out of milk", "we need bread and eggs", "add batteries to the shopping list", "I used two eggs",
 /// "we bought 6 yoghurts for the fridge". The same actions are the tools the AI agent can use.
 /// </summary>
-public sealed partial class HouseholdCommands(InventoryService inventory, OrganiserService organiser)
+public sealed partial class HouseholdCommands(InventoryService inventory, OrganiserService organiser, GrevOS.Agent.Family.RecordsService records)
 {
     public CommandResult Run(string text, string? memberId)
     {
         var said = Clean(text);
         if (said.Length == 0) return new CommandResult(false, "", []);
+
+        if (BinsPattern().IsMatch(said)) return Bins(DateOnly.FromDateTime(DateTime.Now));
 
         if (RunOutPattern().Match(said) is { Success: true } runOut) return RanOut(Items(runOut.Groups["items"].Value), memberId);
 
@@ -39,6 +41,22 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
             return Bought(Items(bought.Groups["items"].Value), Amount(bought.Groups["n"].Value), place, memberId);
         }
         return new CommandResult(false, "", []);
+    }
+
+    /// <summary>"Which bins go out?" / "When is bin day?"</summary>
+    public CommandResult Bins(DateOnly today)
+    {
+        if (records.NextBins(today) is not { } next)
+            return new CommandResult(true, "I don't know your bin days yet. Add them in the Family hub under Bin days.", []);
+        var names = Join(next.Bins.Select(b => b.Title));
+        var away = next.Day.DayNumber - today.DayNumber;
+        var when = away switch
+        {
+            0 => "today",
+            1 => "tomorrow, so they go out tonight",
+            _ => $"on {next.Day.ToString("dddd d MMMM", CultureInfo.InvariantCulture)}",
+        };
+        return new CommandResult(true, $"{names} {(next.Bins.Count == 1 ? "is" : "are")} collected {when}.", []);
     }
 
     public CommandResult RanOut(IReadOnlyList<string> items, string? memberId)
@@ -82,8 +100,8 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
             var result = inventory.Adjust(item.Id, -amount, "used", memberId);
             changes.Add($"{item.Name}: {Format(result.Item.Quantity)} left{(result.AddedToShopping ? ", on the shopping list" : "")}");
         }
-        // Not kitchen stock ("I had a shower"): leave it for the AI agent.
-        if (changes.Count == 0) return new CommandResult(false, $"I couldn't find {Join(unknown)} in the kitchen stock.", []);
+        // Not home supplies ("I had a shower"): leave it for the AI agent.
+        if (changes.Count == 0) return new CommandResult(false, $"I couldn't find {Join(unknown)} in the home supplies.", []);
         var reply = string.Join(". ", changes) + ".";
         if (unknown.Count > 0) reply += $" (I couldn't find {Join(unknown)}.)";
         return new CommandResult(true, reply, changes);
@@ -151,4 +169,7 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
 
     [GeneratedRegex(@"^(?:the|some|more|a|an|any)\s+")]
     private static partial Regex ArticlePattern();
+
+    [GeneratedRegex(@"\b(bins?|bin day|rubbish|recycling) (day|go(es)? out|collect\w*)|\b(which|what|when).*\b(bins?|bin day|recycling)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex BinsPattern();
 }

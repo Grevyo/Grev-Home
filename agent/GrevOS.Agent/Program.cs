@@ -83,7 +83,11 @@ public static partial class AgentHost
         builder.Services.AddSingleton<OrganiserService>();
         builder.Services.AddSingleton<InventoryService>();
         builder.Services.AddSingleton<GrevOS.Agent.Family.RecordsService>();
+        builder.Services.AddSingleton<GrevOS.Agent.Family.MoneyService>();
+        builder.Services.AddSingleton<GrevOS.Agent.Family.PollService>();
         builder.Services.AddSingleton<HouseholdCommands>();
+        builder.Services.AddTransient<GrevOS.Agent.Assistant.BriefingService>();
+        builder.Services.AddSingleton<MealShopping>();
         builder.Services.AddHttpClient(AiAgentService.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(120); // local models on small machines can be slow
@@ -101,6 +105,13 @@ public static partial class AgentHost
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
         });
         builder.Services.AddSingleton<GrevOS.Agent.Photos.PhotoService>();
+        builder.Services.AddHttpClient(GrevOS.Agent.Entertainment.RadioService.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
+        });
+        builder.Services.AddSingleton<GrevOS.Agent.Entertainment.RadioService>();
+        builder.Services.AddSingleton<GrevOS.Agent.Files.FilesService>();
         builder.Services.AddSingleton<AiAgentService>();
         builder.Services.AddHostedService<CalendarSyncWorker>();
         configureServices?.Invoke(builder.Services);
@@ -130,7 +141,7 @@ public static partial class AgentHost
             if (context.Request.Path.StartsWithSegments("/api") &&
                 !context.Request.Path.StartsWithSegments("/api/health") &&
                 !CryptographicOperations.FixedTimeEquals(
-                    System.Text.Encoding.UTF8.GetBytes(context.Request.Headers[TokenHeader].ToString()),
+                    System.Text.Encoding.UTF8.GetBytes(RequestToken(context.Request)),
                     System.Text.Encoding.UTF8.GetBytes(token)))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -159,6 +170,15 @@ public static partial class AgentHost
 
         MapApi(app, options);
         return app;
+    }
+
+    /// <summary>The token from the header, or (for photos and videos, whose elements can't send headers) from ?t=.</summary>
+    private static string RequestToken(HttpRequest request)
+    {
+        var header = request.Headers[TokenHeader].ToString();
+        if (header.Length > 0) return header;
+        if (!HttpMethods.IsGet(request.Method) || !QueryTokenPaths.Any(p => request.Path.StartsWithSegments(p))) return "";
+        return request.Query["t"].ToString();
     }
 
     private static void MapApi(WebApplication app, AgentOptions options)
@@ -218,7 +238,7 @@ public static partial class AgentHost
                     ? Results.Ok(new { unlocked = true })
                     : Problem("That PIN is not right.", StatusCodes.Status403Forbidden));
 
-        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records) =>
+        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records, GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.PollService polls) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
             {
@@ -231,6 +251,8 @@ public static partial class AgentHost
             organiser.ForgetMember(grevId);
             inventory.ForgetMember(grevId);
             records.ForgetMember(grevId);
+            money.ForgetMember(grevId);
+            polls.ForgetMember(grevId);
             return Results.Ok(new { removed = true });
         });
 
@@ -330,10 +352,15 @@ public static partial class AgentHost
         MapInventoryApi(api);
         MapAssistantApi(api);
         MapRecordsApi(api);
+        MapMoneyApi(api);
+        MapPollApi(api);
         MapSmartHomeApi(api);
         MapAppearanceApi(api);
         MapPhotoApi(api);
         MapHomeLayoutApi(api);
+        MapRadioApi(api);
+        MapFilesApi(api);
+        MapMealShoppingApi(api);
     }
 
     private static bool IsAdminApproved(HomeStore store, string? adminGrevId, string? adminPin) =>
