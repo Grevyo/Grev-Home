@@ -354,6 +354,51 @@ public sealed class EdgeSwipeTests
     }
 
     [Fact]
+    public void A_finger_landing_where_the_last_one_left_can_swipe()
+    {
+        var detector = new EdgeSwipeDetector(0, 1000, multiTouch: true);
+        Assert.Equal(0, Swipe(detector, 0, [500, 990]));
+        detector.Feed(Ms(1000), Abs, TrackingId, 8); // still at 990, so no height is sent
+        detector.Feed(Ms(1000), Syn, 0, 0);
+        Assert.True(detector.Feed(Ms(1050), Abs, MtY, 800));
+    }
+
+    [Fact]
+    public async Task Notices_a_touchscreen_that_appears_late_or_comes_back()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "grevos-touch-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(root, "proc", "bus", "input");
+        Directory.CreateDirectory(folder);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var service = new TouchGestureService(new AgentOptions { SystemRoot = root }, Microsoft.Extensions.Logging.Abstractions.NullLogger<TouchGestureService>.Instance);
+        var reads = 0;
+        var cameBack = new TaskCompletionSource();
+        var stayed = new TaskCompletionSource();
+        var watching = service.WatchAsync((_, _) =>
+        {
+            if (Interlocked.Increment(ref reads) == 1) return Task.CompletedTask; // the device went away
+            cameBack.TrySetResult();
+            return stayed.Task;
+        }, TimeSpan.FromMilliseconds(10), stop.Token);
+        try
+        {
+            await Task.Delay(50);
+            Assert.Equal(0, reads);
+            File.WriteAllText(Path.Combine(folder, "devices"), "H: Handlers=event7\nB: PROP=2\nB: ABS=261800000000003\n");
+            await cameBack.Task.WaitAsync(stop.Token);
+            await Task.Delay(100);
+            Assert.Equal(2, reads); // one reader at a time
+        }
+        finally
+        {
+            stop.Cancel();
+            stayed.TrySetResult();
+            await watching;
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Single_touch_screens_work_too()
     {
         var detector = new EdgeSwipeDetector(0, 4095, multiTouch: false);
