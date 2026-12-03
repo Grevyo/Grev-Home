@@ -1,6 +1,7 @@
 // @ts-check
 // Reminders on every screen (the lock screen too): calendar events ten minutes before they start, and the family's
 // own reminders ("Call the dentist" at 15:00) when they are due. A banner with a chime stays until it is tapped.
+// Alarms ring full screen until someone taps Stop or Snooze.
 import { api } from './api.js';
 import { h, formatTime } from './ui.js';
 import { state } from './main.js';
@@ -56,6 +57,37 @@ function banner(icon, title, detail, colour) {
   if (sleep && sleep.classList.contains('on')) sleep.dispatchEvent(new PointerEvent('pointerdown'));
 }
 
+/** Snoozed alarms: record id → when to ring again. */
+const snoozed = new Map();
+/** @type {string | null} the alarm ringing now */
+let ringing = null;
+const SNOOZE_MS = 9 * 60 * 1000;
+
+/** Rings an alarm full screen until Stop or Snooze (or for ten minutes). @param {any} alarm */
+function ringAlarm(alarm) {
+  if (ringing) return;
+  ringing = alarm.id;
+  const time = h('div', { class: 'alarm-time' });
+  const tickClock = () => { time.textContent = formatTime(new Date(), state.status ? state.status.timeFormat : '24h'); };
+  tickClock();
+  const layer = h('div', { class: 'alarm-ring' });
+  const stop = () => { clearInterval(sound); clearInterval(clock); clearTimeout(giveUp); layer.remove(); ringing = null; setTimeout(check, 1000); };
+  const sound = setInterval(chime, 1500);
+  const clock = setInterval(tickClock, 5000);
+  const giveUp = setTimeout(stop, 10 * 60 * 1000);
+  layer.append(
+    h('div', { class: 'alarm-emoji' }, alarm.extra.emoji || '⏰'),
+    time,
+    h('div', { class: 'alarm-label' }, alarm.title),
+    h('div', { class: 'alarm-buttons' },
+      h('button', { class: 'alarm-snooze', onClick: () => { snoozed.set(alarm.id, Date.now() + SNOOZE_MS); stop(); } }, '😴 Snooze 9 min'),
+      h('button', { class: 'alarm-stop', onClick: stop }, 'Stop')));
+  document.body.append(layer);
+  chime();
+  const sleep = document.getElementById('sleep');
+  if (sleep && sleep.classList.contains('on')) sleep.dispatchEvent(new PointerEvent('pointerdown'));
+}
+
 /** HH:mm today, as a time. @param {string} day yyyy-MM-dd @param {string} hhmm */
 function at(day, hhmm) {
   const [y, m, d] = day.split('-').map(Number);
@@ -99,6 +131,25 @@ async function check() {
       }
     }
   } catch { /* agent restarting */ }
+  try {
+    const { records: alarms } = await api.records('alarm');
+    const day = todayKey();
+    const weekday = String(new Date().getDay());
+    for (const { record } of alarms) {
+      if (record.done || !record.extra.time) continue;
+      if (record.extra.days && !record.extra.days.split(',').includes(weekday)) continue;
+      const when = at(day, record.extra.time).getTime();
+      const key = `alarm:${record.id}:${day}`;
+      // While one alarm rings, others that fall due wait their turn (the next check runs as soon as it stops).
+      if (when <= now && now - when < 15 * 60000 && !shown.has(key) && !ringing) { shown.add(key); ringAlarm(record); }
+    }
+    for (const [id, until] of snoozed) {
+      if (until > now || ringing) continue;
+      snoozed.delete(id);
+      const again = alarms.find((/** @type {any} */ a) => a.record.id === id);
+      if (again && !again.record.done) ringAlarm(again.record);
+    }
+  } catch { /* agent restarting */ }
 }
 
 let started = false;
@@ -106,5 +157,5 @@ export function startReminders() {
   if (started) return;
   started = true;
   check();
-  setInterval(check, 30 * 1000);
+  setInterval(check, 20 * 1000);
 }

@@ -98,5 +98,7 @@ export function renderToday(root) {
     body));
   paint();
   load();
-  return () => { stopped = true; if (canSpeak) speechSynthesis.cancel(); };
+  // Keep it current while it's left open (it turns to tomorrow at 7pm, and to the new day at midnight).
+  const refresh = setInterval(load, 5 * 60 * 1000);
+  return () => { stopped = true; clearInterval(refresh); if (canSpeak) speechSynthesis.cancel(); };
 }

@@ -269,6 +269,9 @@ export const api = {
   goalReached: (id, approval) => request('POST', `/api/money/goals/${encodeURIComponent(id)}/reached`, approval),
   /** @param {string} id */
   removeGoal: (id) => request('DELETE', `/api/money/goals/${encodeURIComponent(id)}`),
+  guest: () => request('GET', '/api/guest'),
+  /** @param {any} guest */
+  setGuest: (guest) => request('PUT', '/api/guest', guest),
   /** @param {string} query */
   briefing: (query) => request('GET', `/api/briefing${query ? `?${query}` : ''}`),
   mediaLibrary: () => request('GET', '/api/media/library'),

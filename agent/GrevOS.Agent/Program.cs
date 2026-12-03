@@ -354,6 +354,7 @@ public static partial class AgentHost
         MapRecordsApi(api);
         MapMoneyApi(api);
         MapPollApi(api);
+        MapGuestApi(api);
         MapSmartHomeApi(api);
         MapAppearanceApi(api);
         MapPhotoApi(api);

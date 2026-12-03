@@ -133,9 +133,10 @@ public static partial class AgentHost
             if (value.Length > (key == "method" ? 4000 : 200)) return (null, key == "method" ? "Keep the method to 4000 characters or fewer." : "Keep each field to 200 characters or fewer.");
             extra[key] = value.Trim();
         }
-        if (kind == "reminder" && (!extra.TryGetValue("time", out var time) || !System.Text.RegularExpressions.Regex.IsMatch(time, @"^(?:[01]\d|2[0-3]):[0-5]\d$")))
+        if (kind is "reminder" or "alarm" && (!extra.TryGetValue("time", out var time) || !System.Text.RegularExpressions.Regex.IsMatch(time, @"^(?:[01]\d|2[0-3]):[0-5]\d$")))
             return (null, "Choose the time, e.g. 15:00.");
-        if (kind == "bag" && (!extra.TryGetValue("days", out var days) || days.Split(',') is var parts && (parts.Length > 7 || parts.Any(d => d is not ("0" or "1" or "2" or "3" or "4" or "5" or "6")))))
+        if (kind == "bag" && !extra.ContainsKey("days")) return (null, "Choose the days it's needed.");
+        if (extra.TryGetValue("days", out var days) && days.Split(',') is var parts && (parts.Length > 7 || parts.Any(d => d is not ("0" or "1" or "2" or "3" or "4" or "5" or "6"))))
             return (null, "Choose the days it's needed.");
         if (kind == "plant" && extra.TryGetValue("everyDays", out var every) && (!int.TryParse(every, out var n) || n is < 1 or > 365))
             return (null, "Water every 1 to 365 days.");

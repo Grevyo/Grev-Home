@@ -13,7 +13,8 @@ public sealed record CommandResult(bool Handled, string Reply, IReadOnlyList<str
 /// "we've run out of milk", "we need bread and eggs", "add batteries to the shopping list", "I used two eggs",
 /// "we bought 6 yoghurts for the fridge". The same actions are the tools the AI agent can use.
 /// </summary>
-public sealed partial class HouseholdCommands(InventoryService inventory, OrganiserService organiser, GrevOS.Agent.Family.RecordsService records)
+public sealed partial class HouseholdCommands(InventoryService inventory, OrganiserService organiser, GrevOS.Agent.Family.RecordsService records,
+    GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Data.HomeStore store)
 {
     public CommandResult Run(string text, string? memberId)
     {
@@ -21,6 +22,9 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         if (said.Length == 0) return new CommandResult(false, "", []);
 
         if (BinsPattern().IsMatch(said)) return Bins(DateOnly.FromDateTime(DateTime.Now));
+        if (TurnPattern().Match(said) is { Success: true } turn) return WhoseTurn(turn.Groups["chore"].Value, DateOnly.FromDateTime(DateTime.Now));
+        if (MoneyPattern().Match(said) is { Success: true } cash) return Money(cash.Groups["name"].Value, memberId);
+        if (WifiPattern().IsMatch(said)) return GuestWifi();
 
         if (RunOutPattern().Match(said) is { Success: true } runOut) return RanOut(Items(runOut.Groups["items"].Value), memberId);
 
@@ -57,6 +61,46 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
             _ => $"on {next.Day.ToString("dddd d MMMM", CultureInfo.InvariantCulture)}",
         };
         return new CommandResult(true, $"{names} {(next.Bins.Count == 1 ? "is" : "are")} collected {when}.", []);
+    }
+
+    /// <summary>"Whose turn is it to empty the dishwasher?"</summary>
+    public CommandResult WhoseTurn(string chore, DateOnly today)
+    {
+        var words = Clean(chore).Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length > 2 && w is not ("the" or "and" or "out")).ToList();
+        var chores = organiser.GetChoresFor(today);
+        var match = chores.Select(c => (Chore: c, Score: words.Count(w => c.Title.Contains(w, StringComparison.OrdinalIgnoreCase))))
+            .Where(x => x.Score > 0).OrderByDescending(x => x.Score).Select(x => x.Chore).FirstOrDefault();
+        if (match is null) return new CommandResult(true, $"I can't find that chore today. Today's chores: {(chores.Count == 0 ? "none" : Join(chores.Select(c => c.Title)))}.", []);
+        var who = match.MemberId is null ? null : store.GetMember(match.MemberId)?.Name;
+        var reply = who is null ? $"{match.Title} is anyone's job today." : $"It's {who}'s turn to {Lower(match.Title)} today.";
+        if (match.Done) reply += " It's already done! ✅";
+        return new CommandResult(true, reply, []);
+    }
+
+    /// <summary>"How much money has Ava got?" / "How much pocket money have I got?"</summary>
+    public CommandResult Money(string name, string? memberId)
+    {
+        var members = store.GetMembers();
+        var person = name is "i" or "me" or "" ? members.FirstOrDefault(m => m.GrevId == memberId)
+            : members.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (person is null) return new CommandResult(true, name is "i" or "me" or "" ? "Tap your picture first, so I know who you are." : $"I don't know anyone called {Title(name)}.", []);
+        var account = money.Accounts([person.GrevId])[0];
+        var you = person.GrevId == memberId && name is "i" or "me";
+        var reply = $"{(you ? "You have" : $"{person.Name} has")} {GrevOS.Agent.Family.MoneyService.Pounds(account.Balance)} to spend";
+        reply += account.SavedInGoals > 0 ? $", and {GrevOS.Agent.Family.MoneyService.Pounds(account.SavedInGoals)} saved up." : ".";
+        return new CommandResult(true, reply, []);
+    }
+
+    /// <summary>"What's the Wi-Fi password?": the guest Wi-Fi from the Guests page.</summary>
+    public CommandResult GuestWifi()
+    {
+        if (store.GetSetting("guest.wifi.name") is not { } name)
+            return new CommandResult(true, "There's no guest Wi-Fi saved yet. A grown-up can add it on the Guests page.", []);
+        var password = store.GetSetting("guest.wifi.password");
+        var reply = string.IsNullOrEmpty(password)
+            ? $"The guest Wi-Fi is {name}, and it doesn't need a password."
+            : $"The guest Wi-Fi is {name}, and the password is {password}. The Guests page has a code your phone camera can scan.";
+        return new CommandResult(true, reply, []);
     }
 
     public CommandResult RanOut(IReadOnlyList<string> items, string? memberId)
@@ -137,6 +181,7 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         return s.Trim().TrimEnd('.', '!', '?').Trim();
     }
 
+    private static string Lower(string s) => s.Length == 0 ? s : char.ToLowerInvariant(s[0]) + s[1..];
     private static string Title(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
     private static string Format(double q) => q.ToString("0.##", CultureInfo.InvariantCulture);
 
@@ -169,6 +214,15 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
 
     [GeneratedRegex(@"^(?:the|some|more|a|an|any)\s+")]
     private static partial Regex ArticlePattern();
+
+    [GeneratedRegex(@"^whose\s+(?:turn|job)\s+is\s+it\s+(?:to\s+)?(?:do\s+)?(?:the\s+)?(?<chore>.+)$|^who(?:'s|\s+is)\s+(?:doing|on)\s+(?:the\s+)?(?<chore>.+?)(?:\s+today)?$")]
+    private static partial Regex TurnPattern();
+
+    [GeneratedRegex(@"^how\s+much\s+(?:pocket\s+)?money\s+(?:has|have|does|do)\s+(?<name>[a-z]+)\s+(?:got|have|saved)$")]
+    private static partial Regex MoneyPattern();
+
+    [GeneratedRegex(@"\bwi-?fi\b.*\b(password|code|key|details)\b|\b(password|code|key|details)\b.*\bwi-?fi\b|\b(get|go)\s+on(to)?\s+the\s+(wi-?fi|internet)\b")]
+    private static partial Regex WifiPattern();
 
     [GeneratedRegex(@"\b(bins?|bin day|rubbish|recycling) (day|go(es)? out|collect\w*)|\b(which|what|when).*\b(bins?|bin day|recycling)\b", RegexOptions.IgnoreCase)]
     private static partial Regex BinsPattern();
