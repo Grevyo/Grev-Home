@@ -212,6 +212,24 @@ public sealed class OrganiserService
     }
 
     /// <summary>A member was removed: their chores become family chores; history keeps no name.</summary>
+    /// <summary>
+    /// Adds an item to a list found by name (the shopping list when no name is given, made if missing), unless the
+    /// list already has it open. Used by household commands, the kitchen inventory and the AI agent.
+    /// </summary>
+    public (FamilyList List, bool Added) AddToListByName(string? listName, string text, string? memberId)
+    {
+        var lists = GetLists();
+        var wanted = string.IsNullOrWhiteSpace(listName) ? "Shopping" : listName.Trim();
+        var list = lists.FirstOrDefault(l => string.Equals(l.Name, wanted, StringComparison.OrdinalIgnoreCase))
+                   ?? lists.FirstOrDefault(l => l.Name.Contains(wanted, StringComparison.OrdinalIgnoreCase) || wanted.Contains(l.Name, StringComparison.OrdinalIgnoreCase))
+                   ?? (string.IsNullOrWhiteSpace(listName) ? lists.FirstOrDefault(l => l.Icon == "🛒") : null)
+                   ?? AddList(wanted.Length > 40 ? wanted[..40] : wanted, string.IsNullOrWhiteSpace(listName) ? "🛒" : "📝");
+        var clean = text.Trim();
+        if (GetItems(list.Id).Any(i => !i.Done && string.Equals(i.Text, clean, StringComparison.OrdinalIgnoreCase))) return (list, false);
+        AddItem(list.Id, clean, memberId);
+        return (list, true);
+    }
+
     public void ForgetMember(string memberId)
     {
         Execute("UPDATE chores SET member_id = NULL WHERE member_id = $id; DELETE FROM chore_done WHERE member_id = $id; UPDATE list_items SET added_by = NULL WHERE added_by = $id; UPDATE list_items SET done_by = NULL WHERE done_by = $id;",

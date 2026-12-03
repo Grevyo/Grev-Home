@@ -6,6 +6,7 @@ import { state, go, lock } from '../main.js';
 import { clockTile, dateTile, weatherTile, launchTile, agendaTile, choresTile, dinnerTile } from '../tiles.js';
 import { organiserScreen } from './organiser.js';
 import { appIcon, homeApps, openApp } from '../apps.js';
+import { openAssistant } from '../assistant.js';
 
 /** A home screen tile for a GrevStore app. @param {import('../apps.js').StoreApp} app */
 function appTile(app) {
@@ -35,6 +36,7 @@ export function renderHome(root) {
     add(dinnerTile(() => organiserScreen('meals'))),
     add(launchTile('🛒', 'Lists', 'Shopping and to-dos', () => organiserScreen('lists'))),
     add(launchTile('⏲️', 'Kitchen timers', 'Countdowns with an alarm', () => go('kitchen'))),
+    add(launchTile('🧊', 'Kitchen stock', 'Fridge, freezer and cupboards', () => go('stock'))),
     add(launchTile('▶️', 'YouTube Kitchen', 'Cooking videos, with timers', () => go('videos'))),
     storeTile,
     add(launchTile('💡', 'Smart Home', 'Coming in Stage 9', null)));
@@ -47,6 +49,7 @@ export function renderHome(root) {
       h('img', { src: 'assets/grev-home-wordmark.png', alt: 'Grev Home' }),
       h('span', { class: 'spacer' }),
       h('span', { class: 'chip' }, who ? avatar(who) : h('span', { class: 'avatar', style: { background: 'linear-gradient(135deg,#2fc7ff,#8b5cf6)' } }, '🏠'), who ? who.name : 'Family'),
+      h('button', { class: 'ask-grev', onClick: openAssistant }, '✨ Ask Grev'),
       h('button', { onClick: lock }, '🔒 Lock')),
     tiles));
 

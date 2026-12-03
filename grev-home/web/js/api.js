@@ -142,4 +142,27 @@ export const api = {
   openApp: (id) => request('POST', `/api/apps/${encodeURIComponent(id)}/open`, {}),
   closeApp: () => request('POST', '/api/apps/close', {}),
   appSession: () => request('GET', '/api/apps/session'),
+  /** @param {string} [location] */
+  inventory: (location) => request('GET', location ? `/api/inventory?location=${encodeURIComponent(location)}` : '/api/inventory'),
+  /** @param {object} body */
+  addStock: (body) => request('POST', '/api/inventory', body),
+  /** @param {string} id @param {object} body */
+  saveStock: (id, body) => request('PUT', `/api/inventory/${encodeURIComponent(id)}`, body),
+  /** @param {string} id */
+  removeStock: (id) => request('DELETE', `/api/inventory/${encodeURIComponent(id)}`),
+  /** @param {string} id @param {number} change @param {string} reason @param {string | null} memberId */
+  adjustStock: (id, change, reason, memberId) => request('POST', `/api/inventory/${encodeURIComponent(id)}/adjust`, { change, reason, memberId }),
+  /** @param {string} [itemId] */
+  stockHistory: (itemId) => request('GET', itemId ? `/api/inventory/history?itemId=${encodeURIComponent(itemId)}` : '/api/inventory/history'),
+  /** @param {string} text @param {string | null} memberId */
+  command: (text, memberId) => request('POST', '/api/command', { text, memberId }),
+  ai: () => request('GET', '/api/ai'),
+  /** @param {object} body */
+  saveAi: (body) => request('PUT', '/api/ai', body),
+  /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  removeAi: (approval) => request('POST', '/api/ai/remove', approval),
+  /** @param {object} connection @param {string | null} key */
+  testAi: (connection, key) => request('POST', '/api/ai/test', { connection, key }),
+  /** @param {string} message @param {{ role: string, content: string }[]} history @param {string | null} memberId */
+  askAi: (message, history, memberId) => request('POST', '/api/ai/ask', { message, history, memberId }),
 };
