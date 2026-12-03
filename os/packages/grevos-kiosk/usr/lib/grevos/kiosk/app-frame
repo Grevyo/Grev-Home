@@ -25,7 +25,8 @@ case "${1:-}" in
         exec busctl --user call "${osk[@]}" SetVisible b "$show"
         ;;
     --go) # the bar's other buttons close the app, and Grev Home opens what they're for
-        [ -z "${GREVOS_APP_NEXT:-}" ] || printf '%s' "${2:-}" > "$GREVOS_APP_NEXT"
+        [ -n "${GREVOS_APP_NEXT:-}" ] || exit 0 # not in the terminal or a sign-in page
+        printf '%s' "${2:-}" > "$GREVOS_APP_NEXT"
         exec kill -TERM "$GREVOS_FRAME_PID"
         ;;
 esac
