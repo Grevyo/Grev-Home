@@ -1,0 +1,400 @@
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using GrevOS.Agent.Calendar;
+using GrevOS.Agent.Data;
+using GrevOS.Agent.Kitchen;
+using GrevOS.Agent.Organiser;
+
+namespace GrevOS.Agent.Assistant;
+
+/// <summary>How Grev Home reaches the family's AI agent. The key is kept apart and never sent back to the screen.</summary>
+/// <param name="Type">openai (any OpenAI-compatible server: Ollama /v1, LM Studio, llama.cpp, vLLM, LocalAI, Jan, Open WebUI,
+/// LiteLLM...), ollama (Ollama's own API), webhook (any agent that takes a JSON POST: n8n, Node-RED, a ZimaOS app, your own),
+/// or homeassistant (Home Assistant's Assist conversation agents).</param>
+/// <param name="Url">The agent's address, e.g. http://zimaos.local:11434/v1.</param>
+/// <param name="Model">Model name (openai, ollama) or Assist agent id (homeassistant).</param>
+/// <param name="ShareHousehold">Send today's calendar, the shopping list and low stock with each question.</param>
+/// <param name="AllowActions">Let the agent add to lists, update kitchen stock and add calendar events.</param>
+public sealed record AiConnection(string Type, string Url, string? Model, string? Name, bool ShareHousehold, bool AllowActions);
+
+public sealed record AiMessage(string Role, string Content);
+
+public sealed record AiReply(string Reply, string Source, IReadOnlyList<string> Changes);
+
+/// <summary>
+/// GrevMind's link to a local AI agent (on a ZimaOS box, a NAS, a PC or a Raspberry Pi). Grev Home's own household
+/// commands are tried first and work offline; anything else goes to the agent, which can use the same household
+/// actions as tools.
+/// </summary>
+public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, HouseholdCommands commands, InventoryService inventory,
+    OrganiserService organiser, CalendarService calendar, ILogger<AiAgentService> logger)
+{
+    public const string HttpClientName = "ai";
+    public static readonly string[] Types = ["openai", "ollama", "webhook", "homeassistant"];
+    private const int MaxToolRounds = 4;
+
+    public AiConnection? Connection
+    {
+        get
+        {
+            var json = store.GetSetting("ai.connection");
+            if (json is null) return null;
+            try { return JsonSerializer.Deserialize<AiConnection>(json, Json); }
+            catch (JsonException) { return null; }
+        }
+    }
+
+    public bool HasKey => !string.IsNullOrEmpty(store.GetSetting("ai.key"));
+
+    /// <summary>Saves the connection. Key: null keeps the saved one, "" removes it.</summary>
+    public string? Save(AiConnection? connection, string? key)
+    {
+        if (connection is null)
+        {
+            store.SetSetting("ai.connection", null);
+            store.SetSetting("ai.key", null);
+            return null;
+        }
+        if (!Types.Contains(connection.Type)) return "Choose how to connect.";
+        if (!Uri.TryCreate(connection.Url?.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+            return "Enter the agent's address, starting with http:// or https://.";
+        var clean = connection with
+        {
+            Url = connection.Url.Trim().TrimEnd('/'),
+            Model = string.IsNullOrWhiteSpace(connection.Model) ? null : connection.Model.Trim(),
+            Name = string.IsNullOrWhiteSpace(connection.Name) ? null : connection.Name.Trim()[..Math.Min(40, connection.Name.Trim().Length)],
+        };
+        if (clean.Type is "openai" or "ollama" && clean.Model is null) return "Enter the model name (Test the connection to see the models).";
+        store.SetSetting("ai.connection", JsonSerializer.Serialize(clean, Json));
+        if (key is not null) store.SetSetting("ai.key", key.Length == 0 ? null : key);
+        return null;
+    }
+
+    /// <summary>The models the agent offers (OpenAI-compatible and Ollama), to pick from.</summary>
+    public async Task<(IReadOnlyList<string> Models, string? Error)> ModelsAsync(AiConnection connection, string? key, CancellationToken ct)
+    {
+        try
+        {
+            using var client = Client(key ?? store.GetSetting("ai.key"));
+            var url = connection.Type switch
+            {
+                "openai" => connection.Url.TrimEnd('/') + "/models",
+                "ollama" => connection.Url.TrimEnd('/') + "/api/tags",
+                "homeassistant" => connection.Url.TrimEnd('/') + "/api/",
+                _ => connection.Url,
+            };
+            using var response = await client.GetAsync(url, ct);
+            if (connection.Type == "webhook") return ([], response.IsSuccessStatusCode || (int)response.StatusCode == 405 ? null : $"The agent answered {(int)response.StatusCode}.");
+            if (!response.IsSuccessStatusCode) return ([], $"The agent answered {(int)response.StatusCode}{((int)response.StatusCode is 401 or 403 ? " (check the key)" : "")}.");
+            if (connection.Type == "homeassistant") return ([], null);
+            var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
+            var models = connection.Type == "ollama"
+                ? body?["models"]?.AsArray().Select(m => m?["name"]?.GetValue<string>()).ToList()
+                : body?["data"]?.AsArray().Select(m => m?["id"]?.GetValue<string>()).ToList();
+            return ((models ?? []).OfType<string>().OrderBy(m => m).ToList(), null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+        {
+            return ([], Describe(ex));
+        }
+    }
+
+    /// <summary>Answers a question or command: household commands first (offline), then the connected agent.</summary>
+    public async Task<AiReply> AskAsync(string message, IReadOnlyList<AiMessage> history, string? memberId, CancellationToken ct)
+    {
+        var local = commands.Run(message, memberId);
+        if (local.Handled) return new AiReply(local.Reply, "grevos", local.Changes);
+
+        if (Connection is not { } connection)
+        {
+            return new AiReply("I can look after the shopping list and kitchen stock (try \"we've run out of milk\"). For anything else, connect an AI agent in Settings → AI agent.", "grevos", []);
+        }
+        var changes = new List<string>();
+        try
+        {
+            var reply = connection.Type switch
+            {
+                "openai" => await OpenAiAsync(connection, message, history, memberId, changes, ct),
+                "ollama" => await OllamaAsync(connection, message, history, memberId, changes, ct),
+                "homeassistant" => await HomeAssistantAsync(connection, message, ct),
+                _ => await WebhookAsync(connection, message, history, memberId, changes, ct),
+            };
+            return new AiReply(string.IsNullOrWhiteSpace(reply) ? "(The agent didn't say anything.)" : reply.Trim(), "agent", changes);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            if (ct.IsCancellationRequested) throw;
+            logger.LogWarning("AI agent did not answer: {Message}", ex.Message);
+            return new AiReply($"{connection.Name ?? "The AI agent"} didn't answer: {Describe(ex)}", "error", changes);
+        }
+    }
+
+    // ---- OpenAI-compatible ----------------------------------------------------------------------
+
+    private async Task<string> OpenAiAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, List<string> changes, CancellationToken ct)
+    {
+        var messages = Conversation(c, message, history);
+        using var client = Client(store.GetSetting("ai.key"));
+        for (var round = 0; ; round++)
+        {
+            var request = new JsonObject { ["model"] = c.Model, ["messages"] = messages.DeepClone(), ["stream"] = false };
+            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools();
+            var body = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/chat/completions", request, ct);
+            var reply = body?["choices"]?[0]?["message"] ?? throw new InvalidOperationException("The agent sent an answer GrevOS doesn't understand.");
+            var calls = reply["tool_calls"]?.AsArray();
+            if (calls is null || calls.Count == 0) return reply["content"]?.GetValue<string>() ?? "";
+            messages.Add(reply.DeepClone());
+            foreach (var call in calls)
+            {
+                var name = call?["function"]?["name"]?.GetValue<string>() ?? "";
+                var argsText = call?["function"]?["arguments"]?.GetValue<string>() ?? "{}";
+                var result = RunTool(name, ParseArgs(argsText), memberId, changes);
+                messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = call?["id"]?.GetValue<string>() ?? name, ["content"] = result });
+            }
+        }
+    }
+
+    // ---- Ollama ---------------------------------------------------------------------------------
+
+    private async Task<string> OllamaAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, List<string> changes, CancellationToken ct)
+    {
+        var messages = Conversation(c, message, history);
+        using var client = Client(store.GetSetting("ai.key"));
+        for (var round = 0; ; round++)
+        {
+            var request = new JsonObject { ["model"] = c.Model, ["messages"] = messages.DeepClone(), ["stream"] = false };
+            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools();
+            var body = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/api/chat", request, ct);
+            var reply = body?["message"] ?? throw new InvalidOperationException("The agent sent an answer GrevOS doesn't understand.");
+            var calls = reply["tool_calls"]?.AsArray();
+            if (calls is null || calls.Count == 0) return reply["content"]?.GetValue<string>() ?? "";
+            messages.Add(reply.DeepClone());
+            foreach (var call in calls)
+            {
+                var name = call?["function"]?["name"]?.GetValue<string>() ?? "";
+                var args = call?["function"]?["arguments"] is JsonObject o ? o : ParseArgs(call?["function"]?["arguments"]?.ToString() ?? "{}");
+                messages.Add(new JsonObject { ["role"] = "tool", ["content"] = RunTool(name, args, memberId, changes) });
+            }
+        }
+    }
+
+    // ---- webhook (any agent) ---------------------------------------------------------------------
+
+    /// <summary>
+    /// POSTs {message, history, household, memberId, tools} and accepts plain text or JSON with "reply" (or "response",
+    /// "output", "text", "message") and optional "actions": [{"name": "add_to_list", "arguments": {...}}].
+    /// </summary>
+    private async Task<string> WebhookAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, List<string> changes, CancellationToken ct)
+    {
+        using var client = Client(store.GetSetting("ai.key"));
+        var request = new JsonObject
+        {
+            ["message"] = message,
+            ["history"] = new JsonArray(history.TakeLast(20).Select(m => (JsonNode)new JsonObject { ["role"] = m.Role, ["content"] = m.Content }).ToArray()),
+            ["memberId"] = memberId,
+            ["household"] = c.ShareHousehold ? HouseholdContext() : null,
+            ["tools"] = c.AllowActions ? Tools() : new JsonArray(),
+            ["source"] = "grev-home",
+        };
+        using var content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json");
+        using var response = await client.PostAsync(c.Url, content, ct);
+        var text = await response.Content.ReadAsStringAsync(ct);
+        if (!response.IsSuccessStatusCode) throw new HttpRequestException($"The agent answered {(int)response.StatusCode}.");
+        JsonNode? body;
+        try { body = JsonNode.Parse(text); }
+        catch (JsonException) { return text; }
+        if (body is JsonValue) return body.ToString();
+        if (c.AllowActions && body?["actions"] is JsonArray actions)
+        {
+            foreach (var action in actions)
+            {
+                var name = action?["name"]?.GetValue<string>() ?? "";
+                RunTool(name, action?["arguments"] as JsonObject ?? new JsonObject(), memberId, changes);
+            }
+        }
+        foreach (var field in new[] { "reply", "response", "output", "text", "answer", "message" })
+        {
+            if (body?[field] is JsonValue v && v.TryGetValue<string>(out var s)) return s;
+        }
+        return text;
+    }
+
+    // ---- Home Assistant Assist ------------------------------------------------------------------
+
+    private async Task<string> HomeAssistantAsync(AiConnection c, string message, CancellationToken ct)
+    {
+        using var client = Client(store.GetSetting("ai.key"));
+        var request = new JsonObject { ["text"] = message, ["language"] = "en" };
+        if (c.Model is not null) request["agent_id"] = c.Model;
+        var body = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/api/conversation/process", request, ct);
+        return body?["response"]?["speech"]?["plain"]?["speech"]?.GetValue<string>() ?? "";
+    }
+
+    // ---- shared ---------------------------------------------------------------------------------
+
+    private JsonArray Conversation(AiConnection c, string message, IReadOnlyList<AiMessage> history)
+    {
+        var system = new StringBuilder();
+        system.Append("You are Grev, the assistant on a family's Grev Home touchscreen in their kitchen. Answer briefly and warmly: ")
+              .Append("your reply is read on a wall screen. Use British English.");
+        if (c.AllowActions) system.Append(" Use the tools to change the shopping list, kitchen stock or calendar when asked; say what you changed.");
+        if (c.ShareHousehold) system.Append("\n\nHousehold right now (JSON): ").Append(HouseholdContext().ToJsonString());
+        var messages = new JsonArray { new JsonObject { ["role"] = "system", ["content"] = system.ToString() } };
+        foreach (var m in history.TakeLast(20).Where(m => m.Role is "user" or "assistant" && !string.IsNullOrWhiteSpace(m.Content)))
+        {
+            messages.Add(new JsonObject { ["role"] = m.Role, ["content"] = m.Content[..Math.Min(m.Content.Length, 4000)] });
+        }
+        messages.Add(new JsonObject { ["role"] = "user", ["content"] = message });
+        return messages;
+    }
+
+    /// <summary>What the agent may know: the date, the family's first names, today's and tomorrow's events, the shopping list and low stock.</summary>
+    public JsonObject HouseholdContext()
+    {
+        var now = DateTime.Now;
+        var members = store.GetMembers();
+        string Who(string? id) => members.FirstOrDefault(m => m.GrevId == id)?.Name ?? "family";
+        var events = calendar.GetEvents(DateTime.UtcNow.Date, DateTime.UtcNow.Date.AddDays(2))
+            .Take(20).Select(e => (JsonNode)new JsonObject { ["title"] = e.Title, ["start"] = e.Start, ["allDay"] = e.AllDay, ["who"] = Who(e.MemberId) }).ToArray();
+        var shopping = organiser.GetLists().FirstOrDefault(l => l.Name.Equals("Shopping", StringComparison.OrdinalIgnoreCase)) ?? organiser.GetLists().FirstOrDefault();
+        var items = shopping is null ? [] : organiser.GetItems(shopping.Id).Where(i => !i.Done).Take(40).Select(i => (JsonNode)JsonValue.Create(i.Text)!).ToArray();
+        var low = inventory.List().Where(i => i.Quantity <= 0 || (i.Min is { } m && i.Quantity <= m)).Take(30).Select(i => (JsonNode)JsonValue.Create(i.Name)!).ToArray();
+        var expiring = inventory.Expiring(3, DateOnly.FromDateTime(now)).Take(20).Select(i => (JsonNode)new JsonObject { ["name"] = i.Name, ["date"] = i.Expires }).ToArray();
+        return new JsonObject
+        {
+            ["now"] = now.ToString("dddd d MMMM yyyy, HH:mm", CultureInfo.GetCultureInfo("en-GB")),
+            ["household"] = store.HouseholdName,
+            ["family"] = new JsonArray(members.Select(m => (JsonNode)JsonValue.Create(m.Name)!).ToArray()),
+            ["calendarTodayAndTomorrow"] = new JsonArray(events),
+            ["shoppingList"] = new JsonArray(items),
+            ["lowStock"] = new JsonArray(low),
+            ["expiringSoon"] = new JsonArray(expiring),
+        };
+    }
+
+    /// <summary>The household actions an agent can take (OpenAI tool format, which Ollama shares).</summary>
+    public static JsonArray Tools()
+    {
+        static JsonObject Tool(string name, string description, JsonObject properties, params string[] required) => new()
+        {
+            ["type"] = "function",
+            ["function"] = new JsonObject
+            {
+                ["name"] = name,
+                ["description"] = description,
+                ["parameters"] = new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = properties,
+                    ["required"] = new JsonArray(required.Select(r => (JsonNode)JsonValue.Create(r)!).ToArray()),
+                },
+            },
+        };
+        static JsonObject Str(string description) => new() { ["type"] = "string", ["description"] = description };
+        static JsonObject Num(string description) => new() { ["type"] = "number", ["description"] = description };
+        return
+        [
+            Tool("add_to_list", "Add an item to a family list (the shopping list unless another list is named).",
+                new JsonObject { ["item"] = Str("What to add, e.g. 'Milk'"), ["list"] = Str("List name, e.g. 'Shopping' or 'To do'") }, "item"),
+            Tool("ran_out_of", "Record that the household has run out of something: sets the kitchen stock to none and adds it to the shopping list.",
+                new JsonObject { ["item"] = Str("e.g. 'milk'") }, "item"),
+            Tool("used_stock", "Record that some of a kitchen stock item was used.",
+                new JsonObject { ["item"] = Str("e.g. 'eggs'"), ["amount"] = Num("How many or how much (default 1)") }, "item"),
+            Tool("bought_stock", "Record shopping that was bought, adding it to the kitchen stock.",
+                new JsonObject { ["item"] = Str("e.g. 'yoghurts'"), ["amount"] = Num("How many (default 1)"), ["location"] = Str("fridge, freezer, cupboard, drinks, cleaning or toiletries") }, "item"),
+            Tool("add_calendar_event", "Add an event to the family calendar.",
+                new JsonObject
+                {
+                    ["title"] = Str("What it is"),
+                    ["start"] = Str("Start, local time, ISO 8601 like 2026-12-05T15:30 (or 2026-12-05 for all day)"),
+                    ["end"] = Str("End, same format (optional)"),
+                    ["location"] = Str("Where (optional)"),
+                }, "title", "start"),
+        ];
+    }
+
+    /// <summary>Runs one household action for the agent and returns a short result for it to read.</summary>
+    public string RunTool(string name, JsonObject args, string? memberId, List<string> changes)
+    {
+        string Arg(string key) => args[key]?.ToString()?.Trim() ?? "";
+        double Amount() => double.TryParse(Arg("amount"), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && a > 0 && a < 1000 ? a : 1;
+        CommandResult? result = name switch
+        {
+            "add_to_list" when Arg("item").Length is > 0 and <= 80 => commands.AddToList([Arg("item")], Arg("list") is "" or "shopping" or "Shopping" ? null : Arg("list"), memberId),
+            "ran_out_of" when Arg("item").Length is > 0 and <= 80 => commands.RanOut([Arg("item")], memberId),
+            "used_stock" when Arg("item").Length is > 0 and <= 80 => commands.Used([Arg("item")], Amount(), memberId),
+            "bought_stock" when Arg("item").Length is > 0 and <= 80 => commands.Bought([Arg("item")], Amount(),
+                InventoryService.DefaultLocations.Contains(Arg("location")) ? Arg("location") : null, memberId),
+            _ => null,
+        };
+        if (result is not null)
+        {
+            changes.AddRange(result.Changes);
+            return result.Reply;
+        }
+        if (name == "add_calendar_event") return AddEvent(Arg("title"), Arg("start"), Arg("end"), Arg("location"), changes);
+        return $"Unknown or incomplete action: {name}";
+    }
+
+    private string AddEvent(string title, string start, string end, string location, List<string> changes)
+    {
+        if (title.Length is 0 or > 80) return "The event needs a title.";
+        var allDay = start.Length == 10;
+        if (allDay)
+        {
+            if (!DateTime.TryParseExact(start, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return "The start date isn't valid.";
+            var endDay = DateTime.TryParseExact(end, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var e) && e >= day ? e.AddDays(1) : day.AddDays(1);
+            calendar.SaveLocalEvent(new LocalEvent("", title, true, DateTime.SpecifyKind(day, DateTimeKind.Utc), DateTime.SpecifyKind(endDay, DateTimeKind.Utc), null, NullIfEmpty(location), null, null));
+        }
+        else
+        {
+            if (!DateTime.TryParse(start, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal | DateTimeStyles.AdjustToUniversal, out var from)) return "The start time isn't valid.";
+            var to = DateTime.TryParse(end, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal | DateTimeStyles.AdjustToUniversal, out var t) && t > from ? t : from.AddHours(1);
+            calendar.SaveLocalEvent(new LocalEvent("", title, false, from, to, null, NullIfEmpty(location), null, null));
+        }
+        changes.Add($"Calendar: {title} ({start})");
+        return $"Added '{title}' to the calendar.";
+    }
+
+    private static string? NullIfEmpty(string s) => s.Length == 0 ? null : s;
+
+    private static JsonObject ParseArgs(string text)
+    {
+        try { return JsonNode.Parse(text) as JsonObject ?? new JsonObject(); }
+        catch (JsonException) { return new JsonObject(); }
+    }
+
+    private HttpClient Client(string? key)
+    {
+        var client = http.CreateClient(HttpClientName);
+        if (!string.IsNullOrEmpty(key)) client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        return client;
+    }
+
+    private static async Task<JsonNode?> PostJsonAsync(HttpClient client, string url, JsonObject request, CancellationToken ct)
+    {
+        using var content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json");
+        using var response = await client.PostAsync(url, content, ct);
+        var text = await response.Content.ReadAsStringAsync(ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            var detail = text.Length > 160 ? text[..160] : text;
+            throw new HttpRequestException($"The agent answered {(int)response.StatusCode}{((int)response.StatusCode is 401 or 403 ? " (check the key)" : "")}: {detail}");
+        }
+        return JsonNode.Parse(text);
+    }
+
+    private static string Describe(Exception ex) => ex switch
+    {
+        TaskCanceledException => "it took too long to answer.",
+        HttpRequestException { Message: var m } when m.StartsWith("The agent", StringComparison.Ordinal) => m,
+        HttpRequestException => "it can't be reached. Check the address and that it is on the home network.",
+        JsonException => "its answer wasn't JSON GrevOS understands.",
+        _ => ex.Message,
+    };
+
+    private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true };
+}

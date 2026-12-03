@@ -1,0 +1,229 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using GrevOS.Agent.Kitchen;
+
+namespace GrevOS.Agent.Tests;
+
+public sealed class KitchenStockTests(AgentFixture agent) : IClassFixture<AgentFixture>
+{
+    private HttpClient Client => agent.Client;
+
+    private async Task<List<string>> Shopping()
+    {
+        var lists = await Client.GetFromJsonAsync<JsonElement>("/api/lists");
+        var id = lists.EnumerateArray().First(l => l.GetProperty("name").GetString() == "Shopping").GetProperty("id").GetString();
+        var items = await Client.GetFromJsonAsync<JsonElement>($"/api/lists/{id}/items");
+        return items.EnumerateArray().Where(i => !i.GetProperty("done").GetBoolean()).Select(i => i.GetProperty("text").GetString()!).ToList();
+    }
+
+    private async Task<JsonElement> Add(string name, string location, double quantity, double? min = null, string? expires = null)
+    {
+        var response = await Client.PostAsJsonAsync("/api/inventory", new { name, location, quantity, unit = "", min, expires });
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private async Task<JsonElement> Command(string text)
+    {
+        var response = await Client.PostAsJsonAsync("/api/command", new { text });
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    [Fact]
+    public async Task Running_out_of_milk_updates_stock_and_the_shopping_list()
+    {
+        var milk = await Add("Milk", "fridge", 2, min: 1);
+        var result = await Command("We've run out of milk");
+        Assert.True(result.GetProperty("handled").GetBoolean());
+        Assert.Contains("Milk", await Shopping());
+        var stock = await Client.GetFromJsonAsync<JsonElement>("/api/inventory?location=fridge");
+        var item = stock.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("item")).First(i => i.GetProperty("id").GetString() == milk.GetProperty("id").GetString());
+        Assert.Equal(0, item.GetProperty("quantity").GetDouble());
+
+        // Said twice: still on the list once.
+        await Command("hey grev, we're out of milk");
+        Assert.Single(await Shopping(), t => t == "Milk");
+    }
+
+    [Fact]
+    public async Task Using_stock_down_to_its_minimum_adds_it_to_the_shopping_list_once()
+    {
+        var eggs = await Add("Eggs", "fridge", 6, min: 2);
+        var adjust = await Client.PostAsJsonAsync($"/api/inventory/{eggs.GetProperty("id").GetString()}/adjust", new { change = -3, reason = "used" });
+        Assert.False((await adjust.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("addedToShopping").GetBoolean());
+        var result = await Command("I used one egg");
+        Assert.Contains("Eggs: 2 left, on the shopping list", result.GetProperty("reply").GetString());
+        Assert.Contains("Eggs", await Shopping());
+        var history = await Client.GetFromJsonAsync<JsonElement>($"/api/inventory/history?itemId={eggs.GetProperty("id").GetString()}");
+        Assert.Equal(3, history.GetArrayLength()); // added, used 3, used 1
+    }
+
+    [Fact]
+    public async Task Plain_words_add_to_lists_and_record_shopping()
+    {
+        Assert.True((await Command("We need bread, butter and bin bags")).GetProperty("handled").GetBoolean());
+        var shopping = await Shopping();
+        Assert.Contains("Bread", shopping);
+        Assert.Contains("Bin bags", shopping);
+        Assert.True((await Command("Add fix the gate to the to do list")).GetProperty("handled").GetBoolean());
+        var bought = await Command("We bought 6 yoghurts for the fridge");
+        Assert.Contains("6 in the fridge", bought.GetProperty("reply").GetString());
+        Assert.False((await Command("What's the weather like?")).GetProperty("handled").GetBoolean());
+        Assert.False((await Command("We need to talk about the holiday")).GetProperty("handled").GetBoolean());
+        Assert.False((await Command("I had a shower")).GetProperty("handled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Expiring_food_is_counted_and_bad_input_refused()
+    {
+        var today = DateTime.Now.ToString("yyyy-MM-dd");
+        await Add("Chicken", "fridge", 1, expires: today);
+        var stock = await Client.GetFromJsonAsync<JsonElement>("/api/inventory");
+        Assert.True(stock.GetProperty("summary").GetProperty("expiringSoon").GetInt32() >= 1);
+        Assert.Contains("freezer", stock.GetProperty("locations").EnumerateArray().Select(l => l.GetString()));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/inventory", new { name = "", location = "fridge", quantity = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/inventory", new { name = "X", location = "fridge", quantity = 1, expires = "tomorrow" })).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("Eggs", "egg")]
+    [InlineData("the tomatoes", "tomato")]
+    [InlineData("some Berries", "berry")]
+    [InlineData("glass", "glass")]
+    public void Names_match_how_people_say_them(string said, string expected) => Assert.Equal(expected, InventoryService.Normalise(said));
+
+    [Fact]
+    public void Lists_split_into_items() =>
+        Assert.Equal(["milk", "bread", "eggs"], HouseholdCommands.Items("the milk, bread and some eggs"));
+}
+
+public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixture>, IAsyncLifetime
+{
+    private HttpClient Client => agent.Client;
+    private const string Base = "http://zimaos.test:11434/v1";
+    private string adminId = "";
+
+    public async Task InitializeAsync()
+    {
+        var status = await Client.GetFromJsonAsync<JsonElement>("/api/status");
+        if (!status.GetProperty("setupComplete").GetBoolean())
+        {
+            (await Client.PostAsJsonAsync("/api/setup", new { householdName = "Test", memberName = "Admin", colour = "#2FC7FF", pin = "4321" })).EnsureSuccessStatusCode();
+            status = await Client.GetFromJsonAsync<JsonElement>("/api/status");
+        }
+        adminId = status.GetProperty("members")[0].GetProperty("grevId").GetString()!;
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private Task<HttpResponseMessage> Connect(string type, string url, string? model, string? key = null, bool actions = true) =>
+        Client.PutAsJsonAsync("/api/ai", new
+        {
+            connection = new { type, url, model, name = "ZimaOS agent", shareHousehold = true, allowActions = actions },
+            key, adminGrevId = adminId, adminPin = "4321",
+        });
+
+    private async Task<JsonElement> Ask(string message)
+    {
+        var response = await Client.PostAsJsonAsync("/api/ai/ask", new { message, history = Array.Empty<object>() });
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    [Fact]
+    public async Task Connecting_needs_an_admin_and_the_key_is_never_shown()
+    {
+        var refused = await Client.PutAsJsonAsync("/api/ai", new { connection = new { type = "openai", url = Base, model = "llama3" }, adminGrevId = adminId, adminPin = "0000" });
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Connect("openai", "ftp://x", "m")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Connect("openai", Base, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Connect("openai", Base + "/", "llama3", key: "secret-key")).StatusCode);
+        var text = await Client.GetStringAsync("/api/ai");
+        Assert.DoesNotContain("secret-key", text);
+        var info = JsonDocument.Parse(text).RootElement;
+        Assert.True(info.GetProperty("hasKey").GetBoolean());
+        Assert.Equal(Base, info.GetProperty("connection").GetProperty("url").GetString());
+    }
+
+    [Fact]
+    public async Task Household_commands_work_without_any_agent()
+    {
+        await Client.PostAsJsonAsync("/api/ai/remove", new { adminGrevId = adminId, adminPin = "4321" });
+        var reply = await Ask("we've run out of coffee");
+        Assert.Equal("grevos", reply.GetProperty("source").GetString());
+        Assert.Contains("Coffee", reply.GetProperty("reply").GetString());
+        var other = await Ask("Tell me a joke");
+        Assert.Contains("Settings", other.GetProperty("reply").GetString());
+    }
+
+    [Fact]
+    public async Task An_openai_compatible_agent_answers_and_can_use_household_tools()
+    {
+        await Connect("openai", Base, "llama3", key: "k1");
+        var url = Base + "/chat/completions";
+        var queue = agent.Feeds.Queued.GetOrAdd(url, _ => new());
+        queue.Enqueue(JsonSerializer.Serialize(new
+        {
+            choices = new[] { new { message = new { role = "assistant", content = (string?)null, tool_calls = new[] { new { id = "c1", type = "function", function = new { name = "add_to_list", arguments = "{\"item\":\"Birthday candles\"}" } } } } } },
+        }));
+        queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Done - candles are on the list." } } } }));
+
+        var reply = await Ask("Can you sort out candles for Saturday's cake?");
+        Assert.Equal("agent", reply.GetProperty("source").GetString());
+        Assert.Equal("Done - candles are on the list.", reply.GetProperty("reply").GetString());
+        Assert.Contains(reply.GetProperty("changes").EnumerateArray(), c => c.GetString()!.Contains("Birthday candles"));
+
+        var sent = agent.Feeds.Seen.Where(s => s.Url == url).ToList();
+        Assert.Equal("Bearer k1", sent[^1].Auth);
+        var first = JsonNode.Parse(sent[^2].Body)!;
+        Assert.Equal("llama3", first["model"]!.GetValue<string>());
+        Assert.Contains("shoppingList", first["messages"]![0]!["content"]!.GetValue<string>());
+        Assert.Equal(5, first["tools"]!.AsArray().Count);
+        var second = JsonNode.Parse(sent[^1].Body)!;
+        Assert.Equal("tool", second["messages"]!.AsArray()[^1]!["role"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Ollama_webhook_and_home_assistant_agents_answer()
+    {
+        await Connect("ollama", "http://nas.test:11434", "qwen3");
+        agent.Feeds.Responses["http://nas.test:11434/api/chat"] = (HttpStatusCode.OK, JsonSerializer.Serialize(new { message = new { role = "assistant", content = "Hello from Ollama" } }));
+        Assert.Equal("Hello from Ollama", (await Ask("hello")).GetProperty("reply").GetString());
+
+        await Connect("webhook", "http://zimaos.test:8080/agent", null);
+        agent.Feeds.Responses["http://zimaos.test:8080/agent"] = (HttpStatusCode.OK, JsonSerializer.Serialize(new
+        {
+            reply = "Added it.",
+            actions = new[] { new { name = "ran_out_of", arguments = new { item = "teabags" } } },
+        }));
+        var webhook = await Ask("we have no tea left, sort it");
+        Assert.Equal("Added it.", webhook.GetProperty("reply").GetString());
+        var posted = JsonNode.Parse(agent.Feeds.Seen.Last(s => s.Url == "http://zimaos.test:8080/agent").Body)!;
+        Assert.Equal("we have no tea left, sort it", posted["message"]!.GetValue<string>());
+        Assert.NotNull(posted["household"]);
+
+        await Connect("homeassistant", "http://ha.test:8123", null, key: "ha-token");
+        agent.Feeds.Responses["http://ha.test:8123/api/conversation/process"] = (HttpStatusCode.OK,
+            JsonSerializer.Serialize(new { response = new { speech = new { plain = new { speech = "Turned on the kitchen lights." } } } }));
+        Assert.Equal("Turned on the kitchen lights.", (await Ask("turn on the kitchen lights")).GetProperty("reply").GetString());
+    }
+
+    [Fact]
+    public async Task Test_lists_models_and_explains_failures()
+    {
+        agent.Feeds.Responses["http://models.test/v1/models"] = (HttpStatusCode.OK, JsonSerializer.Serialize(new { data = new[] { new { id = "mistral" }, new { id = "llama3" } } }));
+        var test = await (await Client.PostAsJsonAsync("/api/ai/test", new { connection = new { type = "openai", url = "http://models.test/v1", model = (string?)null, shareHousehold = true, allowActions = true } }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(test.GetProperty("ok").GetBoolean());
+        Assert.Equal(["llama3", "mistral"], test.GetProperty("models").EnumerateArray().Select(m => m.GetString()));
+
+        agent.Feeds.Responses["http://down.test/v1/models"] = (0, "");
+        var down = await (await Client.PostAsJsonAsync("/api/ai/test", new { connection = new { type = "openai", url = "http://down.test/v1", shareHousehold = true, allowActions = true } }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(down.GetProperty("ok").GetBoolean());
+        Assert.Contains("can't be reached", down.GetProperty("error").GetString());
+    }
+}

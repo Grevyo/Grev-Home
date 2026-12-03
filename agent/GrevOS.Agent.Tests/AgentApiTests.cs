@@ -66,6 +66,9 @@ public sealed class AgentFixture : IAsyncLifetime
             services.AddHttpClient(UpdateService.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => Feeds)
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            services.AddHttpClient(GrevOS.Agent.Assistant.AiAgentService.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => Feeds)
+                .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
             services.AddHttpClient(GrevOS.Agent.Online.GrevDadLinkService.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => Feeds)
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
@@ -122,6 +125,8 @@ public sealed class FakeCommandRunner : ICommandRunner
 public sealed class FakeFeedHandler : HttpMessageHandler
 {
     public Dictionary<string, (HttpStatusCode Status, string Body)> Responses { get; } = [];
+    /// <summary>Answers given in turn (one per request) before falling back to <see cref="Responses"/>.</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, System.Collections.Concurrent.ConcurrentQueue<string>> Queued { get; } = [];
 
     /// <summary>Every request seen: method, address, Authorization header, X-GrevOS-Version header and body.</summary>
     public System.Collections.Concurrent.ConcurrentQueue<(string Method, string Url, string? Auth, string? Version, string Body)> Seen { get; } = new();
@@ -132,6 +137,7 @@ public sealed class FakeFeedHandler : HttpMessageHandler
         var sent = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
         Seen.Enqueue((request.Method.Method, url, request.Headers.Authorization?.ToString(),
             request.Headers.TryGetValues("X-GrevOS-Version", out var v) ? string.Join(",", v) : null, sent));
+        if (Queued.TryGetValue(url, out var queue) && queue.TryDequeue(out var next)) return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(next) };
         var (status, body) = Responses.TryGetValue(url, out var r) ? r : (HttpStatusCode.NotFound, "");
         if (status == 0) throw new HttpRequestException("offline");
         return new HttpResponseMessage(status) { Content = new StringContent(body) };

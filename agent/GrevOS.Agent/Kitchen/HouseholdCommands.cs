@@ -1,0 +1,154 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using GrevOS.Agent.Organiser;
+
+namespace GrevOS.Agent.Kitchen;
+
+/// <summary>What a household command did.</summary>
+/// <param name="Handled">False when the words weren't understood (then the AI agent, if connected, gets them).</param>
+public sealed record CommandResult(bool Handled, string Reply, IReadOnlyList<string> Changes);
+
+/// <summary>
+/// Everyday household commands, understood on the device without the internet or an AI:
+/// "we've run out of milk", "we need bread and eggs", "add batteries to the shopping list", "I used two eggs",
+/// "we bought 6 yoghurts for the fridge". The same actions are the tools the AI agent can use.
+/// </summary>
+public sealed partial class HouseholdCommands(InventoryService inventory, OrganiserService organiser)
+{
+    public CommandResult Run(string text, string? memberId)
+    {
+        var said = Clean(text);
+        if (said.Length == 0) return new CommandResult(false, "", []);
+
+        if (RunOutPattern().Match(said) is { Success: true } runOut) return RanOut(Items(runOut.Groups["items"].Value), memberId);
+
+        if (AddToListPattern().Match(said) is { Success: true } add)
+        {
+            var list = add.Groups["list"].Value.Trim();
+            return AddToList(Items(add.Groups["items"].Value), list is "shopping" or "" ? null : list, memberId);
+        }
+        if (NeedPattern().Match(said) is { Success: true } need) return AddToList(Items(need.Groups["items"].Value), null, memberId);
+
+        if (UsedPattern().Match(said) is { Success: true } used)
+        {
+            return Used(Items(used.Groups["items"].Value), Amount(used.Groups["n"].Value), memberId);
+        }
+        if (BoughtPattern().Match(said) is { Success: true } bought)
+        {
+            var place = bought.Groups["place"].Success ? bought.Groups["place"].Value : null;
+            return Bought(Items(bought.Groups["items"].Value), Amount(bought.Groups["n"].Value), place, memberId);
+        }
+        return new CommandResult(false, "", []);
+    }
+
+    public CommandResult RanOut(IReadOnlyList<string> items, string? memberId)
+    {
+        var changes = new List<string>();
+        foreach (var name in items)
+        {
+            var (item, _) = inventory.RunOut(name, memberId);
+            changes.Add(item is null ? $"{Title(name)} added to the shopping list" : $"{item.Name}: none left, on the shopping list");
+        }
+        return new CommandResult(true, items.Count == 1
+            ? $"OK, {Title(items[0])} is on the shopping list."
+            : $"OK, {Join(items.Select(Title))} are on the shopping list.", changes);
+    }
+
+    public CommandResult AddToList(IReadOnlyList<string> items, string? list, string? memberId)
+    {
+        var changes = new List<string>();
+        var added = new List<string>();
+        var already = new List<string>();
+        string listName = "shopping list";
+        foreach (var name in items)
+        {
+            var (target, isNew) = organiser.AddToListByName(list, Title(name), memberId);
+            listName = (target.Name.EndsWith("list", StringComparison.OrdinalIgnoreCase) ? target.Name : $"{target.Name} list").ToLowerInvariant();
+            (isNew ? added : already).Add(Title(name));
+            changes.Add(isNew ? $"{Title(name)} added to the {listName}" : $"{Title(name)} was already on the {listName}");
+        }
+        var reply = added.Count > 0 ? $"Added {Join(added)} to the {listName}." : "";
+        if (already.Count > 0) reply += $"{(reply.Length > 0 ? " " : "")}{Join(already)} {(already.Count == 1 ? "was" : "were")} already on it.";
+        return new CommandResult(true, reply, changes);
+    }
+
+    public CommandResult Used(IReadOnlyList<string> items, double amount, string? memberId)
+    {
+        var changes = new List<string>();
+        var unknown = new List<string>();
+        foreach (var name in items)
+        {
+            if (inventory.Find(name) is not { } item) { unknown.Add(name); continue; }
+            var result = inventory.Adjust(item.Id, -amount, "used", memberId);
+            changes.Add($"{item.Name}: {Format(result.Item.Quantity)} left{(result.AddedToShopping ? ", on the shopping list" : "")}");
+        }
+        // Not kitchen stock ("I had a shower"): leave it for the AI agent.
+        if (changes.Count == 0) return new CommandResult(false, $"I couldn't find {Join(unknown)} in the kitchen stock.", []);
+        var reply = string.Join(". ", changes) + ".";
+        if (unknown.Count > 0) reply += $" (I couldn't find {Join(unknown)}.)";
+        return new CommandResult(true, reply, changes);
+    }
+
+    public CommandResult Bought(IReadOnlyList<string> items, double amount, string? place, string? memberId)
+    {
+        var changes = items.Select(name => inventory.Bought(name, amount, place, memberId))
+            .Select(item => $"{item.Name}: {Format(item.Quantity)} in the {item.Location}").ToList();
+        return new CommandResult(true, string.Join(". ", changes) + ".", changes);
+    }
+
+    /// <summary>Splits "milk, bread and eggs" into three items.</summary>
+    public static IReadOnlyList<string> Items(string text) =>
+        SplitPattern().Split(text).Select(s => s.Trim().Trim('.', '!', '?')).Select(StripArticle)
+            .Where(s => s.Length > 0 && s.Length <= 60).Distinct(StringComparer.OrdinalIgnoreCase).Take(10).ToList();
+
+    private static string StripArticle(string s) => ArticlePattern().Replace(s, "").Trim();
+
+    private static double Amount(string word) => word switch
+    {
+        "" or "a" or "an" or "one" or "some" => 1,
+        "two" or "a couple of" => 2,
+        "three" => 3, "four" => 4, "five" => 5, "six" => 6, "seven" => 7, "eight" => 8, "nine" => 9, "ten" => 10,
+        "half a" => 0.5,
+        _ => double.TryParse(word, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && n > 0 && n < 1000 ? n : 1,
+    };
+
+    private static string Clean(string text)
+    {
+        var s = text.Trim().ToLowerInvariant().Replace('’', '\'');
+        s = WakePattern().Replace(s, "");
+        return s.Trim().TrimEnd('.', '!', '?').Trim();
+    }
+
+    private static string Title(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+    private static string Format(double q) => q.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static string Join(IEnumerable<string> items)
+    {
+        var list = items.ToList();
+        return list.Count <= 1 ? string.Concat(list) : string.Join(", ", list.Take(list.Count - 1)) + " and " + list[^1];
+    }
+
+    [GeneratedRegex(@"^(?:(?:hey|ok|okay)\s+)?grev[,!]?\s*|^please\s+")]
+    private static partial Regex WakePattern();
+
+    [GeneratedRegex(@"^(?:we(?:'ve| have)?|i(?:'ve| have)?)?\s*(?:just\s+)?(?:run|ran)\s+out\s+of\s+(?<items>.+)$|^(?:we(?:'re| are)\s+|i(?:'m| am)\s+)?(?:all\s+)?out\s+of\s+(?<items>.+)$|^there(?:'s| is| are)\s+no\s+(?:more\s+)?(?<items>.+?)(?:\s+left)?$|^(?:we(?:'ve| have)\s+|i(?:'ve| have)\s+)?(?:finished|used up)\s+(?:all\s+)?(?:the\s+)?(?<items>.+)$|^no\s+more\s+(?<items>.+)$")]
+    private static partial Regex RunOutPattern();
+
+    [GeneratedRegex(@"^(?:can you\s+)?(?:add|put)\s+(?<items>.+?)\s+(?:to|on|onto)\s+(?:the\s+|my\s+|our\s+)?(?<list>.*?)\s*list$")]
+    private static partial Regex AddToListPattern();
+
+    [GeneratedRegex(@"^(?:we\s+|i\s+)?(?:need|want)\s+(?:to\s+buy\s+|to\s+get\s+)?(?!to\s)(?:some\s+|more\s+)?(?<items>.+)$|^(?:remind\s+me\s+to\s+)?buy\s+(?:some\s+|more\s+)?(?<items>.+)$")]
+    private static partial Regex NeedPattern();
+
+    [GeneratedRegex(@"^(?:i|we|someone)?\s*(?:just\s+)?(?:used|ate|drank|had|opened|took)\s+(?:(?<n>\d+(?:\.\d+)?|a couple of|half a|an?|one|two|three|four|five|six|seven|eight|nine|ten|some)\s+)?(?:of\s+)?(?:the\s+)?(?<items>.+)$")]
+    private static partial Regex UsedPattern();
+
+    [GeneratedRegex(@"^(?:i|we)?\s*(?:just\s+)?(?:bought|got|picked\s+up)\s+(?:(?<n>\d+(?:\.\d+)?|a couple of|an?|one|two|three|four|five|six|seven|eight|nine|ten|some)\s+)?(?<items>.+?)(?:\s+(?:for|in|into)\s+the\s+(?<place>fridge|freezer|cupboard|drinks|cleaning|toiletries))?$")]
+    private static partial Regex BoughtPattern();
+
+    [GeneratedRegex(@"\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*")]
+    private static partial Regex SplitPattern();
+
+    [GeneratedRegex(@"^(?:the|some|more|a|an|any)\s+")]
+    private static partial Regex ArticlePattern();
+}

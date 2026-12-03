@@ -10,6 +10,7 @@ using GrevOS.Agent.Kitchen;
 using GrevOS.Agent.Online;
 using GrevOS.Agent.SystemServices;
 using GrevOS.Agent.Store;
+using GrevOS.Agent.Assistant;
 using Microsoft.Extensions.FileProviders;
 
 var options = AgentOptions.FromEnvironment();
@@ -80,6 +81,14 @@ public static partial class AgentHost
         builder.Services.AddHostedService<GrevDadSyncWorker>();
         builder.Services.AddSingleton<CalendarService>();
         builder.Services.AddSingleton<OrganiserService>();
+        builder.Services.AddSingleton<InventoryService>();
+        builder.Services.AddSingleton<HouseholdCommands>();
+        builder.Services.AddHttpClient(AiAgentService.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(120); // local models on small machines can be slow
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
+        });
+        builder.Services.AddSingleton<AiAgentService>();
         builder.Services.AddHostedService<CalendarSyncWorker>();
         configureServices?.Invoke(builder.Services);
 
@@ -195,7 +204,7 @@ public static partial class AgentHost
                     ? Results.Ok(new { unlocked = true })
                     : Problem("That PIN is not right.", StatusCodes.Status403Forbidden));
 
-        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser) =>
+        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
             {
@@ -206,6 +215,7 @@ public static partial class AgentHost
             if (!store.RemoveMember(grevId)) return Results.NotFound();
             calendar.ForgetMember(grevId);
             organiser.ForgetMember(grevId);
+            inventory.ForgetMember(grevId);
             return Results.Ok(new { removed = true });
         });
 
@@ -302,6 +312,8 @@ public static partial class AgentHost
         MapGrevDadApi(api);
         MapInstallerApi(api);
         MapStoreApi(api);
+        MapInventoryApi(api);
+        MapAssistantApi(api);
     }
 
     private static bool IsAdminApproved(HomeStore store, string? adminGrevId, string? adminPin) =>

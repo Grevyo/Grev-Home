@@ -61,7 +61,7 @@ check "PipeWire is installed for app sound" sh -c 'command -v pipewire && comman
 check "the catalogue is installed and lists apps" jq -e '.apps | length > 5' /usr/share/grevos/store/catalogue.json
 check "the app installer is executable" test -x /usr/lib/grevos/store/grevos-store
 check "the app launcher is executable" test -x /usr/lib/grevos/kiosk/app-launcher
-check "install and remove units are installed" sh -c 'systemctl cat grevos-store-install@brave.service >/dev/null && systemctl cat grevos-store-remove@brave.service >/dev/null'
+check "install and remove units are installed" sh -c 'test -f /lib/systemd/system/grevos-store-install@.service && test -f /lib/systemd/system/grevos-store-remove@.service'
 check "polkit lets the agent start only the GrevStore units" grep -q 'grevos-store-(install|remove)@' /usr/share/polkit-1/rules.d/50-grevos-agent.rules
 check "the app installer refuses apps outside the catalogue" sh -c '/usr/lib/grevos/store/grevos-store install steam; test $? = 2'
 check "the app installer refuses web apps (nothing to install)" sh -c '/usr/lib/grevos/store/grevos-store install netflix; test $? = 2'

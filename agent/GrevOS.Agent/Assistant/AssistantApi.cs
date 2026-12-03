@@ -1,0 +1,48 @@
+using GrevOS.Agent.Assistant;
+using GrevOS.Agent.Data;
+
+public static partial class AgentHost
+{
+    private static void MapAssistantApi(RouteGroupBuilder api)
+    {
+        // ---- GrevMind: the family's AI agent ---------------------------------------------------------
+
+        // The connection, without the key (only whether there is one).
+        api.MapGet("/ai", (AiAgentService ai) => Results.Ok(new { connection = ai.Connection, hasKey = ai.HasKey, types = AiAgentService.Types }));
+
+        api.MapPut("/ai", (AiSaveRequest request, HomeStore store, AiAgentService ai) =>
+        {
+            if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin)) return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            if (request.Connection is null) return Problem("Fill in the connection.");
+            var error = ai.Save(request.Connection, request.Key);
+            return error is null ? Results.Ok(new { connection = ai.Connection, hasKey = ai.HasKey }) : Problem(error);
+        });
+
+        api.MapPost("/ai/remove", (AdminApproval request, HomeStore store, AiAgentService ai) =>
+        {
+            if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin)) return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            ai.Save(null, null);
+            return Results.Ok(new { connection = (AiConnection?)null, hasKey = false });
+        });
+
+        // Tries a connection (before or after saving it) and lists the models it offers.
+        api.MapPost("/ai/test", async (AiTestRequest request, AiAgentService ai, CancellationToken ct) =>
+        {
+            var connection = request.Connection ?? ai.Connection;
+            if (connection is null) return Problem("Fill in the connection.");
+            if (!Uri.TryCreate(connection.Url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return Problem("Enter the agent's address, starting with http:// or https://.");
+            var (models, error) = await ai.ModelsAsync(connection, string.IsNullOrEmpty(request.Key) ? null : request.Key, ct);
+            return Results.Ok(new { ok = error is null, error, models });
+        });
+
+        api.MapPost("/ai/ask", async (AiAskRequest request, AiAgentService ai, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.Message) || request.Message.Length > 2000) return Problem("Type a question.");
+            return Results.Ok(await ai.AskAsync(request.Message.Trim(), request.History ?? [], request.MemberId, ct));
+        });
+    }
+}
+
+public sealed record AiSaveRequest(AiConnection? Connection, string? Key, string? AdminGrevId, string? AdminPin);
+public sealed record AiTestRequest(AiConnection? Connection, string? Key);
+public sealed record AiAskRequest(string? Message, List<AiMessage>? History, string? MemberId);

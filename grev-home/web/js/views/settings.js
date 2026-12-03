@@ -5,6 +5,7 @@ import { h, toast, avatar, textField, openPinPad, colours } from '../ui.js';
 import { state, go, refreshStatus } from '../main.js';
 import { wifiCard } from './wifi.js';
 import { adminApproval } from '../admin.js';
+import { aiSettings } from './ai-settings.js';
 
 /** @param {HTMLElement} root */
 export function renderSettings(root) {
@@ -15,6 +16,7 @@ export function renderSettings(root) {
     ['calendars', '📅  Calendars'],
     ['location', '📍  Location'],
     ['grevdad', '🔗  grev.dad'],
+    ['ai', '✨  AI agent'],
     ['updates', '⬆️  Updates'],
     ['about', 'ℹ️  About'],
   ];
@@ -220,6 +222,12 @@ export function renderSettings(root) {
             } }, 'Link this screen')));
         };
         api.grevdad().then(paint).catch((e) => card.replaceChildren(h('h2', null, 'grev.dad'), h('p', { class: 'muted' }, e.message)));
+        return [card];
+      }
+
+      case 'ai': {
+        const card = h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Loading…'));
+        aiSettings(card);
         return [card];
       }
 
