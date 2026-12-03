@@ -4,7 +4,7 @@
 // unlocked. By day the family's photos and videos (Settings → Photos) fade behind the clock.
 import { api } from '../api.js';
 import { celebrate } from './routines.js';
-import { h, avatar, openPinPad, formatTime, formatDate } from '../ui.js';
+import { h, avatar, askPin, toast, formatTime, formatDate } from '../ui.js';
 import { state, unlockAs } from '../main.js';
 import { isNightTime } from '../appearance.js';
 import { mediaSrc } from './photos.js';
@@ -143,20 +143,23 @@ export function renderLock(root) {
       } }, 'Got it 👍'))));
     document.body.append(layer);
   };
-  /** @param {any} member */
-  const enter = (member) => { unlockAs(member); setTimeout(() => showMessages(member), 0); };
+  /** @param {any} member @param {string} session */
+  const enter = (member, session) => { unlockAs(member, session); setTimeout(() => showMessages(member), 0); };
 
   /** @param {any} member */
   const tryUnlock = async (member) => {
-    if (!member.hasPin) { enter(member); return; }
-    const pin = await openPinPad({
-      title: `Hi ${member.name}`,
-      check: async (p) => {
-        try { await api.unlock(member.grevId, p); return null; }
-        catch (e) { return /** @type {Error} */ (e).message; }
-      },
-    });
-    if (pin) enter(member);
+    let session = '';
+    /** @param {string | null} p */
+    const check = async (p) => {
+      try { session = (await api.unlock(member.grevId, p)).session; return null; }
+      catch (e) { return /** @type {Error} */ (e).message; }
+    };
+    if (!member.hasPin) {
+      const problem = await check(null);
+      if (problem) toast(problem); else enter(member, session);
+      return;
+    }
+    if (await askPin(member, `Hi ${member.name}`, check)) enter(member, session);
   };
 
   // Standby: the family's photos and videos behind the clock, by day only. From Photos and Videos on this screen

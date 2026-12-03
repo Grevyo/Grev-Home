@@ -9,48 +9,49 @@ public static partial class AgentHost
     {
         // ---- message board, countdowns, contacts, household info, rewards, plants, parcels, bills, medicines ----
 
-        api.MapGet("/records/{kind}", (string kind, HttpRequest http, RecordsService records, HomeStore store) =>
+        api.MapGet("/records/{kind}", (string kind, HttpRequest http, RecordsService records, HomeStore store, MemberSessions sessions) =>
         {
             if (!RecordKinds.IsKnown(kind)) return Results.NotFound();
             if (RecordKinds.IsProtected(kind) && !records.IsUnlocked(http.Headers[UnlockHeader]))
                 return Problem("Locked. An admin needs to unlock this with their PIN.", StatusCodes.Status403Forbidden);
             var today = DateOnly.FromDateTime(DateTime.Now);
-            var list = records.List(kind).Select(r => new { record = r, due = RecordsService.DueOn(r, today) is { } d ? RecordsService.Day(d) : null });
+            var viewer = sessions.Who(http);
+            var list = records.List(kind).Where(r => RecordsService.VisibleTo(r, viewer)).Select(r => new { record = r, due = RecordsService.DueOn(r, today) is { } d ? RecordsService.Day(d) : null });
             if (kind != "reward") return Results.Ok(new { records = list });
             var members = store.GetMembers().Select(m => m.GrevId);
             return Results.Ok(new { records = list, balances = records.Balances(members), redemptions = records.Redemptions() });
         });
 
-        api.MapPost("/records/{kind}", (string kind, RecordRequest request, HttpRequest http, RecordsService records, HomeStore store) =>
+        api.MapPost("/records/{kind}", (string kind, RecordRequest request, HttpRequest http, RecordsService records, HomeStore store, MemberSessions sessions) =>
         {
             if (!RecordKinds.IsKnown(kind)) return Results.NotFound();
             if (RecordKinds.IsProtected(kind) && !records.IsUnlocked(http.Headers[UnlockHeader]))
                 return Problem("Locked. An admin needs to unlock this with their PIN.", StatusCodes.Status403Forbidden);
-            var (record, error) = ValidateRecord(kind, request, "", store);
+            var (record, error) = ValidateRecord(kind, request, "", store, sessions.Who(http));
             return error is not null ? Problem(error) : Results.Ok(records.Save(record!));
         });
 
-        api.MapPut("/records/item/{id}", (string id, RecordRequest request, HttpRequest http, RecordsService records, HomeStore store) =>
+        api.MapPut("/records/item/{id}", (string id, RecordRequest request, HttpRequest http, RecordsService records, HomeStore store, MemberSessions sessions) =>
         {
-            if (records.Get(id) is not { } existing) return Results.NotFound();
+            if (records.Get(id) is not { } existing || !RecordsService.VisibleTo(existing, sessions.Who(http))) return Results.NotFound();
             if (RecordKinds.IsProtected(existing.Kind) && !records.IsUnlocked(http.Headers[UnlockHeader]))
                 return Problem("Locked. An admin needs to unlock this with their PIN.", StatusCodes.Status403Forbidden);
-            var (record, error) = ValidateRecord(existing.Kind, request, id, store);
+            var (record, error) = ValidateRecord(existing.Kind, request, id, store, sessions.Who(http));
             return error is not null ? Problem(error) : Results.Ok(records.Save(record! with { Done = request.Done ?? existing.Done }));
         });
 
-        api.MapDelete("/records/item/{id}", (string id, HttpRequest http, RecordsService records) =>
+        api.MapDelete("/records/item/{id}", (string id, HttpRequest http, RecordsService records, MemberSessions sessions) =>
         {
-            if (records.Get(id) is not { } existing) return Results.NotFound();
+            if (records.Get(id) is not { } existing || !RecordsService.VisibleTo(existing, sessions.Who(http))) return Results.NotFound();
             if (RecordKinds.IsProtected(existing.Kind) && !records.IsUnlocked(http.Headers[UnlockHeader]))
                 return Problem("Locked. An admin needs to unlock this with their PIN.", StatusCodes.Status403Forbidden);
             return records.Remove(id) ? Results.Ok(new { removed = true }) : Results.NotFound();
         });
 
         // Paid, watered, delivered, done.
-        api.MapPost("/records/item/{id}/done", (string id, HttpRequest http, RecordsService records) =>
+        api.MapPost("/records/item/{id}/done", (string id, HttpRequest http, RecordsService records, MemberSessions sessions) =>
         {
-            if (records.Get(id) is not { } existing) return Results.NotFound();
+            if (records.Get(id) is not { } existing || !RecordsService.VisibleTo(existing, sessions.Who(http))) return Results.NotFound();
             if (RecordKinds.IsProtected(existing.Kind) && !records.IsUnlocked(http.Headers[UnlockHeader]))
                 return Problem("Locked. An admin needs to unlock this with their PIN.", StatusCodes.Status403Forbidden);
             return Results.Ok(records.Complete(id, DateOnly.FromDateTime(DateTime.Now)));
@@ -106,7 +107,7 @@ public static partial class AgentHost
         });
     }
 
-    private static (FamilyRecord? Record, string? Error) ValidateRecord(string kind, RecordRequest r, string id, HomeStore store)
+    private static (FamilyRecord? Record, string? Error) ValidateRecord(string kind, RecordRequest r, string id, HomeStore store, string? viewer)
     {
         var title = r.Title?.Trim() ?? "";
         if (title.Length == 0) return (null, kind == "note" ? "Write the message." : "Give it a name.");
@@ -132,6 +133,12 @@ public static partial class AgentHost
             if (string.IsNullOrWhiteSpace(value)) continue;
             if (value.Length > (key == "method" ? 4000 : 200)) return (null, key == "method" ? "Keep the method to 4000 characters or fewer." : "Keep each field to 200 characters or fewer.");
             extra[key] = value.Trim();
+        }
+        if (extra.ContainsKey("private"))
+        {
+            if (viewer is null) return (null, "Unlock as yourself to make something private.");
+            if (extra.ContainsKey("to")) return (null, "A message for someone can't be private to you.");
+            extra["private"] = viewer;
         }
         if (kind is "reminder" or "alarm" && (!extra.TryGetValue("time", out var time) || !System.Text.RegularExpressions.Regex.IsMatch(time, @"^(?:[01]\d|2[0-3]):[0-5]\d$")))
             return (null, "Choose the time, e.g. 15:00.");

@@ -16,7 +16,8 @@ public sealed record CommandResult(bool Handled, string Reply, IReadOnlyList<str
 public sealed partial class HouseholdCommands(InventoryService inventory, OrganiserService organiser, GrevOS.Agent.Family.RecordsService records,
     GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.SchoolService school, GrevOS.Agent.Data.HomeStore store)
 {
-    public CommandResult Run(string text, string? memberId)
+    /// <param name="viewer">Who is unlocked, for adding to their private lists.</param>
+    public CommandResult Run(string text, string? memberId, string? viewer = null)
     {
         var said = Clean(text);
         if (said.Length == 0) return new CommandResult(false, "", []);
@@ -33,7 +34,7 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         if (AddToListPattern().Match(said) is { Success: true } add)
         {
             var list = add.Groups["list"].Value.Trim();
-            return AddToList(Items(add.Groups["items"].Value), list is "shopping" or "" ? null : list, memberId);
+            return AddToList(Items(add.Groups["items"].Value), list is "shopping" or "" ? null : list, memberId, viewer);
         }
         if (NeedPattern().Match(said) is { Success: true } need) return AddToList(Items(need.Groups["items"].Value), null, memberId);
 
@@ -163,7 +164,7 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
             : $"OK, {Join(items.Select(Title))} are on the shopping list.", changes);
     }
 
-    public CommandResult AddToList(IReadOnlyList<string> items, string? list, string? memberId)
+    public CommandResult AddToList(IReadOnlyList<string> items, string? list, string? memberId, string? viewer = null)
     {
         var changes = new List<string>();
         var added = new List<string>();
@@ -171,7 +172,7 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         string listName = "shopping list";
         foreach (var name in items)
         {
-            var (target, isNew) = organiser.AddToListByName(list, Title(name), memberId);
+            var (target, isNew) = organiser.AddToListByName(list, Title(name), memberId, viewer);
             listName = (target.Name.EndsWith("list", StringComparison.OrdinalIgnoreCase) ? target.Name : $"{target.Name} list").ToLowerInvariant();
             (isNew ? added : already).Add(Title(name));
             changes.Add(isNew ? $"{Title(name)} added to the {listName}" : $"{Title(name)} was already on the {listName}");

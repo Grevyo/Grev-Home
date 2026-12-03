@@ -146,8 +146,8 @@ export function textField(options) {
 
 /**
  * Show a PIN pad. Resolves with the PIN, or null if cancelled.
- * @param {{ title: string, check?: (pin: string) => Promise<string | null>, minLength?: number }} options
- *   check returns an error message to show, or null when the PIN is accepted.
+ * @param {{ title: string, check?: (pin: string) => Promise<string | null>, length?: number }} options
+ *   check returns an error message to show, or null when the PIN is accepted. With a length, the last digit submits it.
  * @returns {Promise<string | null>}
  */
 export function openPinPad(options) {
@@ -155,22 +155,31 @@ export function openPinPad(options) {
     let pin = '';
     const dots = h('div', { class: 'dots' });
     const error = h('div', { class: 'error' });
-    const min = options.minLength || 4;
+    const min = options.length || 4;
+    const max = options.length || 8;
+    let checking = false;
     const paint = () => dots.replaceChildren(...Array.from({ length: Math.max(min, pin.length) }, (_, i) => h('i', { class: i < pin.length ? 'on' : '' })));
     const submit = async () => {
       if (pin.length < min) { error.textContent = `Enter at least ${min} digits.`; return; }
+      if (checking) return;
       if (options.check) {
+        checking = true;
         const problem = await options.check(pin);
+        checking = false;
         if (problem) { error.textContent = problem; pin = ''; paint(); return; }
       }
       closeOverlay();
       resolve(pin);
     };
     /** @param {string} d */
-    const press = (d) => { if (pin.length < 8) { pin += d; error.textContent = ''; paint(); } };
+    const press = (d) => {
+      if (checking || pin.length >= max) return;
+      pin += d; error.textContent = ''; paint();
+      if (options.length && pin.length === max) submit();
+    };
     const grid = h('div', { class: 'grid' },
       ...['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => h('button', { onClick: () => press(d) }, d)),
-      h('button', { class: 'ghost', onClick: () => { pin = pin.slice(0, -1); paint(); } }, '⌫'),
+      h('button', { class: 'ghost', onClick: () => { if (!checking) { pin = pin.slice(0, -1); paint(); } } }, '⌫'),
       h('button', { onClick: () => press('0') }, '0'),
       h('button', { class: 'primary', onClick: submit }, '✓'));
     paint();
@@ -178,6 +187,60 @@ export function openPinPad(options) {
       h('h2', null, options.title), dots, error, grid,
       h('button', { class: 'ghost', onClick: () => { closeOverlay(); resolve(null); } }, 'Cancel')));
   });
+}
+
+/**
+ * Ask for a password on the keyboard. Resolves with it, or null if cancelled.
+ * @param {{ title: string, check?: (password: string) => Promise<string | null> }} options
+ * @returns {Promise<string | null>}
+ */
+function openPassword(options) {
+  return new Promise((resolve) => {
+    const ask = () => openKeyboard({
+      title: options.title, password: true, maxLength: 64,
+      onCancel: () => resolve(null),
+      onDone: async (typed) => {
+        const value = typed.trim();
+        const problem = !value ? 'Type the password.' : options.check ? await options.check(value) : null;
+        if (problem) { toast(problem); ask(); return; }
+        resolve(value);
+      },
+    });
+    ask();
+  });
+}
+
+/**
+ * Ask a member for their PIN or password, whichever they chose.
+ * @param {{ pinKind?: string | null }} member @param {string} title @param {(pin: string) => Promise<string | null>} check
+ */
+export function askPin(member, title, check) {
+  return member.pinKind === 'words' ? openPassword({ title, check })
+    : openPinPad({ title, check, length: member.pinKind ? Number(member.pinKind) : undefined });
+}
+
+/**
+ * Choose a new PIN (4, 6 or 8 digits) or password, entered twice. Resolves with it, or null if cancelled.
+ * @returns {Promise<string | null>}
+ */
+export async function choosePin() {
+  /** @type {number | 'words' | null} */
+  const kind = await new Promise((resolve) => {
+    const pick = (/** @type {number | 'words' | null} */ k) => () => { closeOverlay(); resolve(k); };
+    overlay().replaceChildren(h('div', { class: 'sheet' },
+      h('h2', null, 'How do you want to unlock?'),
+      h('div', { class: 'choices' },
+        ...[4, 6, 8].map((n) => h('button', { class: 'choice', onClick: pick(n) }, `${n} digits`)),
+        h('button', { class: 'choice', onClick: pick('words') }, 'Words')),
+      h('button', { class: 'ghost', onClick: pick(null) }, 'Cancel')));
+  });
+  if (kind === null) return null;
+  if (kind === 'words') {
+    const password = await openPassword({ title: 'Choose a password', check: async (p) => (p.length < 4 ? 'Use at least 4 characters.' : /^\d+$/.test(p) ? 'Use some letters, or choose digits instead.' : null) });
+    return password && openPassword({ title: 'Type it again', check: async (p) => (p === password ? null : 'Those passwords do not match.') });
+  }
+  const pin = await openPinPad({ title: `Choose ${kind} digits`, length: kind });
+  return pin && openPinPad({ title: 'Enter it again', length: kind, check: async (p) => (p === pin ? null : 'Those PINs do not match.') });
 }
 
 /** @param {Date} date @param {string} format */

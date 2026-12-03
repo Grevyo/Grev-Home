@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 
 namespace GrevOS.Agent.Organiser;
 
-public sealed record FamilyList(string Id, string Name, string Icon, int Open, int Done);
+public sealed record FamilyList(string Id, string Name, string Icon, int Open, int Done, bool Private = false);
 public sealed record ListItem(string Id, string Text, bool Done, string? AddedBy, string? DoneBy, DateTimeOffset Created);
 public sealed record Chore(string Id, string Title, string? MemberId, int Points, string Repeat, int? Weekday, string? DueDay, IReadOnlyList<string>? Rota = null);
 /// <param name="Rota">Members who take turns (each day for a daily chore, each week for a weekly one); MemberId is whose turn it is.</param>
@@ -95,6 +95,7 @@ public sealed class OrganiserService
             """);
         if (!Query("SELECT name FROM pragma_table_info('chores')", r => r.GetString(0)).Contains("rota"))
             Execute("ALTER TABLE chores ADD COLUMN rota TEXT NULL");
+        using (var connection = Open()) Data.HomeStore.AddColumn(connection, "lists", "private_to", "TEXT NULL");
         if (Query("SELECT COUNT(*) FROM lists", r => r.GetInt32(0))[0] == 0)
         {
             AddList("Shopping", "🛒");
@@ -104,22 +105,29 @@ public sealed class OrganiserService
 
     // ---- lists ------------------------------------------------------------------------------------
 
-    public IReadOnlyList<FamilyList> GetLists() => Query("""
+    /// <summary>Shared lists, and with a viewer, that member's private ones too.</summary>
+    public IReadOnlyList<FamilyList> GetLists(string? viewer = null) => Query("""
         SELECT l.id, l.name, l.icon,
                (SELECT COUNT(*) FROM list_items i WHERE i.list_id = l.id AND i.done = 0),
-               (SELECT COUNT(*) FROM list_items i WHERE i.list_id = l.id AND i.done = 1)
-        FROM lists l ORDER BY l.position, l.created
-        """, r => new FamilyList(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3), r.GetInt32(4)));
+               (SELECT COUNT(*) FROM list_items i WHERE i.list_id = l.id AND i.done = 1),
+               l.private_to IS NOT NULL
+        FROM lists l WHERE l.private_to IS NULL OR l.private_to = $viewer ORDER BY l.position, l.created
+        """, r => new FamilyList(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3), r.GetInt32(4), r.GetBoolean(5)), ("$viewer", viewer));
 
-    public bool ListExists(string id) => Query("SELECT 1 FROM lists WHERE id = $id", r => true, ("$id", id)).Count > 0;
+    /// <summary>Whether there is such a list that the viewer may see.</summary>
+    public bool ListExists(string id, string? viewer = null) =>
+        Query("SELECT 1 FROM lists WHERE id = $id AND (private_to IS NULL OR private_to = $viewer)", r => true, ("$id", id), ("$viewer", viewer)).Count > 0;
 
-    public FamilyList AddList(string name, string icon)
+    /// <summary>Shares a private list with the family.</summary>
+    public void ShareList(string id) => Execute("UPDATE lists SET private_to = NULL WHERE id = $id", ("$id", id));
+
+    public FamilyList AddList(string name, string icon, string? privateTo = null)
     {
         var id = NewId();
         var position = Query("SELECT COALESCE(MAX(position), 0) + 1 FROM lists", r => r.GetInt32(0))[0];
-        Execute("INSERT INTO lists(id, name, icon, position, created) VALUES($id, $name, $icon, $pos, $now)",
-            ("$id", id), ("$name", name), ("$icon", icon), ("$pos", position), ("$now", Now()));
-        return new FamilyList(id, name, icon, 0, 0);
+        Execute("INSERT INTO lists(id, name, icon, position, created, private_to) VALUES($id, $name, $icon, $pos, $now, $private)",
+            ("$id", id), ("$name", name), ("$icon", icon), ("$pos", position), ("$now", Now()), ("$private", privateTo));
+        return new FamilyList(id, name, icon, 0, 0, privateTo is not null);
     }
 
     public bool RemoveList(string id) => Execute("DELETE FROM lists WHERE id = $id", ("$id", id)) > 0;
@@ -265,9 +273,12 @@ public sealed class OrganiserService
     /// Adds an item to a list found by name (the shopping list when no name is given, made if missing), unless the
     /// list already has it open. Used by household commands, the kitchen inventory and the AI agent.
     /// </summary>
-    public (FamilyList List, bool Added) AddToListByName(string? listName, string text, string? memberId)
+    /// <param name="memberId">Who it was added by.</param>
+    /// <param name="viewer">Who is unlocked: the only one whose private lists can be found by name.</param>
+    public (FamilyList List, bool Added) AddToListByName(string? listName, string text, string? memberId, string? viewer = null)
     {
-        var lists = GetLists();
+        // A list asked for by name may be the member's own private one; everyday shopping always goes on the shared list.
+        var lists = GetLists(string.IsNullOrWhiteSpace(listName) ? null : viewer);
         var wanted = string.IsNullOrWhiteSpace(listName) ? "Shopping" : listName.Trim();
         var list = lists.FirstOrDefault(l => string.Equals(l.Name, wanted, StringComparison.OrdinalIgnoreCase))
                    ?? lists.FirstOrDefault(l => l.Name.Contains(wanted, StringComparison.OrdinalIgnoreCase) || wanted.Contains(l.Name, StringComparison.OrdinalIgnoreCase))
@@ -325,7 +336,7 @@ public sealed class OrganiserService
 
     public void ForgetMember(string memberId)
     {
-        Execute("DELETE FROM reward_claims WHERE member_id = $id", ("$id", memberId));
+        Execute("DELETE FROM reward_claims WHERE member_id = $id; DELETE FROM lists WHERE private_to = $id", ("$id", memberId));
         foreach (var (id, rota) in Query("SELECT id, rota FROM chores WHERE rota IS NOT NULL", r => (r.GetString(0), r.GetString(1))))
         {
             var left = rota.Split(',').Where(m => m != memberId).ToList();

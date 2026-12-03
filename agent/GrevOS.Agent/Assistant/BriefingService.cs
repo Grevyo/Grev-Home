@@ -32,14 +32,15 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
     public static bool IsAsk(string text) => AskPattern().IsMatch(text.Trim());
 
     /// <param name="tomorrow">True or false to choose the day; null: today, or tomorrow after 7pm.</param>
-    public async Task<Briefing> GetAsync(string? memberId, bool? tomorrow, CancellationToken ct)
+    /// <param name="viewer">Adds this member's private events (only for their own Today screen).</param>
+    public async Task<Briefing> GetAsync(string? memberId, bool? tomorrow, CancellationToken ct, string? viewer = null)
     {
         WeatherReport? report = null;
         try { report = await weather.GetAsync(ct); } catch (Exception ex) when (ex is not OperationCanceledException) { }
-        return Build(DateTime.Now, report, memberId, tomorrow);
+        return Build(DateTime.Now, report, memberId, tomorrow, viewer);
     }
 
-    public Briefing Build(DateTime now, WeatherReport? report, string? memberId, bool? forTomorrow = null)
+    public Briefing Build(DateTime now, WeatherReport? report, string? memberId, bool? forTomorrow = null, string? viewer = null)
     {
         var tomorrow = forTomorrow ?? now.Hour >= 19;
         var day = DateOnly.FromDateTime(now).AddDays(tomorrow ? 1 : 0);
@@ -63,7 +64,7 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
 
         // Calendar
         var from = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local).ToUniversalTime();
-        var events = calendar.GetEvents(from, from.AddDays(1))
+        var events = calendar.GetEvents(from, from.AddDays(1), viewer)
             .Where(e => !tomorrow || e.AllDay || Instant(e.Start) > now.ToUniversalTime())
             .Where(e => !e.AllDay || e.Start == day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) || string.CompareOrdinal(e.End, day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) > 0)
             .Where(e => tomorrow || e.AllDay || Instant(e.End) > now.ToUniversalTime())

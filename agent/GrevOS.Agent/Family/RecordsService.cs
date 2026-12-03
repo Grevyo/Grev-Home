@@ -34,7 +34,7 @@ public static class RecordKinds
     /// <summary>Extra fields each kind may carry, and how long each may be.</summary>
     public static readonly IReadOnlyDictionary<string, string[]> ExtraFields = new Dictionary<string, string[]>
     {
-        ["note"] = ["colour", "to"],
+        ["note"] = ["colour", "to", "private"], // private: the only member who sees it
         ["countdown"] = ["emoji"],
         ["contact"] = ["phone", "email", "address", "role"],
         ["info"] = ["emoji"],
@@ -108,6 +108,9 @@ public sealed class RecordsService
 
     public IReadOnlyList<FamilyRecord> List(string kind) =>
         Query("SELECT * FROM records WHERE kind = $kind ORDER BY pinned DESC, done ASC, COALESCE(day, '9999') ASC, updated DESC", Map, ("$kind", kind));
+
+    /// <summary>Whether a member (or, with null, the Family account) may see a record.</summary>
+    public static bool VisibleTo(FamilyRecord record, string? viewer) => record.Extra.GetValueOrDefault("private") is not { } owner || owner == viewer;
 
     public FamilyRecord? Get(string id) => Query("SELECT * FROM records WHERE id = $id", Map, ("$id", id)).FirstOrDefault();
 
@@ -234,7 +237,7 @@ public sealed class RecordsService
     public bool Undo(string redemptionId) => Execute("DELETE FROM redemptions WHERE id = $id", ("$id", redemptionId)) > 0;
 
     public void ForgetMember(string memberId) =>
-        Execute("UPDATE records SET member_id = NULL WHERE member_id = $id; DELETE FROM redemptions WHERE member_id = $id;", ("$id", memberId));
+        Execute("DELETE FROM records WHERE json_extract(extra, '$.private') = $id; UPDATE records SET member_id = NULL WHERE member_id = $id; DELETE FROM redemptions WHERE member_id = $id;", ("$id", memberId));
 
     // ---- helpers --------------------------------------------------------------------------------------
 

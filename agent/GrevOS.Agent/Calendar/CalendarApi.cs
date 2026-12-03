@@ -11,45 +11,55 @@ public static partial class AgentHost
         var calendar = api.MapGroup("/calendar");
 
         // Occurrences between two instants (ISO 8601). Defaults: from yesterday, for two weeks.
-        calendar.MapGet("/events", (string? from, string? to, CalendarService service) =>
+        calendar.MapGet("/events", (string? from, string? to, HttpRequest http, CalendarService service, MemberSessions sessions) =>
         {
             var fromUtc = ParseInstant(from) ?? DateTime.UtcNow.Date.AddDays(-1);
             var toUtc = ParseInstant(to) ?? fromUtc.AddDays(15);
             if (toUtc <= fromUtc) return Problem("The end of the range must be after its start.");
             if ((toUtc - fromUtc).TotalDays > MaxRangeDays) return Problem($"Ask for {MaxRangeDays} days or fewer at a time.");
-            return Results.Ok(service.GetEvents(fromUtc, toUtc));
+            return Results.Ok(service.GetEvents(fromUtc, toUtc, sessions.Who(http)));
         });
 
-        calendar.MapPost("/events", (EventRequest request, CalendarService service, HomeStore store) =>
+        calendar.MapPost("/events", (EventRequest request, HttpRequest http, CalendarService service, HomeStore store, MemberSessions sessions) =>
         {
-            var (ev, error) = ValidateEvent(request, "", store);
+            var (ev, error) = ValidateEvent(request, "", store, sessions.Who(http));
             return error is not null ? Problem(error) : Results.Ok(service.SaveLocalEvent(ev!));
         });
 
         // One event made on the screen, as stored (a repeating event's first date, not one occurrence).
-        calendar.MapGet("/events/{id}", (string id, CalendarService service) =>
-            service.GetLocalEvent(id) is { } ev
+        calendar.MapGet("/events/{id}", (string id, HttpRequest http, CalendarService service, MemberSessions sessions) =>
+            service.GetLocalEvent(id, sessions.Who(http)) is { } ev
                 ? Results.Ok(new
                 {
-                    ev.Id, ev.Title, ev.AllDay, ev.MemberId, ev.Location, ev.Notes, ev.Repeat,
+                    ev.Id, ev.Title, ev.AllDay, ev.MemberId, ev.Location, ev.Notes, ev.Repeat, Private = ev.PrivateTo is not null,
                     Start = ev.AllDay ? ev.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : ev.Start.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
                     End = ev.AllDay ? ev.End.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : ev.End.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
                 })
                 : Results.NotFound());
 
-        calendar.MapPut("/events/{id}", (string id, EventRequest request, CalendarService service, HomeStore store) =>
+        calendar.MapPut("/events/{id}", (string id, EventRequest request, HttpRequest http, CalendarService service, HomeStore store, MemberSessions sessions) =>
         {
-            if (service.GetLocalEvent(id) is null) return Results.NotFound();
-            var (ev, error) = ValidateEvent(request, id, store);
+            if (service.GetLocalEvent(id, sessions.Who(http)) is null) return Results.NotFound();
+            var (ev, error) = ValidateEvent(request, id, store, sessions.Who(http));
             return error is not null ? Problem(error) : Results.Ok(service.SaveLocalEvent(ev!));
         });
 
-        calendar.MapDelete("/events/{id}", (string id, CalendarService service) =>
-            service.DeleteLocalEvent(id) ? Results.Ok(new { removed = true }) : Results.NotFound());
+        calendar.MapDelete("/events/{id}", (string id, HttpRequest http, CalendarService service, MemberSessions sessions) =>
+            service.GetLocalEvent(id, sessions.Who(http)) is not null && service.DeleteLocalEvent(id) ? Results.Ok(new { removed = true }) : Results.NotFound());
 
         // ---- calendar links ----
 
-        calendar.MapGet("/sources", (CalendarService service) => Results.Ok(service.GetSources()));
+        calendar.MapGet("/sources", (HttpRequest http, CalendarService service, MemberSessions sessions) => Results.Ok(service.GetSources(sessions.Who(http))));
+
+        // Only your own calendar can be made private: a family one stays for everyone.
+        calendar.MapPut("/sources/{id}/private", (string id, PrivateRequest request, HttpRequest http, CalendarService service, MemberSessions sessions) =>
+        {
+            var viewer = sessions.Who(http);
+            if (service.GetSources(viewer).FirstOrDefault(s => s.Id == id) is not { } source) return Results.NotFound();
+            if (request.Private && (viewer is null || source.MemberId != viewer)) return Problem("Only your own calendar can be made private.", StatusCodes.Status403Forbidden);
+            service.SetSourcePrivate(id, request.Private ? viewer : null);
+            return Results.Ok(new { request.Private });
+        });
 
         calendar.MapPost("/sources", async (SourceRequest request, CalendarService service, HomeStore store, CancellationToken ct) =>
         {
@@ -61,19 +71,21 @@ public static partial class AgentHost
             return Results.Ok(await service.AddSourceAsync(request.Name!.Trim(), url, request.MemberId, ct));
         });
 
-        calendar.MapPost("/sources/{id}/sync", async (string id, CalendarService service, CancellationToken ct) =>
+        calendar.MapPost("/sources/{id}/sync", async (string id, HttpRequest http, CalendarService service, MemberSessions sessions, CancellationToken ct) =>
         {
-            if (service.GetSources().All(s => s.Id != id)) return Results.NotFound();
+            var viewer = sessions.Who(http);
+            if (service.GetSources(viewer).All(s => s.Id != id)) return Results.NotFound();
             await service.SyncAsync(id, ct);
-            return Results.Ok(service.GetSources().First(s => s.Id == id));
+            return Results.Ok(service.GetSources(viewer).First(s => s.Id == id));
         });
 
-        calendar.MapDelete("/sources/{id}", (string id, CalendarService service) =>
-            service.RemoveSource(id) ? Results.Ok(new { removed = true }) : Results.NotFound());
+        calendar.MapDelete("/sources/{id}", (string id, HttpRequest http, CalendarService service, MemberSessions sessions) =>
+            service.GetSources(sessions.Who(http)).Any(s => s.Id == id) && service.RemoveSource(id) ? Results.Ok(new { removed = true }) : Results.NotFound());
     }
 
-    private static (LocalEvent? Event, string? Error) ValidateEvent(EventRequest request, string id, HomeStore store)
+    private static (LocalEvent? Event, string? Error) ValidateEvent(EventRequest request, string id, HomeStore store, string? viewer)
     {
+        if (request.Private && viewer is null) return (null, "Unlock as yourself to make something private.");
         if (string.IsNullOrWhiteSpace(request.Title)) return (null, "Give the event a name.");
         var title = request.Title.Trim();
         if (title.Length > 120) return (null, "The event name must be 120 characters or fewer.");
@@ -97,7 +109,7 @@ public static partial class AgentHost
         }
 
         return (new LocalEvent(id, title, request.AllDay, start, end, request.MemberId,
-            EmptyToNull(request.Location?.Trim()), EmptyToNull(request.Notes?.Trim()), request.Repeat), null);
+            EmptyToNull(request.Location?.Trim()), EmptyToNull(request.Notes?.Trim()), request.Repeat, request.Private ? viewer : null), null);
     }
 
     private static DateTime? ParseInstant(string? value) =>
@@ -109,5 +121,6 @@ public static partial class AgentHost
         DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
 }
 
-public sealed record EventRequest(string? Title, bool AllDay, string? Start, string? End, string? MemberId, string? Location, string? Notes, string? Repeat);
+public sealed record EventRequest(string? Title, bool AllDay, string? Start, string? End, string? MemberId, string? Location, string? Notes, string? Repeat, bool Private = false);
+public sealed record PrivateRequest(bool Private);
 public sealed record SourceRequest(string? Name, string? Url, string? MemberId);

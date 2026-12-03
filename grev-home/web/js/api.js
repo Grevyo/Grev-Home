@@ -21,7 +21,7 @@ export class ApiError extends Error {
  */
 async function request(method, path, body, extra) {
   /** @type {Record<string, string>} */
-  const headers = { 'X-GrevOS-Token': token, ...(extra || {}) };
+  const headers = { 'X-GrevOS-Token': token, ...(memberSession ? { 'X-GrevOS-Member': memberSession } : {}), ...(extra || {}) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let response;
   try {
@@ -35,6 +35,11 @@ async function request(method, path, body, extra) {
   if (!response.ok) throw new ApiError((data && data.error) || `Request failed (${response.status}).`, response.status);
   return data;
 }
+
+/** Whoever unlocked the screen: their private things come back with it. Empty for the Family account. */
+let memberSession = '';
+/** @param {string} session */
+export function setMemberSession(session) { memberSession = session; }
 
 /** Unlock for bills and medicines, from an admin's PIN (kept in memory only, for ten minutes). */
 let unlock = { token: '', until: 0 };
@@ -75,6 +80,13 @@ export const api = {
   removeMember: (id, body) => request('POST', `/api/members/${encodeURIComponent(id)}/remove`, body),
   /** @param {string} id @param {string | null} pin */
   unlock: (id, pin) => request('POST', `/api/members/${encodeURIComponent(id)}/unlock`, { pin }),
+  lockMember: () => request('POST', '/api/members/lock', {}),
+  /** @param {string} id @param {{ name: string, colour: string, autoLock: number }} profile */
+  saveProfile: (id, profile) => request('PUT', `/api/members/${encodeURIComponent(id)}/profile`, profile),
+  /** @param {string} id @param {string | null} current @param {string | null} pin null removes it */
+  setPin: (id, current, pin) => request('PUT', `/api/members/${encodeURIComponent(id)}/pin`, { current, pin }),
+  /** @param {number} minutes */
+  setFamilyAutoLock: (minutes) => request('PUT', '/api/settings/family-auto-lock', { minutes }),
   brightness: () => request('GET', '/api/display/brightness'),
   sleepDisplay: () => request('POST', '/api/display/sleep', {}),
   wakeDisplay: () => request('POST', '/api/display/wake', {}),
@@ -107,8 +119,10 @@ export const api = {
   /** @param {string} id */
   deleteCalendarEvent: (id) => request('DELETE', `/api/calendar/events/${encodeURIComponent(id)}`),
   lists: () => request('GET', '/api/lists'),
-  /** @param {string} name @param {string} icon */
-  addList: (name, icon) => request('POST', '/api/lists', { name, icon }),
+  /** @param {string} name @param {string} icon @param {boolean} isPrivate */
+  addList: (name, icon, isPrivate) => request('POST', '/api/lists', { name, icon, private: isPrivate }),
+  /** @param {string} id */
+  shareList: (id) => request('POST', `/api/lists/${encodeURIComponent(id)}/share`),
   /** @param {string} id */
   removeList: (id) => request('DELETE', `/api/lists/${encodeURIComponent(id)}`),
   /** @param {string} id */
@@ -149,6 +163,8 @@ export const api = {
   addCalendarSource: (body) => request('POST', '/api/calendar/sources', body),
   /** @param {string} id */
   syncCalendarSource: (id) => request('POST', `/api/calendar/sources/${encodeURIComponent(id)}/sync`),
+  /** @param {string} id @param {boolean} isPrivate */
+  setCalendarPrivate: (id, isPrivate) => request('PUT', `/api/calendar/sources/${encodeURIComponent(id)}/private`, { private: isPrivate }),
   /** @param {string} id */
   removeCalendarSource: (id) => request('DELETE', `/api/calendar/sources/${encodeURIComponent(id)}`),
   store: () => request('GET', '/api/store'),

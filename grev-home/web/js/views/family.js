@@ -189,6 +189,7 @@ export function renderRecords(root) {
     const to = r.extra.to ? memberOf(r.extra.to) : null;
     return h('button', { class: `note-card${r.pinned ? ' pinned' : ''}${r.done ? ' read' : ''}`, style: { background: r.extra.colour || NOTE_COLOURS[0] }, onClick: () => editor(r) },
       r.pinned ? h('span', { class: 'pin' }, '📌') : null,
+      r.extra.private ? h('div', { class: 'note-to' }, '🔒 Only you') : null,
       to ? h('div', { class: 'note-to' }, `💌 For ${to.name}${r.done ? ' (read)' : ''}`) : null,
       h('div', { class: 'note-text' }, r.title),
       h('div', { class: 'note-meta' }, who ? `— ${who.name}` : '', r.date ? ` · until ${shortDate(r.date)}` : ''));
@@ -337,6 +338,14 @@ export function renderRecords(root) {
     if (info.pin) {
       const pin = h('button', { class: data.pinned ? 'choice on' : 'choice', onClick: () => { data.pinned = !data.pinned; pin.className = data.pinned ? 'choice on' : 'choice'; } }, '📌 Pin to the top');
       fields.push(pin);
+    }
+    if (kind === 'note' && state.member) {
+      const only = h('button');
+      const paint = () => { only.className = data.extra.private ? 'choice on' : 'choice'; };
+      only.append('🔒 Only me');
+      only.addEventListener('click', () => { data.extra.private = data.extra.private ? '' : '1'; paint(); });
+      paint();
+      fields.push(only);
     }
     const save = async () => {
       if (!data.title.trim()) { toast(kind === 'note' ? 'Write the message.' : 'Give it a name.'); return; }

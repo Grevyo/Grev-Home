@@ -7,39 +7,53 @@ public static partial class AgentHost
     private static void MapOrganiserApi(RouteGroupBuilder api)
     {
         // ---- lists ----
-        api.MapGet("/lists", (OrganiserService o) => Results.Ok(o.GetLists()));
+        api.MapGet("/lists", (HttpRequest http, OrganiserService o, MemberSessions sessions) => Results.Ok(o.GetLists(sessions.Who(http))));
 
-        api.MapPost("/lists", (NewListRequest request, OrganiserService o) =>
+        api.MapPost("/lists", (NewListRequest request, HttpRequest http, OrganiserService o, MemberSessions sessions) =>
         {
             var error = ValidateName(request.Name, "List name");
             if (error is not null) return Problem(error);
+            var viewer = sessions.Who(http);
+            if (request.Private && viewer is null) return Problem("Unlock as yourself to make something private.");
             var icon = string.IsNullOrWhiteSpace(request.Icon) || request.Icon.Length > 8 ? "📝" : request.Icon;
-            return Results.Ok(o.AddList(request.Name!.Trim(), icon));
+            return Results.Ok(o.AddList(request.Name!.Trim(), icon, request.Private ? viewer : null));
         });
 
-        api.MapDelete("/lists/{id}", (string id, OrganiserService o) => o.RemoveList(id) ? Results.Ok(new { removed = true }) : Results.NotFound());
-
-        api.MapGet("/lists/{id}/items", (string id, OrganiserService o) => o.ListExists(id) ? Results.Ok(o.GetItems(id)) : Results.NotFound());
-
-        api.MapGet("/lists/{id}/usual", (string id, OrganiserService o) => o.ListExists(id) ? Results.Ok(o.Usual(id)) : Results.NotFound());
-
-        api.MapPost("/lists/{id}/items", (string id, NewItemRequest request, OrganiserService o, HomeStore store) =>
+        // Everything about one list: someone else's private list answers as if it isn't there.
+        var one = api.MapGroup("/lists/{id}").AddEndpointFilter(async (context, next) =>
         {
-            if (!o.ListExists(id)) return Results.NotFound();
+            var http = context.HttpContext.Request;
+            var services = context.HttpContext.RequestServices;
+            var viewer = services.GetRequiredService<MemberSessions>().Who(http);
+            return services.GetRequiredService<OrganiserService>().ListExists((string)http.RouteValues["id"]!, viewer) ? await next(context) : Results.NotFound();
+        });
+
+        one.MapDelete("", (string id, OrganiserService o) => o.RemoveList(id) ? Results.Ok(new { removed = true }) : Results.NotFound());
+
+        one.MapPost("/share", (string id, OrganiserService o) => { o.ShareList(id); return Results.Ok(new { shared = true }); });
+
+        one.MapGet("/items", (string id, OrganiserService o) => Results.Ok(o.GetItems(id)));
+
+        one.MapGet("/usual", (string id, OrganiserService o) => Results.Ok(o.Usual(id)));
+
+        one.MapPost("/put-away", (string id, MemberAction request, GrevOS.Agent.Kitchen.MealShopping meals) =>
+            Results.Ok(new { put = meals.PutAway(id, request.MemberId) }));
+
+        one.MapPost("/items", (string id, NewItemRequest request, OrganiserService o, HomeStore store) =>
+        {
             if (string.IsNullOrWhiteSpace(request.Text)) return Problem("Type what to add.");
             if (request.Text.Trim().Length > 120) return Problem("Keep it to 120 characters or fewer.");
             if (MemberProblem(request.MemberId, store) is { } problem) return problem;
             return Results.Ok(o.AddItem(id, request.Text.Trim(), request.MemberId));
         });
 
-        api.MapPost("/lists/{id}/items/{itemId}/toggle", (string id, string itemId, MemberAction request, OrganiserService o) =>
+        one.MapPost("/items/{itemId}/toggle", (string id, string itemId, MemberAction request, OrganiserService o) =>
             o.ToggleItem(id, itemId, request.MemberId) is { } item ? Results.Ok(item) : Results.NotFound());
 
-        api.MapDelete("/lists/{id}/items/{itemId}", (string id, string itemId, OrganiserService o) =>
+        one.MapDelete("/items/{itemId}", (string id, string itemId, OrganiserService o) =>
             o.RemoveItem(id, itemId) ? Results.Ok(new { removed = true }) : Results.NotFound());
 
-        api.MapPost("/lists/{id}/clear-done", (string id, OrganiserService o) =>
-            o.ListExists(id) ? Results.Ok(new { removed = o.ClearDone(id) }) : Results.NotFound());
+        one.MapPost("/clear-done", (string id, OrganiserService o) => Results.Ok(new { removed = o.ClearDone(id) }));
 
         // ---- chores ----
         api.MapGet("/chores", (string? day, OrganiserService o) =>
@@ -128,7 +142,7 @@ public static partial class AgentHost
         : DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
 }
 
-public sealed record NewListRequest(string? Name, string? Icon);
+public sealed record NewListRequest(string? Name, string? Icon, bool Private = false);
 public sealed record NewItemRequest(string? Text, string? MemberId);
 public sealed record MemberAction(string? MemberId);
 public sealed record NewChoreRequest(string? Title, string? MemberId, int Points, string? Repeat, int? Weekday, string? Day, List<string>? Rota = null);

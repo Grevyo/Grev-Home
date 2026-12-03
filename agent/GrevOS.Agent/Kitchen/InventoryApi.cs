@@ -48,10 +48,10 @@ public static partial class AgentHost
         api.MapGet("/inventory/history", (string? itemId, InventoryService inventory) => Results.Ok(inventory.History(80, itemId)));
 
         // Household commands in plain words, done on the device: "we've run out of milk".
-        api.MapPost("/command", (CommandRequest request, HouseholdCommands commands) =>
+        api.MapPost("/command", (CommandRequest request, HttpRequest http, HouseholdCommands commands, GrevOS.Agent.Data.MemberSessions sessions) =>
         {
             if (string.IsNullOrWhiteSpace(request.Text) || request.Text.Length > 300) return Problem("Say or type a command.");
-            return Results.Ok(commands.Run(request.Text, request.MemberId));
+            return Results.Ok(commands.Run(request.Text, request.MemberId, sessions.Who(http)));
         });
     }
 

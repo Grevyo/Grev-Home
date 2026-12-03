@@ -42,11 +42,11 @@ function chime() {
   } catch { /* no sound device */ }
 }
 
-/** @param {string} icon @param {string} title @param {string} detail @param {string | null} colour */
-function banner(icon, title, detail, colour) {
+/** @param {string} icon @param {string} title @param {string} detail @param {string | null} colour @param {boolean} [isPrivate] goes when the screen locks */
+function banner(icon, title, detail, colour, isPrivate) {
   let host = document.getElementById('reminders');
   if (!host) { host = h('div', { id: 'reminders' }); document.body.append(host); }
-  const el = h('button', { class: 'reminder', style: colour ? { borderLeftColor: colour } : {}, onClick: () => el.remove() },
+  const el = h('button', { class: isPrivate ? 'reminder private' : 'reminder', style: colour ? { borderLeftColor: colour } : {}, onClick: () => el.remove() },
     h('span', { class: 'reminder-icon' }, icon),
     h('span', { class: 'reminder-text' }, h('b', null, title), h('span', null, detail)),
     h('span', { class: 'reminder-ok' }, 'OK'));
@@ -105,16 +105,18 @@ async function check() {
   const colourOf = (/** @type {string | null} */ id) => (id ? (status.members.find((m) => m.grevId === id) || { colour: null }).colour : null);
   try {
     const today = startOfDay(new Date());
+    const unlocked = () => (state.member ? state.member.grevId : null);
+    const asker = unlocked();
     const events = await loadEvents(today, addDays(today, 1));
     for (const e of events) {
-      if (e.allDay) continue;
+      if (e.allDay || (e.private && unlocked() !== asker)) continue; // locked, or someone else unlocked, while this was loading
       const start = eventStart(e).getTime();
       const key = `event:${e.id}:${e.start}`;
       if (start - now <= EVENT_LEAD_MS && start - now > -60000 && !shown.has(key)) {
         shown.add(key);
         const mins = Math.max(0, Math.round((start - now) / 60000));
         const who = nameOf(e.memberId);
-        banner('📅', e.title, `${mins === 0 ? 'Starting now' : `In ${mins} minute${mins === 1 ? '' : 's'}`} · ${formatTime(eventStart(e), status.timeFormat)}${who ? ` · ${who}` : ''}${e.location ? ` · ${e.location}` : ''}`, colourOf(e.memberId));
+        banner('📅', e.title, `${mins === 0 ? 'Starting now' : `In ${mins} minute${mins === 1 ? '' : 's'}`} · ${formatTime(eventStart(e), status.timeFormat)}${who ? ` · ${who}` : ''}${e.location ? ` · ${e.location}` : ''}`, colourOf(e.memberId), e.private);
       }
     }
   } catch { /* calendar not reachable just now */ }

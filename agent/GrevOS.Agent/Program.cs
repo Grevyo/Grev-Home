@@ -39,6 +39,7 @@ public static partial class AgentHost
 
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton<HomeStore>();
+        builder.Services.AddSingleton<MemberSessions>();
         builder.Services.AddSingleton<SystemInfoService>();
         builder.Services.AddSingleton<DeviceHealthService>();
         builder.Services.AddHostedService<DeviceHealthWorker>();
@@ -198,6 +199,7 @@ public static partial class AgentHost
             location = store.Location,
             members = store.GetMembers(),
             timeFormat = store.GetSetting("display.timeFormat") ?? "24h",
+            familyAutoLock = store.FamilyAutoLock,
             appearance = ReadAppearance(store),
         }));
 
@@ -247,14 +249,37 @@ public static partial class AgentHost
             return store.SetBirthday(grevId, birthday) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
         });
 
-        api.MapPost("/members/{grevId}/unlock", (string grevId, UnlockRequest request, HomeStore store) =>
+        // Account settings: each member changes their own, once unlocked as themselves.
+        api.MapPut("/members/{grevId}/profile", (string grevId, ProfileRequest request, HttpRequest http, HomeStore store, MemberSessions sessions) =>
+        {
+            if (sessions.Who(http) != grevId) return Problem("Lock the screen and unlock as yourself first.", StatusCodes.Status403Forbidden);
+            var error = ValidateName(request.Name, "Name") ?? ValidateColour(request.Colour) ?? ValidateAutoLock(request.AutoLock);
+            if (error is not null) return Problem(error);
+            return store.SetProfile(grevId, request.Name!, request.Colour!, request.AutoLock) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
+        });
+
+        api.MapPut("/members/{grevId}/pin", (string grevId, PinRequest request, HttpRequest http, HomeStore store, MemberSessions sessions) =>
+        {
+            if (sessions.Who(http) != grevId) return Problem("Lock the screen and unlock as yourself first.", StatusCodes.Status403Forbidden);
+            if (!store.VerifyPin(grevId, request.Current)) return Problem("That's not your current PIN or password.", StatusCodes.Status403Forbidden);
+            if (ValidatePin(request.Pin) is { } error) return Problem(error);
+            return store.SetPin(grevId, EmptyToNull(request.Pin)) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
+        });
+
+        api.MapPost("/members/lock", (HttpRequest http, MemberSessions sessions) =>
+        {
+            sessions.End(http);
+            return Results.Ok(new { locked = true });
+        });
+
+        api.MapPost("/members/{grevId}/unlock", (string grevId, UnlockRequest request, HomeStore store, MemberSessions sessions) =>
             store.GetMember(grevId) is null
                 ? Results.NotFound()
                 : store.VerifyPin(grevId, request.Pin)
-                    ? Results.Ok(new { unlocked = true })
-                    : Problem("That PIN is not right.", StatusCodes.Status403Forbidden));
+                    ? Results.Ok(new { unlocked = true, session = sessions.Start(grevId) })
+                    : Problem(store.GetMember(grevId)?.PinKind == "words" ? "That password is not right." : "That PIN is not right.", StatusCodes.Status403Forbidden));
 
-        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records, GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.PollService polls, GrevOS.Agent.Family.SchoolService school, AppSessionService apps) =>
+        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records, GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.PollService polls, GrevOS.Agent.Family.SchoolService school, AppSessionService apps, MemberSessions sessions) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
             {
@@ -263,6 +288,7 @@ public static partial class AgentHost
             var admins = store.GetMembers().Where(m => m.IsAdmin).ToList();
             if (admins.Count == 1 && admins[0].GrevId == grevId) return Problem("The last admin cannot be removed.");
             if (!store.RemoveMember(grevId)) return Results.NotFound();
+            sessions.Forget(grevId);
             calendar.ForgetMember(grevId);
             organiser.ForgetMember(grevId);
             inventory.ForgetMember(grevId);
@@ -291,6 +317,13 @@ public static partial class AgentHost
             if (request.Format is not ("12h" or "24h")) return Problem("Time format must be 12h or 24h.");
             store.SetSetting("display.timeFormat", request.Format);
             return Results.Ok(new { format = request.Format });
+        });
+
+        api.MapPut("/settings/family-auto-lock", (AutoLockRequest request, HomeStore store) =>
+        {
+            if (ValidateAutoLock(request.Minutes) is { } error) return Problem(error);
+            store.SetSetting("family.autoLock", request.Minutes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return Results.Ok(new { minutes = request.Minutes });
         });
 
         // ---- display --------------------------------------------------------------------------------
@@ -400,12 +433,18 @@ public static partial class AgentHost
         value is not null && ColourPattern().IsMatch(value) ? null : "Choose a colour.";
 
     private static string? ValidatePin(string? value) =>
-        string.IsNullOrEmpty(value) || PinPattern().IsMatch(value) ? null : "A PIN must be 4 to 8 digits.";
+        string.IsNullOrEmpty(value) || PinPattern().IsMatch(value) ? null
+        : value.All(char.IsAsciiDigit) ? "A PIN must be 4, 6 or 8 digits."
+        : value.Trim() == value && value.Length is >= 4 and <= 64 ? null
+        : "A password must be 4 to 64 characters.";
+
+    private static string? ValidateAutoLock(int minutes) =>
+        HomeStore.AutoLockChoices.Contains(minutes) ? null : "Choose how long before the screen locks.";
 
     [GeneratedRegex("^#[0-9a-fA-F]{6}$")]
     private static partial Regex ColourPattern();
 
-    [GeneratedRegex("^[0-9]{4,8}$")]
+    [GeneratedRegex("^(?:[0-9]{4}|[0-9]{6}|[0-9]{8})$")]
     private static partial Regex PinPattern();
 }
 
@@ -414,6 +453,9 @@ public sealed record BirthdayRequest(string? Birthday);
 public sealed record MemberRequest(string? Name, string? Colour, string? Pin, bool IsAdmin, string? AdminGrevId, string? AdminPin);
 public sealed record AdminApproval(string? AdminGrevId, string? AdminPin);
 public sealed record UnlockRequest(string? Pin);
+public sealed record ProfileRequest(string? Name, string? Colour, int AutoLock);
+public sealed record PinRequest(string? Current, string? Pin);
+public sealed record AutoLockRequest(int Minutes);
 public sealed record BrightnessRequest(int Percent);
 public sealed record WifiConnectRequest(string? Ssid, string? Password);
 public sealed record WifiForgetRequest(string? Ssid);

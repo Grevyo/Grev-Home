@@ -1,6 +1,6 @@
 // @ts-check
 // Grev Home app entry: loads state from the GrevOS Agent and switches between screens.
-import { api } from './api.js';
+import { api, setMemberSession } from './api.js';
 import { closeOverlay } from './ui.js';
 import { applyAppearance } from './appearance.js';
 import { renderSetup } from './views/setup.js';
@@ -27,15 +27,16 @@ import { renderMoney } from './views/money.js';
 import { renderVotes } from './views/votes.js';
 import { renderGuests } from './views/guests.js';
 import { renderSchool } from './views/school.js';
+import { renderAccount } from './views/account.js';
 import { setRadioOpener } from './player.js';
 import { startReminders } from './reminders.js';
 
-const IDLE_LOCK_MS = 2 * 60 * 1000;
 
 /**
  * Shared app state.
- * @typedef {{ grevId: string, name: string, colour: string, hasPin: boolean, isAdmin: boolean, birthday?: string | null }} Member
- * @typedef {{ installer?: boolean, setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string,
+ * @typedef {{ grevId: string, name: string, colour: string, hasPin: boolean, isAdmin: boolean, birthday?: string | null,
+ *   pinKind: string | null, autoLock: number }} Member
+ * @typedef {{ installer?: boolean, setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string, familyAutoLock: number,
  *   appearance?: import('./appearance.js').Appearance }} Status
  */
 export const state = {
@@ -56,7 +57,7 @@ export async function refreshStatus() {
   return state.status;
 }
 
-/** @param {'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather' | 'radio' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'money' | 'votes' | 'guests' | 'school'} screen */
+/** @param {'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather' | 'radio' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'money' | 'votes' | 'guests' | 'school' | 'account'} screen */
 export function go(screen) {
   if (cleanup) { cleanup(); cleanup = null; }
   closeOverlay();
@@ -65,31 +66,37 @@ export function go(screen) {
   state.screen = screen;
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
   root.replaceChildren();
-  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather, radio: renderRadio, emergency: renderEmergency, files: renderFiles, photos: renderPhotos, routines: renderRoutines, today: renderToday, money: renderMoney, votes: renderVotes, guests: renderGuests, school: renderSchool };
+  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather, radio: renderRadio, emergency: renderEmergency, files: renderFiles, photos: renderPhotos, routines: renderRoutines, today: renderToday, money: renderMoney, votes: renderVotes, guests: renderGuests, school: renderSchool, account: renderAccount };
   cleanup = views[screen](root) || null;
 }
 
-/** @param {Member | null} member */
-export function unlockAs(member) {
+/** @param {Member | null} member @param {string} [session] from unlocking, for their private things */
+export function unlockAs(member, session) {
   state.member = member;
+  setMemberSession(session || '');
+  resetIdle();
   go('home');
 }
 
 export function lock() {
+  if (state.member) api.lockMember().catch(() => {});
   state.member = null;
+  setMemberSession('');
+  document.querySelectorAll('.reminder.private').forEach((el) => el.remove());
   go('lock');
 }
 
-// Return to the lock screen after a while without touches.
+// Return to the lock screen after a while without touches: as long as whoever unlocked has chosen.
 let idleTimer = 0;
-function resetIdle() {
+export function resetIdle() {
   clearTimeout(idleTimer);
+  const minutes = state.member ? state.member.autoLock : state.status ? state.status.familyAutoLock : 2;
   idleTimer = setTimeout(() => {
     if (state.screen === 'kitchen' && activeTimers() > 0) { resetIdle(); return; } // keep running timers in view
     if (state.screen === 'videos' && videoPlaying()) { resetIdle(); return; } // don't lock in the middle of a recipe
     if (document.querySelector('.viewer video')) { resetIdle(); return; } // or a family video
     if (state.screen !== 'lock' && state.screen !== 'setup' && state.screen !== 'installer' && state.screen !== 'loading') lock();
-  }, IDLE_LOCK_MS);
+  }, minutes * 60 * 1000);
 }
 ['pointerdown', 'keydown'].forEach((type) => window.addEventListener(type, resetIdle, { passive: true }));
 

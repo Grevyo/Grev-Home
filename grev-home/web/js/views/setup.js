@@ -1,7 +1,7 @@
 // @ts-check
 // First-run setup: welcome, Wi-Fi, household, first member (admin), location.
 import { api } from '../api.js';
-import { h, toast, textField, openPinPad, colours, avatar } from '../ui.js';
+import { h, toast, textField, choosePin, colours, avatar } from '../ui.js';
 import { refreshStatus, go } from '../main.js';
 import { wifiCard } from './wifi.js';
 
@@ -73,10 +73,8 @@ export function renderSetup(root) {
           swatches,
           h('div', { class: 'row' },
             h('button', { onClick: async () => {
-              const pin = await openPinPad({ title: 'Choose an admin PIN' });
-              if (!pin) return;
-              const confirm = await openPinPad({ title: 'Enter it again', check: async (p) => p === pin ? null : 'Those PINs do not match.' });
-              if (confirm) { data.pin = pin; pinLabel.textContent = 'PIN set'; }
+              const pin = await choosePin();
+              if (pin) { data.pin = pin; pinLabel.textContent = 'PIN set'; }
             } }, data.pin ? 'Change PIN' : 'Set a PIN'),
             pinLabel,
             h('span', { class: 'muted', style: { fontSize: '18px' } }, 'A PIN protects settings and your own things.')),
