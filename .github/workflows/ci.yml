@@ -29,28 +29,29 @@ jobs:
 
       # The installer image is only built and tried in a virtual machine when something it depends on has changed: the
       # Debian side, or the parts of Grev Home that work the device. A release uses the image its last such pull request
-      # passed with, and builds one only if that has expired. Without such a change it keeps the last release's.
+      # passed with, and builds one only if that has expired or lacks another's changes. Without such a change it keeps the last release's.
       - name: See if the installer needs building
         id: changes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          needs_installer() { # commit
-            git diff --name-only "$1^1" "$1" | grep -vE '^os/(VERSION|smoke-test\.sh)$|\.md$' \
+          needs_installer() { # from to
+            git diff --name-only "$1" "$2" | grep -vE '^os/(VERSION|smoke-test\.sh)$|\.md$' \
               | grep -E '^(os/|\.github/workflows/|agent/GrevOS\.Agent/(System/|InstallerApi)|grev-home/web/js/views/installer\.js)'
           }
           installer=false tested=
           if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
-            if needs_installer HEAD; then installer=true; fi
+            if needs_installer HEAD^1 HEAD; then installer=true; fi
           elif last=$(gh release view --json tagName -q .tagName); then
             for commit in $(git rev-list --first-parent "$last..HEAD"); do
-              needs_installer "$commit" || continue
+              needs_installer "$commit^1" "$commit" || continue
               installer=true
               head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" -q '.[0].head.sha // empty')
               [ -z "$head" ] || tested=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$head&event=pull_request" \
                 -q '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml" and .conclusion == "success")][0].id // empty')
               [ -z "$tested" ] || [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$tested/artifacts" \
                 -q '[.artifacts[] | select(.name == "grevos-installer" and (.expired | not))] | length')" != 0 ] || tested=
+              if [ -n "$tested" ] && { ! git fetch -q origin "$head" || needs_installer "$head" HEAD; }; then tested=; fi
               [ -z "$tested" ] || installer=false
               break
             done
