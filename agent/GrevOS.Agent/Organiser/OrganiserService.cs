@@ -11,6 +11,12 @@ public sealed record Chore(string Id, string Title, string? MemberId, int Points
 public sealed record ChoreToday(string Id, string Title, string? MemberId, int Points, string Repeat, int? Weekday, bool Done, string? DoneBy, IReadOnlyList<string>? Rota = null);
 public sealed record MealEntry(string Day, string Slot, string Text);
 public sealed record PointsTotal(string MemberId, int Points, int Chores);
+/// <summary>Something chore points can buy: "30 minutes on the Switch", "Pick Friday's film".</summary>
+public sealed record Reward(string Id, string Title, string Emoji, int Cost);
+/// <summary>A reward someone spent points on (the title and cost are kept, so removing a reward keeps the history).</summary>
+public sealed record RewardClaim(string Id, string MemberId, string Title, string Emoji, int Cost, DateTimeOffset At);
+/// <summary>Points earned from chores since the start, what has been spent on rewards, and what's left.</summary>
+public sealed record PointsBalance(string MemberId, int Earned, int Spent, int Balance);
 
 /// <summary>Shared family lists, chores with points, and the meal plan. All local, in SQLite.</summary>
 public sealed class OrganiserService
@@ -80,6 +86,12 @@ public sealed class OrganiserService
                 chore_id TEXT NOT NULL REFERENCES chores(id) ON DELETE CASCADE, day TEXT NOT NULL, member_id TEXT NULL,
                 points INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (chore_id, day));
             CREATE TABLE IF NOT EXISTS meals (day TEXT NOT NULL, slot TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY (day, slot));
+            CREATE TABLE IF NOT EXISTS rewards (id TEXT PRIMARY KEY, title TEXT NOT NULL, emoji TEXT NOT NULL, cost INTEGER NOT NULL, created TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS reward_claims (
+                id TEXT PRIMARY KEY, member_id TEXT NOT NULL, title TEXT NOT NULL, emoji TEXT NOT NULL, cost INTEGER NOT NULL, at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS list_usual (
+                list_id TEXT NOT NULL REFERENCES lists(id) ON DELETE CASCADE, key TEXT NOT NULL, text TEXT NOT NULL,
+                times INTEGER NOT NULL, last TEXT NOT NULL, PRIMARY KEY (list_id, key));
             """);
         if (!Query("SELECT name FROM pragma_table_info('chores')", r => r.GetString(0)).Contains("rota"))
             Execute("ALTER TABLE chores ADD COLUMN rota TEXT NULL");
@@ -122,6 +134,7 @@ public sealed class OrganiserService
     /// <summary>Adds an item, or un-ticks a matching ticked one (so "milk" every week reuses the same line).</summary>
     public ListItem AddItem(string listId, string text, string? memberId)
     {
+        RememberUsual(listId, text);
         var existing = Query("SELECT id FROM list_items WHERE list_id = $list AND lower(text) = lower($text)", r => r.GetString(0),
             ("$list", listId), ("$text", text)).FirstOrDefault();
         if (existing is not null)
@@ -134,6 +147,26 @@ public sealed class OrganiserService
             ("$id", id), ("$list", listId), ("$text", text), ("$member", memberId), ("$now", Now()));
         return GetItems(listId).First(i => i.Id == id);
     }
+
+    /// <summary>
+    /// Counts each add, so the list can offer what this family usually puts on it ("the usual shop"). Kept apart from
+    /// the items, which are cleared away once bought.
+    /// </summary>
+    private void RememberUsual(string listId, string text) => Execute("""
+        INSERT INTO list_usual(list_id, key, text, times, last) VALUES ($list, lower($text), $text, 1, $now)
+        ON CONFLICT(list_id, key) DO UPDATE SET times = times + 1, last = $now, text = $text
+        """, ("$list", listId), ("$text", text), ("$now", Now()));
+
+    /// <summary>
+    /// What usually goes on a list and isn't on it now: added at least twice, most often first, then most recently.
+    /// Something not added for 120 days drops out.
+    /// </summary>
+    public IReadOnlyList<string> Usual(string listId, int count = 12) => Query("""
+        SELECT u.text FROM list_usual u
+        WHERE u.list_id = $list AND u.times >= 2 AND u.last >= $since
+          AND NOT EXISTS (SELECT 1 FROM list_items i WHERE i.list_id = u.list_id AND lower(i.text) = u.key AND i.done = 0)
+        ORDER BY u.times DESC, u.last DESC LIMIT $count
+        """, r => r.GetString(0), ("$list", listId), ("$since", DateTimeOffset.UtcNow.AddDays(-120).ToString("O")), ("$count", count));
 
     public ListItem? ToggleItem(string listId, string itemId, string? memberId)
     {
@@ -246,8 +279,53 @@ public sealed class OrganiserService
         return (list, true);
     }
 
+    // ---- rewards -----------------------------------------------------------------------------------
+
+    public IReadOnlyList<Reward> GetRewards() => Query("SELECT id, title, emoji, cost FROM rewards ORDER BY cost, title",
+        r => new Reward(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3)));
+
+    public Reward AddReward(string title, string emoji, int cost)
+    {
+        var reward = new Reward(NewId(), title, emoji, cost);
+        Execute("INSERT INTO rewards(id, title, emoji, cost, created) VALUES($id, $title, $emoji, $cost, $now)",
+            ("$id", reward.Id), ("$title", title), ("$emoji", emoji), ("$cost", cost), ("$now", Now()));
+        return reward;
+    }
+
+    public bool RemoveReward(string id) => Execute("DELETE FROM rewards WHERE id = $id", ("$id", id)) > 0;
+
+    /// <summary>Everyone who has earned or spent points, most left first.</summary>
+    public IReadOnlyList<PointsBalance> GetBalances() => Query("""
+        SELECT member_id, SUM(earned), SUM(spent) FROM (
+            SELECT member_id, points AS earned, 0 AS spent FROM chore_done WHERE member_id IS NOT NULL
+            UNION ALL SELECT member_id, 0, cost FROM reward_claims)
+        GROUP BY member_id ORDER BY SUM(earned) - SUM(spent) DESC
+        """, r => new PointsBalance(r.GetString(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(1) - r.GetInt32(2)));
+
+    public int BalanceOf(string memberId) => GetBalances().FirstOrDefault(b => b.MemberId == memberId)?.Balance ?? 0;
+
+    /// <summary>Spends someone's points on a reward; null if the reward is gone or they haven't enough points.</summary>
+    public RewardClaim? Claim(string rewardId, string memberId)
+    {
+        if (GetRewards().FirstOrDefault(r => r.Id == rewardId) is not { } reward || BalanceOf(memberId) < reward.Cost) return null;
+        var claim = new RewardClaim(NewId(), memberId, reward.Title, reward.Emoji, reward.Cost, DateTimeOffset.UtcNow);
+        Execute("INSERT INTO reward_claims(id, member_id, title, emoji, cost, at) VALUES($id, $member, $title, $emoji, $cost, $at)",
+            ("$id", claim.Id), ("$member", memberId), ("$title", claim.Title), ("$emoji", claim.Emoji), ("$cost", claim.Cost), ("$at", claim.At.ToString("O")));
+        return claim;
+    }
+
+    /// <summary>The latest rewards spent, newest first.</summary>
+    public IReadOnlyList<RewardClaim> GetClaims(int count = 20) => Query(
+        "SELECT id, member_id, title, emoji, cost, at FROM reward_claims ORDER BY at DESC LIMIT $count",
+        r => new RewardClaim(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt32(4), DateTimeOffset.Parse(r.GetString(5), CultureInfo.InvariantCulture)),
+        ("$count", count));
+
+    /// <summary>Gives the points back for a reward (a mistake, or it didn't happen).</summary>
+    public bool UndoClaim(string id) => Execute("DELETE FROM reward_claims WHERE id = $id", ("$id", id)) > 0;
+
     public void ForgetMember(string memberId)
     {
+        Execute("DELETE FROM reward_claims WHERE member_id = $id", ("$id", memberId));
         foreach (var (id, rota) in Query("SELECT id, rota FROM chores WHERE rota IS NOT NULL", r => (r.GetString(0), r.GetString(1))))
         {
             var left = rota.Split(',').Where(m => m != memberId).ToList();

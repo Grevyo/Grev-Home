@@ -45,6 +45,8 @@ const unlockHeader = () => (unlocked() ? { 'X-GrevOS-Unlock': unlock.token } : u
 export const api = {
   status: () => request('GET', '/api/status'),
   system: () => request('GET', '/api/system'),
+  /** Battery wear, temperatures, storage, memory and how it last stopped. */
+  deviceHealth: () => request('GET', '/api/system/health'),
   updates: () => request('GET', '/api/updates'),
   checkUpdates: () => request('POST', '/api/updates/check'),
   installUpdate: () => request('POST', '/api/updates/install'),
@@ -111,6 +113,8 @@ export const api = {
   removeList: (id) => request('DELETE', `/api/lists/${encodeURIComponent(id)}`),
   /** @param {string} id */
   listItems: (id) => request('GET', `/api/lists/${encodeURIComponent(id)}/items`),
+  /** What usually goes on a list and isn't on it now. @param {string} id */
+  listUsual: (id) => request('GET', `/api/lists/${encodeURIComponent(id)}/usual`),
   /** @param {string} id @param {string} text @param {string | null} memberId */
   addListItem: (id, text, memberId) => request('POST', `/api/lists/${encodeURIComponent(id)}/items`, { text, memberId }),
   /** @param {string} id @param {string} itemId @param {string | null} memberId */
