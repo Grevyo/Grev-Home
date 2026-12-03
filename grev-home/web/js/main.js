@@ -2,6 +2,7 @@
 // Grev Home app entry: loads state from the GrevOS Agent and switches between screens.
 import { api } from './api.js';
 import { closeOverlay } from './ui.js';
+import { applyAppearance } from './appearance.js';
 import { renderSetup } from './views/setup.js';
 import { renderLock } from './views/lock.js';
 import { renderHome } from './views/home.js';
@@ -15,13 +16,15 @@ import { renderStore } from './views/store.js';
 import { renderStock } from './views/stock.js';
 import { renderRecords, renderHub } from './views/family.js';
 import { renderSmartHome } from './views/smarthome.js';
+import { renderWeather } from './views/weather.js';
 
 const IDLE_LOCK_MS = 2 * 60 * 1000;
 
 /**
  * Shared app state.
  * @typedef {{ grevId: string, name: string, colour: string, hasPin: boolean, isAdmin: boolean }} Member
- * @typedef {{ installer?: boolean, setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string }} Status
+ * @typedef {{ installer?: boolean, setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string,
+ *   appearance?: import('./appearance.js').Appearance }} Status
  */
 export const state = {
   /** @type {Status | null} */
@@ -37,17 +40,18 @@ let cleanup = null;
 
 export async function refreshStatus() {
   state.status = await api.status();
+  applyAppearance(state.status && state.status.appearance);
   return state.status;
 }
 
-/** @param {'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome'} screen */
+/** @param {'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather'} screen */
 export function go(screen) {
   if (cleanup) { cleanup(); cleanup = null; }
   closeOverlay();
   state.screen = screen;
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
   root.replaceChildren();
-  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome };
+  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather };
   cleanup = views[screen](root) || null;
 }
 

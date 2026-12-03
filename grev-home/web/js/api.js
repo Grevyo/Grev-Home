@@ -209,4 +209,28 @@ export const api = {
   smartHomeFavourites: (entityIds) => request('PUT', '/api/smarthome/favourites', { entityIds }),
   /** @param {string} entityId @param {string} action @param {number | null} value @param {{ adminGrevId: string, adminPin: string | null } | null} approval */
   smartHomeAction: (entityId, action, value, approval) => request('POST', `/api/smarthome/devices/${entityId}/action`, { action, value, ...(approval || {}) }),
+  // ---- appearance and photos ----
+  /** @param {import('./appearance.js').Appearance} appearance */
+  saveAppearance: (appearance) => request('PUT', '/api/settings/appearance', appearance),
+  photoSettings: () => request('GET', '/api/photos/settings'),
+  /** @param {string} url @param {string | null} key @param {string | null} album @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  savePhotos: (url, key, album, approval) => request('PUT', '/api/photos/settings', { url, key, album, ...approval }),
+  /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  removePhotos: (approval) => request('POST', '/api/photos/remove', approval),
+  /** @param {string} url @param {string | null} key */
+  testPhotos: (url, key) => request('POST', '/api/photos/test', { url, key }),
+  photos: () => request('GET', '/api/photos'),
+  /** A photo as a blob: address (images can't send the token header themselves). @param {string} id */
+  photoUrl: async (id) => {
+    const response = await fetch(`/api/photos/${encodeURIComponent(id)}`, { headers: { 'X-GrevOS-Token': token } });
+    if (!response.ok) throw new ApiError('Photo not available.', response.status);
+    return URL.createObjectURL(await response.blob());
+  },
+  // ---- home screen layout ('family' or a member's GrevID) ----
+  /** @param {string} owner */
+  homeLayout: (owner) => request('GET', `/api/home/layout/${encodeURIComponent(owner)}`),
+  /** @param {string} owner @param {{ order: string[], hidden: string[] }} layout */
+  saveHomeLayout: (owner, layout) => request('PUT', `/api/home/layout/${encodeURIComponent(owner)}`, layout),
+  /** @param {string} owner */
+  resetHomeLayout: (owner) => request('DELETE', `/api/home/layout/${encodeURIComponent(owner)}`),
 };

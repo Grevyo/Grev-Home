@@ -95,6 +95,12 @@ public static partial class AgentHost
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
         });
         builder.Services.AddSingleton<GrevOS.Agent.SmartHome.SmartHomeService>();
+        builder.Services.AddHttpClient(GrevOS.Agent.Photos.PhotoService.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
+        });
+        builder.Services.AddSingleton<GrevOS.Agent.Photos.PhotoService>();
         builder.Services.AddSingleton<AiAgentService>();
         builder.Services.AddHostedService<CalendarSyncWorker>();
         configureServices?.Invoke(builder.Services);
@@ -169,6 +175,7 @@ public static partial class AgentHost
             location = store.Location,
             members = store.GetMembers(),
             timeFormat = store.GetSetting("display.timeFormat") ?? "24h",
+            appearance = ReadAppearance(store),
         }));
 
         api.MapGet("/system", (SystemInfoService info) => Results.Ok(info.Read()));
@@ -324,6 +331,9 @@ public static partial class AgentHost
         MapAssistantApi(api);
         MapRecordsApi(api);
         MapSmartHomeApi(api);
+        MapAppearanceApi(api);
+        MapPhotoApi(api);
+        MapHomeLayoutApi(api);
     }
 
     private static bool IsAdminApproved(HomeStore store, string? adminGrevId, string? adminPin) =>
