@@ -24,7 +24,7 @@ public sealed record Briefing(string Greeting, string Date, IReadOnlyList<Briefi
 /// After 7pm it looks at tomorrow instead.
 /// </summary>
 public sealed partial class BriefingService(WeatherService weather, CalendarService calendar, OrganiserService organiser,
-    RecordsService records, InventoryService inventory, MoneyService money, PollService polls, HomeStore store)
+    RecordsService records, InventoryService inventory, MoneyService money, PollService polls, MealShopping meals, HomeStore store)
 {
     private static readonly CultureInfo En = CultureInfo.InvariantCulture; // the agent runs without culture data; its names are English
 
@@ -126,6 +126,14 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
         {
             items.Add(new BriefingItem("dinner", "🍽️", $"Dinner: {meal.Text}", Go: "organiser"));
             said.Add($"Dinner {(tomorrow ? "tomorrow" : "tonight")} is {meal.Text}.");
+            // Frozen food needs a night in the fridge: say so the evening before, or first thing on the day.
+            var frozen = tomorrow || now.Hour < 10 ? meals.ToDefrost(meal.Text) : [];
+            if (frozen.Count > 0)
+            {
+                var what = Join(frozen.Select(i => i.Name.ToLower(En)));
+                items.Add(new BriefingItem("dinner", "🧊", $"Take out of the freezer {(tomorrow ? "tonight" : "now")}: {Join(frozen.Select(i => i.Name))}", Go: "stock"));
+                said.Add($"Take the {what} out of the freezer {(tomorrow ? "tonight" : "this morning")}.");
+            }
         }
 
         // Chores

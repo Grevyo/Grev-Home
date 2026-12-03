@@ -37,6 +37,19 @@ namespace GrevOS.Agent.Kitchen
                 .Where(l => l.Length > 0 && !l.EndsWith(':'));
 
         /// <summary>
+        /// What needs to come out of the freezer for a meal: its recipe's ingredients that are in the freezer, or the
+        /// meal itself when it's a frozen one ("Lasagne" in the freezer).
+        /// </summary>
+        public IReadOnlyList<StockItem> ToDefrost(string meal)
+        {
+            var names = RecipeFor(meal) is { } recipe ? Ingredients(recipe).Select(IngredientName) : [meal];
+            return names.Select(inventory.Find)
+                .OfType<StockItem>()
+                .Where(i => i.Location == "freezer" && i.Quantity > 0)
+                .DistinctBy(i => i.Id).ToList();
+        }
+
+        /// <summary>
         /// Adds the ingredients of the planned meals' recipes to the shopping list. Things in home supplies (with some
         /// left) are left off. Returns what was added, what the house already has, and meals that have no recipe.
         /// </summary>

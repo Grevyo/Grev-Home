@@ -26,6 +26,9 @@ public sealed class BriefingTests(AgentFixture agent) : IClassFixture<AgentFixtu
         var swimmingEnd = tomorrow.ToDateTime(new TimeOnly(11, 0), DateTimeKind.Local).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
         (await client.PostAsJsonAsync("/api/calendar/events", new { title = "Swimming", allDay = false, start = swimming, end = swimmingEnd, location = "Leisure centre" })).EnsureSuccessStatusCode();
         (await client.PutAsJsonAsync("/api/meals", new { day, slot = "dinner", text = "Fish pie" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/records/recipe", new { title = "Fish pie", body = "400g fish pie mix\n800g potatoes\nPeas" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/inventory", new { name = "Fish pie mix", location = "freezer", quantity = 1, unit = "packs" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/inventory", new { name = "Peas", location = "freezer", quantity = 0, unit = "bags" })).EnsureSuccessStatusCode();
         (await client.PostAsJsonAsync("/api/chores", new { title = "Feed the cat", points = 1, repeat = "once", day })).EnsureSuccessStatusCode();
         (await client.PostAsJsonAsync("/api/records/countdown", new { title = "Holiday", date = tomorrow.AddDays(1).ToString("yyyy-MM-dd"), repeat = "none", extra = new Dictionary<string, string> { ["emoji"] = "🏖️" } })).EnsureSuccessStatusCode();
 
@@ -43,6 +46,7 @@ public sealed class BriefingTests(AgentFixture agent) : IClassFixture<AgentFixtu
         Assert.Equal("Swimming · Leisure centre", swim.GetProperty("text").GetString());
         Assert.Equal("10:00", swim.GetProperty("time").GetString());
         Assert.Contains(items, i => i.GetProperty("text").GetString() == "Dinner: Fish pie");
+        Assert.Contains(items, i => i.GetProperty("text").GetString() == "Take out of the freezer tonight: Fish pie mix");
         Assert.Contains(items, i => i.GetProperty("text").GetString() == "1 chore to do: Feed the cat");
         Assert.Contains(items, i => i.GetProperty("text").GetString() == "Holiday the day after");
 
