@@ -135,13 +135,12 @@ namespace GrevOS.Agent.Kitchen
         }
 
         /// <summary>A recipe's ingredients, with what's in the house and how much is probably left after making it.</summary>
-        public IReadOnlyList<MadeIngredient> Making(FamilyRecord recipe) => Ingredients(recipe).Select(line =>
-        {
-            var name = IngredientName(line);
-            return inventory.Find(name) is { } item
-                ? new MadeIngredient(item.Name, item.Id, item.Quantity, item.Unit, Math.Max(0, Math.Round(item.Quantity - Amount(line, item.Unit), 3)))
-                : new MadeIngredient(name, null, 0, "", 0);
-        }).DistinctBy(i => i.ItemId ?? i.Name).ToList();
+        public IReadOnlyList<MadeIngredient> Making(FamilyRecord recipe) => Ingredients(recipe)
+            .Select(line => (Line: line, Name: IngredientName(line), Item: inventory.Find(IngredientName(line))))
+            .GroupBy(i => i.Item?.Id ?? i.Name) // a recipe can use the same thing twice
+            .Select(same => same.First() is { Item: { } item }
+                ? new MadeIngredient(item.Name, item.Id, item.Quantity, item.Unit, Math.Max(0, Math.Round(item.Quantity - same.Sum(i => Amount(i.Line, item.Unit)), 3)))
+                : new MadeIngredient(same.First().Name, null, 0, "", 0)).ToList();
 
         /// <summary>After making a meal: saves what's left, and puts what's used up on the shopping list. Returns what went on it.</summary>
         public IReadOnlyList<string> Made(IEnumerable<MadeLeft> left, IEnumerable<string> gone, string? memberId)
