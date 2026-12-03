@@ -814,3 +814,18 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .message-note { color: #1b1b1b; padding: 18px 20px; border-radius: 8px; }
 .message-note .note-text { font-size: 26px; }
 .message-note .note-meta { font-size: 18px; opacity: 0.7; margin-top: 6px; }
+
+/* ---- Settings → Device health ---- */
+.health { display: flex; flex-direction: column; gap: 16px; }
+.health-ok h2 { color: #4ade80; }
+.health-warnings { border-color: rgba(251, 191, 36, 0.6); }
+.health-warnings p { margin: 0; font-size: 20px; }
+.health-bar { display: flex; flex-direction: column; gap: 6px; font-size: 19px; }
+.health-bar .track { height: 14px; border-radius: 7px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.health-bar .fill { height: 100%; border-radius: 7px; }
+.fill.good { background: #4ade80; } .fill.warm { background: #fbbf24; } .fill.bad { background: #f87171; }
+.big-temp { font-size: 56px; font-weight: 700; }
+.big-temp small { font-size: 20px; font-weight: 400; color: var(--muted); }
+.big-temp.good { color: #4ade80; } .big-temp.warm { color: #fbbf24; } .big-temp.bad { color: #f87171; }
+.health-stop { display: grid; grid-template-columns: 240px 220px 1fr; gap: 12px; font-size: 19px; padding: 6px 0; border-top: 1px solid var(--line); }
+.health-stop .ok { color: #4ade80; } .health-stop .bad { color: #f87171; }

@@ -22,6 +22,7 @@ export function renderSettings(root) {
     ['smarthome', '💡  Smart home'],
     ['photos', '🖼️  Photos'],
     ['files', '🗂️  Files'],
+    ['health', '🩺  Device health'],
     ['updates', '⬆️  Updates'],
     ['about', 'ℹ️  About'],
   ];
@@ -314,6 +315,16 @@ export function renderSettings(root) {
         return [card];
       }
 
+      case 'health': {
+        const cards = h('div', { class: 'health' }, h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Loading…')));
+        const paint = () => api.deviceHealth().then((d) => cards.replaceChildren(...healthCards(d)))
+          .catch((e) => cards.replaceChildren(h('div', { class: 'card' }, h('p', { class: 'muted' }, e.message))));
+        paint();
+        const timer = setInterval(paint, 30 * 1000);
+        paneCleanup = () => clearInterval(timer);
+        return [cards];
+      }
+
       case 'about': {
         const kv = h('div', { class: 'kv' }, h('span', null, 'Loading…'));
         api.system().then((s) => kv.replaceChildren(...[
@@ -336,6 +347,67 @@ export function renderSettings(root) {
     h('div', { class: 'settings' }, nav, pane)));
   show();
   return () => { if (paneCleanup) paneCleanup(); };
+}
+
+/** "3.2 GB". @param {number} bytes */
+const size = (bytes) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
+/** @param {number} c */
+const heat = (c) => (c >= 85 ? 'bad' : c >= 70 ? 'warm' : 'good');
+
+/**
+ * Settings → Device health: warnings first, then battery, temperatures, storage and memory, and how it last stopped.
+ * @param {any} d the agent's /api/system/health
+ */
+function healthCards(d) {
+  /** @param {string} label @param {number} percent @param {string} tone */
+  const bar = (label, percent, tone) => h('div', { class: 'health-bar' }, h('span', null, label),
+    h('div', { class: 'track' }, h('div', { class: `fill ${tone}`, style: { width: `${Math.max(2, Math.min(100, percent))}%` } })));
+  /** @param {[string, string][]} rows */
+  const kv = (rows) => h('div', { class: 'kv' }, ...rows.flatMap(([k, v]) => [h('span', null, k), h('span', null, v)]));
+  const when = (/** @type {string} */ at) => new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+  const cards = [];
+  cards.push(h('div', { class: d.warnings.length ? 'card health-warnings' : 'card health-ok' },
+    ...(d.warnings.length ? [h('h2', null, '⚠️ Worth a look'), ...d.warnings.map((/** @type {string} */ w) => h('p', null, w))]
+      : [h('h2', null, '✅ All looks healthy')])));
+
+  const b = d.battery;
+  if (b) {
+    // A Surface with Battery Limit on stops at about 50% on the charger: that's on purpose, and kinder to the battery.
+    const held = b.onCharger && /not charging/i.test(b.status) && b.percent >= 45 && b.percent <= 60;
+    cards.push(h('div', { class: 'card' }, h('h2', null, '🔋 Battery'),
+      bar(`${b.percent}% charged`, b.percent, b.percent < 20 ? 'bad' : 'good'),
+      b.healthPercent !== null ? bar(`Holds ${b.healthPercent}% of its charge when new`, b.healthPercent, b.healthPercent < 70 ? 'bad' : b.healthPercent < 85 ? 'warm' : 'good') : '',
+      kv(/** @type {[string, string][]} */ ([
+        ['Charger', b.onCharger === null ? 'Unknown' : b.onCharger ? 'Plugged in' : 'Not plugged in'],
+        ['Status', held ? 'Held at about 50% (Battery Limit is on, which is good for a screen always on charge)' : b.status],
+        ...(b.cycles ? [['Charge cycles', String(b.cycles)]] : []),
+      ]))));
+  }
+
+  cards.push(h('div', { class: 'card' }, h('h2', null, '🌡️ Temperature'),
+    d.processor !== null ? h('div', { class: `big-temp ${heat(d.processor)}` }, `${Math.round(d.processor)}°C`, h('small', null, ' processor now')) : h('p', { class: 'muted' }, 'No temperature sensors found.'),
+    d.processorMax24h !== null ? h('p', { class: 'muted' }, `Hottest in the last 24 hours: ${Math.round(d.processorMax24h)}°C. Above 85°C is too hot; it may slow down or switch itself off.`) : '',
+    d.temperatures.length > 1 ? kv(d.temperatures.map((/** @type {any} */ t) => [t.name, `${Math.round(t.celsius)}°C`])) : ''));
+
+  const rows = /** @type {HTMLElement[]} */ ([]);
+  if (d.storageTotal) rows.push(bar(`Storage: ${size(d.storageFree)} free of ${size(d.storageTotal)}`, 100 * (1 - d.storageFree / d.storageTotal), d.storageFree * 10 < d.storageTotal ? 'bad' : 'good'));
+  if (d.memoryTotal) rows.push(bar(`Memory: ${size(d.memoryTotal - d.memoryAvailable)} in use of ${size(d.memoryTotal)}`, 100 * (1 - d.memoryAvailable / d.memoryTotal), d.memoryAvailable * 10 < d.memoryTotal ? 'bad' : 'good'));
+  const up = d.uptimeSeconds;
+  cards.push(h('div', { class: 'card' }, h('h2', null, '💾 Storage and memory'), ...rows,
+    kv([['Running for', up >= 86400 ? `${Math.floor(up / 86400)} days ${Math.floor((up % 86400) / 3600)} h` : `${Math.floor(up / 3600)} h ${Math.floor((up % 3600) / 60)} min`]])));
+
+  if (d.stops.length) {
+    cards.push(h('div', { class: 'card' }, h('h2', null, '⏻ Recent stops'),
+      h('p', { class: 'muted' }, 'Each time Grev Home stopped, and how the device was just before.'),
+      ...d.stops.map((/** @type {any} */ s) => h('div', { class: 'health-stop' },
+        h('span', { class: s.clean ? 'ok' : 'bad' }, s.clean ? '✓ Shut down properly' : '✕ Lost power or crashed'),
+        h('span', null, when(s.at)),
+        h('span', { class: 'muted' }, [s.last.processor !== null ? `${Math.round(s.last.processor)}°C` : null,
+          s.last.battery !== null ? `battery ${s.last.battery}%` : null,
+          s.last.onCharger === false ? 'not on charger' : null].filter(Boolean).join(' · '))))));
+  }
+  return cards;
 }
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

@@ -45,6 +45,8 @@ const unlockHeader = () => (unlocked() ? { 'X-GrevOS-Unlock': unlock.token } : u
 export const api = {
   status: () => request('GET', '/api/status'),
   system: () => request('GET', '/api/system'),
+  /** Battery wear, temperatures, storage, memory and how it last stopped. */
+  deviceHealth: () => request('GET', '/api/system/health'),
   updates: () => request('GET', '/api/updates'),
   checkUpdates: () => request('POST', '/api/updates/check'),
   installUpdate: () => request('POST', '/api/updates/install'),

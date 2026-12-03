@@ -40,6 +40,8 @@ public static partial class AgentHost
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton<HomeStore>();
         builder.Services.AddSingleton<SystemInfoService>();
+        builder.Services.AddSingleton<DeviceHealthService>();
+        builder.Services.AddHostedService<DeviceHealthWorker>();
         builder.Services.AddSingleton<DisplayService>();
         builder.Services.AddSingleton<PowerButtonService>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<PowerButtonService>());
@@ -200,6 +202,7 @@ public static partial class AgentHost
         }));
 
         api.MapGet("/system", (SystemInfoService info) => Results.Ok(info.Read()));
+        api.MapGet("/system/health", (DeviceHealthService health) => Results.Ok(health.Read()));
 
         // ---- first-run setup ------------------------------------------------------------------------
 

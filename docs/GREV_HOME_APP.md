@@ -37,7 +37,8 @@ Browse, install, update and remove apps (see [GREV_STORE.md](GREV_STORE.md)).
 
 ### Settings
 Wi-Fi, brightness, volume, screen schedule, household members, grev.dad link, themes, updates, about and
-diagnostics. Admin-only sections are protected by an admin member's PIN.
+Device health (battery charge and wear, temperatures with the 24-hour high, storage, memory, and each recent stop:
+shut down properly or lost power/crashed, with the temperature and battery just before). Admin-only sections are protected by an admin member's PIN.
 
 ## Tiles
 
