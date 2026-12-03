@@ -73,7 +73,8 @@ check "the agent lists the catalogue" jq -e '[.apps[].id] | index("netflix") != 
 fake="$(mktemp -d)"
 mkdir -p "$fake/bin" "$fake/requests" "$fake/status"
 printf '#!/bin/sh\necho "$@" > %s/args\necho $$ > %s/pid\nexec sleep 300\n' "$fake" "$fake" > "$fake/bin/firefox-esr"
-chmod 0755 "$fake/bin/firefox-esr"
+printf '#!/bin/sh\necho foot "$@" > %s/args\necho $$ > %s/pid\nexec sleep 300\n' "$fake" "$fake" > "$fake/bin/foot"
+chmod 0755 "$fake/bin/firefox-esr" "$fake/bin/foot"
 chown -R grevhome "$fake"
 runuser -u grevhome -- env HOME=/home/grevhome PATH="$fake/bin:$PATH" GREVOS_APP_REQUESTS="$fake/requests/request.json" \
     GREVOS_APP_STATUS_DIR="$fake/status" /usr/lib/grevos/kiosk/app-launcher >/tmp/launcher.log 2>&1 &
@@ -97,6 +98,9 @@ request r2c open netflix ../../etc
 check "the launcher refuses odd profiles" sh -c "jq -e '(.message | length > 0)' $fake/status/apps.json >/dev/null"
 request r2d forget-member "" gh-0a1b2c3d4e5f
 check "a removed member's sign-ins are deleted" sh -c "! test -e /home/grevhome/.local/share/grevos-apps/netflix/people/gh-0a1b2c3d4e5f && jq -e '.state == \"idle\"' $fake/status/apps.json >/dev/null"
+check "the terminal (foot) is installed" sh -c 'test -x /usr/bin/foot'
+request r2e terminal
+check "an admin's terminal opens over Grev Home" sh -c "jq -e '.state == \"running\" and .app == \"terminal\"' $fake/status/apps.json >/dev/null && grep -q '^foot' $fake/args"
 request r3 close
 check "closing the app shows Grev Home again" sh -c "jq -e '.state == \"idle\"' $fake/status/apps.json >/dev/null && ! kill -0 \$(cat $fake/pid) 2>/dev/null"
 kill "$launcher" 2>/dev/null || true

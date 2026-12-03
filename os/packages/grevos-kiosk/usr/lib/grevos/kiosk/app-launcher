@@ -3,7 +3,7 @@
 # the GrevOS Agent asks for. cage shows the newest window full screen, so an opened app covers Grev Home, and
 # when the app closes Grev Home is there again.
 #
-#   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|close|forget|forget-member",
+#   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|close|forget|forget-member|terminal",
 #                                                      "app": "netflix", "profile": "family|gh-0a1b2c3d4e5f"}
 #   This writes       /run/grevos-kiosk/apps.json     {"state": "idle|running|failed", "app": ..., "request": ..., "message": ...}
 #   (state and app say what is on the screen; message says why the last request could not be done)
@@ -132,6 +132,18 @@ open_app() { # id profile
     write_status running "$id" ""
 }
 
+# A terminal (Settings → About, after an admin's PIN), as the kiosk user. "su - grev" gives the admin account.
+open_terminal() {
+    if running && [ "$app" = terminal ]; then write_status running terminal ""; return; fi
+    if ! command -v foot >/dev/null 2>&1; then refuse "The terminal isn't installed."; return; fi
+    stop_app
+    setsid foot --font=monospace:size=13 --title=Terminal </dev/null >/dev/null 2>&1 &
+    pid=$!
+    app=terminal
+    log "Opened the terminal (process $pid)"
+    write_status running terminal ""
+}
+
 forget_app() { # id: a removed web app's sign-ins and history
     local id="$1"
     [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || return 0
@@ -202,6 +214,7 @@ while :; do
         close) stop_app; write_status idle "" "" ;;
         forget) forget_app "$target" ;;
         forget-member) forget_member "$profile" ;;
+        terminal) open_terminal ;;
         *) log "Unknown request: $action" ;;
     esac
 done

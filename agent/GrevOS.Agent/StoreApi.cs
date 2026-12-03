@@ -52,6 +52,14 @@ public static partial class AgentHost
             return error is null ? Results.Json(new { request }, statusCode: StatusCodes.Status202Accepted) : Problem(error, StatusCodes.Status409Conflict);
         });
 
+        // A terminal on the screen, for an admin (their PIN): runs as the kiosk user; "su - grev" for admin rights.
+        api.MapPost("/apps/terminal", (AdminApproval request, AppSessionService session, HomeStore home) =>
+        {
+            if (!IsAdminApproved(home, request.AdminGrevId, request.AdminPin)) return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            var (id, error) = session.OpenTerminal();
+            return error is null ? Results.Json(new { request = id }, statusCode: StatusCodes.Status202Accepted) : Problem(error, StatusCodes.Status409Conflict);
+        });
+
         api.MapPost("/apps/close", (AppSessionService session) =>
             Results.Json(new { request = session.Close() }, statusCode: StatusCodes.Status202Accepted));
     }

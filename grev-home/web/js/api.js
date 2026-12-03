@@ -161,6 +161,8 @@ export const api = {
   /** Opens an app with one member's sign-ins (null: the family's shared ones). @param {string} id @param {string | null} memberId */
   openApp: (id, memberId) => request('POST', `/api/apps/${encodeURIComponent(id)}/open`, { memberId }),
   closeApp: () => request('POST', '/api/apps/close', {}),
+  /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  openTerminal: (approval) => request('POST', '/api/apps/terminal', approval),
   appSession: () => request('GET', '/api/apps/session'),
   /** @param {string} [location] */
   inventory: (location) => request('GET', location ? `/api/inventory?location=${encodeURIComponent(location)}` : '/api/inventory'),
