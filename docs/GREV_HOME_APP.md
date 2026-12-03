@@ -101,6 +101,27 @@ Example manifest:
   **Member apps** (like Grevstation's Profile Apps) are installed for one member.
 - Built-in apps are pre-installed store apps; they update through the store like any other.
 
+### Apps in Grev Home now
+
+Each one is a home screen tile that can be moved or hidden (Edit on the home screen).
+
+| App | What it does |
+|---|---|
+| Today | The day at a glance from everything below; after 7pm, tomorrow. Read aloud; Ask Grev answers "good morning" |
+| Calendar | Family calendar, events made on the screen and iCal links (Google, Outlook, iCloud) |
+| Internet | The default browser (Firefox at first; another from GrevStore can be made the default) |
+| Lists and meals | Shopping by aisle, to-dos, a week of meals from family recipes, ingredients onto the shopping list |
+| Chores | Chores with points, rewards bought with points (a grown-up approves) |
+| Home supplies | Fridge, freezer, cupboards, toiletries, baby, cleaning, medicine and more: what's low, what to use soon |
+| Timers | Named cooking and family timers, and a stopwatch |
+| Routines | Morning and bedtime steps with pictures for children |
+| Pocket money | Weekly pocket money, money in and out (a grown-up approves) and savings goals |
+| Family votes | A question, everyone taps an answer; a tea vote's winner can go on tonight's dinner |
+| Family hub | Notes, reminders, countdowns, bin days, school bags, contacts, recipes, plants, parcels, bills and medicines (PIN) |
+| Photos | Photos and videos on the screen and Immich albums; they also play on the lock screen |
+| Files | For admins: family files and read-only USB sticks |
+| Weather, Radio, YouTube Kitchen, Smart home, GrevStore, Emergency, Settings | |
+
 ### Planned apps
 
 | App | Stage | What it does |
