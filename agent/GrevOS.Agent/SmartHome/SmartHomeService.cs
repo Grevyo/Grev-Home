@@ -152,13 +152,14 @@ public sealed partial class SmartHomeService(HomeStore store, IHttpClientFactory
         return _access!.Value.Token;
     }
 
-    /// <summary>Asks Home Assistant for something (or with a body, to do something). Null if it can't.</summary>
+    /// <summary>Asks Home Assistant for something (or with a body, to do something). Null if it refuses; throws if it failed.</summary>
     public async Task<JsonNode?> AskAsync(string path, JsonObject? body, CancellationToken ct)
     {
         if (!Connected) return null;
         using var client = await ClientAsync(ct);
         using var response = body is null ? await client.GetAsync(Url + path, ct)
             : await client.PostAsync(Url + path, new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json"), ct);
+        if ((int)response.StatusCode >= 500) response.EnsureSuccessStatusCode();
         return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<JsonNode>(ct) : null;
     }
 

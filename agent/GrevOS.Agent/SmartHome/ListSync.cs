@@ -46,7 +46,10 @@ public sealed class ListSync(SmartHomeService home, OrganiserService organiser, 
                     {
                         // While it's starting, its lists may only be missing for now.
                         if (Text(await home.AskAsync("/api/config", null, ct), "state") != "RUNNING") continue;
-                        await CreateAsync(list.Name, ct);
+                        // Tried again if it failed, but not if it was refused (the account isn't an admin): asking over and
+                        // over would count as failed sign-ins there.
+                        try { await CreateAsync(list.Name, ct); }
+                        catch (Exception ex) when (Failed(ex)) { continue; }
                     }
                     after[list.Id] = new Saved(null, []);
                     continue;
@@ -111,7 +114,7 @@ public sealed class ListSync(SmartHomeService home, OrganiserService organiser, 
                     : await Do("update_item", new() { ["item"] = copy.Id, ["status"] = want.Value ? "completed" : "needs_action" });
             return ok;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) { return false; }
+        catch (Exception ex) when (Failed(ex)) { return false; }
 
         async Task<bool> Do(string service, JsonObject data)
         {
@@ -122,7 +125,9 @@ public sealed class ListSync(SmartHomeService home, OrganiserService organiser, 
 
     private async Task<Dictionary<string, Remote>?> ItemsAsync(string entity, CancellationToken ct)
     {
-        var answer = await home.AskAsync("/api/services/todo/get_items?return_response", new JsonObject { ["entity_id"] = entity }, ct);
+        JsonNode? answer;
+        try { answer = await home.AskAsync("/api/services/todo/get_items?return_response", new JsonObject { ["entity_id"] = entity }, ct); }
+        catch (Exception ex) when (Failed(ex)) { return null; }
         if (answer?["service_response"]?[entity]?["items"] is not JsonArray items) return null;
         return items.OfType<JsonObject>()
             .Select(i => (Text: Text(i, "summary").Trim(), Id: Text(i, "uid"), Done: Text(i, "status") == "completed"))
@@ -152,6 +157,8 @@ public sealed class ListSync(SmartHomeService home, OrganiserService organiser, 
         var json = JsonSerializer.Serialize(new State(address, lists));
         if (json != store.GetSetting(Key)) store.SetSetting(Key, json);
     }
+
+    private static bool Failed(Exception ex) => ex is HttpRequestException or TaskCanceledException or JsonException;
 
     private static string Same(string text) => text.Trim().ToLowerInvariant();
 

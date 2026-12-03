@@ -161,6 +161,10 @@ public sealed class ListSyncTests : IAsyncLifetime
         await Sync();
         Assert.Equal(0, Made("To do"));
         Answer("/api/config", """{"location_name":"Our House","state":"RUNNING"}""");
+        Answer("/api/config/config_entries/flow", "", HttpStatusCode.InternalServerError); // tried again when it recovers
+        await Sync();
+        Assert.Equal(0, Made("To do"));
+        Answer("/api/config/config_entries/flow", """{"type":"form","flow_id":"c1"}""");
         await Sync();
         await Sync();
         Assert.Equal((1, 0, 0), (Made("To do"), Made("Shopping"), Made("Presents")));
