@@ -1,7 +1,7 @@
 // @ts-check
 // Organiser app: shared family lists, chores with points, and the week's meal plan.
 import { api } from '../api.js';
-import { h, toast, avatar, openKeyboard, textField } from '../ui.js';
+import { h, toast, avatar, openKeyboard, textField, dateText } from '../ui.js';
 import { state, go } from '../main.js';
 import { startOfDay, addDays, startOfWeek, dayKey, sameDay, FAMILY_COLOUR } from '../cal.js';
 import { openRecords } from './family.js';
@@ -191,7 +191,7 @@ export function renderOrganiser(root) {
 
     const today = startOfDay(new Date());
     const dayLabel = sameDay(choreDay, today) ? 'Today' : sameDay(choreDay, addDays(today, -1)) ? 'Yesterday' : sameDay(choreDay, addDays(today, 1)) ? 'Tomorrow'
-      : choreDay.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+      : dateText(choreDay, { weekday: 'long', day: 'numeric', month: 'long' });
 
     const board = h('div', { class: 'card points-card' }, h('h2', null, '🏆 This week'),
       ...(points.length ? points.map((/** @type {any} */ p, /** @type {number} */ i) => {
@@ -299,7 +299,7 @@ export function renderOrganiser(root) {
         const key = dayKey(day);
         return [
           h('div', { class: sameDay(day, new Date()) ? 'meal-day today' : 'meal-day' },
-            h('b', null, day.toLocaleDateString('en-GB', { weekday: 'short' })), day.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })),
+            h('b', null, day.toLocaleDateString('en-GB', { weekday: 'short' })), dateText(day, { day: 'numeric', month: 'short' })),
           ...SLOTS.map(([slot]) => {
             const text = textOf(key, slot);
             const recipe = text ? findRecipe(text) : null;
@@ -312,7 +312,7 @@ export function renderOrganiser(root) {
     body.replaceChildren(
       h('div', { class: 'stepper' },
         h('button', { onClick: () => { mealWeek = addDays(mealWeek, -7); paintMeals(); } }, '‹'),
-        h('span', null, `Week of ${mealWeek.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`),
+        h('span', null, `Week of ${dateText(mealWeek, { day: 'numeric', month: 'long' })}`),
         h('button', { onClick: () => { mealWeek = addDays(mealWeek, 7); paintMeals(); } }, '›'),
         h('button', { onClick: () => { mealWeek = startOfWeek(new Date()); paintMeals(); } }, 'This week'),
         h('span', { class: 'spacer' }),

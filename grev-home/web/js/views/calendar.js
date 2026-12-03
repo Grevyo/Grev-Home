@@ -2,7 +2,7 @@
 // Calendar app: agenda, week and month views, and a touch editor for events made on the screen.
 // Events from connected accounts can be changed here too; ones from calendar links are read-only.
 import { api } from '../api.js';
-import { h, toast, textField, formatTime, closeOverlay } from '../ui.js';
+import { h, toast, textField, formatTime, closeOverlay, dateText } from '../ui.js';
 import { state, go } from '../main.js';
 import { timeOn, shiftMinutes } from './work.js';
 import {
@@ -82,7 +82,7 @@ export function renderCalendar(root) {
     const last = addDays(to, -1);
     rangeLabel.textContent = view === 'month'
       ? anchor.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
-      : `${from.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${last.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+      : `${dateText(from, { day: 'numeric', month: 'short' })} – ${dateText(last, { day: 'numeric', month: 'short', year: 'numeric' })}`;
   }
 
   // ---- views ------------------------------------------------------------------------------------
@@ -99,7 +99,7 @@ export function renderCalendar(root) {
   function dayTitle(day) {
     const today = startOfDay(new Date());
     const name = sameDay(day, today) ? 'Today' : sameDay(day, addDays(today, 1)) ? 'Tomorrow' : day.toLocaleDateString('en-GB', { weekday: 'long' });
-    return `${name} · ${day.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`;
+    return `${name} · ${dateText(day, { day: 'numeric', month: 'long' })}`;
   }
 
   function agendaView() {
@@ -157,7 +157,7 @@ export function renderCalendar(root) {
     overlay.replaceChildren(h('div', { class: 'sheet' },
       h('div', { class: 'swatch', style: { background: eventColour(e, members) } }),
       h('h2', null, e.title),
-      h('p', null, `${day.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} · ${timeLabel(e, format)}`),
+      h('p', null, `${dateText(day, { weekday: 'long', day: 'numeric', month: 'long' })} · ${timeLabel(e, format)}`),
       e.location ? h('p', { class: 'muted' }, `📍 ${e.location}`) : null,
       e.notes ? h('p', { class: 'muted notes' }, e.notes) : null,
       h('p', { class: 'muted' }, e.shift || dayOff ? `From ${eventWho(e, members)}’s work pattern, in their account settings.`
@@ -257,7 +257,7 @@ export function renderCalendar(root) {
         h('label', null, 'Date'),
         h('div', { class: 'stepper' },
           h('button', { onClick: () => { draft.start = addDays(draft.start, -1); paint(); } }, '‹'),
-          h('span', null, draft.start.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })),
+          h('span', null, dateText(draft.start, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })),
           h('button', { onClick: () => { draft.start = addDays(draft.start, 1); paint(); } }, '›'),
           h('button', { onClick: () => { draft.start = addDays(draft.start, 7); paint(); } }, '+1 week')),
         h('label', null, 'Start'), time(formatTime(draft.start, format), (m) => { draft.start = new Date(draft.start.getTime() + m * 60000); draft.minutes = Math.min(1440, Math.max(15, draft.minutes - m)); }),
@@ -292,13 +292,13 @@ export function renderCalendar(root) {
           choice('All day', draft.allDay, () => { draft.allDay = true; draft.start = startOfDay(draft.start); })),
         h('div', { class: 'stepper' },
           h('button', { onClick: () => { draft.start = addDays(draft.start, -1); paint(); } }, '‹'),
-          h('span', null, draft.start.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })),
+          h('span', null, dateText(draft.start, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })),
           h('button', { onClick: () => { draft.start = addDays(draft.start, 1); paint(); } }, '›'),
           h('button', { onClick: () => { draft.start = addDays(draft.start, 7); paint(); } }, '+1 week')),
         draft.allDay
           ? h('div', { class: 'stepper' },
             h('button', { onClick: () => { draft.days = Math.max(1, draft.days - 1); paint(); } }, '−'),
-            h('span', null, draft.days === 1 ? 'One day' : `${draft.days} days, until ${addDays(end, -1).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`),
+            h('span', null, draft.days === 1 ? 'One day' : `${draft.days} days, until ${dateText(addDays(end, -1), { weekday: 'short', day: 'numeric', month: 'short' })}`),
             h('button', { onClick: () => { draft.days = Math.min(366, draft.days + 1); paint(); } }, '+'))
           : h('div', null,
             h('div', { class: 'stepper' },

@@ -213,6 +213,14 @@ public sealed class AgentApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
+    public async Task Dates_can_be_written_in_numbers()
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PutAsJsonAsync("/api/settings/date-format", new { format = "odd" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Client.PutAsJsonAsync("/api/settings/date-format", new { format = "dmy" })).StatusCode);
+        Assert.Equal("dmy", (await Client.GetFromJsonAsync<JsonElement>("/api/status")).GetProperty("dateFormat").GetString());
+    }
+
+    [Fact]
     public async Task Pins_unlock_only_with_the_right_digits_and_members_need_admin_approval()
     {
         await Setup_creates_household_and_admin_and_cannot_run_twice();

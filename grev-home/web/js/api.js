@@ -135,6 +135,8 @@ export const api = {
   setLocation: (place) => request('PUT', '/api/settings/location', place),
   /** @param {'12h' | '24h'} format */
   setTimeFormat: (format) => request('PUT', '/api/settings/time-format', { format }),
+  /** @param {string} format */
+  setDateFormat: (format) => request('PUT', '/api/settings/date-format', { format }),
   /** @param {string} from @param {string} to */
   calendarEvents: (from, to) => request('GET', `/api/calendar/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
   /** @param {string} id */

@@ -212,6 +212,7 @@ public static partial class AgentHost
             location = store.Location,
             members = store.GetMembers(),
             timeFormat = store.GetSetting("display.timeFormat") ?? "24h",
+            dateFormat = store.GetSetting("display.dateFormat") ?? "words",
             familyAutoLock = store.FamilyAutoLock,
             appearance = ReadAppearance(store),
             aiButton = ai.Button,
@@ -355,6 +356,13 @@ public static partial class AgentHost
             }
             store.SetLocation(place);
             return Results.Ok(store.Location);
+        });
+
+        api.MapPut("/settings/date-format", (TimeFormatRequest request, HomeStore store) =>
+        {
+            if (request.Format is not ("words" or "dmy" or "mdy" or "ymd")) return Problem("Choose one of the date formats.");
+            store.SetSetting("display.dateFormat", request.Format);
+            return Results.Ok(new { format = request.Format });
         });
 
         api.MapPut("/settings/time-format", (TimeFormatRequest request, HomeStore store) =>

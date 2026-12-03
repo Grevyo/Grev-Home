@@ -1,7 +1,7 @@
 // @ts-check
 // Grev Home app entry: loads state from the GrevOS Agent and switches between screens.
 import { api, setMemberSession } from './api.js';
-import { closeOverlay, h } from './ui.js';
+import { closeOverlay, h, setDateFormat } from './ui.js';
 import { applyAppearance } from './appearance.js';
 import { renderSetup } from './views/setup.js';
 import { renderLock } from './views/lock.js';
@@ -37,7 +37,7 @@ import { startReminders } from './reminders.js';
  * Shared app state.
  * @typedef {{ grevId: string, name: string, colour: string, hasPin: boolean, isAdmin: boolean, birthday?: string | null,
  *   pinKind: string | null, autoLock: number, role: 'admin' | 'adult' | 'child', work: import('./views/work.js').Work | null }} Member
- * @typedef {{ installer?: boolean, setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string, familyAutoLock: number, aiButton: string,
+ * @typedef {{ installer?: boolean, setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string, dateFormat: string, familyAutoLock: number, aiButton: string,
  *   appearance?: import('./appearance.js').Appearance }} Status
  */
 export const state = {
@@ -57,6 +57,7 @@ let cleanup = null;
 export async function refreshStatus() {
   state.status = await api.status();
   applyAppearance(state.status && state.status.appearance);
+  if (state.status) setDateFormat(state.status.dateFormat);
   return state.status;
 }
 

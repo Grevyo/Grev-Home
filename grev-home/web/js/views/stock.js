@@ -3,7 +3,7 @@
 // cleaning, medicine, pet food). The first screen shows each area; tap one to see and change what's in it. Low
 // stock goes on the shopping list by itself, and use-by dates are watched.
 import { api } from '../api.js';
-import { h, toast, textField, openKeyboard } from '../ui.js';
+import { h, toast, textField, openKeyboard, dateText } from '../ui.js';
 import { state, go } from '../main.js';
 import { askLabel, openAssistant } from '../assistant.js';
 
@@ -41,7 +41,7 @@ function dateChip(item) {
   if (!item.expires || item.quantity <= 0) return null;
   const d = daysUntil(item.expires);
   const kind = item.expiryKind === 'best-before' ? 'Best before' : 'Use by';
-  const text = d < 0 ? `${kind} passed` : d === 0 ? `${kind} today` : d === 1 ? `${kind} tomorrow` : `${kind} ${new Date(item.expires).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+  const text = d < 0 ? `${kind} passed` : d === 0 ? `${kind} today` : d === 1 ? `${kind} tomorrow` : `${kind} ${dateText(new Date(item.expires), { day: 'numeric', month: 'short' })}`;
   return h('span', { class: d < 0 ? 'badge bad' : d <= 2 ? 'badge busy' : 'badge' }, text);
 }
 
@@ -160,8 +160,8 @@ export function renderStock(root) {
         h('div', { class: 'small muted' }, locations.includes(view) ? '' : `${placeName(item.location)} · `,
           item.quantity <= 0 ? 'None left' : amount(item),
           item.min !== null ? ` · keep ${item.min}` : '',
-          runsOut && item.quantity > 0 ? ` · runs out about ${new Date(runsOut).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : '',
-          item.frozenOn ? ` · frozen ${new Date(item.frozenOn).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : ''),
+          runsOut && item.quantity > 0 ? ` · runs out about ${dateText(new Date(runsOut), { day: 'numeric', month: 'short' })}` : '',
+          item.frozenOn ? ` · frozen ${dateText(new Date(item.frozenOn), { day: 'numeric', month: 'short' })}` : ''),
         dateChip(item)),
       h('button', { class: 'round', onClick: () => adjust(-1, 'used'), disabled: item.quantity <= 0 }, '−'),
       h('span', { class: 'qty' }, item.quantity <= 0 ? '0' : String(Number(item.quantity.toFixed(2)))),

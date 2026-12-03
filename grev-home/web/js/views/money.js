@@ -2,7 +2,7 @@
 // Pocket money: each child's spending money, weekly pocket money and the things they're saving up for.
 // Grown-ups approve money in and out (it mirrors real coins); children move their own money into goals.
 import { api } from '../api.js';
-import { h, toast, avatar, textField } from '../ui.js';
+import { h, toast, avatar, textField, dateText } from '../ui.js';
 import { state, go } from '../main.js';
 import { adminApproval } from '../admin.js';
 import { confirmSheet } from './files.js';
@@ -178,7 +178,7 @@ export function renderMoney(root) {
       reached.length ? h('div', { class: 'goal-done' }, h('h3', null, 'Bought with savings'), ...reached.slice(0, 6).map((g) => h('span', { class: 'chip' }, `${g.emoji} ${g.title} · ${pounds(g.target)}`))) : '',
       h('h2', null, 'Money in and out'),
       history.length ? h('div', { class: 'money-history' }, ...history.map((x) => h('div', { class: 'money-row' },
-        h('span', { class: 'muted' }, new Date(x.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })),
+        h('span', { class: 'muted' }, dateText(new Date(x.at), { day: 'numeric', month: 'short' })),
         h('span', { style: { flex: '1' } }, x.kind === 'saved' ? `🐷 ${x.note}` : x.note),
         h('span', { class: x.kind === 'saved' || x.kind === 'taken from savings' ? 'money-saved' : x.amount > 0 ? 'money-in' : 'money-out' }, `${x.amount > 0 ? '+' : ''}${pounds(x.amount)}`))))
         : h('p', { class: 'muted' }, 'No money in or out yet.'));
