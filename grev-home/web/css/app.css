@@ -747,7 +747,7 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .guest-columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; align-items: start; }
 .guest-col { display: flex; flex-direction: column; gap: 20px; }
 .guest-wifi { flex-direction: row; align-items: center; gap: 28px; }
-.guest-wifi.empty { flex-direction: column; align-items: flex-start; }
+.guest-wifi.unset { flex-direction: column; align-items: flex-start; }
 .guest-qr canvas { display: block; width: 260px; height: 260px; border-radius: 12px; image-rendering: pixelated; }
 .guest-wifi-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .guest-wifi-text h2 { margin: 0 0 4px; }

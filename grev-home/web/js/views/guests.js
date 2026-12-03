@@ -40,7 +40,7 @@ export function renderGuests(root) {
   function wifiCard() {
     const wifi = guest && guest.wifi;
     if (!wifi) {
-      return h('div', { class: 'card guest-wifi empty' }, h('h2', null, '📶 Guest Wi-Fi'),
+      return h('div', { class: 'card guest-wifi unset' }, h('h2', null, '📶 Guest Wi-Fi'),
         h('p', { class: 'muted' }, 'Add your guest Wi-Fi and visitors can join it by pointing their phone camera at the screen.'),
         h('button', { class: 'primary', onClick: edit }, 'Add the guest Wi-Fi'));
     }
