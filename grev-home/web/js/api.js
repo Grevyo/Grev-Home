@@ -228,10 +228,16 @@ export const api = {
   setDefaultBrowser: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/default-browser`, approval),
   /** Opens an app with one member's sign-ins (null: the family's shared ones). @param {string} id @param {string | null} memberId */
   openApp: (id, memberId) => request('POST', `/api/apps/${encodeURIComponent(id)}/open`, { memberId }),
-  closeApp: () => request('POST', '/api/apps/close', {}),
+  /** @param {string} id */
+  closeApp: (id) => request('POST', `/api/apps/close?app=${encodeURIComponent(id)}`, {}),
+  /** @param {object} view */
+  showApp: (view) => request('PUT', '/api/apps/view', view),
+  /** @param {'back' | 'forward' | 'keyboard'} button */
+  pressApp: (button) => request('POST', `/api/apps/press/${button}`, {}),
   /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
   openTerminal: (approval) => request('POST', '/api/apps/terminal', approval),
-  appSession: () => request('GET', '/api/apps/session'),
+  /** @param {number} swipes */
+  appSession: (swipes) => request('GET', swipes < 0 ? '/api/apps/session' : `/api/apps/session?after=${swipes}`),
   /** @param {string} [location] */
   inventory: (location) => request('GET', location ? `/api/inventory?location=${encodeURIComponent(location)}` : '/api/inventory'),
   /** @param {object} body */

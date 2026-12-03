@@ -68,12 +68,12 @@ Each product only ever shows and installs packages for its own platform.
 ## GrevStore on Grevbian today (0.3)
 
 The first GrevStore offers **native apps**, not signed bundles yet. One icon on the home screen, **GrevStore**,
-opens the catalogue; added apps get their own tile (under Apps) and open full screen over Grev Home.
+opens the catalogue; added apps get their own tile (under Apps) and open beside Grev Home's side bar.
 
 | Kind | Examples | How it is added | How it opens |
 |---|---|---|---|
 | Built in | Firefox ESR (Grevbian's browser) | Already installed; only added to the home screen | A normal Firefox window |
-| Web app | Netflix, YouTube, BBC iPlayer, Disney+, Prime Video, Spotify | Nothing to install | Firefox in kiosk mode, one profile per app (sign-ins stay separate; Widevine is on so Netflix plays) |
+| Web app | Netflix, YouTube, BBC iPlayer, Disney+, Prime Video, Spotify | Nothing to install | Firefox without its toolbars, one profile per app (sign-ins stay separate; Widevine is on so Netflix plays) |
 | Flathub app | Brave, FreeTube, Tux Paint, GCompris | `grevos-store-install@<id>.service` (root) runs `flatpak install` from Flathub | `flatpak run` |
 
 **Trust.** The catalogue is `store/catalogue.json`, shipped in the grevos-agent package as
@@ -84,16 +84,17 @@ whose catalogue entry is a Flathub app. Adding and removing need an admin's PIN;
 **Opening apps.** The agent can't start programs in the kiosk, so it writes a request to
 `/run/grevos-apps/request.json` (only it can write there). The launcher inside the kiosk session
 (`/usr/lib/grevos/kiosk/app-launcher`, user `grevhome`) checks the catalogue, starts the app, and reports in
-`/run/grevos-kiosk/apps.json` (only it can write there). cage shows the newest window full screen, so the app
-covers Grev Home, and Grev Home shows again when it closes.
+`/run/grevos-kiosk/apps.json` (only it can write there).
 
-**The frame.** cage can't draw anything over an app, so apps open inside a small window manager (`app-frame`: sway in
-a cage window, only while an app is open) with a bar along the top like Grev Home's own: the **Grev Home logo** closes the
-app, web apps have **Back** and **Forward**, and **Keyboard** shows or hides the on-screen keyboard (squeekboard), which
-also opens when a text box is tapped. The other buttons close the app and open what they're for in Grev Home. If the frame can't start, the
-app opens without it.
+**Beside Grev Home.** The kiosk is a window manager (sway) with Grev Home filling the screen. An open app is a page of Grev
+Home (`views/app.js`): the page says where it has room (`/run/grevos-apps/view.json`), and the launcher puts the app's window
+there, so the side bar and top bar stay. Other open apps wait out of sight with their sound still playing, and are listed on the
+side bar under what's pinned. When a sheet, the keyboard, an alarm or the lock screen needs the space, the app is out of sight
+until it's done. If sway can't start, Grev Home runs in cage instead and an app covers it.
 
-**Coming back.** Tap the **Grev Home logo** in the bar, or **swipe up from the bottom edge** (the agent watches
-the touchscreen), or **tap the power button** (closes the app and turns the screen off), or close the app's own window.
+**Back and forward.** The arrows on the top bar go through a web app's own pages first (a small script in Firefox, `grevos.cfg`,
+says when it has any), then Grev Home's. A **swipe up from the bottom edge** goes to the home page; **✕** closes the app.
+
+**The keyboard** in apps is squeekboard with Grev Home's keys and colours. It opens when a text box is tapped, or with **⌨️**.
 
 **Sound.** Apps play through PipeWire, which the kiosk session now runs.

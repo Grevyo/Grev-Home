@@ -45,8 +45,7 @@ function chime() {
 
 /** @param {string} icon @param {string} title @param {string} detail @param {string | null} colour @param {boolean} [isPrivate] goes when the screen locks */
 function banner(icon, title, detail, colour, isPrivate) {
-  let host = document.getElementById('reminders');
-  if (!host) { host = h('div', { id: 'reminders' }); document.body.append(host); }
+  const host = /** @type {HTMLElement} */ (document.getElementById('reminders'));
   const el = h('button', { class: isPrivate ? 'reminder private' : 'reminder', style: colour ? { borderLeftColor: colour } : {}, onClick: () => el.remove() },
     h('span', { class: 'reminder-icon' }, icon),
     h('span', { class: 'reminder-text' }, h('b', null, title), h('span', null, detail)),

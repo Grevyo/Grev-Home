@@ -1,5 +1,5 @@
 [Unit]
-Description=Grev Home kiosk (cage + Chromium)
+Description=Grev Home kiosk (sway + Chromium)
 Documentation=https://github.com/Grevyo/Grev-Home
 After=systemd-user-sessions.service plymouth-quit-wait.service grevos-agent.service dbus.socket systemd-logind.service getty@tty1.service
 Wants=grevos-agent.service dbus.socket systemd-logind.service

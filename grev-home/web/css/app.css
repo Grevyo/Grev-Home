@@ -89,8 +89,14 @@ p { font-size: 22px; margin: 0; line-height: 1.4; }
 #app.with-panel { display: flex; }
 .page { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }
 .stage { flex: 1; min-height: 0; }
-.side-panel { width: 124px; flex: none; height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 20px 10px; background: rgba(0, 0, 0, 0.22); border-right: 1px solid var(--line); }
+.side-panel, .side-list { display: flex; flex-direction: column; gap: 8px; }
+.side-list { flex: 0 1 auto; min-height: 84px; overflow-y: auto; scrollbar-width: none; }
+.open-apps { flex-shrink: 0; max-height: 40%; min-height: 0; }
+.side-panel .open-apps button { min-height: 66px; }
+.open-apps .name { display: none; }
+.side-panel { width: 124px; flex: none; height: 100%; padding: 20px 10px; background: rgba(0, 0, 0, 0.22); border-right: 1px solid var(--line); }
 .side-panel button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 84px; flex: none; padding: 6px 0; font-size: 18px; color: var(--muted); background: transparent; border-color: transparent; }
+.side-panel hr { flex: none; width: 56px; margin: 4px auto; border: none; border-top: 2px solid var(--line); }
 .side-panel .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 1.1; }
 .side-panel .icon { font-size: 32px; line-height: 1.1; }
 .side-panel button.active { color: var(--text); border-color: var(--accent); background: rgba(47, 199, 255, 0.14); }
@@ -433,11 +439,14 @@ body.timer-ringing #app::after { content: '⏰'; position: fixed; top: 18px; lef
 .progress { height: 12px; border-radius: 6px; background: rgba(255, 255, 255, 0.08); overflow: hidden; position: relative; }
 .progress i { position: absolute; inset: 0 auto 0 0; width: 35%; border-radius: 6px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); animation: progress 1.4s ease-in-out infinite; }
 @keyframes progress { from { left: -35%; } to { left: 100%; } }
-.app-splash { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; background: var(--bg); }
-.app-splash h1 { margin: 0; font-size: 44px; font-weight: 500; }
-.swipe-hint { position: absolute; bottom: 40px; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 24px; color: var(--muted); }
-.swipe-arrow { font-size: 48px; color: var(--accent); animation: swipe 1.2s ease-in-out infinite; }
-@keyframes swipe { from { transform: translateY(18px); opacity: 0.3; } to { transform: translateY(-12px); opacity: 1; } }
+/* An open app's window covers this. What Grev Home wants to say meanwhile goes on the top bar. */
+.app-area { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; }
+.in-app #toast { bottom: auto; top: 20px; transform: translateX(-50%) translateY(-140px); }
+.in-app #toast:not(.show) { transition: none; }
+.in-app #toast.show { transform: translateX(-50%); }
+.in-app #volume { top: 18px; }
+.in-app #timer-chip { right: auto; bottom: auto; left: 50%; top: 14px; transform: translateX(-50%); }
+.in-app .now-playing { display: none; }
 
 /* ---- Ask Grev (assistant) ---- */
 .assistant-layer { position: fixed; inset: 0; z-index: 45; background: rgba(3, 6, 16, 0.55); display: flex; justify-content: flex-end; }
@@ -919,4 +928,3 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .big-temp.good { color: #4ade80; } .big-temp.warm { color: #fbbf24; } .big-temp.bad { color: #f87171; }
 .health-stop { display: grid; grid-template-columns: 240px 220px 1fr; gap: 12px; font-size: 19px; padding: 6px 0; border-top: 1px solid var(--line); }
 .health-stop .ok { color: #4ade80; } .health-stop .bad { color: #f87171; }
-.app-splash-who { font-size: 22px; color: var(--muted); margin: -8px 0 0; }

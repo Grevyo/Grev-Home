@@ -109,7 +109,7 @@ public sealed class CalendarAccountService
             await FinishAsync(Google, answer, signIn.MemberId, ct);
         }
         catch (Exception ex) { Fail(ex); }
-        _apps.Close(); // back to Grev Home, which says how it went
+        _apps.Close("sign-in"); // back to Grev Home, which says how it went
         return Status.Message ?? "Done.";
     }
 

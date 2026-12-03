@@ -1,12 +1,39 @@
 #!/bin/sh
-# The program cage runs: keeps the picture on the built-in screen, starts the GrevStore app launcher, then
-# becomes the browser ("$@").
-# Not on the installer USB stick: there the picture must simply appear wherever the device puts it, and there
-# are no apps to open.
+# What sway or cage runs (see start-kiosk): the browser showing Grev Home, with the programs that look after the screen,
+# the sound and apps. Not on the installer USB stick: there the picture must simply appear wherever the device puts it, and
+# there are no apps to open.
+set -u
+url="http://127.0.0.1:8470/"
+profile="${HOME}/.config/grevos-chromium"
+
 if ! grep -qw grevos.installer /proc/cmdline 2>/dev/null; then
+    touch "${RUNTIME_DIRECTORY:-/run/grevos-kiosk}/started"
     /usr/lib/grevos/kiosk/internal-display-only &
     /usr/lib/grevos/kiosk/app-launcher &
     /usr/lib/grevos/kiosk/sound-level &
     /usr/lib/grevos/kiosk/screen-mode &
 fi
-exec "$@"
+
+mkdir -p "$profile"
+# Never show Chromium's "restore pages" bubble after a power cut.
+if [ -f "$profile/Default/Preferences" ]; then
+    sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"Crashed"/"exit_type":"Normal"/' "$profile/Default/Preferences" || true
+fi
+
+# In sway nothing shows over a full-screen window, so there it is an ordinary window that fills the screen.
+if [ -n "${SWAYSOCK:-}" ]; then set -- "--app=$url" --class=grev-home; else set -- --kiosk "$url"; fi
+chromium \
+    --ozone-platform=wayland \
+    --user-data-dir="$profile" \
+    --no-first-run \
+    --noerrdialogs \
+    --disable-infobars \
+    --disable-session-crashed-bubble \
+    --disable-features=Translate,TouchpadOverscrollHistoryNavigation \
+    --overscroll-history-navigation=0 \
+    --disable-pinch \
+    --password-store=basic \
+    --check-for-update-interval=31536000 \
+    --autoplay-policy=no-user-gesture-required \
+    "$@"
+[ -z "${SWAYSOCK:-}" ] || swaymsg exit

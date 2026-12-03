@@ -61,8 +61,7 @@ check "PipeWire is installed for app sound" sh -c 'command -v pipewire && comman
 check "the catalogue is installed and lists apps" jq -e '.apps | length > 5' /usr/share/grevos/store/catalogue.json
 check "the app installer is executable" test -x /usr/lib/grevos/store/grevos-store
 check "the app launcher is executable" test -x /usr/lib/grevos/kiosk/app-launcher
-check "apps get a frame with a Home button and a keyboard" sh -c 'test -x /usr/lib/grevos/kiosk/app-frame && command -v sway && command -v waybar && command -v wtype && command -v squeekboard && command -v gsettings'
-check "the frame's settings are valid" sh -c 'jq -e . /usr/share/grevos/app-frame/bar.json >/dev/null && test -s /usr/share/grevos/app-frame/sway.conf'
+check "apps have a window manager and a keyboard" sh -c 'command -v sway && command -v wtype && command -v squeekboard && command -v gsettings && test -s /usr/share/grevos/kiosk/sway.conf'
 check "install and remove units are installed" sh -c 'test -f /lib/systemd/system/grevos-store-install@.service && test -f /lib/systemd/system/grevos-store-remove@.service'
 check "polkit lets the agent start only the GrevStore units" grep -q 'grevos-store-(install|remove)@' /usr/share/polkit-1/rules.d/50-grevos-agent.rules
 check "the app installer refuses apps outside the catalogue" sh -c '/usr/lib/grevos/store/grevos-store install steam; test $? = 2'
@@ -98,11 +97,13 @@ request r2b open netflix gh-0a1b2c3d4e5f
 check "Netflix reopens with one member's own sign-ins" sh -c "jq -e '.state == \"running\" and .app == \"netflix\"' $fake/status/apps.json >/dev/null && grep -q 'netflix/people/gh-0a1b2c3d4e5f/firefox' $fake/args"
 request r2c open netflix ../../etc
 check "the launcher refuses odd profiles" sh -c "jq -e '(.message | length > 0)' $fake/status/apps.json >/dev/null"
+request r2d0 open youtube gh-0a1b2c3d4e5f
+check "two apps can be open at once" sh -c "jq -e '.open | length == 2' $fake/status/apps.json >/dev/null"
 request r2d forget-member "" gh-0a1b2c3d4e5f
 check "a removed member's sign-ins are deleted" sh -c "! test -e /home/grevhome/.local/share/grevos-apps/netflix/people/gh-0a1b2c3d4e5f && jq -e '.state == \"idle\"' $fake/status/apps.json >/dev/null"
 check "the terminal (foot) is installed" sh -c 'test -x /usr/bin/foot'
 request r2e terminal
-check "an admin's terminal opens over Grev Home" sh -c "jq -e '.state == \"running\" and .app == \"terminal\"' $fake/status/apps.json >/dev/null && grep -q '^foot' $fake/args"
+check "an admin's terminal opens" sh -c "jq -e '.state == \"running\" and .app == \"terminal\"' $fake/status/apps.json >/dev/null && grep -q '^foot' $fake/args"
 request r3 close
 check "closing the app shows Grev Home again" sh -c "jq -e '.state == \"idle\"' $fake/status/apps.json >/dev/null && ! kill -0 \$(cat $fake/pid) 2>/dev/null"
 kill "$launcher" 2>/dev/null || true

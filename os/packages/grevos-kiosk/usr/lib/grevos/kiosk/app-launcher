@@ -1,14 +1,18 @@
 #!/bin/bash
-# GrevStore app launcher. Runs inside the kiosk (as grevhome, inside cage) next to Grev Home, and opens the apps
-# the GrevOS Agent asks for. cage shows the newest window full screen, so an opened app covers Grev Home, and
-# when the app closes Grev Home is there again. Apps open in a frame with a Home button and a keyboard (app-frame).
+# GrevStore app launcher. Runs in the kiosk (as grevhome) next to Grev Home, and opens the apps the GrevOS Agent asks for.
+# Several can be open at once. The one Grev Home wants is put on top of it, beside the side bar; the others wait on a
+# workspace nobody sees, with their sound still playing. (In cage there are no workspaces: an app covers Grev Home, and
+# closes when Grev Home is wanted again. See start-kiosk.)
 #
-#   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|close|forget|forget-member|terminal|sign-in",
-#                                                      "app": "netflix", "profile": "family|gh-0a1b2c3d4e5f"}
-#   This writes       /run/grevos-kiosk/apps.json     {"state": "idle|running|failed", "app": ..., "request": ..., "message": ...}
-#   (state and app say what is on the screen; message says why the last request could not be done)
+#   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|close|back|forward|keyboard|forget|forget-member|
+#                                                      terminal|sign-in", "app": "netflix", "profile": "family|gh-0a1b2c3d4e5f"}
+#                     /run/grevos-apps/view.json      {"app": "netflix", or null for none, "x": ..., "y": ..., "width": ..., "height": ...,
+#                                                      "colours": {"board": ...}} (the keyboard's)
+#   This writes       /run/grevos-kiosk/apps.json     {"state": "idle|running|failed", "app": the last one opened, "open": [{"app", "profile"}],
+#                                                      "request": ..., "message": why the last request could not be done}
+#   Firefox writes    /run/grevos-kiosk/nav-netflix   "back forward", for the ways its page can go (grevos.cfg)
 #
-# Only the agent can write the first and only the kiosk the second. Only apps in the GrevStore catalogue open:
+# Only the agent can write the first two and only the kiosk the others. Only apps in the GrevStore catalogue open:
 # web apps in Firefox (one profile each, so sign-ins stay separate), Firefox itself, and installed Flathub apps.
 # Web apps and Firefox keep each family member's sign-ins apart ("profile": whoever unlocked Grev Home, or the
 # family's shared ones). Flathub apps keep one set of sign-ins for the whole family.
@@ -20,59 +24,95 @@ status_dir="${GREVOS_APP_STATUS_DIR:-${RUNTIME_DIRECTORY:-/run/grevos-kiosk}}"
 status="$status_dir/apps.json"
 catalogue="${GREVOS_STORE_CATALOGUE:-/usr/share/grevos/store/catalogue.json}"
 members="$(dirname "$requests")/members.json"  # family members still here, for deleting removed members' sign-ins
-frame="$(dirname "$0")/app-frame"
-next="$status_dir/next" # what Grev Home opens once the app closes, after one of the buttons on the app's bar
+view="$(dirname "$requests")/view.json"
+share=/usr/share/grevos/kiosk
 data="${HOME:-/home/grevhome}/.local/share/grevos-apps"
 
 # Flathub apps need the session's D-Bus and sound (PipeWire), which systemd starts for the kiosk user.
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
 
-pid=""      # the open app's process (its own process group)
-app=""      # the open app's id
-who=""      # whose sign-ins it has open (a profile)
-ref=""      # its Flathub id, for Flathub apps
+# The open apps, oldest first, and by id: the process (its own process group), whose sign-ins it has (a profile), and its
+# Flathub id if it has one.
+opened=()
+declare -A pids=() who=() refs=()
 handled=""  # the last request handled
+shown=""    # the app on the screen and its newest window
+keyboard="" # the keyboard's process, while an app is on the screen
 
 log() { logger -t grevos-apps "$*" 2>/dev/null || echo "grevos-apps: $*" >&2; }
 
-write_status() { # state app message
+write_status() { # message
+    local id state=idle
+    if [ "${#opened[@]}" -gt 0 ]; then state=running; elif [ -n "${1:-}" ]; then state=failed; fi
     mkdir -p "$status_dir"
-    jq -n --arg state "$1" --arg app "$2" --arg message "$3" --arg request "$handled" \
-        --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-        '{state: $state, app: (if $app == "" then null else $app end), message: $message, request: $request, time: $time}' \
-        > "$status.tmp" && mv "$status.tmp" "$status"
+    for id in "${opened[@]}"; do printf '%s\t%s\n' "$id" "${who[$id]}"; done |
+        jq -Rn --arg state "$state" --arg message "${1:-}" --arg request "$handled" --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '[inputs | split("\t") | {app: .[0], profile: .[1]}] as $open
+             | {state: $state, app: $open[-1].app, open: $open, message: $message, request: $request, time: $time}' \
+            > "$status.tmp" && mv "$status.tmp" "$status"
 }
 
-running() { [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }
+running() { [ -n "${pids[$1]:-}" ] && kill -0 "${pids[$1]}" 2>/dev/null; }
 
-# A request that can't be done: report why, while still saying truthfully what is on the screen.
 refuse() { # message
     log "Not opening: $1"
-    if running; then write_status running "$app" "$1"; else write_status failed "" "$1"; fi
+    write_status "$1"
 }
 
-stop_app() {
+started() { # id profile process
+    opened+=("$1")
+    who[$1]="$2"
+    pids[$1]="$3"
+    log "Opened $1 for $2 (process $3)"
+    write_status
+}
+
+forget_window() { # id: it has closed
+    local id left=()
+    for id in "${opened[@]}"; do [ "$id" = "$1" ] || left+=("$id"); done
+    opened=("${left[@]}")
+    unset "pids[$1]" "who[$1]" "refs[$1]"
+    rm -f "$status_dir/nav-$1"
+}
+
+stop_app() { # id
+    local pid="${pids[$1]:-}" i=0
     [ -n "$pid" ] || return 0
-    log "Closing $app"
-    if [ -n "$ref" ]; then flatpak kill "$ref" >/dev/null 2>&1 || true; fi
-    # Only the frame: it lets the app close properly (and keep new sign-ins) before its window goes.
+    log "Closing $1"
+    if [ -n "${refs[$1]:-}" ]; then flatpak kill "${refs[$1]}" >/dev/null 2>&1 || true; fi
+    # Only the app itself first, so it can close properly (and keep new sign-ins).
     kill -TERM "$pid" 2>/dev/null || true
-    local i=0
-    while running && [ "$i" -lt 60 ]; do sleep 0.1; i=$((i + 1)); done
+    while running "$1" && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
     kill -KILL -- "-$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
-    pid="" app="" ref="" who=""
+    forget_window "$1"
+}
+
+stop_all() {
+    local id
+    for id in "${opened[@]}"; do stop_app "$id"; done
+}
+
+stop_profile() { # profile
+    local id
+    for id in "${opened[@]}"; do [ "${who[$id]}" != "$1" ] || stop_app "$id"; done
+    write_status
+}
+
+# Grev Home's pixels are the screen's own, so on a very sharp screen (a Surface) apps have to be made bigger.
+sharp() {
+    local width
+    width="$(wlr-randr 2>/dev/null | awk '/current/ { split($1, size, "x"); print size[1]; exit }')"
+    [ "${width:-0}" -ge 2400 ] 2>/dev/null
 }
 
 # Firefox settings for GrevStore: play protected video (Netflix needs Widevine), and no first-run pages,
 # default-browser questions or "restore session" prompts. A web app has no toolbars, so it looks like an app.
 prepare_firefox() { # profile-dir kind
-    local width size=-1.0 # its usual size
+    local size=-1.0 # its usual size
     mkdir -p "$1/chrome"
-    # On a very sharp screen (a Surface) everything in the frame is twice the size, which is too big for web pages.
-    width="$(wlr-randr 2>/dev/null | awk '/current/ { split($1, size, "x"); print size[1]; exit }')"
-    if [ "${width:-0}" -ge 2400 ] 2>/dev/null; then size=1.5; fi
+    if sharp; then size=1.5; fi
     if [ "$2" = web ]; then
         echo '#navigator-toolbox { visibility: collapse !important; height: 0 !important; min-height: 0 !important; border: none !important; }' > "$1/chrome/userChrome.css"
     else
@@ -105,13 +145,13 @@ profile_dir() { # id profile
 }
 
 open_app() { # id profile
-    local id="$1" profile="${2:-family}" viewer="${2:-family}" entry kind url dir flatpak_ref="" command=()
+    local id="$1" profile="${2:-family}" entry kind url dir flatpak_ref="" command=()
     if ! [[ "$profile" =~ ^(family|gh-[0-9a-f]{12})$ ]]; then refuse "Whose app that is isn't clear."; return; fi
     entry="$(jq -c --arg id "$id" 'first(.apps[] | select(.id == $id)) // empty' "$catalogue" 2>/dev/null)"
     if [ -z "$entry" ]; then refuse "That app is not in GrevStore."; return; fi
     kind="$(jq -r '.kind' <<<"$entry")"
     [ "$kind" = flatpak ] && profile=family # one set of sign-ins for Flathub apps
-    if running && [ "$app" = "$id" ] && [ "$who" = "$profile" ]; then write_status running "$id" ""; return; fi
+    if running "$id" && [ "${who[$id]}" = "$profile" ]; then write_status; return; fi
     case "$kind" in
         web)
             url="$(jq -r '.url // empty' <<<"$entry")"
@@ -130,60 +170,57 @@ open_app() { # id profile
                 return
             fi
             command=(flatpak run "$flatpak_ref")
+            if sharp; then
+                command=(env GDK_SCALE=2 GDK_DPI_SCALE=1.5 QT_SCALE_FACTOR=2 "${command[@]}")
+                case "$id" in brave|chromium|chrome|freetube) command+=(--force-device-scale-factor=1.5) ;; esac
+            fi
             ;;
         *)
             refuse "GrevOS can't open that kind of app."
             return
             ;;
     esac
-    stop_app
+    if [ -n "${SWAYSOCK:-}" ]; then stop_app "$id"; else stop_all; fi
     if [ "$kind" != flatpak ]; then prepare_firefox "$dir" "$kind"; fi
     # Voice chat: the app's own site may use the microphone, as the question Firefox asks is hidden with its toolbar.
     if [ "$kind" = web ] && jq -e '.microphone == true' <<<"$entry" >/dev/null; then
         printf 'origin\tmicrophone\t1\t%s\n' "$(cut -d/ -f1-3 <<<"$url")" > "$dir/allowed"
         printf 'user_pref("permissions.manager.defaultsUrl", "file://%s/allowed");\n' "$dir" >> "$dir/user.js"
     fi
-    rm -f "$next"
-    GREVOS_APP_KIND="$kind" GREVOS_APP_WHO="$viewer" GREVOS_APP_NEXT="$next" setsid "$frame" "${command[@]}" </dev/null >/dev/null 2>&1 &
-    pid=$!
-    app="$id"
-    ref="$flatpak_ref"
-    who="$profile"
-    log "Opened $id for $profile (process $pid)"
-    write_status running "$id" ""
+    : > "$status_dir/nav-$id"
+    GREVOS_APP_NAV="$status_dir/nav-$id" setsid "${command[@]}" </dev/null >/dev/null 2>&1 3<&- &
+    refs[$id]="$flatpak_ref"
+    started "$id" "$profile" "$!"
 }
 
-# A terminal (Settings → About, after an admin's PIN), as the kiosk user. "su - grev" gives the admin account.
+# A terminal (Settings → Admin, after an admin's PIN), as the kiosk user. "su - grev" gives the admin account.
 open_terminal() {
-    if running && [ "$app" = terminal ]; then write_status running terminal ""; return; fi
+    local size=13
+    if running terminal; then write_status; return; fi
     if ! command -v foot >/dev/null 2>&1; then refuse "The terminal isn't installed."; return; fi
-    stop_app
-    setsid "$frame" foot --font=monospace:size=13 --title=Terminal </dev/null >/dev/null 2>&1 &
-    pid=$!
-    app=terminal
-    log "Opened the terminal (process $pid)"
-    write_status running terminal ""
+    if sharp; then size=26; fi
+    [ -n "${SWAYSOCK:-}" ] || stop_all
+    setsid foot --font="monospace:size=$size" --title=Terminal </dev/null >/dev/null 2>&1 3<&- &
+    started terminal family "$!"
 }
 
 # Google's sign-in page, for connecting a calendar (Settings → Calendars), in a browser that keeps nothing.
 open_sign_in() { # url
     local dir="$data/sign-in/firefox"
     if ! [[ "$1" =~ ^https://accounts\.google\.com/o/oauth2/v2/auth\?[A-Za-z0-9._~%\&=+-]+$ ]]; then refuse "That isn't a sign-in page."; return; fi
-    stop_app
+    if [ -n "${SWAYSOCK:-}" ]; then stop_app sign-in; else stop_all; fi
     rm -rf "$data/sign-in"
     prepare_firefox "$dir" browser
     echo 'user_pref("browser.privatebrowsing.autostart", true);' >> "$dir/user.js"
-    setsid "$frame" firefox-esr --no-remote --profile "$dir" "$1" </dev/null >/dev/null 2>&1 &
-    pid=$!
-    app=sign-in
-    log "Opened the calendar sign-in (process $pid)"
-    write_status running sign-in ""
+    setsid firefox-esr --no-remote --profile "$dir" "$1" </dev/null >/dev/null 2>&1 3<&- &
+    started sign-in family "$!"
 }
 
 forget_app() { # id: a removed web app's sign-ins and history
     local id="$1"
     [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || return 0
-    if [ "$app" = "$id" ]; then stop_app; write_status idle "" ""; fi
+    stop_app "$id"
+    write_status
     rm -rf "${data:?}/$id"
     log "Forgot what $id kept"
 }
@@ -199,7 +236,7 @@ prune_people() {
         p="$(basename "$dir")"
         [[ "$p" =~ ^gh-[0-9a-f]{12}$ ]] || continue
         grep -qxF "$p" <<<"$list" && continue
-        if [ "$who" = "$p" ]; then stop_app; write_status idle "" ""; fi
+        stop_profile "$p"
         rm -rf "${dir:?}"
         log "Forgot the sign-ins of $p"
     done
@@ -208,50 +245,167 @@ prune_people() {
 forget_member() { # profile: a removed family member's sign-ins in every app
     local profile="$1"
     [[ "$profile" =~ ^gh-[0-9a-f]{12}$ ]] || return 0
-    if [ "$who" = "$profile" ]; then stop_app; write_status idle "" ""; fi
+    stop_profile "$profile"
     rm -rf "${data:?}"/*/people/"$profile"
     log "Forgot the sign-ins of $profile"
     prune_people
 }
 
-wait_for_request() {
-    local dir
-    dir="$(dirname "$requests")"
-    if [ -d "$dir" ] && command -v inotifywait >/dev/null 2>&1; then
-        inotifywait -qq -t 2 -e close_write -e moved_to "$dir" >/dev/null 2>&1 || true
-    else
-        sleep 1
-    fi
+# ---- the app on the screen ----
+
+# Every app window: its id, process, workspace, whether it is full screen, and where it is.
+windows() {
+    swaymsg -t get_tree 2>/dev/null | jq -r '.nodes[].nodes[] | select(.type == "workspace") | .name as $on
+        | .floating_nodes[] | recurse(.nodes[]?) | select(.pid)
+        | [.id, .pid, $on, .fullscreen_mode, "\(.rect.x) \(.rect.y) \(.rect.width) \(.rect.height)"] | @tsv' | sort -n
 }
 
-mkdir -p "$data"
-# A request left from before the kiosk (re)started was for that session: don't act on it again.
-handled="$(jq -r '.id // empty' "$requests" 2>/dev/null || true)"
-write_status idle "" ""
-prune_people # anyone removed while the screen was off
-log "Ready"
+# Which app a window belongs to: the one whose process started the window's. Nothing for a file chooser, which is the system's.
+owner() { # process
+    local pid="$1" id
+    while [ "${pid:-0}" -gt 1 ]; do
+        for id in "${opened[@]}"; do
+            if [ "${pids[$id]}" = "$pid" ]; then echo "$id"; return; fi
+        done
+        pid="$(awk '/^PPid:/ { print $2 }' "/proc/$pid/status" 2>/dev/null)"
+    done
+}
 
-while :; do
-    wait_for_request
-    if [ -n "$pid" ] && ! running; then
-        wait "$pid" 2>/dev/null || true
-        log "$app closed"
-        pid="" app="" ref="" who=""
-        write_status idle "" ""
+# Puts the app Grev Home wants where it wants it, and the others out of sight.
+place() {
+    local want area x y width height id pid on full rect app newest="" do=()
+    IFS=$'\t' read -r want area < <(jq -r 'select(.app) | [.app, "\(.x | floor) \(.y | floor) \(.width | floor) \(.height | floor)"] | @tsv' "$view" 2>/dev/null)
+    if [ -z "${SWAYSOCK:-}" ]; then
+        if [ -z "${want:-}" ] && [ -f "$view" ] && [ "${#opened[@]}" -gt 0 ]; then stop_all; write_status; fi
+        return
     fi
+    read -r x y width height <<<"${area:-}"
+    while IFS=$'\t' read -r id pid on full rect; do
+        app="$(owner "$pid")"
+        if [ -n "${want:-}" ] && [ "${app:-$want}" = "$want" ]; then
+            newest="$id"
+            if [ "$on" = apps ]; then do+=("[con_id=$id] move container to workspace 1"); fi
+            if [ "$full" = 0 ] && [ "$rect" != "$area" ]; then
+                do+=("[con_id=$id] resize set width $width px height $height px" "[con_id=$id] move absolute position $x px $y px")
+            fi
+        elif [ "$on" != apps ]; then
+            do+=("[con_id=$id] move container to workspace apps")
+        fi
+    done < <(windows)
+    if [ "$shown" != "${newest:+$want $newest}" ]; then
+        shown="${newest:+$want $newest}"
+        if [ -n "$newest" ]; then do+=("[con_id=$newest] focus"); else do+=('[tiling workspace="^1$"] focus'); fi
+    fi
+    if [ "${#do[@]}" -gt 0 ]; then swaymsg "$(printf '%s; ' "${do[@]}")" >/dev/null 2>&1 || log "The window manager refused: ${do[*]}"; fi
+    if [ -n "$newest" ]; then start_keyboard; else stop_keyboard; fi
+}
+
+# Grev Home has its own keyboard, so the one for apps is only there while an app is. It has the same keys and colours. It
+# opens when a text box is tapped, and Grev Home's keyboard button shows or hides it.
+start_keyboard() {
+    if [ -n "$keyboard" ] && kill -0 "$keyboard" 2>/dev/null; then return; fi
+    command -v squeekboard >/dev/null 2>&1 || return 0
+    local own="$XDG_RUNTIME_DIR/grevos-keyboard" kind
+    mkdir -p "$own/style"
+    for kind in . email url; do
+        mkdir -p "$own/keys/$kind"
+        cp "$share/keyboard.yaml" "$own/keys/$kind/gb.yaml"
+        cp "$share/keyboard.yaml" "$own/keys/$kind/gb_wide.yaml"
+    done
+    {
+        echo '@define-color board #0d1430; @define-color key #141e42; @define-color line #26345f; @define-color text #eef3ff; @define-color accent #2fc7ff;'
+        jq -r '.colours // {} | to_entries[] | "@define-color \(.key) \(.value);"' "$view" 2>/dev/null
+        cat "$share/keyboard.css"
+    } > "$own/style/style.css"
+    (
+        # Its settings go in a plain file, so there is no settings service to install.
+        export GSETTINGS_BACKEND=keyfile XDG_CONFIG_HOME="$own" SQUEEKBOARD_KEYBOARDSDIR="$own/keys" GTK_THEME=Adwaita \
+            G_RESOURCE_OVERLAYS="/sm/puri/squeekboard=$own/style"
+        gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true
+        gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'gb')]"
+        exec squeekboard
+    ) </dev/null >/dev/null 2>&1 3<&- &
+    keyboard=$!
+}
+
+stop_keyboard() {
+    [ -n "$keyboard" ] || return 0
+    kill -TERM "$keyboard" 2>/dev/null
+    wait "$keyboard" 2>/dev/null
+    keyboard=""
+}
+
+# A tap on one of Grev Home's buttons for the app took the typing away from it: give it back.
+focus_app() { [ -n "$shown" ] && swaymsg "[con_id=${shown##* }] focus" >/dev/null 2>&1; }
+
+toggle_keyboard() {
+    local osk=(sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0) show=true
+    if busctl --user get-property "${osk[@]}" Visible 2>/dev/null | grep -q true; then show=false; fi
+    focus_app
+    busctl --user call "${osk[@]}" SetVisible b "$show" >/dev/null 2>&1
+}
+
+# ---- what to do next ----
+
+# A line whenever the agent has written something or an app's window has come or gone.
+events() {
+    local dir
+    dir="$(dirname "$requests")"
+    if [ -n "${SWAYSOCK:-}" ]; then
+        swaymsg -m -t subscribe '["window"]' 2>/dev/null | jq --unbuffered -r 'select(.change == "new" or .change == "close") | .change' &
+    fi
+    while :; do
+        if [ -d "$dir" ] && command -v inotifywait >/dev/null 2>&1; then
+            # (Started again now and then, as the folder is a new one after the agent restarts.)
+            timeout 60 inotifywait -mq --format %f -e close_write -e moved_to "$dir" 2>/dev/null
+        else
+            sleep 1
+        fi
+        echo again
+    done
+}
+
+handle_request() {
+    local id action target profile
     id="$(jq -r '.id // empty' "$requests" 2>/dev/null || true)"
-    if [ -z "$id" ] || [ "$id" = "$handled" ]; then continue; fi
+    if [ -z "$id" ] || [ "$id" = "$handled" ]; then return; fi
     handled="$id"
     action="$(jq -r '.action // empty' "$requests" 2>/dev/null || true)"
     target="$(jq -r '.app // empty' "$requests" 2>/dev/null || true)"
     profile="$(jq -r '.profile // "family"' "$requests" 2>/dev/null || echo family)"
     case "$action" in
         open) open_app "$target" "$profile" ;;
-        close) stop_app; write_status idle "" "" ;;
+        close) if [ -n "$target" ]; then stop_app "$target"; else stop_all; fi; write_status ;;
+        back) focus_app && wtype -M alt -k Left -m alt ;;
+        forward) focus_app && wtype -M alt -k Right -m alt ;;
+        keyboard) toggle_keyboard ;;
         forget) forget_app "$target" ;;
         forget-member) forget_member "$profile" ;;
         terminal) open_terminal ;;
         sign-in) open_sign_in "$(jq -r '.url // empty' "$requests" 2>/dev/null || true)" ;;
         *) log "Unknown request: $action" ;;
     esac
+}
+
+mkdir -p "$data"
+# A request left from before the kiosk (re)started was for that session: don't act on it again.
+handled="$(jq -r '.id // empty' "$requests" 2>/dev/null || true)"
+write_status
+prune_people # anyone removed while the screen was off
+log "Ready"
+
+exec 3< <(events)
+while :; do
+    read -r -t 2 -u 3 _
+    while read -r -t 0 -u 3; do read -r -u 3 _; done # everything that has happened so far
+    for id in "${opened[@]}"; do
+        if ! running "$id"; then
+            wait "${pids[$id]}" 2>/dev/null || true
+            log "$id closed"
+            forget_window "$id"
+            write_status
+        fi
+    done
+    handle_request
+    place
 done
