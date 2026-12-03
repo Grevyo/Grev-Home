@@ -39,7 +39,7 @@ public static partial class AgentHost
         api.MapGet("/briefing", async (string? memberId, bool? tomorrow, HttpRequest http, BriefingService briefing, MemberSessions sessions, CancellationToken ct) =>
             Results.Ok(await briefing.GetAsync(memberId, tomorrow, ct, sessions.Who(http))));
 
-        api.MapPost("/ai/ask", async (AiAskRequest request, AiAgentService ai, BriefingService briefing, CancellationToken ct) =>
+        api.MapPost("/ai/ask", async (AiAskRequest request, HttpRequest http, AiAgentService ai, BriefingService briefing, MemberSessions sessions, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(request.Message) || request.Message.Length > 2000) return Problem("Type a question.");
             if (BriefingService.IsAsk(request.Message))
@@ -48,7 +48,7 @@ public static partial class AgentHost
                 var day = await briefing.GetAsync(request.MemberId, askedTomorrow, ct);
                 return Results.Ok(new AiReply(day.Spoken, "grevos", []));
             }
-            return Results.Ok(await ai.AskAsync(request.Message.Trim(), request.History ?? [], request.MemberId, ct));
+            return Results.Ok(await ai.AskAsync(request.Message.Trim(), request.History ?? [], request.MemberId, sessions.Who(http), ct));
         });
     }
 }

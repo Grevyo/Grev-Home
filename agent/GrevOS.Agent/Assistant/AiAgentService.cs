@@ -103,9 +103,9 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
     }
 
     /// <summary>Answers a question or command: household commands first (offline), then the connected agent.</summary>
-    public async Task<AiReply> AskAsync(string message, IReadOnlyList<AiMessage> history, string? memberId, CancellationToken ct)
+    public async Task<AiReply> AskAsync(string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, CancellationToken ct)
     {
-        var local = commands.Run(message, memberId);
+        var local = commands.Run(message, memberId, viewer);
         if (local.Handled) return new AiReply(local.Reply, "grevos", local.Changes);
         if (await smartHome.CommandAsync(message, ct) is { } device) return new AiReply(device.Reply, "grevos", device.Change.Length > 0 ? [device.Change] : []);
 
@@ -118,10 +118,10 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         {
             var reply = connection.Type switch
             {
-                "openai" => await OpenAiAsync(connection, message, history, memberId, changes, ct),
-                "ollama" => await OllamaAsync(connection, message, history, memberId, changes, ct),
+                "openai" => await OpenAiAsync(connection, message, history, memberId, viewer, changes, ct),
+                "ollama" => await OllamaAsync(connection, message, history, memberId, viewer, changes, ct),
                 "homeassistant" => await HomeAssistantAsync(connection, message, ct),
-                _ => await WebhookAsync(connection, message, history, memberId, changes, ct),
+                _ => await WebhookAsync(connection, message, history, memberId, viewer, changes, ct),
             };
             return new AiReply(string.IsNullOrWhiteSpace(reply) ? "(The agent didn't say anything.)" : reply.Trim(), "agent", changes);
         }
@@ -135,7 +135,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
 
     // ---- OpenAI-compatible ----------------------------------------------------------------------
 
-    private async Task<string> OpenAiAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, List<string> changes, CancellationToken ct)
+    private async Task<string> OpenAiAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, List<string> changes, CancellationToken ct)
     {
         var messages = Conversation(c, message, history);
         using var client = Client(store.GetSetting("ai.key"));
@@ -152,7 +152,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
             {
                 var name = call?["function"]?["name"]?.GetValue<string>() ?? "";
                 var argsText = call?["function"]?["arguments"]?.GetValue<string>() ?? "{}";
-                var result = RunTool(name, ParseArgs(argsText), memberId, changes);
+                var result = RunTool(name, ParseArgs(argsText), memberId, viewer, changes);
                 messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = call?["id"]?.GetValue<string>() ?? name, ["content"] = result });
             }
         }
@@ -160,7 +160,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
 
     // ---- Ollama ---------------------------------------------------------------------------------
 
-    private async Task<string> OllamaAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, List<string> changes, CancellationToken ct)
+    private async Task<string> OllamaAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, List<string> changes, CancellationToken ct)
     {
         var messages = Conversation(c, message, history);
         using var client = Client(store.GetSetting("ai.key"));
@@ -177,7 +177,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
             {
                 var name = call?["function"]?["name"]?.GetValue<string>() ?? "";
                 var args = call?["function"]?["arguments"] is JsonObject o ? o : ParseArgs(call?["function"]?["arguments"]?.ToString() ?? "{}");
-                messages.Add(new JsonObject { ["role"] = "tool", ["content"] = RunTool(name, args, memberId, changes) });
+                messages.Add(new JsonObject { ["role"] = "tool", ["content"] = RunTool(name, args, memberId, viewer, changes) });
             }
         }
     }
@@ -188,7 +188,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
     /// POSTs {message, history, household, memberId, tools} and accepts plain text or JSON with "reply" (or "response",
     /// "output", "text", "message") and optional "actions": [{"name": "add_to_list", "arguments": {...}}].
     /// </summary>
-    private async Task<string> WebhookAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, List<string> changes, CancellationToken ct)
+    private async Task<string> WebhookAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, List<string> changes, CancellationToken ct)
     {
         using var client = Client(store.GetSetting("ai.key"));
         var request = new JsonObject
@@ -213,7 +213,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
             foreach (var action in actions)
             {
                 var name = action?["name"]?.GetValue<string>() ?? "";
-                RunTool(name, action?["arguments"] as JsonObject ?? new JsonObject(), memberId, changes);
+                RunTool(name, action?["arguments"] as JsonObject ?? new JsonObject(), memberId, viewer, changes);
             }
         }
         foreach (var field in new[] { "reply", "response", "output", "text", "answer", "message" })
@@ -318,13 +318,13 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
     }
 
     /// <summary>Runs one household action for the agent and returns a short result for it to read.</summary>
-    public string RunTool(string name, JsonObject args, string? memberId, List<string> changes)
+    public string RunTool(string name, JsonObject args, string? memberId, string? viewer, List<string> changes)
     {
         string Arg(string key) => args[key]?.ToString()?.Trim() ?? "";
         double Amount() => double.TryParse(Arg("amount"), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && a > 0 && a < 1000 ? a : 1;
         CommandResult? result = name switch
         {
-            "add_to_list" when Arg("item").Length is > 0 and <= 80 => commands.AddToList([Arg("item")], Arg("list") is "" or "shopping" or "Shopping" ? null : Arg("list"), memberId),
+            "add_to_list" when Arg("item").Length is > 0 and <= 80 => commands.AddToList([Arg("item")], Arg("list") is "" or "shopping" or "Shopping" ? null : Arg("list"), memberId, viewer),
             "ran_out_of" when Arg("item").Length is > 0 and <= 80 => commands.RanOut([Arg("item")], memberId),
             "used_stock" when Arg("item").Length is > 0 and <= 80 => commands.Used([Arg("item")], Amount(), memberId),
             "bought_stock" when Arg("item").Length is > 0 and <= 80 => commands.Bought([Arg("item")], Amount(),

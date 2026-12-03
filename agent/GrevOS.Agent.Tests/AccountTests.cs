@@ -107,6 +107,16 @@ public sealed class AccountTests(AgentFixture agent) : IClassFixture<AgentFixtur
             Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Delete, path, someoneElse)).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Get, $"/api/lists/{list}/items", null)).Status);
 
+        // Asking in words only finds a private list for whoever unlocked, whatever member the request names.
+        var ask = new { text = "add perfume to the secret presents list", memberId = mine };
+        await Send(HttpMethod.Post, "/api/command", someoneElse, ask);
+        Assert.DoesNotContain("Perfume", (await Send(HttpMethod.Get, $"/api/lists/{list}/items", me)).Body);
+        foreach (var made in JsonDocument.Parse((await Send(HttpMethod.Get, "/api/lists", null)).Body).RootElement.EnumerateArray()
+            .Where(l => l.GetProperty("name").GetString()!.Equals("secret presents", StringComparison.OrdinalIgnoreCase)))
+            await Send(HttpMethod.Delete, $"/api/lists/{made.GetProperty("id").GetString()}", null);
+        await Send(HttpMethod.Post, "/api/command", me, ask);
+        Assert.Contains("Perfume", (await Send(HttpMethod.Get, $"/api/lists/{list}/items", me)).Body);
+
         Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Post, $"/api/lists/{list}/share", me)).Status);
         Assert.Contains("Secret presents", (await Send(HttpMethod.Get, "/api/lists", null)).Body);
 

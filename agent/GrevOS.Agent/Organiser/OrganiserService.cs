@@ -273,10 +273,12 @@ public sealed class OrganiserService
     /// Adds an item to a list found by name (the shopping list when no name is given, made if missing), unless the
     /// list already has it open. Used by household commands, the kitchen inventory and the AI agent.
     /// </summary>
-    public (FamilyList List, bool Added) AddToListByName(string? listName, string text, string? memberId)
+    /// <param name="memberId">Who it was added by.</param>
+    /// <param name="viewer">Who is unlocked: the only one whose private lists can be found by name.</param>
+    public (FamilyList List, bool Added) AddToListByName(string? listName, string text, string? memberId, string? viewer = null)
     {
         // A list asked for by name may be the member's own private one; everyday shopping always goes on the shared list.
-        var lists = GetLists(string.IsNullOrWhiteSpace(listName) ? null : memberId);
+        var lists = GetLists(string.IsNullOrWhiteSpace(listName) ? null : viewer);
         var wanted = string.IsNullOrWhiteSpace(listName) ? "Shopping" : listName.Trim();
         var list = lists.FirstOrDefault(l => string.Equals(l.Name, wanted, StringComparison.OrdinalIgnoreCase))
                    ?? lists.FirstOrDefault(l => l.Name.Contains(wanted, StringComparison.OrdinalIgnoreCase) || wanted.Contains(l.Name, StringComparison.OrdinalIgnoreCase))
