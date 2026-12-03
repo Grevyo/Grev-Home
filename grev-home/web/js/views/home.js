@@ -37,7 +37,7 @@ export function renderHome(root) {
     add(dinnerTile(() => organiserScreen('meals'))),
     add(notesTile(() => openRecords('note'))),
     add(weekTile(() => openRecords('countdown'))),
-    add(launchTile('👨‍👩‍👧', 'Family hub', 'Contacts, rewards, bills, plants', () => go('hub'))),
+    add(launchTile('🏡', 'Family hub', 'Notes, contacts, rewards', () => go('hub'))),
     add(launchTile('🛒', 'Lists', 'Shopping and to-dos', () => organiserScreen('lists'))),
     add(launchTile('⏲️', 'Kitchen timers', 'Countdowns with an alarm', () => go('kitchen'))),
     add(launchTile('🧊', 'Kitchen stock', 'Fridge, freezer and cupboards', () => go('stock'))),

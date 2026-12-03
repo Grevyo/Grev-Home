@@ -1,15 +1,15 @@
 // @ts-check
 // Lock screen: big clock, date, weather, what is coming up, and the family members to unlock as.
-// At night (22:00-06:30) it dims itself and turns the backlight down, and puts it back when unlocked.
+// During the night hours (Settings → Display) it dims itself and turns the backlight down, and puts it back when
+// unlocked. With photos connected (Settings → Photos), the family's photos fade behind the clock by day.
 import { api } from '../api.js';
 import { h, avatar, openPinPad, formatTime, formatDate } from '../ui.js';
 import { state, unlockAs } from '../main.js';
+import { isNightTime } from '../appearance.js';
 import { startOfDay, addDays, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
 
 const NIGHT_BRIGHTNESS = 8;
 
-/** @param {Date} d */
-function isNight(d) { const m = d.getHours() * 60 + d.getMinutes(); return m >= 22 * 60 || m < 6 * 60 + 30; }
 
 /** @param {HTMLElement} root */
 export function renderLock(root) {
@@ -26,7 +26,7 @@ export function renderLock(root) {
     const now = new Date();
     time.textContent = formatTime(now, status.timeFormat);
     date.textContent = formatDate(now);
-    const night = isNight(now);
+    const night = isNightTime(now, status.appearance);
     if (night !== screen.classList.contains('night')) setNight(night);
   };
 
@@ -78,6 +78,30 @@ export function renderLock(root) {
     if (pin) unlockAs(member);
   };
 
+  // Photo frame: a new photo every 30 seconds, by day only.
+  const frame = h('div', { class: 'photo-frame' });
+  /** @type {string[]} */
+  let photoIds = [];
+  let photoIndex = 0;
+  const showPhoto = async () => {
+    if (!photoIds.length || screen.classList.contains('night')) { frame.replaceChildren(); screen.classList.remove('photos'); return; }
+    try {
+      const url = await api.photoUrl(photoIds[photoIndex++ % photoIds.length]);
+      const img = /** @type {HTMLImageElement} */ (h('img', { src: url, alt: '' }));
+      img.addEventListener('load', () => {
+        frame.append(img);
+        requestAnimationFrame(() => img.classList.add('show'));
+        screen.classList.add('photos');
+        const old = [...frame.querySelectorAll('img')].slice(0, -1);
+        setTimeout(() => old.forEach((o) => { URL.revokeObjectURL(/** @type {HTMLImageElement} */ (o).src); o.remove(); }), 2000);
+      }, { once: true });
+    } catch { /* that photo couldn't be fetched; try the next one next time */ }
+  };
+  let photoTimer = 0;
+  if (!status.appearance || status.appearance.photoFrame) {
+    api.photos().then((/** @type {{ ids: string[] }} */ p) => { photoIds = p.ids || []; showPhoto(); photoTimer = setInterval(showPhoto, 30 * 1000); }).catch(() => {});
+  }
+
   tick();
   loadWeather();
   loadUpcoming();
@@ -94,8 +118,11 @@ export function renderLock(root) {
           h('span', { class: 'avatar big', style: { background: 'linear-gradient(135deg,#2fc7ff,#8b5cf6)' } }, '🏠'), 'Family')),
       h('div', { class: 'hint' }, 'Tap your picture to unlock')));
   root.append(screen);
+  screen.append(frame);
 
   return () => {
+    clearInterval(photoTimer);
+    frame.querySelectorAll('img').forEach((o) => URL.revokeObjectURL(/** @type {HTMLImageElement} */ (o).src));
     clearInterval(clock);
     clearInterval(weatherTimer);
     if (dayBrightness !== null) api.setBrightness(dayBrightness).catch(() => {});

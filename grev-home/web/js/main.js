@@ -2,6 +2,7 @@
 // Grev Home app entry: loads state from the GrevOS Agent and switches between screens.
 import { api } from './api.js';
 import { closeOverlay } from './ui.js';
+import { applyAppearance } from './appearance.js';
 import { renderSetup } from './views/setup.js';
 import { renderLock } from './views/lock.js';
 import { renderHome } from './views/home.js';
@@ -21,7 +22,8 @@ const IDLE_LOCK_MS = 2 * 60 * 1000;
 /**
  * Shared app state.
  * @typedef {{ grevId: string, name: string, colour: string, hasPin: boolean, isAdmin: boolean }} Member
- * @typedef {{ installer?: boolean, setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string }} Status
+ * @typedef {{ installer?: boolean, setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string,
+ *   appearance?: import('./appearance.js').Appearance }} Status
  */
 export const state = {
   /** @type {Status | null} */
@@ -37,6 +39,7 @@ let cleanup = null;
 
 export async function refreshStatus() {
   state.status = await api.status();
+  applyAppearance(state.status && state.status.appearance);
   return state.status;
 }
 

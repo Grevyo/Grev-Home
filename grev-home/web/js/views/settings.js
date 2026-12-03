@@ -7,6 +7,7 @@ import { wifiCard } from './wifi.js';
 import { adminApproval } from '../admin.js';
 import { aiSettings } from './ai-settings.js';
 import { smartHomeSettings } from './smarthome.js';
+import { appearanceCard, photoSettings } from './look-settings.js';
 
 /** @param {HTMLElement} root */
 export function renderSettings(root) {
@@ -19,6 +20,7 @@ export function renderSettings(root) {
     ['grevdad', '🔗  grev.dad'],
     ['ai', '✨  AI agent'],
     ['smarthome', '💡  Smart home'],
+    ['photos', '🖼️  Photos'],
     ['updates', '⬆️  Updates'],
     ['about', 'ℹ️  About'],
   ];
@@ -60,6 +62,7 @@ export function renderSettings(root) {
         return [
           h('div', { class: 'card' }, h('h2', null, 'Brightness'), slider, label),
           h('div', { class: 'card' }, h('h2', null, 'Clock'), h('div', { class: 'row' }, formatButton('24h'), formatButton('12h'))),
+          appearanceCard(),
         ];
       }
 
@@ -236,6 +239,12 @@ export function renderSettings(root) {
       case 'smarthome': {
         const card = h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Loading…'));
         smartHomeSettings(card);
+        return [card];
+      }
+
+      case 'photos': {
+        const card = h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Loading…'));
+        photoSettings(card);
         return [card];
       }
 
