@@ -1,7 +1,10 @@
 #!/bin/sh
-# The program cage runs: keeps the picture on the built-in screen, then becomes the browser ("$@").
-# Not on the installer USB stick: there the picture must simply appear wherever the device puts it.
+# The program cage runs: keeps the picture on the built-in screen, starts the GrevStore app launcher, then
+# becomes the browser ("$@").
+# Not on the installer USB stick: there the picture must simply appear wherever the device puts it, and there
+# are no apps to open.
 if ! grep -qw grevos.installer /proc/cmdline 2>/dev/null; then
     /usr/lib/grevos/kiosk/internal-display-only &
+    /usr/lib/grevos/kiosk/app-launcher &
 fi
 exec "$@"

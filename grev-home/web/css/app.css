@@ -314,3 +314,33 @@ body.timer-ringing #app::after { content: '⏰'; position: fixed; top: 18px; lef
   border-radius: 999px; background: rgba(15, 22, 45, .92); border: 1px solid rgba(255,255,255,.18); box-shadow: 0 8px 30px rgba(0,0,0,.45); font-size: 20px; }
 #timer-chip b { font-variant-numeric: tabular-nums; }
 #timer-chip.ringing { background: rgba(160, 30, 50, .95); animation: pulse 1s infinite alternate; }
+
+/* ---- GrevStore ---- */
+.app-icon { width: 72px; height: 72px; border-radius: 20px; display: inline-flex; align-items: center; justify-content: center; font-size: 42px; flex: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }
+.app-icon.big { width: 120px; height: 120px; border-radius: 30px; font-size: 70px; }
+.tile.app-tile .app-icon { width: 58px; height: 58px; border-radius: 16px; font-size: 34px; flex: none; }
+.store-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 6px; }
+.store-intro { font-size: 20px; margin: 0; }
+.store-label { font-size: 18px; color: var(--muted); text-transform: uppercase; letter-spacing: 1.5px; margin-top: 10px; }
+.store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: var(--gap); }
+.store-card { display: flex; align-items: center; gap: 18px; padding: 16px 18px; min-height: 120px; text-align: left; border-radius: var(--radius); }
+.store-card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.store-card .name { font-size: 26px; }
+.store-card .small { font-size: 18px; }
+.badge { font-size: 16px; padding: 3px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.badge.on { color: var(--ok); border-color: rgba(62, 224, 143, 0.45); }
+.badge.busy { color: var(--accent); border-color: rgba(47, 199, 255, 0.45); }
+.badge.bad { color: var(--danger); border-color: rgba(255, 92, 122, 0.45); }
+.store-product { max-width: 980px; width: 100%; margin: 0 auto; }
+.store-product-head { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.store-product h2 { margin: 0; font-size: 40px; font-weight: 600; }
+.store-product p { margin: 0; font-size: 22px; line-height: 1.4; }
+.store-product .store-summary { font-size: 26px; }
+.progress { height: 12px; border-radius: 6px; background: rgba(255, 255, 255, 0.08); overflow: hidden; position: relative; }
+.progress i { position: absolute; inset: 0 auto 0 0; width: 35%; border-radius: 6px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); animation: progress 1.4s ease-in-out infinite; }
+@keyframes progress { from { left: -35%; } to { left: 100%; } }
+.app-splash { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; background: var(--bg); }
+.app-splash h1 { margin: 0; font-size: 44px; font-weight: 500; }
+.swipe-hint { position: absolute; bottom: 40px; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 24px; color: var(--muted); }
+.swipe-arrow { font-size: 48px; color: var(--accent); animation: swipe 1.2s ease-in-out infinite; }
+@keyframes swipe { from { transform: translateY(18px); opacity: 0.3; } to { transform: translateY(-12px); opacity: 1; } }

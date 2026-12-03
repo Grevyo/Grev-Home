@@ -19,6 +19,7 @@ public sealed class AgentFixture : IAsyncLifetime
     public HttpClient Client { get; private set; } = null!;
     public string Token { get; private set; } = string.Empty;
     public string SysRoot => Path.Combine(Root, "sys");
+    public IServiceProvider Services => _app.Services;
     public const string UpdateFeedUrl = "https://updates.test/api/grevos/latest";
     public const string GrevDadUrl = "https://grevdad.test";
     private WebApplication _app = null!;

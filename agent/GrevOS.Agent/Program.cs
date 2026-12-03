@@ -9,6 +9,7 @@ using GrevOS.Agent.Data;
 using GrevOS.Agent.Kitchen;
 using GrevOS.Agent.Online;
 using GrevOS.Agent.SystemServices;
+using GrevOS.Agent.Store;
 using Microsoft.Extensions.FileProviders;
 
 var options = AgentOptions.FromEnvironment();
@@ -41,6 +42,8 @@ public static partial class AgentHost
         builder.Services.AddSingleton<DisplayService>();
         builder.Services.AddSingleton<PowerButtonService>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<PowerButtonService>());
+        builder.Services.AddSingleton<TouchGestureService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<TouchGestureService>());
         builder.Services.AddSingleton<ICommandRunner, ProcessCommandRunner>();
         builder.Services.AddSingleton<WifiService>();
         builder.Services.AddHttpClient<WeatherService>(client =>
@@ -60,6 +63,8 @@ public static partial class AgentHost
         });
         builder.Services.AddSingleton<UpdateService>();
         builder.Services.AddSingleton<InstallerService>();
+        builder.Services.AddSingleton<StoreService>();
+        builder.Services.AddSingleton<AppSessionService>();
         builder.Services.AddHttpClient(VideoService.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(10);
@@ -83,6 +88,7 @@ public static partial class AgentHost
         app.Services.GetRequiredService<CalendarService>();
         app.Services.GetRequiredService<OrganiserService>();
         app.Services.GetRequiredService<VideoService>();
+        app.Services.GetRequiredService<AppSessionService>(); // closes open apps on a power tap or a swipe from the start
 
         // Only answer requests addressed to this machine by name or loopback address (blocks DNS rebinding).
         app.Use(async (context, next) =>
@@ -295,6 +301,7 @@ public static partial class AgentHost
         MapKitchenApi(api);
         MapGrevDadApi(api);
         MapInstallerApi(api);
+        MapStoreApi(api);
     }
 
     private static bool IsAdminApproved(HomeStore store, string? adminGrevId, string? adminPin) =>

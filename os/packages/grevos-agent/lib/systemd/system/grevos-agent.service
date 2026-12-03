@@ -17,6 +17,10 @@ Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1
 Environment=ASPNETCORE_ENVIRONMENT=Production
 StateDirectory=grevos
 StateDirectoryMode=0750
+# GrevStore: "open this app" requests for the kiosk's app launcher (only the agent can write here, the kiosk reads).
+RuntimeDirectory=grevos-apps
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
 Restart=always
 RestartSec=2
 NoNewPrivileges=yes

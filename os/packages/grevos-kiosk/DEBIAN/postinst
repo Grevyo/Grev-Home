@@ -9,6 +9,8 @@ if [ "$1" = "configure" ]; then
     done
 fi
 systemctl enable grevos-kiosk.service >/dev/null 2>&1 || true
+# Sound for the kiosk user's session (Grev Home, Firefox and Flathub apps): PipeWire, started by systemd --user.
+systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service >/dev/null 2>&1 || true
 systemctl set-default graphical.target >/dev/null 2>&1 || true
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true

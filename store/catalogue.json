@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "apps": [
+    {
+      "id": "firefox",
+      "name": "Firefox",
+      "kind": "browser",
+      "icon": "🦊",
+      "colour": "#FF7139",
+      "category": "Browse",
+      "summary": "The web browser built into Grevbian",
+      "description": "Browse any website with pinch to zoom and smooth scrolling. Close the window to come back to Grev Home."
+    },
+    {
+      "id": "netflix",
+      "name": "Netflix",
+      "kind": "web",
+      "url": "https://www.netflix.com/",
+      "icon": "🎬",
+      "colour": "#E50914",
+      "category": "Watch",
+      "summary": "Films and series",
+      "description": "Opens Netflix full screen in Firefox. The first time, Firefox fetches the video protection Netflix needs, which can take a minute."
+    },
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "kind": "web",
+      "url": "https://www.youtube.com/",
+      "icon": "▶️",
+      "colour": "#FF0033",
+      "category": "Watch",
+      "summary": "Videos and music videos",
+      "description": "The full YouTube website, full screen. For recipes with timers, use YouTube Kitchen on the home screen."
+    },
+    {
+      "id": "iplayer",
+      "name": "BBC iPlayer",
+      "kind": "web",
+      "url": "https://www.bbc.co.uk/iplayer",
+      "icon": "📺",
+      "colour": "#F54997",
+      "category": "Watch",
+      "summary": "BBC programmes, live and on demand",
+      "description": "Opens BBC iPlayer full screen in Firefox."
+    },
+    {
+      "id": "disneyplus",
+      "name": "Disney+",
+      "kind": "web",
+      "url": "https://www.disneyplus.com/",
+      "icon": "🏰",
+      "colour": "#113CCF",
+      "category": "Watch",
+      "summary": "Disney, Pixar, Marvel and Star Wars",
+      "description": "Opens Disney+ full screen in Firefox."
+    },
+    {
+      "id": "primevideo",
+      "name": "Prime Video",
+      "kind": "web",
+      "url": "https://www.primevideo.com/",
+      "icon": "🎞️",
+      "colour": "#1A98FF",
+      "category": "Watch",
+      "summary": "Amazon's films and series",
+      "description": "Opens Prime Video full screen in Firefox."
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "kind": "web",
+      "url": "https://open.spotify.com/",
+      "icon": "🎵",
+      "colour": "#1DB954",
+      "category": "Listen",
+      "summary": "Music and podcasts",
+      "description": "The Spotify web player, full screen in Firefox."
+    },
+    {
+      "id": "brave",
+      "name": "Brave",
+      "kind": "flatpak",
+      "flatpak": "com.brave.Browser",
+      "icon": "🦁",
+      "colour": "#FB542B",
+      "category": "Browse",
+      "size": "about 400 MB",
+      "summary": "A web browser that blocks adverts",
+      "description": "Brave, downloaded from Flathub. Close the window to come back to Grev Home."
+    },
+    {
+      "id": "freetube",
+      "name": "FreeTube",
+      "kind": "flatpak",
+      "flatpak": "io.freetubeapp.FreeTube",
+      "icon": "📼",
+      "colour": "#E4405F",
+      "category": "Watch",
+      "size": "about 300 MB",
+      "summary": "A YouTube app without adverts",
+      "description": "Watch YouTube without adverts or an account, downloaded from Flathub."
+    },
+    {
+      "id": "tuxpaint",
+      "name": "Tux Paint",
+      "kind": "flatpak",
+      "flatpak": "org.tuxpaint.Tuxpaint",
+      "icon": "🎨",
+      "colour": "#3EE08F",
+      "category": "Kids",
+      "size": "about 150 MB",
+      "summary": "Drawing for children",
+      "description": "A drawing app made for children, with big buttons that work well by touch. Downloaded from Flathub."
+    },
+    {
+      "id": "gcompris",
+      "name": "GCompris",
+      "kind": "flatpak",
+      "flatpak": "org.kde.GCompris",
+      "icon": "🧩",
+      "colour": "#F7D046",
+      "category": "Kids",
+      "size": "about 700 MB",
+      "summary": "Learning games for ages 2 to 10",
+      "description": "More than 100 learning games: reading, maths, clocks, puzzles and more. Downloaded from Flathub."
+    }
+  ]
+}

@@ -1,12 +1,16 @@
-// Let the GrevOS Agent manage Wi-Fi through NetworkManager and start the GrevOS updater, and nothing else.
+// Let the GrevOS Agent manage Wi-Fi through NetworkManager, start the GrevOS updater, and start the GrevStore
+// installer for one app (grevos-store-install@<id> / grevos-store-remove@<id>), and nothing else. The
+// installer itself only accepts apps in the GrevStore catalogue.
 polkit.addRule(function (action, subject) {
     if (subject.user !== "grevos") return polkit.Result.NOT_HANDLED;
     if (action.id.indexOf("org.freedesktop.NetworkManager.") === 0) {
         return polkit.Result.YES;
     }
-    if (action.id === "org.freedesktop.systemd1.manage-units" &&
-        action.lookup("unit") === "grevos-update.service" && action.lookup("verb") === "start") {
-        return polkit.Result.YES;
+    if (action.id === "org.freedesktop.systemd1.manage-units" && action.lookup("verb") === "start") {
+        var unit = action.lookup("unit") || "";
+        if (unit === "grevos-update.service" || /^grevos-store-(install|remove)@[a-z0-9][a-z0-9-]{0,39}\.service$/.test(unit)) {
+            return polkit.Result.YES;
+        }
     }
     return polkit.Result.NOT_HANDLED;
 });
