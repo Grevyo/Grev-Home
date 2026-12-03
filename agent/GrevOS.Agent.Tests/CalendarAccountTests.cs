@@ -136,6 +136,12 @@ public sealed class CalendarAccountTests(AgentFixture agent) : IClassFixture<Age
         Answer($"{graph}calendars/cal%2F1%3D/calendarView?$top=500&$select=id,subject,start,end,isAllDay,isCancelled,location,bodyPreview&startDateTime={Day(-60)}&endDateTime={Day(400)}",
             $$"""{"value":[{"id":"ev/1=","subject":"Outlook event","isAllDay":false,"start":{"dateTime":"{{Start:yyyy-MM-ddTHH:mm:ss}}.0000000"},"end":{"dateTime":"{{Start.AddHours(1):yyyy-MM-ddTHH:mm:ss}}.0000000"} }]}""");
         Answer(graph + "events/ev%2F1%3D", "", HttpStatusCode.NoContent);
+        // Whole days, with midnight as it is and as summer time in London gives it in UTC.
+        foreach (var (id, midnight) in new[] { ("plain", Start.Date), ("summer", Start.Date.AddHours(-1)) })
+        {
+            var (url, body) = agent.Feeds.Responses.Where(r => r.Key.Contains("calendarView")).Select(r => (r.Key, r.Value.Body)).Single();
+            Answer(url, body.Replace("\"value\":[", $"\"value\":[{{\"id\":\"{id}\",\"subject\":\"Day {id}\",\"isAllDay\":true,\"start\":{{\"dateTime\":\"{midnight:yyyy-MM-ddTHH:mm:ss}.0000000\"}},\"end\":{{\"dateTime\":\"{midnight.AddDays(1):yyyy-MM-ddTHH:mm:ss}.0000000\"}}}},"));
+        }
 
         var started = await (await Client.PostAsJsonAsync("/api/calendar/accounts/outlook", new { })).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("ABC123", started.GetProperty("code").GetString());
@@ -148,6 +154,8 @@ public sealed class CalendarAccountTests(AgentFixture agent) : IClassFixture<Age
         }
         Assert.Equal("done", state);
 
+        foreach (var title in new[] { "Day plain", "Day summer" })
+            Assert.Equal(Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), (await Find(title)).GetProperty("start").GetString());
         var ev = await Find("Outlook event");
         Assert.Equal(Start, ev.GetProperty("start").GetDateTime());
         var source = ev.GetProperty("sourceId").GetString();

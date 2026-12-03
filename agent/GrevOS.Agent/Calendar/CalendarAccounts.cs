@@ -225,10 +225,11 @@ public sealed class CalendarAccountService
         var allDay = Text(start, "date") is not null || IsTrue(e, "isAllDay");
         string? When(JsonElement t)
         {
-            if ((Text(t, "date") ?? Text(t, "dateTime")) is not { Length: >= 10 } text) return null;
-            if (allDay) return ";VALUE=DATE:" + text[..10].Replace("-", "");
-            return DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
-                ? ":" + at.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture) : null;
+            if (!DateTimeOffset.TryParse(Text(t, "date") ?? Text(t, "dateTime"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)) return null;
+            // Outlook can give a whole day's midnight in UTC, which is 23:00 the day before in summer: its midday is always on the right day.
+            return allDay
+                ? ";VALUE=DATE:" + at.UtcDateTime.AddHours(12).ToString("yyyyMMdd", CultureInfo.InvariantCulture)
+                : ":" + at.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
         }
         if (When(start) is not { } s || When(end) is not { } f) return;
         var place = google ? Text(e, "location") : e.TryGetProperty("location", out var l) ? Text(l, "displayName") : null;
