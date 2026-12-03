@@ -3,6 +3,7 @@
 // During the night hours (Settings → Display) it dims itself and turns the backlight down, and puts it back when
 // unlocked. By day the family's photos and videos (Settings → Photos) fade behind the clock.
 import { api } from '../api.js';
+import { celebrate } from './routines.js';
 import { h, avatar, openPinPad, formatTime, formatDate } from '../ui.js';
 import { state, unlockAs } from '../main.js';
 import { isNightTime } from '../appearance.js';
@@ -65,7 +66,12 @@ export function renderLock(root) {
       const now = Date.now();
       const [events, meals, bins, day] = await Promise.all([loadEvents(today, addDays(today, 1)), api.meals(dayKey(today), 1), api.nextBins().catch(() => null), api.briefing('').catch(() => null)]);
       // From the day's briefing: what to pack or take, school (lunches, homework, no school), and the freezer.
-      const todo = day ? day.items.filter((/** @type {any} */ i) => i.kind === 'bag' || i.kind === 'school' || i.icon === '🧊').slice(0, 4) : [];
+      // Confetti once on the day of a family birthday.
+      if (day && !day.tomorrow && day.items.some((/** @type {any} */ i) => i.kind === 'birthday') && localStorage.getItem('birthday-cheer') !== dayKey(today)) {
+        localStorage.setItem('birthday-cheer', dayKey(today));
+        celebrate();
+      }
+      const todo = day ? day.items.filter((/** @type {any} */ i) => i.kind === 'birthday' || i.kind === 'bag' || i.kind === 'school' || i.icon === '🧊').slice(0, 4) : [];
       const next = events.filter((/** @type {any} */ e) => !e.allDay && eventEnd(e).getTime() > now).slice(0, 2);
       const allDay = events.filter((/** @type {any} */ e) => e.allDay).slice(0, 1);
       const dinner = meals.find((/** @type {any} */ m) => m.slot === 'dinner');
@@ -76,7 +82,8 @@ export function renderLock(root) {
         binChip(bins),
         ...todo.map((/** @type {any} */ i) => {
           const who = i.memberId ? status.members.find((m) => m.grevId === i.memberId) : null;
-          return h('span', { class: 'lock-chip' }, who ? h('span', { class: 'dot', style: { background: who.colour } }) : '', `${i.icon}  ${who ? `${who.name} · ` : ''}${i.text}`);
+          const named = who && i.kind !== 'birthday'; // a birthday's text already says whose
+          return h('span', { class: 'lock-chip' }, who ? h('span', { class: 'dot', style: { background: who.colour } }) : '', `${i.icon}  ${named ? `${who.name} · ` : ''}${i.text}`);
         }));
     } catch { upcoming.replaceChildren(); }
   };

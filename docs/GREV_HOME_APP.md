@@ -122,7 +122,9 @@ Each one is a home screen tile that can be moved or hidden (Edit on the home scr
 | Family hub | Notes, reminders, countdowns, bin days, school bags, contacts, recipes, plants, parcels, bills and medicines (PIN) |
 | Photos | Photos and videos on the screen and Immich albums; they also play on the lock screen. "On this day" shows photos from today's date in past years, on Photos and Today |
 | Files | For admins: family files and read-only USB sticks |
-| Weather, Radio, YouTube Kitchen, Smart home, GrevStore, Emergency, Settings | |
+| Birthdays | Each member's birthday (Settings → Family): a countdown a fortnight before, "Happy birthday" and confetti on the day, and Ask Grev knows ages |
+| Weather | Current, hourly and weekly weather; tips (umbrella, frost, sun cream, drying day) on Today and the lock screen, tomorrow's in the evening, and an alert when rain is on the way |
+| Radio, YouTube Kitchen, Smart home, GrevStore, Emergency, Settings | |
 
 ### Planned apps
 

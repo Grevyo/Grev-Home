@@ -232,6 +232,18 @@ public static partial class AgentHost
             return Results.Ok(store.AddMember(request.Name!, request.Colour!, EmptyToNull(request.Pin), request.IsAdmin));
         });
 
+        api.MapPut("/members/{grevId}/birthday", (string grevId, BirthdayRequest request, HomeStore store) =>
+        {
+            var birthday = string.IsNullOrWhiteSpace(request.Birthday) ? null : request.Birthday.Trim();
+            if (birthday is not null)
+            {
+                var withYear = DateOnly.TryParseExact(birthday, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var born);
+                if (withYear && (born > DateOnly.FromDateTime(DateTime.Now) || born.Year < 1900)) return Problem("That birthday isn't right.");
+                if (!withYear && (!birthday.StartsWith("--", StringComparison.Ordinal) || HomeStore.NextBirthday(birthday, DateOnly.FromDateTime(DateTime.Now)) is null)) return Problem("Choose the birthday.");
+            }
+            return store.SetBirthday(grevId, birthday) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
+        });
+
         api.MapPost("/members/{grevId}/unlock", (string grevId, UnlockRequest request, HomeStore store) =>
             store.GetMember(grevId) is null
                 ? Results.NotFound()
@@ -394,6 +406,7 @@ public static partial class AgentHost
 }
 
 public sealed record SetupRequest(string? HouseholdName, string? MemberName, string? Colour, string? Pin, Place? Location);
+public sealed record BirthdayRequest(string? Birthday);
 public sealed record MemberRequest(string? Name, string? Colour, string? Pin, bool IsAdmin, string? AdminGrevId, string? AdminPin);
 public sealed record AdminApproval(string? AdminGrevId, string? AdminPin);
 public sealed record UnlockRequest(string? Pin);

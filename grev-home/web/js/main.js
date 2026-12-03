@@ -34,7 +34,7 @@ const IDLE_LOCK_MS = 2 * 60 * 1000;
 
 /**
  * Shared app state.
- * @typedef {{ grevId: string, name: string, colour: string, hasPin: boolean, isAdmin: boolean }} Member
+ * @typedef {{ grevId: string, name: string, colour: string, hasPin: boolean, isAdmin: boolean, birthday?: string | null }} Member
  * @typedef {{ installer?: boolean, setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string,
  *   appearance?: import('./appearance.js').Appearance }} Status
  */

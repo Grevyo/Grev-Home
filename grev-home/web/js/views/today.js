@@ -13,7 +13,7 @@ import { openViewer, memoryItems, memoryYears } from './photos.js';
 const GROUPS = /** @type {[string, string, string[]][]} */ ([
   ['plan', 'The plan', ['event', 'reminder']],
   ['home', 'At home', ['school', 'bag', 'dinner', 'chores', 'bins']],
-  ['coming', 'Coming up', ['coming']],
+  ['coming', 'Coming up', ['birthday', 'coming']],
   ['supplies', 'Supplies', ['supplies']],
 ]);
 

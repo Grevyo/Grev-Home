@@ -3,7 +3,8 @@ using Microsoft.Data.Sqlite;
 
 namespace GrevOS.Agent.Data;
 
-public sealed record Member(string GrevId, string Name, string Colour, bool HasPin, bool IsAdmin, DateTimeOffset Created);
+/// <param name="Birthday">yyyy-MM-dd, or --MM-dd when the year isn't given; null when not set.</param>
+public sealed record Member(string GrevId, string Name, string Colour, bool HasPin, bool IsAdmin, DateTimeOffset Created, string? Birthday = null);
 
 public sealed record Place(string Name, double Latitude, double Longitude, string? Timezone);
 
@@ -50,6 +51,13 @@ public sealed class HomeStore
             );
             """;
         command.ExecuteNonQuery();
+        // Birthdays came later: add the column to older databases.
+        command.CommandText = "SELECT COUNT(*) FROM pragma_table_info('members') WHERE name = 'birthday'";
+        if (Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 0)
+        {
+            command.CommandText = "ALTER TABLE members ADD COLUMN birthday TEXT NULL";
+            command.ExecuteNonQuery();
+        }
     }
 
     // ---- settings -------------------------------------------------------------------------------
@@ -114,7 +122,7 @@ public sealed class HomeStore
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT grev_id, name, colour, pin_hash IS NOT NULL, is_admin, created FROM members ORDER BY created";
+        command.CommandText = "SELECT grev_id, name, colour, pin_hash IS NOT NULL, is_admin, created, birthday FROM members ORDER BY created";
         using var reader = command.ExecuteReader();
         var members = new List<Member>();
         while (reader.Read())
@@ -125,7 +133,8 @@ public sealed class HomeStore
                 reader.GetString(2),
                 reader.GetBoolean(3),
                 reader.GetBoolean(4),
-                DateTimeOffset.Parse(reader.GetString(5), System.Globalization.CultureInfo.InvariantCulture)));
+                DateTimeOffset.Parse(reader.GetString(5), System.Globalization.CultureInfo.InvariantCulture),
+                reader.IsDBNull(6) ? null : reader.GetString(6)));
         }
         return members;
     }
@@ -146,6 +155,35 @@ public sealed class HomeStore
         command.Parameters.AddWithValue("$created", member.Created.ToString("O"));
         command.ExecuteNonQuery();
         return member;
+    }
+
+    /// <summary>Sets (or with null clears) a member's birthday: yyyy-MM-dd, or --MM-dd without the year.</summary>
+    public bool SetBirthday(string grevId, string? birthday)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE members SET birthday = $b WHERE grev_id = $id";
+        command.Parameters.AddWithValue("$b", birthday is null ? DBNull.Value : birthday);
+        command.Parameters.AddWithValue("$id", grevId);
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>
+    /// The next birthday on or after a day, and the age then (null without a year). 29 February birthdays are
+    /// on 28 February in other years.
+    /// </summary>
+    public static (DateOnly Day, int? Age)? NextBirthday(string? birthday, DateOnly from)
+    {
+        if (birthday is not { Length: >= 7 }) return null;
+        var parts = birthday.TrimStart('-').Split('-');
+        int? year = parts.Length == 3 && int.TryParse(parts[0], System.Globalization.CultureInfo.InvariantCulture, out var y) ? y : null;
+        var md = parts.Length == 3 ? parts[1..] : parts;
+        if (md.Length != 2 || !int.TryParse(md[0], System.Globalization.CultureInfo.InvariantCulture, out var month) || !int.TryParse(md[1], System.Globalization.CultureInfo.InvariantCulture, out var dayOfMonth)) return null;
+        if (month is < 1 or > 12 || dayOfMonth < 1 || dayOfMonth > (month == 2 ? 29 : DateTime.DaysInMonth(2001, month))) return null;
+        DateOnly On(int y2) => new(y2, month, Math.Min(dayOfMonth, DateTime.DaysInMonth(y2, month)));
+        var next = On(from.Year);
+        if (next < from) next = On(from.Year + 1);
+        return (next, year is { } born ? next.Year - born : null);
     }
 
     public bool VerifyPin(string grevId, string? pin)
