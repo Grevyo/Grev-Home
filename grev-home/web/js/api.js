@@ -135,6 +135,9 @@ export const api = {
   setMeal: (day, slot, text) => request('PUT', '/api/meals', { day, slot, text }),
   /** @param {string} from @param {number} days @param {string | null} memberId */
   mealShopping: (from, days, memberId) => request('POST', '/api/meals/shopping', { from, days, memberId }),
+  mealIdeas: () => request('GET', '/api/meals/ideas'),
+  /** @param {string} from @param {string} slot */
+  fillMeals: (from, slot) => request('POST', '/api/meals/fill', { from, slot }),
   /** @param {string} id @param {string | null} memberId */
   putAway: (id, memberId) => request('POST', `/api/lists/${encodeURIComponent(id)}/put-away`, { memberId }),
   calendarSources: () => request('GET', '/api/calendar/sources'),

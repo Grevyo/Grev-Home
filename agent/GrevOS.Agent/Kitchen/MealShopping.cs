@@ -68,6 +68,59 @@ namespace GrevOS.Agent.Kitchen
             return new MealShoppingResult(added, have, noRecipe);
         }
 
+        /// <summary>
+        /// "What can we make?": recipes ranked by how much of them is in the house, with ones that use up food near
+        /// its date first.
+        /// </summary>
+        public IReadOnlyList<MealIdea> Ideas(DateOnly today)
+        {
+            var soon = inventory.Expiring(3, today).Select(i => InventoryService.Normalise(i.Name)).ToHashSet();
+            var ideas = new List<MealIdea>();
+            foreach (var recipe in records.List("recipe"))
+            {
+                var names = Ingredients(recipe).Select(IngredientName).ToList();
+                if (names.Count == 0) continue;
+                var have = new List<string>();
+                var missing = new List<string>();
+                var usesUp = new List<string>();
+                foreach (var name in names)
+                {
+                    if (inventory.Find(name) is { Quantity: > 0 } item)
+                    {
+                        have.Add(name);
+                        if (soon.Contains(InventoryService.Normalise(item.Name))) usesUp.Add(item.Name);
+                    }
+                    else missing.Add(name);
+                }
+                ideas.Add(new MealIdea(recipe.Id, recipe.Title, recipe.Extra.GetValueOrDefault("emoji"), have.Count, names.Count, missing, usesUp));
+            }
+            return ideas.OrderByDescending(i => i.UsesUp.Count > 0).ThenByDescending(i => (double)i.Have / i.Of).ThenBy(i => i.Missing.Count).ToList();
+        }
+
+        /// <summary>Fills the empty dinners in a week with family recipes, without repeating one if it can help it.</summary>
+        public IReadOnlyList<MealEntry> FillWeek(DateOnly from, string slot)
+        {
+            var recipes = records.List("recipe").Select(r => r.Title).ToList();
+            if (recipes.Count == 0) return [];
+            var planned = organiser.GetMeals(from, 7);
+            var used = planned.Select(m => m.Text).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            // Leave out what was eaten last week, too.
+            foreach (var m in organiser.GetMeals(from.AddDays(-7), 7)) used.Add(m.Text);
+            var pool = recipes.Where(r => !used.Contains(r)).OrderBy(_ => Random.Shared.Next()).ToList();
+            var added = new List<MealEntry>();
+            for (var i = 0; i < 7; i++)
+            {
+                var day = from.AddDays(i);
+                if (planned.Any(m => m.Day == day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) && m.Slot == slot)) continue;
+                if (pool.Count == 0) pool = recipes.OrderBy(_ => Random.Shared.Next()).ToList();
+                var pick = pool[0];
+                pool.RemoveAt(0);
+                organiser.SetMeal(day, slot, pick);
+                added.Add(new MealEntry(day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), slot, pick));
+            }
+            return added;
+        }
+
         /// <summary>Ticked items on the shopping list go into home supplies (one each) and off the list.</summary>
         public IReadOnlyList<string> PutAway(string listId, string? memberId)
         {
@@ -96,6 +149,8 @@ namespace GrevOS.Agent.Kitchen
         private static partial Regex NumberPattern();
     }
 
+    public sealed record MealIdea(string Id, string Title, string? Emoji, int Have, int Of, IReadOnlyList<string> Missing, IReadOnlyList<string> UsesUp);
+
     public sealed record MealShoppingResult(IReadOnlyList<string> Added, IReadOnlyList<string> Have, IReadOnlyList<string> NoRecipe);
 }
 
@@ -109,6 +164,16 @@ public static partial class AgentHost
             return Results.Ok(meals.AddWeek(from, Math.Clamp(request.Days ?? 7, 1, 14), request.MemberId));
         });
 
+        api.MapGet("/meals/ideas", (MealShopping meals) => Results.Ok(meals.Ideas(DateOnly.FromDateTime(DateTime.Now))));
+
+        api.MapPost("/meals/fill", (MealFillRequest request, MealShopping meals) =>
+        {
+            if (!DateOnly.TryParseExact(request.From, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from)) return Problem("Choose the week.");
+            var slot = request.Slot ?? "dinner";
+            if (!OrganiserService.MealSlots.Contains(slot)) return Problem("Choose breakfast, lunch or dinner.");
+            return Results.Ok(new { added = meals.FillWeek(from, slot) });
+        });
+
         api.MapGet("/meals/recipe", (string? meal, MealShopping meals) =>
             meal is not null && meals.RecipeFor(meal) is { } recipe ? Results.Ok(recipe) : Results.NoContent());
 
@@ -117,4 +182,5 @@ public static partial class AgentHost
     }
 }
 
+public sealed record MealFillRequest(string? From, string? Slot);
 public sealed record MealShoppingRequest(string? From, int? Days, string? MemberId);

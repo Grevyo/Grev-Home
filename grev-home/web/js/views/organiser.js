@@ -297,10 +297,42 @@ export function renderOrganiser(root) {
         h('button', { onClick: () => { mealWeek = addDays(mealWeek, 7); paintMeals(); } }, '›'),
         h('button', { onClick: () => { mealWeek = startOfWeek(new Date()); paintMeals(); } }, 'This week'),
         h('span', { class: 'spacer' }),
-        h('button', { onClick: () => openRecords('recipe') }, `📖 Recipes (${recipes.length})`),
-        h('button', { class: 'primary', onClick: weekShopping }, '🛒 Add to shopping')),
+        h('button', { onClick: () => openRecords('recipe') }, `📖 Recipes (${recipes.length})`)),
+      h('div', { class: 'row meal-actions' },
+        h('button', { onClick: ideasSheet }, '💡 What can we make?'),
+        h('button', { onClick: async () => {
+          if (!recipes.length) { toast('Add some recipes first.'); return; }
+          try { const r = await api.fillMeals(dayKey(mealWeek), 'dinner'); toast(r.added.length ? `Planned ${r.added.length} ${r.added.length === 1 ? 'dinner' : 'dinners'}` : 'Every dinner is planned already'); paintMeals(); } catch (e) { fail(e); }
+        } }, '🎲 Fill empty dinners'),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'primary', onClick: weekShopping }, '🛒 Add ingredients to shopping')),
       grid,
       h('p', { class: 'muted' }, 'Tap a meal to plan it, or pick one of your recipes. Meals with a recipe put their ingredients on the shopping list.'));
+  }
+
+  async function ideasSheet() {
+    /** @type {{ id: string, title: string, emoji: string | null, have: number, of: number, missing: string[], usesUp: string[] }[]} */
+    let ideas;
+    try { ideas = await api.mealIdeas(); } catch (e) { fail(e); return; }
+    const layer = h('div', { class: 'assistant-layer centre' });
+    const close = () => layer.remove();
+    const today = startOfDay(new Date());
+    layer.append(h('div', { class: 'sheet meal-sheet' },
+      h('h2', null, '💡 What can we make?'),
+      h('p', { class: 'muted' }, 'Your recipes, by how much of each is already in Home supplies. Ones that use up food near its date come first.'),
+      ideas.length === 0 ? h('p', null, 'Add recipes (with their ingredients) in Recipes, and Grev suggests what to make from what you have.') : '',
+      ...ideas.map((i) => h('div', { class: 'idea' },
+        h('div', { class: 'idea-text' },
+          h('div', { class: 'medium' }, `${i.emoji || '📖'} ${i.title}`),
+          h('div', { class: i.missing.length ? 'muted' : 'ok-text' }, i.missing.length ? `Have ${i.have} of ${i.of} · need ${i.missing.slice(0, 4).join(', ')}${i.missing.length > 4 ? '…' : ''}` : `You have everything (${i.of} ingredients)`),
+          i.usesUp.length ? h('div', { class: 'warn-text' }, `⏳ Uses up ${i.usesUp.join(', ')}`) : ''),
+        h('button', { onClick: async () => {
+          close();
+          try { await api.setMeal(dayKey(today), 'dinner', i.title); toast(`${i.title} for dinner tonight`); mealWeek = startOfWeek(new Date()); paintMeals(); } catch (e) { fail(e); }
+        } }, 'Tonight'))),
+      h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: close }, 'Close'))));
+    layer.addEventListener('pointerdown', (e) => { if (e.target === layer) close(); });
+    document.body.append(layer);
   }
 
   async function weekShopping() {

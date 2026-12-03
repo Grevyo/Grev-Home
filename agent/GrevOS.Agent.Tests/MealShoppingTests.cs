@@ -96,3 +96,30 @@ public sealed class ReminderTests(AgentFixture agent) : IClassFixture<AgentFixtu
         Assert.Equal(today, list.GetProperty("records")[0].GetProperty("due").GetString());
     }
 }
+
+public sealed class MealIdeasTests(AgentFixture agent) : IClassFixture<AgentFixture>
+{
+    [Fact]
+    public async Task Ideas_put_recipes_that_use_up_food_first_and_the_week_fills_with_recipes()
+    {
+        var client = agent.Client;
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        (await client.PostAsJsonAsync("/api/records/recipe", new { title = "Omelette", body = "3 eggs\nCheese\nMilk" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/records/recipe", new { title = "Fish pie", body = "Cod\nPotatoes\nMilk" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/inventory", new { name = "Eggs", location = "fridge", quantity = 6, unit = "", expires = today.AddDays(1).ToString("yyyy-MM-dd"), expiryKind = "best-before" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/inventory", new { name = "Milk", location = "fridge", quantity = 2, unit = "pints" })).EnsureSuccessStatusCode();
+
+        var ideas = await client.GetFromJsonAsync<JsonElement>("/api/meals/ideas");
+        Assert.Equal("Omelette", ideas[0].GetProperty("title").GetString());
+        Assert.Equal("Eggs", ideas[0].GetProperty("usesUp")[0].GetString());
+        Assert.Equal(["Cheese"], ideas[0].GetProperty("missing").EnumerateArray().Select(e => e.GetString()!).ToArray());
+
+        var monday = today.AddDays(-(((int)today.DayOfWeek + 6) % 7)).ToString("yyyy-MM-dd");
+        (await client.PutAsJsonAsync("/api/meals", new { day = monday, slot = "dinner", text = "Takeaway" })).EnsureSuccessStatusCode();
+        var fill = await (await client.PostAsJsonAsync("/api/meals/fill", new { from = monday, slot = "dinner" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(6, fill.GetProperty("added").GetArrayLength());
+        var meals = await client.GetFromJsonAsync<JsonElement>($"/api/meals?from={monday}&days=7");
+        Assert.Contains(meals.EnumerateArray(), m => m.GetProperty("text").GetString() == "Takeaway");
+        Assert.All(meals.EnumerateArray().Where(m => m.GetProperty("text").GetString() != "Takeaway"), m => Assert.Contains(m.GetProperty("text").GetString(), new[] { "Omelette", "Fish pie" }));
+    }
+}
