@@ -112,3 +112,30 @@ public sealed class ChoreRotaTests : IDisposable
         Assert.Equal("ava", organiser.GetChoresFor(monday.AddDays(1)).Single(c => c.Id == dishes.Id).MemberId); // only Ava left
     }
 }
+
+public sealed class AskGrevFamilyTests(AgentFixture agent) : IClassFixture<AgentFixture>
+{
+    [Fact]
+    public async Task Grev_says_whose_turn_it_is_and_how_much_money_someone_has()
+    {
+        var client = agent.Client;
+        var status = await client.GetFromJsonAsync<JsonElement>("/api/status");
+        if (!status.GetProperty("setupComplete").GetBoolean())
+        {
+            (await client.PostAsJsonAsync("/api/setup", new { householdName = "The Grevs", memberName = "Mum", colour = "#3A7BD5", pin = "1234" })).EnsureSuccessStatusCode();
+            status = await client.GetFromJsonAsync<JsonElement>("/api/status");
+        }
+        var adminId = status.GetProperty("members")[0].GetProperty("grevId").GetString()!;
+        var kid = await (await client.PostAsJsonAsync("/api/members", new { name = "Ava", colour = "#FF8800", adminGrevId = adminId, adminPin = "1234" })).Content.ReadFromJsonAsync<JsonElement>();
+        var kidId = kid.GetProperty("grevId").GetString()!;
+        (await client.PostAsJsonAsync("/api/chores", new { title = "Empty the dishwasher", memberId = kidId, points = 2, repeat = "daily" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync($"/api/money/{kidId}/change", new { amount = 350, kind = "gift", adminGrevId = adminId, adminPin = "1234" })).EnsureSuccessStatusCode();
+
+        async Task<string> Ask(string text) =>
+            (await (await client.PostAsJsonAsync("/api/command", new { text })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reply").GetString()!;
+
+        Assert.Equal("It's Ava's turn to empty the dishwasher today.", await Ask("Whose turn is it to empty the dishwasher?"));
+        Assert.Equal("Ava has £3.50 to spend.", await Ask("How much money has Ava got?"));
+        Assert.Equal("I don't know anyone called Bob.", await Ask("how much pocket money has bob got"));
+    }
+}
