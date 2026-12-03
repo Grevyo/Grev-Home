@@ -63,6 +63,10 @@ public sealed class AppSessionService
         return (Write("open", id, Profile(memberId)), null);
     }
 
+    /// <summary>Asks the launcher to open a terminal (an admin approved it). Returns the request id, or an error.</summary>
+    public (string? Request, string? Error) OpenTerminal() =>
+        Status() is null ? (null, "The terminal can't open right now. Restart the screen and try again.") : (Write("terminal", null), null);
+
     /// <summary>Asks the launcher to close the open app, if any. Returns the request id.</summary>
     public string Close() => Write("close", null);
 

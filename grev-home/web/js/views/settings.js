@@ -340,7 +340,16 @@ export function renderSettings(root) {
         ].flatMap(([k, v]) => [h('span', null, k), h('span', null, v)]))).catch((e) => kv.replaceChildren(h('span', null, e.message)));
         return [h('div', { class: 'card', style: { alignItems: 'flex-start' } },
           h('img', { src: 'assets/grevbian-logo.png', alt: 'Grevbian', style: { height: '90px' } }),
-          h('p', { class: 'muted' }, 'Grev Home on Grevbian, a GrevOS edition'), kv)];
+          h('p', { class: 'muted' }, 'Grev Home on Grevbian, a GrevOS edition'), kv),
+          h('div', { class: 'card', style: { alignItems: 'flex-start' } },
+            h('h3', null, '⌨️  Terminal'),
+            h('p', { class: 'muted' }, 'Opens a terminal over Grev Home, for fixing things by hand. Type "su - grev" and the admin password from installing GrevOS for admin rights (sudo). Type "exit" or swipe up to close it.'),
+            h('button', { class: 'primary', onClick: async () => {
+              const approval = await adminApproval();
+              if (!approval) return;
+              try { await api.openTerminal(approval); toast('Opening the terminal…'); }
+              catch (e) { toast(/** @type {Error} */ (e).message); }
+            } }, 'Open terminal'))];
       }
       default:
         return [];

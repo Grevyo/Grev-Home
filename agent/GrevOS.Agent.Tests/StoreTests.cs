@@ -224,6 +224,26 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
+    public async Task The_terminal_opens_only_for_an_admin()
+    {
+        LauncherSays("idle");
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client.PostAsJsonAsync("/api/apps/terminal", new { adminGrevId = adminId, adminPin = "0000" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await Client.PostAsJsonAsync("/api/apps/terminal", Approval())).StatusCode);
+        Assert.Equal("terminal", LastRequest().GetProperty("action").GetString());
+    }
+
+    [Fact]
+    public async Task Claude_and_ChatGPT_are_web_apps_in_the_store()
+    {
+        var store = await Client.GetFromJsonAsync<JsonElement>("/api/store");
+        foreach (var id in new[] { "claude", "chatgpt" })
+        {
+            var app = store.GetProperty("apps").EnumerateArray().Single(a => a.GetProperty("id").GetString() == id);
+            Assert.Equal("web", app.GetProperty("kind").GetString());
+        }
+    }
+
+    [Fact]
     public async Task Removing_an_open_web_app_closes_it_and_forgets_its_sign_ins()
     {
         await Client.PostAsJsonAsync("/api/store/spotify/install", Approval());

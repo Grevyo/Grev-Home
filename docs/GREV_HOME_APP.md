@@ -39,6 +39,8 @@ Browse, install, update and remove apps (see [GREV_STORE.md](GREV_STORE.md)).
 Wi-Fi, brightness, volume, screen schedule, household members, grev.dad link, themes, updates, about and
 Device health (battery charge and wear, temperatures with the 24-hour high, storage, memory, and each recent stop:
 shut down properly or lost power/crashed, with the temperature and battery just before). Admin-only sections are protected by an admin member's PIN.
+About has an Open terminal button (admin PIN) that opens a terminal over Grev Home as the kiosk user;
+`su - grev` with the admin password gives sudo.
 
 ## Tiles
 
