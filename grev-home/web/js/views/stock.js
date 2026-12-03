@@ -57,7 +57,7 @@ export function renderStock(root) {
   let view = 'areas';
   let search = '';
   const title = h('span', { class: 'title' }, 'Home supplies');
-  const back = h('button', { onClick: () => { if (view === 'areas') go('home'); else { view = 'areas'; search = ''; paint(); } } }, '← Home');
+  const back = h('button', { onClick: () => { if (view === 'areas') go('back'); else { view = 'areas'; search = ''; paint(); } } }, '← Back');
   const tabs = h('div', { class: 'segmented stock-tabs' });
   const head = h('div', { class: 'row stock-summary' });
   const body = h('div', { class: 'organiser-body' });
@@ -72,7 +72,7 @@ export function renderStock(root) {
 
   function paint() {
     const inArea = locations.includes(view);
-    back.textContent = view === 'areas' ? '← Home' : '← All areas';
+    back.textContent = view === 'areas' ? '← Back' : '← All areas';
     title.textContent = inArea ? placeName(view) : view === 'low' ? 'Running low' : view === 'expiring' ? 'Use soon' : view === 'history' ? 'Supplies history' : view === 'all' ? 'Everything' : 'Home supplies';
     const tab = (/** @type {string} */ id, /** @type {string} */ label) => h('button', { class: view === id ? 'active' : '', onClick: () => { view = id; paint(); } }, label);
     tabs.replaceChildren(tab('areas', '🏠 Areas'), tab('all', '📋 Everything'), tab('low', `🛒 Running low${summary && summary.low ? ` (${summary.low})` : ''}`),

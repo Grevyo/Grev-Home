@@ -417,7 +417,7 @@ export function renderHub(root) {
   const order = ['note', 'reminder', 'alarm', 'countdown', 'bin', 'bag', 'contact', 'info', 'recipe', 'reward', 'plant', 'parcel', 'bill', 'medication'];
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('button', { onClick: () => go('home') }, '← Home'),
+      h('button', { onClick: () => go('back') }, '← Back'),
       h('span', { class: 'title' }, 'Family hub'),
       h('span', { class: 'spacer' })),
     h('div', { class: 'tiles hub-tiles' },

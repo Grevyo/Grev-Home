@@ -1,11 +1,12 @@
 // @ts-check
 // Grev Home app entry: loads state from the GrevOS Agent and switches between screens.
 import { api, setMemberSession } from './api.js';
-import { closeOverlay } from './ui.js';
+import { closeOverlay, h } from './ui.js';
 import { applyAppearance } from './appearance.js';
 import { renderSetup } from './views/setup.js';
 import { renderLock } from './views/lock.js';
-import { renderHome } from './views/home.js';
+import { renderHome, renderCategory } from './views/home.js';
+import { sidePanel } from './side-panel.js';
 import { renderSettings } from './views/settings.js';
 import { renderCalendar } from './views/calendar.js';
 import { renderOrganiser } from './views/organiser.js';
@@ -46,6 +47,8 @@ export const state = {
   member: null,
   /** @type {string} */
   screen: 'loading',
+  /** The category page (side-panel.js) last opened, or '' for the home page. "Back" goes there. */
+  category: '',
 };
 
 /** @type {(() => void) | null} */
@@ -57,17 +60,26 @@ export async function refreshStatus() {
   return state.status;
 }
 
-/** @param {'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather' | 'radio' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'money' | 'votes' | 'guests' | 'school' | 'account'} screen */
+/** Screens that fill the display, with no side panel. */
+const FULL = ['installer', 'setup', 'lock'];
+
+/** Shows a screen. 'back' is the home or category page the current one was opened from.
+ * @param {'back' | 'category' | 'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather' | 'radio' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'money' | 'votes' | 'guests' | 'school' | 'account'} screen */
 export function go(screen) {
+  if (screen === 'back') screen = state.category ? 'category' : 'home';
+  if (screen === 'home' || screen === 'lock') state.category = '';
   if (cleanup) { cleanup(); cleanup = null; }
   closeOverlay();
   // Sheets and the photo viewer belong to the screen that opened them (and must never stay over the lock screen).
   document.querySelectorAll('body > .assistant-layer, body > .viewer').forEach((el) => el.remove());
   state.screen = screen;
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
-  root.replaceChildren();
-  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather, radio: renderRadio, emergency: renderEmergency, files: renderFiles, photos: renderPhotos, routines: renderRoutines, today: renderToday, money: renderMoney, votes: renderVotes, guests: renderGuests, school: renderSchool, account: renderAccount };
-  cleanup = views[screen](root) || null;
+  const full = FULL.includes(screen);
+  const stage = full ? root : h('main', { class: 'stage' });
+  root.classList.toggle('with-panel', !full);
+  root.replaceChildren(...(full ? [] : [sidePanel(), stage]));
+  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, category: renderCategory, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather, radio: renderRadio, emergency: renderEmergency, files: renderFiles, photos: renderPhotos, routines: renderRoutines, today: renderToday, money: renderMoney, votes: renderVotes, guests: renderGuests, school: renderSchool, account: renderAccount };
+  cleanup = views[screen](stage) || null;
 }
 
 /** @param {Member | null} member @param {string} [session] from unlocking, for their private things */

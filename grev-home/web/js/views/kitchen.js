@@ -161,7 +161,7 @@ export function renderKitchen(root) {
   };
 
   root.append(h('div', { class: 'screen kitchen-screen' },
-    h('div', { class: 'topbar' }, h('button', { onClick: () => go('home') }, '← Home'), h('span', { class: 'title' }, 'Timers'), h('span', { class: 'spacer' }),
+    h('div', { class: 'topbar' }, h('button', { onClick: () => go('back') }, '← Back'), h('span', { class: 'title' }, 'Timers'), h('span', { class: 'spacer' }),
       h('button', { onClick: () => openRecords('alarm') }, '⏰ Alarms')),
     list,
     h('div', { class: 'card' }, h('h2', null, 'New timer'),

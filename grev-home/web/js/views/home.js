@@ -1,17 +1,20 @@
 // @ts-check
-// Front page: a grid of tiles. Apps added from GrevStore get a tile each, next to the GrevStore tile.
-// "Edit" lets each family member (or the family as a whole) drag tiles into their own order and hide the ones they
-// don't use.
+// The home page (a few tiles worth a glance) and the category pages that hold everything else.
+// "Edit" lets each family member (or the family as a whole) choose which tiles are on their home page, and their order.
 import { api } from '../api.js';
 import { h, avatar, toast } from '../ui.js';
-import { state, go, lock } from '../main.js';
-import { clockTile, dateTile, weatherTile, launchTile, agendaTile, choresTile, dinnerTile, notesTile, weekTile } from '../tiles.js';
+import { state, go } from '../main.js';
+import { CATEGORIES } from '../side-panel.js';
+import { clockTile, weatherTile, launchTile, agendaTile, choresTile, dinnerTile, notesTile, weekTile } from '../tiles.js';
 import { openRecords } from './family.js';
 import { organiserScreen } from './organiser.js';
 import { appIcon, homeApps, openApp, defaultBrowser } from '../apps.js';
 import { openAssistant } from '../assistant.js';
 
-/** A home screen tile for a GrevStore app. @param {import('../apps.js').StoreApp} app */
+/** What the home page shows until someone changes it. */
+const STANDARD = ['clock', 'weather', 'agenda', 'chores', 'dinner'];
+
+/** A tile for a GrevStore app. @param {import('../apps.js').StoreApp} app */
 function appTile(app) {
   const installing = app.state === 'installing';
   return h('button', { class: installing ? 'tile launch app-tile soon' : 'tile launch app-tile', onClick: () => (installing ? go('store') : openApp(app)) },
@@ -32,108 +35,128 @@ function browserTile() {
   return { el, set: (app) => { browser = app; if (app) { icon.textContent = app.icon; sub.textContent = app.name; } } };
 }
 
+/**
+ * Every tile there is, made when it is first shown. GrevStore apps join once their list has loaded.
+ * @param {() => void} appsLoaded
+ */
+function tileSet(appsLoaded) {
+  const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
+  const internet = browserTile();
+  /** @type {Record<string, () => { el: HTMLElement, stop?: () => void }>} */
+  const makers = {
+    clock: () => clockTile(status.timeFormat),
+    weather: () => weatherTile(() => go('weather')),
+    agenda: () => agendaTile(status.members, status.timeFormat, () => go('calendar')),
+    chores: () => choresTile(status.members, () => organiserScreen('chores')),
+    dinner: () => dinnerTile(() => organiserScreen('meals')),
+    notes: () => notesTile(() => openRecords('note')),
+    week: () => weekTile(() => openRecords('countdown')),
+    today: () => launchTile('☀️', 'Today', 'The day at a glance', () => go('today')),
+    calendar: () => launchTile('📅', 'Calendar', 'Family calendar', () => go('calendar')),
+    school: () => launchTile('📚', 'School', 'Homework, lunches and holidays', () => go('school')),
+    'weather-page': () => launchTile('🌦️', 'Weather', 'Today and the week ahead', () => go('weather')),
+    lists: () => launchTile('🛒', 'Lists', 'Shopping and to-dos', () => organiserScreen('lists')),
+    stock: () => launchTile('🥫', 'Home supplies', 'Food, toilet roll, nappies and more', () => go('stock')),
+    timers: () => launchTile('⏲️', 'Timers', 'Cooking, teeth, screen time', () => go('kitchen')),
+    videos: () => launchTile('▶️', 'YouTube Kitchen', 'Cooking videos, with timers', () => go('videos')),
+    routines: () => launchTile('🌅', 'Routines', 'Morning and bedtime, step by step', () => go('routines')),
+    money: () => launchTile('🐷', 'Pocket money', 'Pocket money and saving up', () => go('money')),
+    votes: () => launchTile('🗳️', 'Family votes', "What's for tea? Film night?", () => go('votes')),
+    hub: () => launchTile('📌', 'Family hub', 'Reminders, contacts, bins and more', () => go('hub')),
+    smarthome: () => launchTile('💡', 'Smart home', 'Lights, heating, plugs', () => go('smarthome')),
+    guests: () => launchTile('👋', 'Guests', 'Guest Wi-Fi and notes for the babysitter', () => go('guests')),
+    files: () => launchTile('🗂️', 'Files', 'For admins: USB sticks and files', () => go('files')),
+    browser: () => internet,
+    photos: () => launchTile('🖼️', 'Photos', 'Family photos and videos', () => go('photos')),
+    radio: () => launchTile('📻', 'Radio', 'Internet radio stations', () => go('radio')),
+    store: () => launchTile('🛍️', 'GrevStore', 'Add apps like Netflix', () => go('store')),
+  };
+  /** @type {Map<string, { el: HTMLElement, stop?: () => void }>} */
+  const made = new Map();
+  const set = {
+    /** @type {string[]} */
+    apps: [],
+    ids: () => [...Object.keys(makers)],
+    /** @param {string} id */
+    has: (id) => Object.hasOwn(makers, id),
+    /** @param {string} id */
+    get(id) {
+      let tile = made.get(id);
+      if (!tile) {
+        tile = makers[id]();
+        tile.el.dataset.tile = id;
+        made.set(id, tile);
+      }
+      return tile.el;
+    },
+    stop: () => made.forEach((tile) => tile.stop && tile.stop()),
+  };
+  api.store().then((data) => {
+    internet.set(defaultBrowser(data));
+    for (const app of homeApps(data)) {
+      makers[`app:${app.id}`] = () => ({ el: appTile(app) });
+      set.apps.push(`app:${app.id}`);
+    }
+    appsLoaded();
+  }).catch(() => {});
+  return set;
+}
+
+/** One category's page: all its tiles. @param {HTMLElement} root */
+export function renderCategory(root) {
+  const category = CATEGORIES.find((c) => c.id === state.category) || CATEGORIES[0];
+  const grid = h('div', { class: 'tiles category-tiles' });
+  const tiles = tileSet(() => { if (grid.isConnected) paint(); });
+  function paint() {
+    const ids = [...category.tiles];
+    if (category.id === 'apps') ids.splice(ids.indexOf('store'), 0, ...tiles.apps);
+    grid.replaceChildren(...ids.map(tiles.get));
+  }
+  root.append(h('div', { class: 'screen' },
+    h('div', { class: 'topbar' }, h('h1', null, category.name), h('span', { class: 'spacer' }),
+      h('button', { class: 'ask-grev', onClick: openAssistant }, '✨ Ask Grev')),
+    grid));
+  paint();
+  return tiles.stop;
+}
+
 /** @param {HTMLElement} root */
 export function renderHome(root) {
-  const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
   const who = state.member;
   const owner = who ? who.grevId : 'family';
-  /** @type {(() => void)[]} */
-  const stops = [];
-  /** @param {{ el: HTMLElement, stop?: () => void }} tile */
-  const add = (tile) => { if (tile.stop) stops.push(tile.stop); return tile.el; };
-
-  const internet = browserTile();
-  // Every built-in tile, by id, in the built-in order.
-  /** @type {[string, () => HTMLElement][]} */
-  const builtIn = [
-    ['clock', () => add(clockTile(status.timeFormat))],
-    ['weather', () => add(weatherTile(() => go('weather')))],
-    ['agenda', () => add(agendaTile(status.members, status.timeFormat, () => go('calendar')))],
-    ['date', () => add(dateTile())],
-    ['today', () => add(launchTile('☀️', 'Today', 'The day at a glance', () => go('today')))],
-    ['calendar', () => add(launchTile('📅', 'Calendar', 'Family calendar', () => go('calendar')))],
-    ['browser', () => internet.el],
-    ['settings', () => add(launchTile('⚙️', 'Settings', 'Wi-Fi, brightness, family', () => go('settings')))],
-    ['chores', () => add(choresTile(status.members, () => organiserScreen('chores')))],
-    ['dinner', () => add(dinnerTile(() => organiserScreen('meals')))],
-    ['notes', () => add(notesTile(() => openRecords('note')))],
-    ['week', () => add(weekTile(() => openRecords('countdown')))],
-    ['routines', () => add(launchTile('🌅', 'Routines', 'Morning and bedtime, step by step', () => go('routines')))],
-    ['money', () => add(launchTile('🐷', 'Pocket money', 'Pocket money and saving up', () => go('money')))],
-    ['school', () => add(launchTile('📚', 'School', 'Homework, lunches and holidays', () => go('school')))],
-    ['votes', () => add(launchTile('🗳️', 'Family votes', "What's for tea? Film night?", () => go('votes')))],
-    ['guests', () => add(launchTile('👋', 'Guests', 'Guest Wi-Fi and notes for the babysitter', () => go('guests')))],
-    ['hub', () => add(launchTile('🏡', 'Family hub', 'Notes, contacts, rewards', () => go('hub')))],
-    ['lists', () => add(launchTile('🛒', 'Lists', 'Shopping and to-dos', () => organiserScreen('lists')))],
-    ['timers', () => add(launchTile('⏲️', 'Timers', 'Cooking, teeth, screen time', () => go('kitchen')))],
-    ['stock', () => add(launchTile('🏠', 'Home supplies', 'Food, toilet roll, nappies and more', () => go('stock')))],
-    ['videos', () => add(launchTile('▶️', 'YouTube Kitchen', 'Cooking videos, with timers', () => go('videos')))],
-    ['photos', () => add(launchTile('🖼️', 'Photos', 'Family photos and videos', () => go('photos')))],
-    ['radio', () => add(launchTile('📻', 'Radio', 'Internet radio stations', () => go('radio')))],
-    ['store', () => add(launchTile('🛍️', 'GrevStore', 'Add apps like Netflix', () => go('store')))],
-    ['smarthome', () => add(launchTile('💡', 'Smart home', 'Lights, heating, plugs', () => go('smarthome')))],
-    ['files', () => add(launchTile('🗂️', 'Files', 'For admins: USB sticks and files', () => go('files')))],
-  ];
-  // Settings can't be hidden (it is how you get back to everything).
-  const KEEP = new Set(['settings']);
-
-  /** @type {Map<string, HTMLElement>} */
-  const tiles = new Map(builtIn.map(([id, make]) => {
-    const el = make();
-    el.dataset.tile = id;
-    return [id, el];
-  }));
-  /** @type {{ order: string[], hidden: string[] }} */
-  let layout = { order: [], hidden: [] };
-  let editing = false;
   const grid = h('div', { class: 'tiles' });
-
-  /** Tile ids in the order to show them: the saved order first, then anything new in its built-in place. */
-  function orderedIds() {
-    const all = [...tiles.keys()];
-    const known = layout.order.filter((id) => tiles.has(id));
-    for (const id of all) {
-      if (known.includes(id)) continue;
-      // New tiles (a new app, or a tile added in an update) go after the tile before them in the built-in order.
-      const before = all.slice(0, all.indexOf(id)).reverse().find((x) => known.includes(x));
-      known.splice(before ? known.indexOf(before) + 1 : 0, 0, id);
-    }
-    return known;
-  }
+  const tiles = tileSet(() => { if (grid.isConnected) paint(); });
+  /** Tile ids on the home page, in order. It can name an app that hasn't loaded yet or was removed. */
+  let shown = [...STANDARD];
+  let editing = false;
 
   function paint() {
-    const ids = orderedIds();
-    const hidden = new Set(layout.hidden.filter((id) => !KEEP.has(id)));
+    const on = shown.filter(tiles.has);
+    const off = editing ? tiles.ids().filter((id) => !on.includes(id)) : [];
     grid.classList.toggle('editing', editing);
-    grid.replaceChildren(...ids.filter((id) => editing || !hidden.has(id)).map((id) => {
-      const el = /** @type {HTMLElement} */ (tiles.get(id));
-      el.classList.toggle('tile-hidden', hidden.has(id));
+    grid.replaceChildren(...[...on, ...off].map((id) => {
+      const el = tiles.get(id);
+      const hidden = !on.includes(id);
+      el.classList.toggle('tile-hidden', hidden);
       el.querySelector('.tile-edit')?.remove();
-      if (editing && !KEEP.has(id)) {
+      if (editing) {
         el.append(h('span', { class: 'tile-edit', onPointerdown: (/** @type {Event} */ e) => e.stopPropagation(), onClick: (/** @type {Event} */ e) => {
           e.stopPropagation();
-          layout.hidden = hidden.has(id) ? layout.hidden.filter((x) => x !== id) : [...layout.hidden, id];
+          shown = hidden ? [...shown, id] : shown.filter((x) => x !== id);
           paint();
-        } }, hidden.has(id) ? '👁 Show' : '✕ Hide'));
+        } }, hidden ? '＋ Add' : '✕ Remove'));
       }
       return el;
     }));
   }
 
-  // Apps added from GrevStore go just before the GrevStore tile (unless moved).
-  api.store().then((data) => {
-    internet.set(defaultBrowser(data));
-    const apps = homeApps(data);
-    const all = [...tiles.entries()];
-    const at = all.findIndex(([id]) => id === 'store');
-    const appEntries = apps.map((app) => { const el = appTile(app); el.dataset.tile = `app:${app.id}`; return /** @type {[string, HTMLElement]} */ ([`app:${app.id}`, el]); });
-    all.splice(at, 0, ...appEntries);
-    tiles.clear();
-    all.forEach(([id, el]) => tiles.set(id, el));
+  /** The saved home page. One saved before there were categories only says which tiles were hidden. */
+  async function load() {
+    const { layout } = await api.homeLayout(owner);
+    shown = layout.shown || STANDARD.filter((id) => !(layout.hidden || []).includes(id));
     if (grid.isConnected) paint();
-  }).catch(() => {});
-
-  api.homeLayout(owner).then((r) => { layout = { order: r.layout.order || [], hidden: r.layout.hidden || [] }; if (grid.isConnected) paint(); }).catch(() => {});
+  }
+  load().catch(() => {});
 
   // ---- drag and drop (edit mode): hold a tile and move it ----
   /** @type {{ el: HTMLElement, id: number, startX: number, startY: number, moved: boolean } | null} */
@@ -172,7 +195,10 @@ export function renderHome(root) {
     if (!drag || e.pointerId !== drag.id) return;
     drag.el.classList.remove('dragging');
     drag.el.style.transform = '';
-    if (drag.moved) layout.order = [...grid.querySelectorAll('[data-tile]')].map((el) => /** @type {HTMLElement} */ (el).dataset.tile || '');
+    if (drag.moved) {
+      const order = [...grid.querySelectorAll('[data-tile]')].map((el) => /** @type {HTMLElement} */ (el).dataset.tile || '');
+      shown = [...order.filter((id) => shown.includes(id)), ...shown.filter((id) => !order.includes(id))];
+    }
     drag = null;
   };
   grid.addEventListener('pointerup', drop);
@@ -186,22 +212,19 @@ export function renderHome(root) {
   async function setEditing(on) {
     if (!on) {
       try {
-        if (!layout.order.length) layout.order = orderedIds();
-        await api.saveHomeLayout(owner, layout);
-        toast(who ? `Saved your home screen, ${who.name}` : 'Saved the family home screen');
+        await api.saveHomeLayout(owner, shown);
+        toast(who ? `Saved your home page, ${who.name}` : 'Saved the family home page');
       } catch (e) { toast(/** @type {Error} */ (e).message); }
     }
     editing = on;
     editButton.textContent = on ? '✓ Done' : '✏️ Edit';
     editButton.className = on ? 'primary' : '';
     editBar.replaceChildren(...(on ? [
-      h('span', { class: 'muted' }, `Hold and drag tiles to move them. ${who ? `This is ${who.name}'s home screen.` : 'This is the family home screen (unlock as someone to make your own).'}`),
+      h('span', { class: 'muted' }, `Add or remove tiles, or hold and drag to move them. ${who ? `This is ${who.name}'s home page.` : 'This is the family home page (unlock as someone to make your own).'}`),
       h('button', { class: 'ghost', onClick: async () => {
         await api.resetHomeLayout(owner).catch(() => {});
-        const r = await api.homeLayout(owner).catch(() => null);
-        layout = r ? { order: r.layout.order || [], hidden: r.layout.hidden || [] } : { order: [], hidden: [] };
-        if (owner === 'family') layout = { order: [], hidden: [] };
-        paint(); toast('Back to the standard layout');
+        await load().catch(() => {});
+        toast(who ? "Back to the family's home page" : 'Back to the standard home page');
       } }, '↺ Reset'),
     ] : []));
     paint();
@@ -213,11 +236,10 @@ export function renderHome(root) {
       h('span', { class: 'spacer' }),
       h('button', { class: 'chip', 'aria-label': 'Account settings', onClick: () => go('account') }, who ? avatar(who) : h('span', { class: 'avatar', style: { background: 'linear-gradient(135deg,#2fc7ff,#8b5cf6)' } }, '🏠'), who ? who.name : 'Family'),
       editButton,
-      h('button', { class: 'ask-grev', onClick: openAssistant }, '✨ Ask Grev'),
-      h('button', { onClick: lock }, '🔒 Lock')),
+      h('button', { class: 'ask-grev', onClick: openAssistant }, '✨ Ask Grev')),
     editBar,
     grid));
   paint();
 
-  return () => stops.forEach((stop) => stop());
+  return tiles.stop;
 }

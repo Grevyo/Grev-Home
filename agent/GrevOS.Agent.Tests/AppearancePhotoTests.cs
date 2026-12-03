@@ -106,21 +106,21 @@ public sealed class HomeLayoutTests(AgentFixture agent) : IClassFixture<AgentFix
     [Fact]
     public async Task Members_get_the_family_layout_until_they_make_their_own()
     {
-        (await Client.PutAsJsonAsync("/api/home/layout/family", new { order = new[] { "weather", "clock" }, hidden = new[] { "videos" } })).EnsureSuccessStatusCode();
+        (await Client.PutAsJsonAsync("/api/home/layout/family", new { shown = new[] { "weather", "clock" } })).EnsureSuccessStatusCode();
         var mine = await Client.GetFromJsonAsync<JsonElement>($"/api/home/layout/{adminId}");
         Assert.False(mine.GetProperty("personal").GetBoolean());
-        Assert.Equal("weather", mine.GetProperty("layout").GetProperty("order")[0].GetString());
+        Assert.Equal("weather", mine.GetProperty("layout").GetProperty("shown")[0].GetString());
 
-        (await Client.PutAsJsonAsync($"/api/home/layout/{adminId}", new { order = new[] { "app:netflix", "clock" }, hidden = Array.Empty<string>() })).EnsureSuccessStatusCode();
+        (await Client.PutAsJsonAsync($"/api/home/layout/{adminId}", new { shown = new[] { "app:netflix", "clock" } })).EnsureSuccessStatusCode();
         mine = await Client.GetFromJsonAsync<JsonElement>($"/api/home/layout/{adminId}");
         Assert.True(mine.GetProperty("personal").GetBoolean());
-        Assert.Equal("app:netflix", mine.GetProperty("layout").GetProperty("order")[0].GetString());
+        Assert.Equal("app:netflix", mine.GetProperty("layout").GetProperty("shown")[0].GetString());
 
         await Client.DeleteAsync($"/api/home/layout/{adminId}");
         mine = await Client.GetFromJsonAsync<JsonElement>($"/api/home/layout/{adminId}");
         Assert.False(mine.GetProperty("personal").GetBoolean());
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PutAsJsonAsync("/api/home/layout/family", new { order = new[] { "<script>" }, hidden = Array.Empty<string>() })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PutAsJsonAsync("/api/home/layout/family", new { shown = new[] { "<script>" } })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Client.GetAsync("/api/home/layout/nobody")).StatusCode);
     }
 }

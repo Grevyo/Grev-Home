@@ -391,7 +391,7 @@ export function renderOrganiser(root) {
   }
 
   root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' }, h('button', { onClick: () => go('home') }, '← Home'), h('span', { class: 'title' }, 'Organiser'), h('span', { class: 'spacer' }), tabs),
+    h('div', { class: 'topbar' }, h('button', { onClick: () => go('back') }, '← Back'), h('span', { class: 'title' }, 'Organiser'), h('span', { class: 'spacer' }), tabs),
     body));
   paint();
   return () => clearTimeout(holdTimer);

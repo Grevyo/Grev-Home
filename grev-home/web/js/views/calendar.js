@@ -31,7 +31,7 @@ export function renderCalendar(root) {
   const viewButtons = h('div', { class: 'segmented' });
   const body = h('div', { class: 'calendar-body' });
   const toolbar = h('div', { class: 'topbar' },
-    h('button', { onClick: () => go('home') }, '← Home'),
+    h('button', { onClick: () => go('back') }, '← Back'),
     h('span', { class: 'title' }, 'Calendar'),
     h('span', { class: 'spacer' }),
     viewButtons,

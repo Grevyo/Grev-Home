@@ -7,30 +7,15 @@ import { startOfDay, addDays, sameDay, eventStart, eventEnd, eventColour, timeLa
 /** @param {string} format */
 export function clockTile(format) {
   const time = h('div', { class: 'big' });
-  const seconds = h('div', { class: 'small' });
+  const date = h('div', { class: 'medium' });
   const tick = () => {
     const now = new Date();
     time.textContent = formatTime(now, format);
-    seconds.textContent = now.toLocaleTimeString('en-GB', { second: '2-digit' }) + ' seconds';
+    date.textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   };
   tick();
   const timer = setInterval(tick, 1000);
-  return { el: h('div', { class: 'tile wide' }, h('div', { class: 'label' }, 'Time'), time, seconds), stop: () => clearInterval(timer) };
-}
-
-export function dateTile() {
-  const day = h('div', { class: 'medium' });
-  const date = h('div', { class: 'big' });
-  const month = h('div', { class: 'small' });
-  const paint = () => {
-    const now = new Date();
-    day.textContent = now.toLocaleDateString('en-GB', { weekday: 'long' });
-    date.textContent = String(now.getDate());
-    month.textContent = now.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-  };
-  paint();
-  const timer = setInterval(paint, 60 * 1000);
-  return { el: h('div', { class: 'tile' }, h('div', { class: 'label' }, 'Today'), day, date, month), stop: () => clearInterval(timer) };
+  return { el: h('div', { class: 'tile wide' }, h('div', { class: 'label' }, 'Now'), time, date), stop: () => clearInterval(timer) };
 }
 
 /** @param {() => void} [open] */

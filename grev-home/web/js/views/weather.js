@@ -51,7 +51,7 @@ export function renderWeather(root) {
   };
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('button', { onClick: () => go('home') }, '← Home'),
+      h('button', { onClick: () => go('back') }, '← Back'),
       h('span', { class: 'title' }, 'Weather'),
       h('span', { class: 'spacer' })),
     body));

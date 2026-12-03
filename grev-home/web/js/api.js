@@ -328,11 +328,11 @@ export const api = {
   fileAction: (action, body) => request('POST', `/api/files/${action}`, body, unlockHeader()),
   /** @param {string[]} ids @param {string} to */
   saveFromImmich: (ids, to) => request('POST', '/api/files/from-immich', { ids, to }, unlockHeader()),
-  // ---- home screen layout ('family' or a member's GrevID) ----
+  // ---- home page layout ('family' or a member's GrevID) ----
   /** @param {string} owner */
   homeLayout: (owner) => request('GET', `/api/home/layout/${encodeURIComponent(owner)}`),
-  /** @param {string} owner @param {{ order: string[], hidden: string[] }} layout */
-  saveHomeLayout: (owner, layout) => request('PUT', `/api/home/layout/${encodeURIComponent(owner)}`, layout),
+  /** @param {string} owner @param {string[]} shown tile ids, in order */
+  saveHomeLayout: (owner, shown) => request('PUT', `/api/home/layout/${encodeURIComponent(owner)}`, { shown }),
   /** @param {string} owner */
   resetHomeLayout: (owner) => request('DELETE', `/api/home/layout/${encodeURIComponent(owner)}`),
   // ---- radio ----

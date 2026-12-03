@@ -3,8 +3,10 @@ using System.Text.RegularExpressions;
 using GrevOS.Agent;
 using GrevOS.Agent.Data;
 
-/// <summary>A home screen layout: the order of the tiles, and the ones hidden. Each family member can have their own.</summary>
-public sealed record HomeLayout(IReadOnlyList<string> Order, IReadOnlyList<string> Hidden);
+/// <summary>The tiles on a home page. Each family member can have their own.</summary>
+/// <param name="Shown">The tiles, in order. Null for the standard ones.</param>
+/// <param name="Hidden">Only in layouts saved before 0.3.3, when every tile was on the home page: the ones taken off.</param>
+public sealed record HomeLayout(IReadOnlyList<string>? Shown, IReadOnlyList<string>? Hidden = null);
 
 public static partial class AgentHost
 {
@@ -15,17 +17,15 @@ public static partial class AgentHost
         {
             if (owner != "family" && store.GetMember(owner) is null) return Results.NotFound();
             var own = ReadLayout(store, owner);
-            return Results.Ok(new { layout = own ?? ReadLayout(store, "family") ?? new HomeLayout([], []), personal = own is not null && owner != "family" });
+            return Results.Ok(new { layout = own ?? ReadLayout(store, "family") ?? new HomeLayout(null), personal = own is not null && owner != "family" });
         });
 
         api.MapPut("/home/layout/{owner}", (string owner, HomeLayout request, HomeStore store) =>
         {
             if (owner != "family" && store.GetMember(owner) is null) return Results.NotFound();
-            var order = request.Order ?? [];
-            var hidden = request.Hidden ?? [];
-            if (order.Count > 80 || hidden.Count > 80 || order.Concat(hidden).Any(id => id is null || !TileIdPattern().IsMatch(id)))
+            if (request.Shown is not { Count: <= 80 } shown || shown.Any(id => id is null || !TileIdPattern().IsMatch(id)))
                 return Problem("That layout doesn't look right.");
-            var layout = new HomeLayout(order.Distinct().ToList(), hidden.Distinct().ToList());
+            var layout = new HomeLayout(shown.Distinct().ToList());
             store.SetSetting($"home.layout.{owner}", JsonSerializer.Serialize(layout, JsonOptions.Default));
             return Results.Ok(new { layout, personal = owner != "family" });
         });
