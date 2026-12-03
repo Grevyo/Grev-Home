@@ -1,0 +1,21 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 56,
+  "modules-left": ["custom/home", "custom/back", "custom/forward"],
+  "modules-right": ["custom/ask", "group/account", "group/status", "custom/keyboard"],
+  "custom/home": { "format": " ", "tooltip": false, "on-click": "kill -TERM \"$GREVOS_FRAME_PID\"" },
+  "custom/back": { "format": "←", "tooltip": false, "on-click": "wtype -M alt -k Left -m alt" },
+  "custom/forward": { "format": "→", "tooltip": false, "on-click": "wtype -M alt -k Right -m alt" },
+  "custom/ask": { "format": "✨", "tooltip": false, "on-click": "/usr/lib/grevos/kiosk/app-frame --go ask" },
+  "group/account": { "orientation": "inherit", "modules": ["custom/avatar", "custom/name"] },
+  "custom/avatar": { "format": "🏠", "tooltip": false, "on-click": "/usr/lib/grevos/kiosk/app-frame --go account" },
+  "custom/name": { "format": "Family", "tooltip": false, "on-click": "/usr/lib/grevos/kiosk/app-frame --go account" },
+  "group/status": { "orientation": "inherit", "modules": ["custom/bell", "pulseaudio", "network", "battery", "clock"] },
+  "custom/bell": { "format": "🔔", "tooltip": false, "on-click": "/usr/lib/grevos/kiosk/app-frame --go notifications" },
+  "pulseaudio": { "format": "🔊 {volume}%", "format-muted": "🔇", "tooltip": false, "scroll-step": 0, "on-click": "/usr/lib/grevos/kiosk/app-frame --go notifications" },
+  "network": { "format": " ", "format-ethernet": "", "format-disconnected": "No Wi-Fi", "tooltip": false, "on-click": "/usr/lib/grevos/kiosk/app-frame --go notifications" },
+  "battery": { "format": "🔋 {capacity}%", "format-charging": "", "format-plugged": "", "format-full": "", "format-not-charging": "", "tooltip": false, "on-click": "/usr/lib/grevos/kiosk/app-frame --go notifications" },
+  "clock": { "format": "{:%H:%M}", "tooltip": false, "on-click": "/usr/lib/grevos/kiosk/app-frame --go notifications" },
+  "custom/keyboard": { "format": "⌨ Keyboard", "tooltip": false, "on-click": "/usr/lib/grevos/kiosk/app-frame --keyboard" }
+}

@@ -2,12 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main] # other branches are checked by their pull request
-    tags: ['v*']
+    tags: ['v*'] # everything else is checked by its pull request
   pull_request:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 # A newer push to the same branch replaces the older run (tags always run to the end).
 concurrency:
@@ -20,27 +21,45 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       installer: ${{ steps.changes.outputs.installer }}
+      tested: ${{ steps.changes.outputs.tested }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       # The installer image is only built and tried in a virtual machine when something it depends on has changed: the
-      # Debian side, or the parts of Grev Home that work the device. A release counts from the last one that was published.
+      # Debian side, or the parts of Grev Home that work the device. A release uses the image its last such pull request
+      # passed with, and builds one only if that has expired or lacks another's changes. Without such a change it keeps the last release's.
       - name: See if the installer needs building
         id: changes
         env:
           GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }} # for a push to main; a pull request's HEAD^1 is main
         run: |
-          since="${BEFORE:-HEAD^1}"
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then since=$(gh release view --json tagName -q .tagName || true); fi
-          files=$(git diff --name-only "$since" HEAD) || files=os/unknown
-          if grep -vE '^os/(VERSION|smoke-test\.sh)$|\.md$' <<<"$files"             | grep -E '^(os/|\.github/workflows/|agent/GrevOS\.Agent/(System/|InstallerApi)|grev-home/web/js/views/installer\.js)'; then
-            echo "installer=true" >> "$GITHUB_OUTPUT"
+          needs_installer() { # from to
+            git diff --name-only "$1" "$2" | grep -vE '^os/(VERSION|smoke-test\.sh)$|\.md$' \
+              | grep -E '^(os/|\.github/workflows/|agent/GrevOS\.Agent/(System/|InstallerApi)|grev-home/web/js/views/installer\.js)'
+          }
+          installer=false tested=
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            if needs_installer HEAD^1 HEAD; then installer=true; fi
+          elif last=$(gh release view --json tagName -q .tagName); then
+            for commit in $(git rev-list --first-parent "$last..HEAD"); do
+              needs_installer "$commit^1" "$commit" || continue
+              installer=true
+              head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" -q '.[0].head.sha // empty')
+              [ -z "$head" ] || tested=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$head&event=pull_request" \
+                -q '[.workflow_runs[] | select(.path == ".github/workflows/ci.yml" and .conclusion == "success")][0].id // empty')
+              [ -z "$tested" ] || [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$tested/artifacts" \
+                -q '[.artifacts[] | select(.name == "grevos-installer" and (.expired | not))] | length')" != 0 ] || tested=
+              if [ -n "$tested" ] && { ! git fetch -q origin "$head" || needs_installer "$head" HEAD; }; then tested=; fi
+              [ -z "$tested" ] || installer=false
+              break
+            done
           else
-            echo "installer=false" >> "$GITHUB_OUTPUT"
+            installer=true
           fi
+          echo "installer=$installer, tested in run: ${tested:-none}"
+          { echo "installer=$installer"; echo "tested=$tested"; } >> "$GITHUB_OUTPUT"
 
       - name: Check repo layout
         run: |
@@ -90,12 +109,11 @@ jobs:
 
       - name: Version
         run: |
-          base=$(tr -d '[:space:]' < os/VERSION)
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             version="${GITHUB_REF#refs/tags/v}"
-            [ "$version" = "$base" ] || { echo "Tag v$version does not match os/VERSION ($base)"; exit 1; }
+            echo "$version" > os/VERSION # a release's version is its tag
           else
-            version="${base}~ci${GITHUB_RUN_NUMBER}"
+            version="$(tr -d '[:space:]' < os/VERSION)~ci${GITHUB_RUN_NUMBER}"
           fi
           echo "GREVOS_VERSION=$version" >> "$GITHUB_ENV"
           echo "Building $version"
@@ -194,7 +212,7 @@ jobs:
         with:
           name: grevos-installer
           path: iso/
-          retention-days: 7
+          retention-days: 30
           compression-level: 0
 
   install-test:
@@ -235,6 +253,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -246,8 +265,16 @@ jobs:
         with:
           name: grevos-installer
           path: iso
+      - name: Use the installer its pull request was tested with
+        if: needs.docs.outputs.tested != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: grevos-installer
+          path: iso
+          run-id: ${{ needs.docs.outputs.tested }}
+          github-token: ${{ github.token }}
       - name: Use the last release's installer
-        if: needs.docs.outputs.installer == 'false'
+        if: needs.docs.outputs.installer == 'false' && needs.docs.outputs.tested == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

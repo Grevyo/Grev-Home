@@ -63,7 +63,7 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     private void LauncherSays(string state, string? app = null)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(LauncherFile)!);
-        File.WriteAllText(LauncherFile, JsonSerializer.Serialize(new { state, app, open = app is null ? [] : new[] { new { app, profile = "family" } }, message = "", request = "", time = DateTimeOffset.UtcNow.ToString("O") }));
+        File.WriteAllText(LauncherFile, JsonSerializer.Serialize(new { state, app, message = "", request = "", time = DateTimeOffset.UtcNow.ToString("O") }));
     }
 
     private JsonElement LastRequest() => JsonDocument.Parse(File.ReadAllText(RequestFile)).RootElement;
@@ -179,7 +179,7 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
-    public async Task Opening_asks_the_kiosk_launcher_and_the_open_apps_are_listed()
+    public async Task Opening_asks_the_kiosk_launcher_and_a_power_tap_closes_the_app()
     {
         if (File.Exists(LauncherFile)) File.Delete(LauncherFile);
         await Client.PostAsJsonAsync("/api/store/netflix/install", Approval());
@@ -219,18 +219,8 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
         LauncherSays("running", "netflix");
         var session = await Client.GetFromJsonAsync<JsonElement>("/api/apps/session");
         Assert.Equal("netflix", session.GetProperty("app").GetString());
-        File.WriteAllText(Path.Combine(Path.GetDirectoryName(LauncherFile)!, "nav-netflix"), "back ");
-        session = await Client.GetFromJsonAsync<JsonElement>("/api/apps/session?after=0");
-        var netflix = session.GetProperty("open").EnumerateArray().Single();
-        Assert.True(netflix.GetProperty("back").GetBoolean());
-        Assert.False(netflix.GetProperty("forward").GetBoolean());
-
-        Assert.Equal(HttpStatusCode.Accepted, (await Client.PostAsync("/api/apps/press/back", null)).StatusCode);
-        Assert.Equal("back", LastRequest().GetProperty("action").GetString());
-        Assert.Equal(HttpStatusCode.NotFound, (await Client.PostAsync("/api/apps/press/terminal", null)).StatusCode);
-        await Client.PostAsync("/api/apps/close?app=netflix", null);
+        agent.Services.GetRequiredService<PowerButtonService>().Pressed();
         Assert.Equal("close", LastRequest().GetProperty("action").GetString());
-        Assert.Equal("netflix", LastRequest().GetProperty("app").GetString());
     }
 
     [Fact]
@@ -265,14 +255,17 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
-    public async Task Grev_Home_says_where_the_app_goes()
+    public async Task A_swipe_closes_an_open_app_but_does_nothing_on_grev_home()
     {
-        var view = new { app = "youtube", x = 124, y = 108, width = 1244, height = 804, colours = new { board = "#0d1430", line = "rgba(120, 160, 255, 0.18)", key = "red; } * { color: red" } };
-        Assert.Equal(HttpStatusCode.NoContent, (await Client.PutAsJsonAsync("/api/apps/view", view)).StatusCode);
-        var written = JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(RequestFile)!, "view.json"))).RootElement;
-        Assert.Equal("youtube", written.GetProperty("app").GetString());
-        Assert.Equal(1244, written.GetProperty("width").GetInt32());
-        Assert.Equal(["board", "line"], written.GetProperty("colours").EnumerateObject().Select(c => c.Name));
+        var session = agent.Services.GetRequiredService<AppSessionService>();
+        LauncherSays("idle");
+        if (File.Exists(RequestFile)) File.Delete(RequestFile);
+        session.CloseIfOpen("test");
+        Assert.False(File.Exists(RequestFile));
+        LauncherSays("running", "youtube");
+        session.CloseIfOpen("test");
+        Assert.Equal("close", LastRequest().GetProperty("action").GetString());
+        await Task.CompletedTask;
     }
 }
 

@@ -31,7 +31,7 @@ public static partial class AgentHost
         {
             if (store.Find(id) is not { } app) return Results.NotFound();
             if (!IsAdminApproved(home, request.AdminGrevId, request.AdminPin)) return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
-            if (session.Status()?.Open?.Any(open => open.App == id) == true) session.Close(id);
+            if (session.Status() is { State: "running" } open && open.App == id) session.Close();
             var error = await store.RemoveAsync(id, ct);
             if (error is not null) return Problem(error, StatusCodes.Status409Conflict);
             if (app.Kind == "web") session.Forget(id); // its sign-ins and history go too
@@ -40,22 +40,8 @@ public static partial class AgentHost
 
         // ---- opening apps: anyone can open an app that has been added -------------------------------
 
-        // With `after` (how many swipes up were seen), it answers after a second, or straight away when someone swipes up.
-        api.MapGet("/apps/session", async (long? after, AppSessionService session, CancellationToken ct) =>
-        {
-            if (after is { } swipes) await session.WaitAsync(swipes, ct);
-            return session.Status() is { } status ? Results.Ok(status) : Results.NoContent();
-        });
-
-        // Which open app Grev Home has room for now, and where.
-        api.MapPut("/apps/view", (AppView view, AppSessionService session) =>
-        {
-            session.Show(view);
-            return Results.NoContent();
-        });
-
-        api.MapPost("/apps/press/{button}", (string button, AppSessionService session) =>
-            session.Press(button) is { } request ? Results.Json(new { request }, statusCode: StatusCodes.Status202Accepted) : Results.NotFound());
+        api.MapGet("/apps/session", (AppSessionService session) =>
+            session.Status() is { } status ? Results.Ok(status) : Results.NoContent());
 
         // Opened for whoever unlocked: web apps keep each member's sign-ins apart (the family's are shared).
         api.MapPost("/apps/{id}/open", (string id, OpenAppRequest? body, AppSessionService session, GrevOS.Agent.Data.HomeStore home) =>
@@ -74,8 +60,8 @@ public static partial class AgentHost
             return error is null ? Results.Json(new { request = id }, statusCode: StatusCodes.Status202Accepted) : Problem(error, StatusCodes.Status409Conflict);
         });
 
-        api.MapPost("/apps/close", (string? app, AppSessionService session) =>
-            Results.Json(new { request = session.Close(app) }, statusCode: StatusCodes.Status202Accepted));
+        api.MapPost("/apps/close", (AppSessionService session) =>
+            Results.Json(new { request = session.Close() }, statusCode: StatusCodes.Status202Accepted));
     }
 }
 

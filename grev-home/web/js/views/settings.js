@@ -158,11 +158,11 @@ export function renderSettings(root) {
             } }, 'Add')));
         return [list, addCard, h('div', { class: 'card', style: { alignItems: 'flex-start' } },
             h('h3', null, '⌨️  Terminal'),
-            h('p', { class: 'muted' }, 'Opens a terminal, for fixing things by hand. Type "su - grev" and the admin password from installing GrevOS for admin rights (sudo). Type "exit" or tap ✕ at the top to close it. Locking closes it too.'),
+            h('p', { class: 'muted' }, 'Opens a terminal over Grev Home, for fixing things by hand. Type "su - grev" and the admin password from installing GrevOS for admin rights (sudo). Type "exit" or tap the Grev Home logo at the top to close it.'),
             h('button', { class: 'primary', onClick: async () => {
               const approval = await adminApproval();
               if (!approval) return;
-              try { await api.openTerminal(approval); go('app', 'terminal'); }
+              try { await api.openTerminal(approval); toast('Opening the terminal…'); }
               catch (e) { toast(/** @type {Error} */ (e).message); }
             } }, 'Open terminal'))];
       }
@@ -297,7 +297,6 @@ export function renderSettings(root) {
         const card = h('div', { class: 'card' }, h('h2', null, 'Software update'), h('p', { class: 'muted' }, 'Loading…'));
         let timer = 0;
         let stopped = false;
-        let checkedOnce = false;
         paneCleanup = () => { stopped = true; clearTimeout(timer); };
         /** @param {any} info */
         const paint = (info) => {
@@ -305,9 +304,9 @@ export function renderSettings(root) {
           const busy = info.busy;
           const statusLine = busy ? `${u.message}…`
             : u && u.state === 'failed' ? u.message
-            : u && u.state === 'done' ? `Last update: ${u.message}`
             : info.checkError ? info.checkError
             : info.available ? `Grevbian ${info.latest.version} is ready to install.`
+            : u && u.state === 'done' ? `Last update: ${u.message}`
             : info.latest ? 'Grevbian is up to date.'
             : 'Not checked yet.';
           const checkButton = h('button', { disabled: busy, onClick: async () => {
@@ -342,7 +341,9 @@ export function renderSettings(root) {
         };
         api.updates().then(async (info) => {
           paint(info);
-          if (!info.latest && !info.busy && !checkedOnce) { checkedOnce = true; paint(await api.checkUpdates()); }
+          if (info.busy) return;
+          const checked = await api.checkUpdates();
+          if (!stopped) paint(checked);
         }).catch((e) => card.replaceChildren(h('h2', null, 'Software update'), h('p', { class: 'muted' }, e.message)));
         return [card];
       }

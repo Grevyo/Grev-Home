@@ -14,7 +14,7 @@ debs="$(cd "$1" && pwd)"
 out="$2"
 version="${GREVOS_VERSION:-$(tr -d '[:space:]' < "$here/../VERSION")}"
 # The label Rufus and Windows show for the USB stick, e.g. "Grevbian v0.2.13" (ISO 9660 allows 32 characters).
-volume="Grevbian v$version"
+volume="Grevbian"
 suite=trixie
 mirror=http://deb.debian.org/debian
 
@@ -123,7 +123,7 @@ echo "Grevbian $version installer" > "$iso/.disk/grevos-installer"
 echo "Grevbian $version installer" > "$iso/.disk/info"
 # Large menu text: the Surface screen is 2736x1824, where GRUB's normal font is tiny.
 grub-mkfont -s 48 -o "$iso/boot/grub/fonts/grevos.pf2" /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
-sed "s|@VERSION@|$version|g" "$here/grub.cfg" > "$iso/boot/grub/grub.cfg"
+cp "$here/grub.cfg" "$iso/boot/grub/grub.cfg"
 # The EFI loader finds the USB stick by a file, not by label or ID, so it still works after Rufus copies the
 # files onto a FAT32 stick ("ISO mode") as well as when the image is written as is ("DD mode").
 cat > "$work/embedded.cfg" <<'EOF'

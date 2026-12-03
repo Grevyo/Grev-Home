@@ -5,9 +5,10 @@ from USB to get a new version.
 
 ## How a release reaches a device
 
-1. **Publish:** push a tag `vX.Y.Z` (matching `os/VERSION`) to `Grevyo/Grev-Home`. CI builds the packages,
-   the installer image, tests an install in a virtual machine, and publishes a GitHub release with
-   `grevos-packages.tar.gz` and its `grevos-packages.tar.gz.sha256`.
+1. **Publish:** push a tag `vX.Y.Z` to `Grevyo/Grev-Home`. The tag is the version; `os/VERSION` is only for test
+   builds. CI builds the packages, adds the installer image that passed its tests in a pull request, and publishes a
+   GitHub release with `grevos-packages.tar.gz` and its `grevos-packages.tar.gz.sha256`. The image can be a little
+   older than the release: a device installed from it updates itself.
 2. **Announce:** `https://grev.dad/api/grevos/latest` reads the newest release and returns its version,
    notes, the bundle's download address and its SHA-256. Cached for 5 minutes.
 3. **Install:** on the device, `grevos-update` (run as root by `grevos-update.service`):

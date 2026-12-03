@@ -2,10 +2,7 @@
 // Settings → Calendars: signing in to an account, so its events can be changed on this screen.
 import { api } from '../api.js';
 import { h, toast, textField } from '../ui.js';
-import { state, go } from '../main.js';
-
-/** On Google's page, which is an app's. */
-let signingIn = false;
+import { state } from '../main.js';
 
 /**
  * @param {{ grevId: string, name: string, colour: string }[]} members
@@ -49,14 +46,10 @@ export function connectCalendar(members, done) {
   /** @param {string} kind */
   const connect = async (kind) => {
     progress.replaceChildren(h('p', { class: 'muted' }, 'Connecting…'));
-    try {
-      const status = await api.connectCalendar(kind, { memberId, ...(kind === 'icloud' ? account : {}) });
-      if (kind === 'google') { signingIn = true; go('app', 'sign-in'); } else show(status);
-    }
+    try { show(await api.connectCalendar(kind, { memberId, ...(kind === 'icloud' ? account : {}) })); }
     catch (e) { progress.replaceChildren(h('p', { class: 'error-text' }, /** @type {Error} */ (e).message)); }
   };
 
-  if (signingIn) { signingIn = false; setTimeout(check); } // back from Google's page
   paintWho();
   api.calendarAccounts().then((/** @type {any} */ a) => {
     if (a.available.google) signIns.append(h('button', { onClick: () => connect('google') }, 'Sign in to Google'));

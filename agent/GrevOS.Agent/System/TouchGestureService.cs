@@ -8,9 +8,9 @@ using Microsoft.Extensions.Logging;
 namespace GrevOS.Agent.SystemServices;
 
 /// <summary>
-/// A swipe up from the bottom edge of the screen goes back to Grev Home from a GrevStore app. Grev Home can't see touches
-/// in an app, so the agent watches the touchscreen itself (its service is in group "input"). It only reads; touches still
-/// reach the app.
+/// The way back to Grev Home from a GrevStore app: a swipe up from the bottom edge of the screen. The kiosk's
+/// compositor (cage) shows one app at a time and can't draw a button over it, so the agent watches the
+/// touchscreen itself (its service is in group "input"). It only reads; touches still reach the app.
 /// </summary>
 public sealed class TouchGestureService(AgentOptions options, ILogger<TouchGestureService> logger) : BackgroundService
 {
@@ -21,11 +21,6 @@ public sealed class TouchGestureService(AgentOptions options, ILogger<TouchGestu
 
     /// <summary>Raised when someone swipes up from the bottom edge.</summary>
     public event Action? Swiped;
-
-    private long touched = Environment.TickCount64;
-
-    /// <summary>Milliseconds since the last touch.</summary>
-    public long Idle => Environment.TickCount64 - Interlocked.Read(ref touched);
 
     /// <summary>A touchscreen: its event device, and whether it reports several fingers (multi-touch).</summary>
     public sealed record Touchscreen(string Device, bool MultiTouch);
@@ -112,7 +107,6 @@ public sealed class TouchGestureService(AgentOptions options, ILogger<TouchGestu
                     if (n == 0) return; // device removed
                     read += n;
                 }
-                Interlocked.Exchange(ref touched, Environment.TickCount64);
                 var time = TimeSpan.FromSeconds(BinaryPrimitives.ReadInt64LittleEndian(buffer)) +
                            TimeSpan.FromMicroseconds(BinaryPrimitives.ReadInt64LittleEndian(buffer.AsSpan(8)));
                 var type = BinaryPrimitives.ReadUInt16LittleEndian(buffer.AsSpan(16));
