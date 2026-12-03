@@ -292,6 +292,43 @@ export function renderRecords(root) {
   load();
 }
 
+/** In an emergency: who to call and the things everyone needs to know. @param {HTMLElement} root */
+export function renderEmergency(root) {
+  const body = h('div', { class: 'organiser-body emergency-body' });
+  const load = async () => {
+    try {
+      const [contacts, info] = await Promise.all([api.records('contact'), api.records('info')]);
+      const order = ['Emergency', 'Doctor', 'Family', 'School', 'Trades', 'Friends', 'Other'];
+      const people = /** @type {FamilyRecord[]} */ (contacts.records.map((/** @type {any} */ x) => x.record))
+        .filter((c) => c.extra.phone).sort((a, b) => (order.indexOf(a.extra.role || 'Other') - order.indexOf(b.extra.role || 'Other')));
+      const notes = /** @type {FamilyRecord[]} */ (info.records.map((/** @type {any} */ x) => x.record));
+      body.replaceChildren(
+        h('div', { class: 'emergency-banner' },
+          h('div', { class: 'em-number' }, '999'),
+          h('div', null, h('div', { class: 'medium' }, 'Fire, police, ambulance or coastguard'), h('div', { class: 'small' }, '112 also works across Europe. Stay calm, say where you are, and stay on the line.'))),
+        h('div', { class: 'em-row' },
+          h('div', { class: 'em-small' }, h('b', null, '111'), h('span', null, 'NHS: urgent but not an emergency')),
+          h('div', { class: 'em-small' }, h('b', null, '101'), h('span', null, 'Police: not an emergency')),
+          h('div', { class: 'em-small' }, h('b', null, '105'), h('span', null, 'Power cut'))),
+        h('h3', { class: 'device-group' }, 'Family contacts'),
+        people.length ? h('div', { class: 'em-contacts' }, ...people.map((c) => h('div', { class: 'em-contact' },
+          h('div', { class: 'small muted' }, c.extra.role || 'Contact'), h('div', { class: 'medium' }, c.title), h('div', { class: 'em-phone' }, c.extra.phone))))
+          : h('p', { class: 'muted' }, 'Add contacts with phone numbers in Family hub → Contacts (choose "Emergency" for the most important).'),
+        h('h3', { class: 'device-group' }, 'Good to know'),
+        notes.length ? h('div', { class: 'record-list' }, ...notes.map((n) => h('div', { class: 'record-row' }, h('span', { class: 'icon' }, n.extra.emoji || '🏠'),
+          h('div', { class: 'record-main' }, h('div', { class: 'medium' }, n.title), n.body ? h('div', { class: 'small' }, n.body) : null))))
+          : h('p', { class: 'muted' }, 'Add things like where the stopcock and fuse box are in Family hub → Household info.'));
+    } catch (e) { toast(/** @type {Error} */ (e).message); }
+  };
+  root.append(h('div', { class: 'screen' },
+    h('div', { class: 'topbar' },
+      h('button', { onClick: () => go('hub') }, '← Family hub'),
+      h('span', { class: 'title' }, '🚨 Emergency'),
+      h('span', { class: 'spacer' })),
+    body));
+  load();
+}
+
 /** The family hub: every household tool in one place. @param {HTMLElement} root */
 export function renderHub(root) {
   const order = ['note', 'countdown', 'contact', 'info', 'reward', 'plant', 'parcel', 'bill', 'medication'];
@@ -300,7 +337,10 @@ export function renderHub(root) {
       h('button', { onClick: () => go('home') }, '← Home'),
       h('span', { class: 'title' }, 'Family hub'),
       h('span', { class: 'spacer' })),
-    h('div', { class: 'tiles hub-tiles' }, ...order.map((k) => {
+    h('div', { class: 'tiles hub-tiles' },
+      h('button', { class: 'tile launch emergency-tile', onClick: () => go('emergency') },
+        h('span', { class: 'icon' }, '🚨'), h('div', { class: 'medium' }, 'Emergency'), h('div', { class: 'small' }, 'Who to call, what to know')),
+      ...order.map((k) => {
       const info = KINDS[k];
       return h('button', { class: 'tile launch', onClick: () => openRecords(k) },
         h('span', { class: 'icon' }, info.icon), h('div', { class: 'medium' }, info.name), h('div', { class: 'small' }, info.locked ? `🔒 ${info.blurb}` : info.blurb));

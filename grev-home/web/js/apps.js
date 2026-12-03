@@ -2,6 +2,7 @@
 // GrevStore apps on the screen. An opened app covers Grev Home full screen; swiping up from the bottom edge (or
 // a tap on the power button) closes it, and Grev Home is there again.
 import { api } from './api.js';
+import { stop as stopRadio } from './player.js';
 import { h, toast } from './ui.js';
 
 /**
@@ -35,6 +36,7 @@ let opening = false;
 export async function openApp(app) {
   if (opening) return;
   opening = true;
+  stopRadio(); // the app has the speakers now
   const splash = h('div', { class: 'app-splash' },
     appIcon(app, true),
     h('h1', null, `Opening ${app.name}…`),

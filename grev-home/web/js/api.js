@@ -233,4 +233,10 @@ export const api = {
   saveHomeLayout: (owner, layout) => request('PUT', `/api/home/layout/${encodeURIComponent(owner)}`, layout),
   /** @param {string} owner */
   resetHomeLayout: (owner) => request('DELETE', `/api/home/layout/${encodeURIComponent(owner)}`),
+  // ---- radio ----
+  /** @param {string | null} q @param {string | null} country */
+  radioSearch: (q, country) => request('GET', `/api/radio/search?${new URLSearchParams({ ...(q ? { q } : {}), ...(country ? { country } : {}) })}`),
+  radioFavourites: () => request('GET', '/api/radio/favourites'),
+  /** @param {any[]} stations */
+  saveRadioFavourites: (stations) => request('PUT', '/api/radio/favourites', stations),
 };

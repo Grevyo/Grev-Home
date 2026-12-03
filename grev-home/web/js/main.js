@@ -17,6 +17,9 @@ import { renderStock } from './views/stock.js';
 import { renderRecords, renderHub } from './views/family.js';
 import { renderSmartHome } from './views/smarthome.js';
 import { renderWeather } from './views/weather.js';
+import { renderRadio } from './views/radio.js';
+import { renderEmergency } from './views/family.js';
+import { setRadioOpener } from './player.js';
 
 const IDLE_LOCK_MS = 2 * 60 * 1000;
 
@@ -44,14 +47,14 @@ export async function refreshStatus() {
   return state.status;
 }
 
-/** @param {'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather'} screen */
+/** @param {'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather' | 'radio' | 'emergency'} screen */
 export function go(screen) {
   if (cleanup) { cleanup(); cleanup = null; }
   closeOverlay();
   state.screen = screen;
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
   root.replaceChildren();
-  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather };
+  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather, radio: renderRadio, emergency: renderEmergency };
   cleanup = views[screen](root) || null;
 }
 
@@ -131,4 +134,5 @@ async function start() {
   }
 }
 
+setRadioOpener(() => go('radio'));
 start();

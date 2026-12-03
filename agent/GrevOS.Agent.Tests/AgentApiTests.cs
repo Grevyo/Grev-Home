@@ -50,6 +50,7 @@ public sealed class AgentFixture : IAsyncLifetime
             WebRoot = web,
             SystemRoot = SysRoot,
             WeatherBaseUrl = "http://127.0.0.1:9",
+            RadioBaseUrl = "https://radio.test",
             GeocodingBaseUrl = "http://127.0.0.1:9",
             UpdateFeedUrl = UpdateFeedUrl,
             GrevDadUrl = GrevDadUrl,
@@ -67,6 +68,9 @@ public sealed class AgentFixture : IAsyncLifetime
                 .ConfigurePrimaryHttpMessageHandler(() => Feeds)
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
             services.AddHttpClient(GrevOS.Agent.Assistant.AiAgentService.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => Feeds)
+                .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            services.AddHttpClient(GrevOS.Agent.Entertainment.RadioService.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => Feeds)
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
             services.AddHttpClient(GrevOS.Agent.Photos.PhotoService.HttpClientName)

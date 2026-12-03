@@ -494,3 +494,39 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .tiles .tile.tile-hidden { opacity: 0.35; }
 .tile-edit { position: absolute; top: 10px; right: 10px; z-index: 3; font-size: 18px; padding: 8px 14px; border-radius: 999px; background: var(--panel-solid); border: 1px solid var(--line); color: var(--text); }
 @keyframes wiggle { from { transform: rotate(-0.6deg); } to { transform: rotate(0.6deg); } }
+
+/* ---- Radio ---- */
+.radio-body { display: flex; flex-direction: column; gap: 12px; }
+.station-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.station { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 12px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); }
+.station.on { border-color: var(--accent); background: linear-gradient(135deg, rgba(47, 199, 255, 0.18), var(--panel)); }
+.station-main { flex: 1; display: flex; align-items: center; gap: 14px; background: none; border: none; text-align: left; padding: 6px 0; min-width: 0; }
+.station-main .medium { font-size: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.station-main .small { font-size: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.station-main > div { min-width: 0; }
+.station-logo { width: 52px; height: 52px; border-radius: 12px; object-fit: contain; background: #fff1; font-size: 34px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.station .star { font-size: 26px; padding: 0 14px; }
+.radio-player .row { gap: 14px; }
+.np-big { font-size: 40px; }
+.now-playing { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 40; display: flex; gap: 6px; padding: 6px; border-radius: 999px;
+  background: var(--panel-solid); border: 1px solid var(--accent); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
+.now-playing button { min-height: 52px; border-radius: 999px; font-size: 20px; }
+.np-open { display: flex; align-items: center; gap: 10px; max-width: 420px; }
+.np-open span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-open img { width: 34px; height: 34px; border-radius: 8px; object-fit: contain; }
+
+/* ---- Emergency ---- */
+.emergency-body { display: flex; flex-direction: column; gap: 14px; }
+.emergency-banner { display: flex; align-items: center; gap: 28px; padding: 22px 28px; border-radius: var(--radius); background: linear-gradient(135deg, #c8102e, #ff5c7a); color: #fff; }
+.em-number { font-size: 96px; font-weight: 700; line-height: 1; }
+.emergency-banner .medium { font-size: 30px; font-weight: 600; }
+.emergency-banner .small { font-size: 20px; opacity: 0.9; }
+.em-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.em-small { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); font-size: 19px; }
+.em-small b { font-size: 36px; }
+.em-contacts { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.em-contact { padding: 14px 18px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); }
+.em-contact .medium { font-size: 24px; }
+.em-phone { font-size: 30px; font-weight: 600; letter-spacing: 1px; margin-top: 4px; }
+.emergency-tile { border-color: rgba(255, 92, 122, 0.6); }
+.radio-player .medium { font-size: 26px; } .radio-player .small { font-size: 18px; }

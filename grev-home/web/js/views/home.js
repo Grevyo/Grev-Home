@@ -46,6 +46,7 @@ export function renderHome(root) {
     ['timers', () => add(launchTile('⏲️', 'Kitchen timers', 'Countdowns with an alarm', () => go('kitchen')))],
     ['stock', () => add(launchTile('🧊', 'Kitchen stock', 'Fridge, freezer and cupboards', () => go('stock')))],
     ['videos', () => add(launchTile('▶️', 'YouTube Kitchen', 'Cooking videos, with timers', () => go('videos')))],
+    ['radio', () => add(launchTile('📻', 'Radio', 'Internet radio stations', () => go('radio')))],
     ['store', () => add(launchTile('🛍️', 'GrevStore', 'Add apps like Netflix', () => go('store')))],
     ['smarthome', () => add(launchTile('💡', 'Smart home', 'Lights, heating, plugs', () => go('smarthome')))],
   ];

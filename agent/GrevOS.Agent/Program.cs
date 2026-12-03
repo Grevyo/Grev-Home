@@ -101,6 +101,12 @@ public static partial class AgentHost
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
         });
         builder.Services.AddSingleton<GrevOS.Agent.Photos.PhotoService>();
+        builder.Services.AddHttpClient(GrevOS.Agent.Entertainment.RadioService.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
+        });
+        builder.Services.AddSingleton<GrevOS.Agent.Entertainment.RadioService>();
         builder.Services.AddSingleton<AiAgentService>();
         builder.Services.AddHostedService<CalendarSyncWorker>();
         configureServices?.Invoke(builder.Services);
@@ -334,6 +340,7 @@ public static partial class AgentHost
         MapAppearanceApi(api);
         MapPhotoApi(api);
         MapHomeLayoutApi(api);
+        MapRadioApi(api);
     }
 
     private static bool IsAdminApproved(HomeStore store, string? adminGrevId, string? adminPin) =>
