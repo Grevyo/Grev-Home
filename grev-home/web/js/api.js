@@ -245,6 +245,8 @@ export const api = {
   // ---- standby: photos and videos on the lock screen ----
   standby: () => request('GET', '/api/media/standby'),
   nextBins: () => request('GET', '/api/bins/next'),
+  /** @param {string} query */
+  briefing: (query) => request('GET', `/api/briefing${query ? `?${query}` : ''}`),
   mediaLibrary: () => request('GET', '/api/media/library'),
   mediaSettings: () => request('GET', '/api/media/settings'),
   /** @param {{ local: boolean, immich: boolean, videos: boolean, seconds: number, shuffle: boolean }} settings @param {{ adminGrevId: string, adminPin: string | null }} approval */

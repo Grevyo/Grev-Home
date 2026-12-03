@@ -84,6 +84,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<InventoryService>();
         builder.Services.AddSingleton<GrevOS.Agent.Family.RecordsService>();
         builder.Services.AddSingleton<HouseholdCommands>();
+        builder.Services.AddTransient<GrevOS.Agent.Assistant.BriefingService>();
         builder.Services.AddSingleton<MealShopping>();
         builder.Services.AddHttpClient(AiAgentService.HttpClientName, client =>
         {

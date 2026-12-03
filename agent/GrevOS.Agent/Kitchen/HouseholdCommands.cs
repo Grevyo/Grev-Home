@@ -54,7 +54,7 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         {
             0 => "today",
             1 => "tomorrow, so they go out tonight",
-            _ => $"on {next.Day.ToString("dddd d MMMM", CultureInfo.GetCultureInfo("en-GB"))}",
+            _ => $"on {next.Day.ToString("dddd d MMMM", CultureInfo.InvariantCulture)}",
         };
         return new CommandResult(true, $"{names} {(next.Bins.Count == 1 ? "is" : "are")} collected {when}.", []);
     }

@@ -644,3 +644,23 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .confetti { position: fixed; inset: 0; pointer-events: none; z-index: 95; overflow: hidden; }
 .confetti i { position: absolute; top: -20px; width: 12px; height: 18px; border-radius: 3px; animation: confetti-fall linear forwards; }
 @keyframes confetti-fall { to { transform: translateY(110vh) rotate(720deg); } }
+
+/* Today: the day at a glance */
+.today-body { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 22px; padding-bottom: 20px; }
+.today-hero { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.today-hero h1 { margin: 0; font-size: 46px; font-weight: 600; }
+.today-date { color: var(--muted); font-size: 22px; margin-top: 4px; }
+.today-weather { display: flex; align-items: center; gap: 14px; height: auto; max-width: 560px; padding: 14px 22px; border-radius: var(--radius); text-align: left; font-size: 19px; }
+.today-weather-icon { font-size: 48px; line-height: 1; }
+.today-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 22px; align-items: start; }
+.today-group { display: flex; flex-direction: column; gap: 10px; }
+.today-group h3 { margin: 0 0 2px 4px; color: var(--muted); font-size: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
+.today-item { display: flex; align-items: center; gap: 12px; height: auto; min-height: var(--touch); padding: 12px 16px; border-radius: 18px; text-align: left; font-size: 20px; border-left: 6px solid var(--line); }
+.today-item.event { border-left-color: var(--accent); }
+.today-item.reminder { border-left-color: #ff9f1c; }
+.today-item.bins { border-left-color: var(--ok); }
+.today-item.empty { opacity: 0.8; }
+.today-time { min-width: 62px; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.today-icon { width: 40px; flex: none; font-size: 30px; text-align: center; }
+.today-text { flex: 1; }
+.today-who { padding: 4px 12px; border-radius: 999px; font-size: 15px; color: #08101f; font-weight: 600; }

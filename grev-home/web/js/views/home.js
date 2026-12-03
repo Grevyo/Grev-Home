@@ -50,6 +50,7 @@ export function renderHome(root) {
     ['weather', () => add(weatherTile(() => go('weather')))],
     ['agenda', () => add(agendaTile(status.members, status.timeFormat, () => go('calendar')))],
     ['date', () => add(dateTile())],
+    ['today', () => add(launchTile('☀️', 'Today', 'The day at a glance', () => go('today')))],
     ['calendar', () => add(launchTile('📅', 'Calendar', 'Family calendar', () => go('calendar')))],
     ['browser', () => internet.el],
     ['settings', () => add(launchTile('⚙️', 'Settings', 'Wi-Fi, brightness, family', () => go('settings')))],

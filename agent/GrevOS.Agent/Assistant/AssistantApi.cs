@@ -35,9 +35,19 @@ public static partial class AgentHost
             return Results.Ok(new { ok = error is null, error, models });
         });
 
-        api.MapPost("/ai/ask", async (AiAskRequest request, AiAgentService ai, CancellationToken ct) =>
+        // The day at a glance, for the Today screen; ?tomorrow=true for tomorrow.
+        api.MapGet("/briefing", async (string? memberId, bool? tomorrow, BriefingService briefing, CancellationToken ct) =>
+            Results.Ok(await briefing.GetAsync(memberId, tomorrow, ct)));
+
+        api.MapPost("/ai/ask", async (AiAskRequest request, AiAgentService ai, BriefingService briefing, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(request.Message) || request.Message.Length > 2000) return Problem("Type a question.");
+            if (BriefingService.IsAsk(request.Message))
+            {
+                var askedTomorrow = request.Message.Contains("tomorrow", StringComparison.OrdinalIgnoreCase) ? true : (bool?)null;
+                var day = await briefing.GetAsync(request.MemberId, askedTomorrow, ct);
+                return Results.Ok(new AiReply(day.Spoken, "grevos", []));
+            }
             return Results.Ok(await ai.AskAsync(request.Message.Trim(), request.History ?? [], request.MemberId, ct));
         });
     }

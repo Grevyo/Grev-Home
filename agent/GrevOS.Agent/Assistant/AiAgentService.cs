@@ -266,7 +266,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         var expiring = inventory.Expiring(3, DateOnly.FromDateTime(now)).Take(20).Select(i => (JsonNode)new JsonObject { ["name"] = i.Name, ["date"] = i.Expires }).ToArray();
         return new JsonObject
         {
-            ["now"] = now.ToString("dddd d MMMM yyyy, HH:mm", CultureInfo.GetCultureInfo("en-GB")),
+            ["now"] = now.ToString("dddd d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture),
             ["household"] = store.HouseholdName,
             ["family"] = new JsonArray(members.Select(m => (JsonNode)JsonValue.Create(m.Name)!).ToArray()),
             ["calendarTodayAndTomorrow"] = new JsonArray(events),
