@@ -60,6 +60,7 @@ export function renderHome(root) {
     ['week', () => add(weekTile(() => openRecords('countdown')))],
     ['routines', () => add(launchTile('🌅', 'Routines', 'Morning and bedtime, step by step', () => go('routines')))],
     ['money', () => add(launchTile('🐷', 'Pocket money', 'Pocket money and saving up', () => go('money')))],
+    ['school', () => add(launchTile('📚', 'School', 'Homework, lunches and holidays', () => go('school')))],
     ['votes', () => add(launchTile('🗳️', 'Family votes', "What's for tea? Film night?", () => go('votes')))],
     ['guests', () => add(launchTile('👋', 'Guests', 'Guest Wi-Fi and notes for the babysitter', () => go('guests')))],
     ['hub', () => add(launchTile('🏡', 'Family hub', 'Notes, contacts, rewards', () => go('hub')))],

@@ -14,7 +14,7 @@ public sealed record CommandResult(bool Handled, string Reply, IReadOnlyList<str
 /// "we bought 6 yoghurts for the fridge". The same actions are the tools the AI agent can use.
 /// </summary>
 public sealed partial class HouseholdCommands(InventoryService inventory, OrganiserService organiser, GrevOS.Agent.Family.RecordsService records,
-    GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Data.HomeStore store)
+    GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.SchoolService school, GrevOS.Agent.Data.HomeStore store)
 {
     public CommandResult Run(string text, string? memberId)
     {
@@ -25,6 +25,7 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         if (TurnPattern().Match(said) is { Success: true } turn) return WhoseTurn(turn.Groups["chore"].Value, DateOnly.FromDateTime(DateTime.Now));
         if (MoneyPattern().Match(said) is { Success: true } cash) return Money(cash.Groups["name"].Value, memberId);
         if (WifiPattern().IsMatch(said)) return GuestWifi();
+        if (HomeworkPattern().Match(said) is { Success: true } hw) return Homework(hw.Groups["name"].Value, memberId);
 
         if (RunOutPattern().Match(said) is { Success: true } runOut) return RanOut(Items(runOut.Groups["items"].Value), memberId);
 
@@ -101,6 +102,28 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
             ? $"The guest Wi-Fi is {name}, and it doesn't need a password."
             : $"The guest Wi-Fi is {name}, and the password is {password}. The Guests page has a code your phone camera can scan.";
         return new CommandResult(true, reply, []);
+    }
+
+    /// <summary>"What homework has Ava got?" / "Have I got any homework?"</summary>
+    public CommandResult Homework(string name, string? memberId)
+    {
+        var members = store.GetMembers();
+        var me = name is "i" or "me" or "";
+        var person = me ? members.FirstOrDefault(m => m.GrevId == memberId)
+            : members.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (person is null) return new CommandResult(true, me ? "Tap your picture first, so I know who you are." : $"I don't know anyone called {Title(name)}.", []);
+        var todo = school.ListHomework(person.GrevId).Where(h => !h.Done).ToList();
+        var who = me ? "You have" : $"{person.Name} has";
+        if (todo.Count == 0) return new CommandResult(true, $"{who} no homework to do.", []);
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        string When(string due)
+        {
+            var d = DateOnly.ParseExact(due, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var n = d.DayNumber - today.DayNumber;
+            return n < 0 ? "late" : n == 0 ? "due today" : n == 1 ? "due tomorrow" : n < 7 ? $"due {d.DayOfWeek}" : $"due {d.ToString("d MMMM", CultureInfo.InvariantCulture)}";
+        }
+        var list = string.Join("; ", todo.Take(5).Select(h => $"{h.Title} ({When(h.Due)})"));
+        return new CommandResult(true, $"{who} {todo.Count} piece{(todo.Count == 1 ? "" : "s")} of homework: {list}.", []);
     }
 
     public CommandResult RanOut(IReadOnlyList<string> items, string? memberId)
@@ -223,6 +246,9 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
 
     [GeneratedRegex(@"\bwi-?fi\b.*\b(password|code|key|details)\b|\b(password|code|key|details)\b.*\bwi-?fi\b|\b(get|go)\s+on(to)?\s+the\s+(wi-?fi|internet)\b")]
     private static partial Regex WifiPattern();
+
+    [GeneratedRegex(@"^(?:what|which|any)\s+homework\s+(?:has|have|does|do)\s+(?<name>[a-z]+)\s+(?:got|have|to\s+do)$|^(?:has|have|does|do)\s+(?<name>[a-z]+)\s+(?:got|have)\s+(?:any\s+)?homework$")]
+    private static partial Regex HomeworkPattern();
 
     [GeneratedRegex(@"\b(bins?|bin day|rubbish|recycling) (day|go(es)? out|collect\w*)|\b(which|what|when).*\b(bins?|bin day|recycling)\b", RegexOptions.IgnoreCase)]
     private static partial Regex BinsPattern();

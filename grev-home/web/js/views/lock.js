@@ -64,8 +64,8 @@ export function renderLock(root) {
       const today = startOfDay(new Date());
       const now = Date.now();
       const [events, meals, bins, day] = await Promise.all([loadEvents(today, addDays(today, 1)), api.meals(dayKey(today), 1), api.nextBins().catch(() => null), api.briefing('').catch(() => null)]);
-      // From the day's briefing: what to pack or take, and what to take out of the freezer.
-      const todo = day ? day.items.filter((/** @type {any} */ i) => i.kind === 'bag' || i.icon === '🧊') : [];
+      // From the day's briefing: what to pack or take, school (lunches, homework, no school), and the freezer.
+      const todo = day ? day.items.filter((/** @type {any} */ i) => i.kind === 'bag' || i.kind === 'school' || i.icon === '🧊').slice(0, 4) : [];
       const next = events.filter((/** @type {any} */ e) => !e.allDay && eventEnd(e).getTime() > now).slice(0, 2);
       const allDay = events.filter((/** @type {any} */ e) => e.allDay).slice(0, 1);
       const dinner = meals.find((/** @type {any} */ m) => m.slot === 'dinner');
