@@ -143,8 +143,13 @@ ssh_vm 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1
 echo "==> Restarting the installed system (it must start every time, not only the first)"
 first_boot="$(ssh_vm 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null || true)"
 ssh_vm "echo '$password' | sudo -S -p '' systemctl reboot" >/dev/null 2>&1 || true
-sleep 20
-for _ in $(seq 1 60); do ssh_vm true 2>/dev/null && break; sleep 5; done
+# Wait for a new boot, not just for SSH: right after the reboot command the old system can still answer
+# while it shuts down.
+for _ in $(seq 1 72); do
+    sleep 5
+    now_boot="$(ssh_vm 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null || true)"
+    [ -n "$now_boot" ] && [ "$now_boot" != "$first_boot" ] && break
+done
 check "starts again after a restart" "test -n '$first_boot' && test \"\$(cat /proc/sys/kernel/random/boot_id)\" != '$first_boot'"
 for _ in $(seq 1 24); do ssh_vm 'curl -fs http://127.0.0.1:8470/api/health' >/dev/null 2>&1 && break; sleep 5; done
 check "GrevOS Agent answers after a restart" 'curl -fs http://127.0.0.1:8470/api/health'
