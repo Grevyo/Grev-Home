@@ -67,6 +67,13 @@ export const KINDS = {
     extra: [{ key: 'emoji', label: 'Picture', kind: 'choice', options: ['🌅', '🌙', '🎒', '🛁', '🏫', '⚽', '🧸', '📚'] }, { key: 'time', label: 'Starts at (e.g. 07:00, optional)', max: 5 }],
     empty: 'Make morning and bedtime routines with pictures. Children tap each step off on the screen.',
   },
+  alarm: {
+    name: 'Alarms', icon: '⏰', blurb: 'Wake-up and school-run alarms', add: '+ Alarm', titleLabel: 'Label, e.g. Wake up',
+    extra: [{ key: 'time', label: 'Time (24-hour, e.g. 07:00)', max: 5 }, { key: 'days', label: 'Days (none chosen: every day)', kind: 'days' },
+      { key: 'emoji', label: 'Picture', kind: 'choice', options: ['⏰', '🌅', '🏫', '🚗', '💊', '🍳', '🛏️', '🏃'] }],
+    doneLabel: '🔕 Turn off',
+    empty: 'Set an alarm and Grev Home rings until someone taps Stop (or Snooze for 9 minutes), even on the lock screen.',
+  },
   bag: {
     name: 'School bags', icon: '🎒', blurb: 'PE kit, library books, swimming', add: '+ Something to take', titleLabel: 'What, e.g. PE kit',
     member: 'Whose', body: 'Notes (optional)',
@@ -196,6 +203,7 @@ export function renderRecords(root) {
     if (kind === 'bill') bits.push(r.amount !== null ? `£${r.amount.toFixed(2)}` : null, due && d !== null ? `due ${inDays(d)}` : null, r.repeat !== 'none' ? r.repeat : null, r.extra.provider || null);
     if (kind === 'contact') bits.push(r.extra.role || null, r.extra.phone || null, r.extra.email || null);
     if (kind === 'reward') bits.push(`${r.amount} points`);
+    if (kind === 'alarm') bits.push(r.done ? 'Off' : r.extra.time || null, r.extra.days ? WEEKDAYS.filter(([d]) => r.extra.days.split(',').includes(d)).map(([, label]) => label).join(', ') : 'Every day');
     if (kind === 'bag') bits.push(WEEKDAYS.filter(([d]) => (r.extra.days || '').split(',').includes(d)).map(([, label]) => label).join(', ') || null, who ? who.name : null);
     if (kind === 'medication') bits.push(who ? `For ${who.name}` : null, r.extra.dose || null, r.extra.times || null, r.extra.stock ? `${r.extra.stock} left` : null);
     if (kind === 'info' && r.body) bits.push(r.body.length > 90 ? `${r.body.slice(0, 90)}…` : r.body);
@@ -209,7 +217,10 @@ export function renderRecords(root) {
         kind === 'contact' && r.extra.address ? h('div', { class: 'small' }, r.extra.address) : null),
       who && kind !== 'medication' ? avatar(who) : null,
       kind === 'reward' ? h('button', { class: 'primary', onClick: () => spend(r) }, 'Spend') : null,
-      info.doneLabel && !(kind === 'parcel' && r.done) ? h('button', { onClick: async () => { await api.completeRecord(r.id); toast(`${r.title}: ${info.doneLabel}`); load(); } }, /** @type {string} */ (info.doneLabel)) : null);
+      info.doneLabel && !(kind === 'parcel' && r.done) ? (() => {
+        const label = kind === 'alarm' && r.done ? '🔔 Turn on' : /** @type {string} */ (info.doneLabel);
+        return h('button', { onClick: async () => { await api.completeRecord(r.id); toast(`${r.title}: ${label}`); load(); } }, label);
+      })() : null);
   }
 
   // ---- rewards: points balances, spending and history ----
@@ -380,7 +391,7 @@ export function renderEmergency(root) {
 
 /** The family hub: every household tool in one place. @param {HTMLElement} root */
 export function renderHub(root) {
-  const order = ['note', 'reminder', 'countdown', 'bin', 'bag', 'contact', 'info', 'recipe', 'reward', 'plant', 'parcel', 'bill', 'medication'];
+  const order = ['note', 'reminder', 'alarm', 'countdown', 'bin', 'bag', 'contact', 'info', 'recipe', 'reward', 'plant', 'parcel', 'bill', 'medication'];
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
       h('button', { onClick: () => go('home') }, '← Home'),

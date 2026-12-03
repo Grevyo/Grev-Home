@@ -3,6 +3,7 @@
 // Timers live in the page, so they keep running while you use other screens (until the app restarts).
 import { h, toast, openKeyboard } from '../ui.js';
 import { go, state } from '../main.js';
+import { openRecords } from './family.js';
 
 /** @typedef {{ id: number, label: string, total: number, endsAt: number, pausedLeft: number | null, rang: boolean }} Timer */
 
@@ -160,7 +161,8 @@ export function renderKitchen(root) {
   };
 
   root.append(h('div', { class: 'screen kitchen-screen' },
-    h('div', { class: 'topbar' }, h('button', { onClick: () => go('home') }, '← Home'), h('span', { class: 'title' }, 'Timers')),
+    h('div', { class: 'topbar' }, h('button', { onClick: () => go('home') }, '← Home'), h('span', { class: 'title' }, 'Timers'), h('span', { class: 'spacer' }),
+      h('button', { onClick: () => openRecords('alarm') }, '⏰ Alarms')),
     list,
     h('div', { class: 'card' }, h('h2', null, 'New timer'),
       h('div', { class: 'choices presets' },

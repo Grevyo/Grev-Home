@@ -61,3 +61,22 @@ public sealed class BriefingTests(AgentFixture agent) : IClassFixture<AgentFixtu
         Assert.Contains("Swimming at 10am", asked.GetProperty("reply").GetString());
     }
 }
+
+public sealed class AlarmTests(AgentFixture agent) : IClassFixture<AgentFixture>
+{
+    [Fact]
+    public async Task Alarms_need_a_time_and_can_be_turned_off_and_on()
+    {
+        var client = agent.Client;
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/records/alarm", new { title = "Wake up" })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/records/alarm", new { title = "Wake up", extra = new Dictionary<string, string> { ["time"] = "07:00", ["days"] = "1,9" } })).StatusCode);
+        var alarm = await (await client.PostAsJsonAsync("/api/records/alarm", new { title = "Wake up", extra = new Dictionary<string, string> { ["time"] = "07:00", ["days"] = "1,2,3,4,5" } })).Content.ReadFromJsonAsync<JsonElement>();
+        var id = alarm.GetProperty("id").GetString();
+        var off = await (await client.PostAsync($"/api/records/item/{id}/done", null)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(off.GetProperty("done").GetBoolean());
+        var on = await (await client.PostAsync($"/api/records/item/{id}/done", null)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(on.GetProperty("done").GetBoolean());
+        // An alarm with no days rings every day.
+        (await client.PostAsJsonAsync("/api/records/alarm", new { title = "Medicine", extra = new Dictionary<string, string> { ["time"] = "08:30" } })).EnsureSuccessStatusCode();
+    }
+}
