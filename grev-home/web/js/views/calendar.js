@@ -17,7 +17,7 @@ const LENGTHS = [15, 30, 45, 60, 90, 120, 180, 240];
 const REPEATS = [[null, 'Never'], ['daily', 'Every day'], ['weekly', 'Every week'], ['monthly', 'Every month'], ['yearly', 'Every year']];
 
 const VIEWS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year'], ['agenda', 'List']];
-const HOUR = 64; // how tall an hour is in the day view
+const HOUR = 64; // how tall an hour is in the day and week views
 
 /** @type {'agenda' | 'day' | 'week' | 'month' | 'year'} the view last used */
 let view = 'month';
@@ -39,7 +39,7 @@ export function renderCalendar(root) {
   let events = [];
   let loadToken = 0;
   const hidden = hiddenCalendars();
-  /** The day the day view last scrolled to, so it only jumps when the day changes. */
+  /** The day or week last scrolled to, so it only jumps when that changes. */
   let scrolledTo = '';
 
   const rangeLabel = h('span', { class: 'title' });
@@ -143,9 +143,10 @@ export function renderCalendar(root) {
         place && e.location ? h('small', null, e.location) : ''));
   }
 
-  function dayView() {
-    const list = eventsOnDay(events, anchor);
-    const [from, to] = [anchor.getTime(), addDays(anchor, 1).getTime()];
+  /** One day's events: the ones that last all day, and the rest placed by time. @param {Date} day */
+  function planDay(day) {
+    const list = eventsOnDay(events, day);
+    const [from, to] = [day.getTime(), addDays(day, 1).getTime()];
     const whole = list.filter((e) => e.allDay || (eventStart(e).getTime() <= from && eventEnd(e).getTime() >= to));
     const minutes = (/** @type {Date} */ t) => (t.getTime() <= from ? 0 : t.getTime() >= to ? 1440 : t.getHours() * 60 + t.getMinutes());
     const timed = list.filter((e) => !whole.includes(e)).map((e) => {
@@ -164,15 +165,42 @@ export function renderCalendar(root) {
       group.columns = Math.max(group.columns, columns.length);
       item.group = group;
     }
-    const now = new Date();
-    return h('div', { class: 'day-view' },
-      whole.length ? h('div', { class: 'all-day' }, ...whole.map((e) => chip(e, anchor))) : '',
-      h('div', { class: 'hours', style: { height: `${24 * HOUR}px` } },
-        ...Array.from({ length: 24 }, (_, hour) => h('button', { class: 'hour', style: { top: `${hour * HOUR}px`, height: `${HOUR}px` }, onClick: () => openEditor(null, anchor, hour) },
-          formatTime(new Date(2000, 0, 1, hour), format))),
-        h('div', { class: 'day-events' }, ...timed.map(({ e, start, end, column, group: g }) => chip(e, anchor, {
+    return { day, whole, timed };
+  }
+
+  /** Days side by side, from midnight at the top to midnight at the bottom, with a line at the time now. @param {Date[]} days */
+  function timeline(days) {
+    const week = days.length > 1;
+    const plans = days.map(planDay);
+    const today = days.findIndex((day) => sameDay(day, new Date()));
+    const grid = { gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` };
+    return h('div', { class: week ? 'timeline week' : 'timeline' },
+      week || plans[0].whole.length ? h('div', { class: 'timeline-head', style: grid }, ...plans.map(({ day, whole }, i) => h('div', null,
+        week ? h('button', { class: i === today ? 'day-head today' : 'day-head', onClick: () => { anchor = day; view = 'day'; refresh(); } },
+          h('span', null, day.toLocaleDateString('en-GB', { weekday: 'short' })), h('b', null, String(day.getDate()))) : '',
+        h('div', { class: 'all-day' }, ...whole.map((e) => chip(e, day)))))) : '',
+      h('div', { class: 'timeline-body', style: { height: `${24 * HOUR}px` } },
+        ...Array.from({ length: 24 }, (_, hour) => h('div', { class: 'slot', style: { top: `${hour * HOUR}px` } }, hour ? formatTime(new Date(2000, 0, 1, hour), format) : '')),
+        h('div', { class: 'day-events', style: grid }, ...plans.map(({ day, timed }, i) => h('div', {
+          class: i === today && week ? 'day-column today' : 'day-column',
+          onClick: (/** @type {MouseEvent} */ e) => { // an empty hour
+            const column = /** @type {HTMLElement} */ (e.currentTarget);
+            const box = column.getBoundingClientRect();
+            if (e.target === column) openEditor(null, day, Math.min(23, Math.floor((e.clientY - box.top) / box.height * 24)));
+          },
+        }, ...timed.map(({ e, start, end, column, group: g }) => chip(e, day, {
           top: `${start * HOUR / 60}px`, height: `${(end - start) * HOUR / 60 - 3}px`, left: `${column * 100 / g.columns}%`, width: `calc(${100 / g.columns}% - 4px)`,
-        })), sameDay(anchor, now) ? h('div', { class: 'now', style: { top: `${minutes(now) * HOUR / 60}px` } }) : '')));
+        }))))),
+        today < 0 ? '' : h('div', { class: 'now' }, h('b'))));
+  }
+
+  /** Moves the line to the time now. */
+  function moveNow() {
+    const line = /** @type {HTMLElement | null} */ (body.querySelector('.now'));
+    if (!line) return;
+    const now = new Date();
+    line.style.top = `${(now.getHours() * 60 + now.getMinutes()) * HOUR / 60}px`;
+    /** @type {HTMLElement} */ (line.firstChild).textContent = formatTime(now, format);
   }
 
   function yearView() {
@@ -217,13 +245,7 @@ export function renderCalendar(root) {
 
   function weekView() {
     const from = startOfWeek(anchor);
-    return h('div', { class: 'week' }, ...Array.from({ length: 7 }, (_, i) => {
-      const day = addDays(from, i);
-      return h('div', { class: sameDay(day, new Date()) ? 'day today' : 'day' },
-        h('button', { class: 'day-head', onClick: () => { anchor = day; view = 'day'; refresh(); } },
-          h('span', null, day.toLocaleDateString('en-GB', { weekday: 'short' })), h('b', null, String(day.getDate()))),
-        ...eventsOnDay(events, day).map((e) => chip(e, day)));
-    }));
+    return timeline(Array.from({ length: 7 }, (_, i) => addDays(from, i)));
   }
 
   function monthView() {
@@ -244,14 +266,18 @@ export function renderCalendar(root) {
 
   function paintBody() {
     body.replaceChildren(h('div', { class: 'range' }, rangeLabel),
-      view === 'agenda' ? agendaView() : view === 'day' ? dayView() : view === 'week' ? weekView() : view === 'year' ? yearView() : monthView());
-    const day = view === 'day' ? dayKey(anchor) : '';
-    if (day && day !== scrolledTo) {
-      const starts = eventsOnDay(events, anchor).filter((e) => !e.allDay && sameDay(eventStart(e), anchor)).map((e) => eventStart(e).getHours());
-      const first = sameDay(anchor, new Date()) ? new Date().getHours() : Math.min(8, ...starts);
-      body.scrollTop = Math.max(0, first - 1) * HOUR;
+      view === 'agenda' ? agendaView() : view === 'day' ? timeline([anchor]) : view === 'week' ? weekView() : view === 'year' ? yearView() : monthView());
+    moveNow();
+    const head = /** @type {HTMLElement | null} */ (body.querySelector('.timeline-head'));
+    body.style.setProperty('--head', `${head ? head.offsetHeight : 0}px`); // long events keep their names in sight below it
+    const { from, to } = range();
+    const key = view === 'day' || view === 'week' ? `${view} ${dayKey(from)}` : '';
+    if (key && key !== scrolledTo) {
+      const now = new Date();
+      const starts = events.filter((e) => !e.allDay && eventStart(e) >= from && eventStart(e) < to).map((e) => eventStart(e).getHours());
+      body.scrollTop = Math.max(0, (now >= from && now < to ? now.getHours() : Math.min(8, ...starts)) - 1) * HOUR;
     }
-    scrolledTo = day;
+    scrolledTo = key;
   }
 
   // ---- finding events, and which calendars show -----------------------------------------------------
@@ -546,6 +572,8 @@ export function renderCalendar(root) {
       existing && existing.sourceName ? h('p', { class: 'muted' }, `In the “${existing.sourceName}” calendar. Changes show there too.`) : null,
       existing && existing.repeat ? h('p', { class: 'muted' }, 'This event repeats. Changes apply to every time it happens.') : null,
       form));
+    body.scrollTop = 0;
+    scrolledTo = '';
   }
 
   root.append(h('div', { class: 'screen' }, toolbar, body));
@@ -553,6 +581,7 @@ export function renderCalendar(root) {
 
   // Keep "today" right if the screen stays on the calendar overnight, and pick up calendar link updates.
   const timer = setInterval(() => { if (!body.querySelector('.editor, .found')) refresh(); }, 5 * 60 * 1000);
-  return () => clearInterval(timer);
+  const clock = setInterval(moveNow, 15 * 1000);
+  return () => { clearInterval(timer); clearInterval(clock); };
 }
 
