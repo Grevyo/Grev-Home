@@ -60,6 +60,8 @@ export function avatar(member, big) {
 }
 
 export const colours = ['#2FC7FF', '#8B5CF6', '#FF5C7A', '#FF9F1C', '#3EE08F', '#F7D046', '#4C6FFF', '#E055C8'];
+/** For calendars and events. */
+export const moreColours = [...colours, '#D92D3A', '#F4713D', '#B7791F', '#A3C636', '#1F9D55', '#14B8A6', '#0E7490', '#2355C4', '#5B34B5', '#9D174D', '#8D6E63', '#64748B'];
 
 const overlay = () => /** @type {HTMLElement} */ (document.getElementById('overlay'));
 

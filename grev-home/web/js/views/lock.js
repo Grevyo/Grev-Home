@@ -5,7 +5,7 @@
 import { api } from '../api.js';
 import { celebrate } from './routines.js';
 import { h, avatar, askPin, toast, formatTime, formatDate } from '../ui.js';
-import { state, unlockAs } from '../main.js';
+import { state, unlockAs, recentSession } from '../main.js';
 import { isNightTime } from '../appearance.js';
 import { mediaSrc } from './photos.js';
 import { startOfDay, addDays, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
@@ -160,6 +160,10 @@ export function renderLock(root) {
       try { session = (await api.unlock(member.grevId, p)).session; return null; }
       catch (e) { return /** @type {Error} */ (e).message; }
     };
+    const before = recentSession(member.grevId);
+    if (before) {
+      try { enter(member, (await api.unlock(member.grevId, null, before)).session); return; } catch { /* ask for the PIN */ }
+    }
     if (!member.hasPin) {
       const problem = await check(null);
       if (problem) toast(problem); else enter(member, session);

@@ -2,7 +2,7 @@
 // Calendar app: day, week, month, year and list views, search, and a touch editor for events made on the screen.
 // Events from connected accounts can be changed here too; ones from calendar links are read-only.
 import { api } from '../api.js';
-import { h, toast, textField, formatTime, closeOverlay, dateText, openKeyboard, colours } from '../ui.js';
+import { h, toast, textField, formatTime, closeOverlay, dateText, openKeyboard, moreColours } from '../ui.js';
 import { qrCanvas } from '../qr.js';
 import { state, onBack } from '../main.js';
 import { dateField, numberField, timeField } from '../pickers.js';
@@ -334,7 +334,7 @@ export function renderCalendar(root) {
         return row(s.id, s.name,
           h('button', { class: 'round', 'aria-label': `Colour of ${s.name}`, style: { background: eventColour(s, members) }, onClick: () => { choosing = choosing === s.id ? '' : s.id; paint(); } }),
           choosing === s.id ? h('div', { class: 'choices swatches' },
-            ...colours.map((c) => h('button', { class: s.colour === c.toLowerCase() || s.colour === c ? 'choice on' : 'choice', 'aria-label': c, style: { background: c }, onClick: () => pick(c) })),
+            ...moreColours.map((c) => h('button', { class: s.colour === c.toLowerCase() || s.colour === c ? 'choice on' : 'choice', 'aria-label': c, style: { background: c }, onClick: () => pick(c) })),
             h('button', { class: s.colour ? 'choice wide' : 'choice wide on', onClick: () => pick(null) }, `${eventWho(s, members)}’s colour`)) : '');
       }));
     paint();
@@ -572,7 +572,7 @@ export function renderCalendar(root) {
           choice('🔒 Only me', draft.private, () => { draft.private = true; }))] : []),
         ...(draft.source ? [] : [h('label', null, 'Colour'), h('div', { class: 'choices swatches' },
           h('button', { class: draft.colour ? 'choice wide' : 'choice wide on', onClick: () => { draft.colour = null; paint(); } }, 'Whoever it’s for'),
-          ...colours.map((c) => h('button', { class: draft.colour === c ? 'choice on' : 'choice', 'aria-label': c, style: { background: c }, onClick: () => { draft.colour = c; paint(); } })))]),
+          ...moreColours.map((c) => h('button', { class: draft.colour === c ? 'choice on' : 'choice', 'aria-label': c, style: { background: c }, onClick: () => { draft.colour = c; paint(); } })))]),
         actions('Add to calendar'));
     };
 

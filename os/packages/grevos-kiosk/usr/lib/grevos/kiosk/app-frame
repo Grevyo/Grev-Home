@@ -60,7 +60,7 @@ make_bar() { # scale
     jq --argjson home "$home" --arg who "${GREVOS_APP_WHO:-}" --arg kind "${GREVOS_APP_KIND:-}" --argjson scale "$1" '
         def plain: @html | gsub("[{]"; "{{") | gsub("[}]"; "}}");
         [$home.members[]? | select((.grevId | ascii_downcase) == $who)][0] as $me
-        | .height = 56 / $scale
+        | .height = 108 / $scale
         | if $kind == "web" then . else ."modules-left" = ["custom/home"] end
         | if $who == "" then ."modules-right" = ["group/status", "custom/keyboard"] else . end
         | ."custom/ask".format = "✨ " + ($home.aiButton // "" | plain)
@@ -76,7 +76,7 @@ make_bar() { # scale
     sed "s/#eef3ff/$text/" "$share/wifi.svg" > "$frame/wifi.svg"
     {
         echo "$colours @define-color text $text; @define-color who ${who:-#2fc7ff};"
-        echo "* { font-size: $((18 / $1))px; }"
+        echo "* { font-size: $((22 / $1))px; }"
         cat "$share/bar.css"
     } > "$frame/bar.css"
 }

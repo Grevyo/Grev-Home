@@ -254,12 +254,22 @@ public static partial class AgentHost
             return Results.Ok(store.AddMember(request.Name!, request.Colour!, EmptyToNull(request.Pin), role));
         });
 
-        api.MapPut("/members/{grevId}/role", (string grevId, RoleRequest request, HomeStore store) =>
+        // Settings → Admin: an admin changes anyone. Without a pin theirs stays; an empty one removes it.
+        api.MapPut("/members/{grevId}", (string grevId, MemberRequest request, HttpRequest http, HomeStore store, MemberSessions sessions) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin)) return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            if (store.GetMember(grevId) is not { } member) return Results.NotFound();
+            if ((ValidateName(request.Name, "Name") ?? ValidateColour(request.Colour) ?? ValidatePin(request.Pin)) is { } error) return Problem(error);
             if (request.Role is null || !HomeStore.Roles.Contains(request.Role)) return Problem("Choose admin, adult or child.");
             if (request.Role != "admin" && store.GetMembers().Where(m => m.IsAdmin).ToList() is [var last] && last.GrevId == grevId) return Problem("Someone has to be an admin. Make someone else one first.");
-            return store.SetRole(grevId, request.Role) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
+            store.SetProfile(grevId, request.Name!, request.Colour!, member.AutoLock);
+            store.SetRole(grevId, request.Role);
+            if (request.Pin is not null)
+            {
+                store.SetPin(grevId, EmptyToNull(request.Pin));
+                if (sessions.Who(http) != grevId) sessions.Forget(grevId);
+            }
+            return Results.Ok(store.GetMember(grevId));
         });
 
         api.MapPut("/members/{grevId}/birthday", (string grevId, BirthdayRequest request, HomeStore store) =>
@@ -321,9 +331,11 @@ public static partial class AgentHost
             return Results.Ok(new { locked = true });
         });
 
-        api.MapPost("/members/{grevId}/unlock", (string grevId, UnlockRequest request, HomeStore store, MemberSessions sessions) =>
+        // Without a PIN, a session from before the screen was locked opens the account again (Grev Home ends it in time).
+        api.MapPost("/members/{grevId}/unlock", (string grevId, UnlockRequest request, HttpRequest http, HomeStore store, MemberSessions sessions) =>
             store.GetMember(grevId) is null
                 ? Results.NotFound()
+                : request.Pin is null && sessions.Who(http) == grevId ? Results.Ok(new { unlocked = true, session = http.Headers[MemberSessions.Header].ToString() })
                 : store.VerifyPin(grevId, request.Pin)
                     ? Results.Ok(new { unlocked = true, session = sessions.Start(grevId) })
                     : Problem(store.GetMember(grevId)?.PinKind == "words" ? "That password is not right." : "That PIN is not right.", StatusCodes.Status403Forbidden));
@@ -509,7 +521,6 @@ public static partial class AgentHost
 public sealed record SetupRequest(string? HouseholdName, string? MemberName, string? Colour, string? Pin, Place? Location);
 public sealed record BirthdayRequest(string? Birthday);
 public sealed record MemberRequest(string? Name, string? Colour, string? Pin, bool IsAdmin, string? AdminGrevId, string? AdminPin, string? Role = null);
-public sealed record RoleRequest(string? Role, string? AdminGrevId, string? AdminPin);
 public sealed record AdminApproval(string? AdminGrevId, string? AdminPin);
 public sealed record UnlockRequest(string? Pin);
 public sealed record ProfileRequest(string? Name, string? Colour, int AutoLock);

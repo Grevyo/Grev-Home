@@ -1,7 +1,7 @@
 // @ts-check
 // Settings: display, Wi-Fi, family members, location and about. Admin-only changes ask for an admin PIN.
 import { api, setMemberSession } from '../api.js';
-import { h, toast, avatar, textField, choosePin, colours, closeOverlay, dateText, formatTime } from '../ui.js';
+import { h, toast, avatar, textField, choosePin, colours, dateText, formatTime } from '../ui.js';
 import { dateField } from '../pickers.js';
 import { state, go, refreshStatus } from '../main.js';
 import { wifiCard } from './wifi.js';
@@ -18,23 +18,36 @@ const ROLES = /** @type {['admin' | 'adult' | 'child', string][]} */ ([['admin',
 const roleName = (/** @type {import('../main.js').Member} */ m) => (ROLES.find(([role]) => role === m.role) || ['', ''])[1];
 
 /** @param {import('../main.js').Member} member @param {() => void} done */
-function roleSheet(member, done) {
-  const overlay = /** @type {HTMLElement} */ (document.getElementById('overlay'));
-  overlay.replaceChildren(h('div', { class: 'sheet' }, h('h2', null, `${member.name}’s role`),
+function memberSheet(member, done) {
+  const draft = { name: member.name, colour: member.colour, role: /** @type {string} */ (member.role), pin: /** @type {string | null} */ (null) };
+  const layer = h('div', { class: 'assistant-layer centre' });
+  const name = textField({ value: draft.name, placeholder: 'Name', maxLength: 40, onChange: (v) => { draft.name = v; } });
+  const sheet = h('div', { class: 'sheet' });
+  const save = async () => {
+    if (!draft.name.trim()) { toast('Enter a name.'); return; }
+    const approval = await adminApproval();
+    if (!approval) return;
+    try {
+      await api.editMember(member.grevId, { ...draft, ...approval });
+      const status = await refreshStatus();
+      if (state.member && status) state.member = status.members.find((m) => m.grevId === state.member?.grevId) || null;
+      layer.remove();
+      toast(`${draft.name} saved`);
+      done();
+    } catch (e) { toast(/** @type {Error} */ (e).message); }
+  };
+  const paint = () => sheet.replaceChildren(h('h2', null, member.name), name.el,
+    h('div', { class: 'colours' }, ...colours.map((c) => h('button', { class: c === draft.colour ? 'selected' : '', style: { background: c }, 'aria-label': c, onClick: () => { draft.colour = c; paint(); } }))),
+    h('div', { class: 'choices' }, ...ROLES.map(([role, label]) => h('button', { class: draft.role === role ? 'choice on' : 'choice', onClick: () => { draft.role = role; paint(); } }, label))),
     h('p', { class: 'muted' }, 'Admins approve changes with their PIN. Children get pocket money, school and points.'),
-    h('div', { class: 'choices' }, ...ROLES.map(([role, label]) => h('button', { class: member.role === role ? 'choice on' : 'choice', onClick: async () => {
-      closeOverlay();
-      const approval = await adminApproval();
-      if (!approval) return;
-      try {
-        await api.setRole(member.grevId, role, approval);
-        const status = await refreshStatus();
-        if (state.member && status) state.member = status.members.find((m) => m.grevId === state.member?.grevId) || null;
-        toast(`${member.name}: ${label}`);
-        done();
-      } catch (e) { toast(/** @type {Error} */ (e).message); }
-    } }, label))),
-    h('button', { onClick: closeOverlay }, 'Cancel')));
+    h('div', { class: 'row' },
+      h('button', { onClick: async () => { const pin = await choosePin(); if (pin) { draft.pin = pin; paint(); } } }, member.hasPin ? 'New PIN or password' : 'Set a PIN or password'),
+      member.hasPin ? h('button', { onClick: () => { draft.pin = ''; paint(); } }, 'Remove it') : '',
+      h('span', { class: 'muted' }, draft.pin === null ? '' : draft.pin ? 'Changes when you save' : 'Removed when you save')),
+    h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: save }, 'Save'), h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Cancel')));
+  paint();
+  layer.append(sheet);
+  document.body.append(layer);
 }
 
 /** Opens one part of the settings. @param {string} id */
@@ -119,7 +132,8 @@ export function renderSettings(root) {
         const list = h('div', { class: 'card' }, h('h2', null, 'People and roles'),
           ...status.members.map((m) => h('div', { class: 'list-item' }, avatar(m), h('span', { style: { flex: '1' } }, m.name,
             m.hasPin ? h('span', { class: 'muted' }, '  · PIN') : ''),
-            h('button', { onClick: () => roleSheet(m, show) }, roleName(m)),
+            h('span', { class: 'muted' }, roleName(m)),
+            h('button', { onClick: () => memberSheet(m, show) }, '✏️ Edit'),
             h('button', { class: 'danger', onClick: async () => {
               const approval = await adminApproval();
               if (!approval) return;

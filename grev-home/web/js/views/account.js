@@ -32,7 +32,7 @@ export function renderAccount(root) {
   /** @param {number} current @param {(minutes: number) => Promise<any>} set */
   const lockCard = (current, set) => h('div', { class: 'card' },
     h('h2', null, 'Lock the screen after'),
-    h('p', { class: 'muted' }, 'When nobody has touched it for this long.'),
+    h('p', { class: 'muted' }, state.member ? 'When nobody has touched it for this long. If you lock it sooner, your picture opens without your PIN until then.' : 'When nobody has touched it for this long.'),
     h('div', { class: 'choices' }, ...LOCK_TIMES.map(([minutes, label]) =>
       h('button', { class: minutes === current ? 'choice on' : 'choice', onClick: () => save(() => set(minutes), 'Saved') }, label))));
 
