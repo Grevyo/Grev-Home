@@ -231,7 +231,7 @@ export function renderOrganiser(root) {
       h('label', null, 'Whose job'),
       h('div', { class: 'choices' }, choice('Anyone', draft.memberId === null && !draft.rota, () => { draft.memberId = null; draft.rota = null; }, FAMILY_COLOUR),
         ...members.map((m) => choice(m.name, !draft.rota && draft.memberId === m.grevId, () => { draft.memberId = m.grevId; draft.rota = null; }, m.colour)),
-        members.length > 1 ? choice('🔄 Take turns', !!draft.rota, () => { draft.rota = draft.rota || members.filter((m) => !m.isAdmin).map((m) => m.grevId); draft.memberId = null; }) : null),
+        members.length > 1 ? choice('🔄 Take turns', !!draft.rota, () => { draft.rota = draft.rota || members.filter((m) => m.role === 'child').map((m) => m.grevId); draft.memberId = null; }) : null),
       draft.rota ? h('label', null, `Who takes turns (${draft.repeat === 'weekly' ? 'a week each' : 'a day each'})`) : null,
       draft.rota ? h('div', { class: 'choices' }, ...members.map((m) => choice(m.name, (draft.rota || []).includes(m.grevId), () => {
         const rota = draft.rota || [];

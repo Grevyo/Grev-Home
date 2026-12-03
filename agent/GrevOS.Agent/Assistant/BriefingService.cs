@@ -218,7 +218,7 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
         }
 
         // Pocket money day
-        var paid = money.Accounts(members.Where(m => !m.IsAdmin).Select(m => m.GrevId)).Where(a => a.Weekly > 0 && a.PayDay == (int)day.DayOfWeek).ToList();
+        var paid = money.Accounts(members.Where(m => m.Role == "child").Select(m => m.GrevId)).Where(a => a.Weekly > 0 && a.PayDay == (int)day.DayOfWeek).ToList();
         if (paid.Count > 0)
         {
             var who = Join(paid.Select(a => $"{members.First(m => m.GrevId == a.MemberId).Name} {MoneyService.Pounds(a.Weekly)}"));

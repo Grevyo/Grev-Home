@@ -6,7 +6,7 @@ import { formatTime } from './ui.js';
 /**
  * @typedef {{ id: string, eventId: string, title: string, start: string, end: string, allDay: boolean,
  *   memberId: string | null, location: string | null, notes: string | null, repeat: string | null,
- *   sourceId: string | null, sourceName: string | null, editable: boolean, private: boolean }} CalEvent
+ *   sourceId: string | null, sourceName: string | null, editable: boolean, private: boolean, shift: boolean }} CalEvent
  * @typedef {{ grevId: string, name: string, colour: string }} CalMember
  */
 

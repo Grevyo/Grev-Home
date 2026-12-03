@@ -4,6 +4,7 @@
 import { api } from '../api.js';
 import { h, toast, textField, formatTime, closeOverlay } from '../ui.js';
 import { state, go } from '../main.js';
+import { timeOn, shiftMinutes } from './work.js';
 import {
   startOfDay, addDays, startOfWeek, dayKey, parseDay, sameDay, eventStart, eventsOnDay,
   eventColour, eventWho, timeLabel, loadEvents, FAMILY_COLOUR,
@@ -158,7 +159,8 @@ export function renderCalendar(root) {
       h('p', null, `${day.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} · ${timeLabel(e, format)}`),
       e.location ? h('p', { class: 'muted' }, `📍 ${e.location}`) : null,
       e.notes ? h('p', { class: 'muted notes' }, e.notes) : null,
-      h('p', { class: 'muted' }, `From the “${e.sourceName}” calendar (${eventWho(e, members)}). Change it there; it updates here within 15 minutes.`),
+      h('p', { class: 'muted' }, e.shift ? `From ${eventWho(e, members)}’s work pattern, in their account settings.`
+        : `From the “${e.sourceName}” calendar (${eventWho(e, members)}). Change it there; it updates here within 15 minutes.`),
       h('button', { class: 'primary', onClick: closeOverlay }, 'Close')));
   }
 
@@ -182,6 +184,7 @@ export function renderCalendar(root) {
       repeat: /** @type {string | null} */ (null),
       location: '',
       private: false,
+      shift: false,
       source: /** @type {string | null} */ (existing ? existing.sourceId : null), // the connected calendar it's kept in; null: this screen
     };
     /** @type {{ id: string, name: string, memberId: string | null, canEdit: boolean }[]} */
@@ -193,11 +196,13 @@ export function renderCalendar(root) {
     if (existing) {
       try {
         const stored = existing.sourceId ? existing : await api.calendarEvent(existing.eventId);
-        draft.title = stored.title;
+        // loadEvents puts a lock in front of a private event's title, which must not be saved to the real calendar.
+        draft.title = existing.sourceId && existing.private ? stored.title.replace('🔒 ', '') : stored.title;
         draft.allDay = stored.allDay;
         draft.memberId = stored.memberId;
         draft.repeat = stored.repeat;
         draft.private = stored.private;
+        draft.shift = stored.shift;
         draft.location = stored.location || '';
         if (stored.allDay) {
           draft.start = parseDay(stored.start);
@@ -217,9 +222,49 @@ export function renderCalendar(root) {
     const choice = (label, on, pick, colour) => h('button', { class: on ? 'choice on' : 'choice', onClick: () => { pick(); paint(); } },
       colour ? h('span', { class: 'dot', style: { background: colour } }) : null, label);
 
+    // Extra shifts start with that person's usual hours.
+    const workers = members.filter((m) => m.work || (state.member && m.grevId === state.member.grevId));
+    /** @param {import('../main.js').Member} m */
+    const startShift = (m) => {
+      draft.shift = true;
+      draft.allDay = false;
+      draft.source = null;
+      draft.memberId = m.grevId;
+      draft.start = timeOn(draft.start, m.work ? m.work.start : '09:00');
+      draft.minutes = m.work ? shiftMinutes(m.work) : 480;
+    };
+    const paintShift = () => {
+      const end = new Date(draft.start.getTime() + draft.minutes * 60000);
+      /** @param {string} text @param {(minutes: number) => void} change */
+      const time = (text, change) => h('div', { class: 'stepper' },
+        ...[[-60, '−1 h'], [-15, '−15']].map(([m, label]) => h('button', { onClick: () => { change(Number(m)); paint(); } }, label)),
+        h('span', { class: 'time' }, text),
+        ...[[15, '+15'], [60, '+1 h']].map(([m, label]) => h('button', { onClick: () => { change(Number(m)); paint(); } }, label)));
+      form.replaceChildren(
+        existing ? '' : h('div', { class: 'choices' }, choice('Event', false, () => { draft.shift = false; draft.minutes = 60; }), choice('💼 Work shift', true, () => {})),
+        h('label', null, 'Who'),
+        h('div', { class: 'choices' }, ...workers.map((m) => choice(m.name, draft.memberId === m.grevId, () => startShift(m), m.colour))),
+        h('label', null, 'Date'),
+        h('div', { class: 'stepper' },
+          h('button', { onClick: () => { draft.start = addDays(draft.start, -1); paint(); } }, '‹'),
+          h('span', null, draft.start.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })),
+          h('button', { onClick: () => { draft.start = addDays(draft.start, 1); paint(); } }, '›'),
+          h('button', { onClick: () => { draft.start = addDays(draft.start, 7); paint(); } }, '+1 week')),
+        h('label', null, 'Start'), time(formatTime(draft.start, format), (m) => { draft.start = new Date(draft.start.getTime() + m * 60000); draft.minutes = Math.min(1440, Math.max(15, draft.minutes - m)); }),
+        h('label', null, 'Finish'), time(`${formatTime(end, format)}${sameDay(end, draft.start) ? '' : ' (next day)'}`, (m) => { draft.minutes = Math.min(1440, Math.max(15, draft.minutes + m)); }),
+        h('div', { class: 'row actions' },
+          h('button', { class: 'ghost', onClick: () => { paintBody(); } }, 'Cancel'),
+          existing ? h('button', { class: 'danger', onClick: remove }, 'Delete') : null,
+          h('span', { class: 'spacer' }),
+          h('button', { class: 'primary', onClick: save }, existing ? 'Save' : 'Add shift')));
+    };
+
     const paint = () => {
+      if (draft.shift) { paintShift(); return; }
       const end = draft.allDay ? addDays(draft.start, draft.days) : new Date(draft.start.getTime() + draft.minutes * 60000);
       form.replaceChildren(
+        !existing && workers.length ? h('div', { class: 'choices' }, choice('Event', true, () => {}),
+          choice('💼 Work shift', false, () => startShift(workers.find((m) => m.grevId === draft.memberId) || workers[0]))) : '',
         h('label', null, 'Event'), title.el,
         ...(sources.length ? [h('label', null, 'Calendar'), h('div', { class: 'choices' },
           choice('This screen', draft.source === null, () => { draft.source = null; }),
@@ -265,11 +310,12 @@ export function renderCalendar(root) {
     };
 
     const save = async () => {
+      if (draft.shift) { draft.title = 'Work'; draft.repeat = null; draft.private = false; }
       if (!draft.title.trim()) { toast('Give the event a name.'); return; }
       const body = draft.allDay
         ? { title: draft.title, allDay: true, start: dayKey(draft.start), end: dayKey(addDays(draft.start, draft.days)) }
         : { title: draft.title, allDay: false, start: draft.start.toISOString(), end: new Date(draft.start.getTime() + draft.minutes * 60000).toISOString() };
-      const full = { ...body, memberId: draft.memberId, repeat: draft.repeat, location: draft.location || null, private: draft.private && !draft.source };
+      const full = { ...body, memberId: draft.memberId, repeat: draft.repeat, location: draft.location || null, private: draft.private && !draft.source, shift: draft.shift };
       try {
         if (draft.source) await (existing ? api.updateSourceEvent(draft.source, existing.eventId, full) : api.addSourceEvent(draft.source, full));
         else if (existing) await api.updateCalendarEvent(existing.eventId, full);

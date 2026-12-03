@@ -75,8 +75,8 @@ export function renderMoney(root) {
   // Children first, then grown-ups who have money here.
   const people = () => {
     if (!data) return [];
-    const kids = status.members.filter((m) => !m.isAdmin);
-    const grownUps = status.members.filter((m) => m.isAdmin && data?.accounts.some((a) => a.memberId === m.grevId && (a.balance || a.weekly || a.savedInGoals)));
+    const kids = status.members.filter((m) => m.role === 'child');
+    const grownUps = status.members.filter((m) => m.role !== 'child' && data?.accounts.some((a) => a.memberId === m.grevId && (a.balance || a.weekly || a.savedInGoals)));
     return [...kids, ...grownUps];
   };
 

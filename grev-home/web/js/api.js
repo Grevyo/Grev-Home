@@ -83,6 +83,10 @@ export const api = {
   lockMember: () => request('POST', '/api/members/lock', {}),
   /** @param {string} id @param {{ name: string, colour: string, autoLock: number }} profile */
   saveProfile: (id, profile) => request('PUT', `/api/members/${encodeURIComponent(id)}/profile`, profile),
+  /** @param {string} id @param {import('./views/work.js').Work | null} work null removes it */
+  saveWork: (id, work) => (work ? request('PUT', `/api/members/${encodeURIComponent(id)}/work`, work) : request('DELETE', `/api/members/${encodeURIComponent(id)}/work`)),
+  /** @param {string} id @param {string} role @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  setRole: (id, role, approval) => request('PUT', `/api/members/${encodeURIComponent(id)}/role`, { role, ...approval }),
   /** @param {string} id @param {string | null} current @param {string | null} pin null removes it */
   setPin: (id, current, pin) => request('PUT', `/api/members/${encodeURIComponent(id)}/pin`, { current, pin }),
   /** @param {number} minutes */

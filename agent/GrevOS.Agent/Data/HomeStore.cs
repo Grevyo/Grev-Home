@@ -6,8 +6,9 @@ namespace GrevOS.Agent.Data;
 /// <param name="Birthday">yyyy-MM-dd, or --MM-dd when the year isn't given; null when not set.</param>
 /// <param name="PinKind">"4", "6" or "8" digits, or "words"; null without a PIN, or with one from before there was a choice.</param>
 /// <param name="AutoLock">Minutes without a touch before the screen locks.</param>
+/// <param name="Role">admin, adult or child.</param>
 public sealed record Member(string GrevId, string Name, string Colour, bool HasPin, bool IsAdmin, DateTimeOffset Created, string? Birthday = null,
-    string? PinKind = null, int AutoLock = HomeStore.DefaultAutoLock);
+    string? PinKind = null, int AutoLock = HomeStore.DefaultAutoLock, string Role = "child", WorkPattern? Work = null);
 
 public sealed record Place(string Name, double Latitude, double Longitude, string? Timezone);
 
@@ -19,6 +20,7 @@ public sealed class HomeStore
 {
     public const int DefaultAutoLock = 2;
     public static readonly int[] AutoLockChoices = [1, 2, 5, 10, 30, 60];
+    public static readonly string[] Roles = ["admin", "adult", "child"];
 
     private readonly string _connectionString;
 
@@ -61,6 +63,8 @@ public sealed class HomeStore
         AddColumn(connection, "members", "birthday", "TEXT NULL");
         AddColumn(connection, "members", "pin_kind", "TEXT NULL");
         AddColumn(connection, "members", "auto_lock", $"INTEGER NOT NULL DEFAULT {DefaultAutoLock}");
+        AddColumn(connection, "members", "role", "TEXT NOT NULL DEFAULT 'child'"); // for those who aren't admins
+        AddColumn(connection, "members", "work", "TEXT NULL");
     }
 
     /// <summary>Adds a column to a table from before it had one. Names come from the code, never from a request.</summary>
@@ -135,7 +139,7 @@ public sealed class HomeStore
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT grev_id, name, colour, pin_hash IS NOT NULL, is_admin, created, birthday, pin_kind, auto_lock FROM members ORDER BY created";
+        command.CommandText = "SELECT grev_id, name, colour, pin_hash IS NOT NULL, is_admin, created, birthday, pin_kind, auto_lock, role, work FROM members ORDER BY created";
         using var reader = command.ExecuteReader();
         var members = new List<Member>();
         while (reader.Read())
@@ -149,25 +153,28 @@ public sealed class HomeStore
                 DateTimeOffset.Parse(reader.GetString(5), System.Globalization.CultureInfo.InvariantCulture),
                 reader.IsDBNull(6) ? null : reader.GetString(6),
                 reader.IsDBNull(7) ? null : reader.GetString(7),
-                reader.GetInt32(8)));
+                reader.GetInt32(8),
+                reader.GetBoolean(4) ? "admin" : reader.GetString(9),
+                reader.IsDBNull(10) ? null : System.Text.Json.JsonSerializer.Deserialize<WorkPattern>(reader.GetString(10))));
         }
         return members;
     }
 
     public Member? GetMember(string grevId) => GetMembers().FirstOrDefault(m => m.GrevId == grevId);
 
-    public Member AddMember(string name, string colour, string? pin, bool isAdmin)
+    public Member AddMember(string name, string colour, string? pin, string role)
     {
-        var member = new Member(NewGrevId(), name.Trim(), colour, pin is not null, isAdmin, DateTimeOffset.UtcNow, PinKind: PinKindOf(pin));
+        var member = new Member(NewGrevId(), name.Trim(), colour, pin is not null, role == "admin", DateTimeOffset.UtcNow, PinKind: PinKindOf(pin), Role: role);
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO members(grev_id, name, colour, pin_hash, pin_kind, is_admin, created) VALUES($id, $name, $colour, $pin, $kind, $admin, $created)";
+        command.CommandText = "INSERT INTO members(grev_id, name, colour, pin_hash, pin_kind, is_admin, role, created) VALUES($id, $name, $colour, $pin, $kind, $admin, $role, $created)";
+        command.Parameters.AddWithValue("$role", role);
         command.Parameters.AddWithValue("$kind", (object?)member.PinKind ?? DBNull.Value);
         command.Parameters.AddWithValue("$id", member.GrevId);
         command.Parameters.AddWithValue("$name", member.Name);
         command.Parameters.AddWithValue("$colour", member.Colour);
         command.Parameters.AddWithValue("$pin", pin is null ? DBNull.Value : PinHasher.Hash(pin));
-        command.Parameters.AddWithValue("$admin", isAdmin ? 1 : 0);
+        command.Parameters.AddWithValue("$admin", member.IsAdmin ? 1 : 0);
         command.Parameters.AddWithValue("$created", member.Created.ToString("O"));
         command.ExecuteNonQuery();
         return member;
@@ -185,6 +192,28 @@ public sealed class HomeStore
         command.Parameters.AddWithValue("$name", name.Trim());
         command.Parameters.AddWithValue("$colour", colour);
         command.Parameters.AddWithValue("$lock", autoLock);
+        command.Parameters.AddWithValue("$id", grevId);
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    public bool SetRole(string grevId, string role)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE members SET is_admin = $admin, role = $role WHERE grev_id = $id";
+        command.Parameters.AddWithValue("$admin", role == "admin" ? 1 : 0);
+        command.Parameters.AddWithValue("$role", role);
+        command.Parameters.AddWithValue("$id", grevId);
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>Sets (or with null clears) a member's usual hours and work pattern.</summary>
+    public bool SetWork(string grevId, WorkPattern? work)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE members SET work = $work WHERE grev_id = $id";
+        command.Parameters.AddWithValue("$work", work is null ? DBNull.Value : System.Text.Json.JsonSerializer.Serialize(work));
         command.Parameters.AddWithValue("$id", grevId);
         return command.ExecuteNonQuery() > 0;
     }

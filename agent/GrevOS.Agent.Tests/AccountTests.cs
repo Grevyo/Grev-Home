@@ -124,4 +124,62 @@ public sealed class AccountTests(AgentFixture agent) : IClassFixture<AgentFixtur
         var admin = (await agent.Client.GetFromJsonAsync<JsonElement>("/api/status")).GetProperty("members")[0].GetProperty("grevId").GetString();
         (await agent.Client.PostAsJsonAsync($"/api/members/{mine}/remove", new { adminGrevId = admin, adminPin = "1234" })).EnsureSuccessStatusCode();
     }
+
+    private async Task<List<(string Title, string Start, string End, bool Editable)>> Shifts(string member, string from, string to) =>
+        JsonDocument.Parse((await Send(HttpMethod.Get, $"/api/calendar/events?from={from}T00:00:00Z&to={to}T00:00:00Z", null)).Body).RootElement.EnumerateArray()
+            .Where(e => e.GetProperty("shift").GetBoolean() && e.GetProperty("memberId").GetString() == member)
+            .Select(e => (e.GetProperty("title").GetString()!, Local(e, "start"), Local(e, "end"), e.GetProperty("editable").GetBoolean())).ToList();
+
+    private static string Local(JsonElement e, string name) => e.GetProperty(name).GetDateTimeOffset().ToLocalTime().ToString("ddd d HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+    [Fact]
+    public async Task Two_nights_on_and_four_off_moves_back_a_day_each_week()
+    {
+        var id = await AddMember("Night");
+        var session = await Unlock(id);
+        var work = new { start = "22:00", end = "08:00", kind = "rotating", on = 2, off = 4, first = "2026-12-07" };
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(HttpMethod.Put, $"/api/members/{id}/work", null, work)).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Put, $"/api/members/{id}/work", session, work with { on = 0 })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/members/{id}/work", session, work)).Status);
+
+        var shifts = await Shifts(id, "2026-12-01", "2026-12-22");
+        Assert.Equal(["Mon 7 22:00", "Tue 8 22:00", "Sun 13 22:00", "Mon 14 22:00", "Sat 19 22:00", "Sun 20 22:00"], shifts.Select(s => s.Start));
+        Assert.Equal(("Night working", "Tue 8 08:00", false), (shifts[0].Title, shifts[0].End, shifts[0].Editable));
+
+        // An extra shift, which can be changed, on top of the pattern.
+        var start = new DateTime(2026, 12, 10, 22, 0, 0, DateTimeKind.Local).ToUniversalTime();
+        var extra = new { title = "Work", allDay = false, start = start.ToString("O"), end = start.AddHours(10).ToString("O"), memberId = (string?)id, shift = true };
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, "/api/calendar/events", session, extra with { memberId = null })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Post, "/api/calendar/events", session, extra)).Status);
+        Assert.Contains(("Night working", "Thu 10 22:00", "Fri 11 08:00", true), await Shifts(id, "2026-12-10", "2026-12-12"));
+
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Delete, $"/api/members/{id}/work", session)).Status);
+        Assert.Single(await Shifts(id, "2026-12-01", "2026-12-22"));
+    }
+
+    [Fact]
+    public async Task Weekday_work_shows_monday_to_friday()
+    {
+        var id = await AddMember("Day");
+        await Send(HttpMethod.Put, $"/api/members/{id}/work", await Unlock(id), new { start = "08:30", end = "17:00", kind = "weekly", days = new[] { 1, 2, 3, 4, 5 } });
+        var shifts = await Shifts(id, "2026-12-05", "2026-12-14");
+        Assert.Equal(["Mon 7 08:30", "Tue 8 08:30", "Wed 9 08:30", "Thu 10 08:30", "Fri 11 08:30"], shifts.Select(s => s.Start));
+        Assert.Equal("Mon 7 17:00", shifts[0].End);
+    }
+
+    [Fact]
+    public async Task An_admin_gives_out_roles_and_there_is_always_one_admin()
+    {
+        var id = await AddMember("Role");
+        var members = JsonDocument.Parse((await Send(HttpMethod.Get, "/api/members", null)).Body).RootElement;
+        var admin = members[0].GetProperty("grevId").GetString();
+        Assert.Equal("admin", members[0].GetProperty("role").GetString());
+        object Role(string role, string pin = "1234") => new { role, adminGrevId = admin, adminPin = pin };
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(HttpMethod.Put, $"/api/members/{id}/role", null, Role("admin", "0000"))).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Put, $"/api/members/{admin}/role", null, Role("adult"))).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Put, $"/api/members/{id}/role", null, Role("boss"))).Status);
+        var saved = JsonDocument.Parse((await Send(HttpMethod.Put, $"/api/members/{id}/role", null, Role("adult"))).Body).RootElement;
+        Assert.Equal(("adult", false), (saved.GetProperty("role").GetString(), saved.GetProperty("isAdmin").GetBoolean()));
+    }
 }
