@@ -68,7 +68,7 @@ Each product only ever shows and installs packages for its own platform.
 ## GrevStore on Grevbian today (0.3)
 
 The first GrevStore offers **native apps**, not signed bundles yet. One icon on the home screen, **GrevStore**,
-opens the catalogue; added apps get their own home screen tile and open full screen over Grev Home.
+opens the catalogue; added apps get their own tile (under Apps) and open full screen over Grev Home.
 
 | Kind | Examples | How it is added | How it opens |
 |---|---|---|---|

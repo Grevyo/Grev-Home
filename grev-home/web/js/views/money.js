@@ -69,7 +69,7 @@ export function renderMoney(root) {
   let stopped = false;
   const body = h('div', { class: 'money-body' });
   const title = h('span', { class: 'title' }, 'Pocket money');
-  const back = h('button', { onClick: () => { if (open) { open = null; paint(); } else go('home'); } }, '← Home');
+  const back = h('button', { onClick: () => { if (open) { open = null; paint(); } else go('back'); } }, '← Back');
 
   const member = (/** @type {string} */ id) => status.members.find((m) => m.grevId === id) || null;
   // Children first, then grown-ups who have money here.
@@ -126,7 +126,7 @@ export function renderMoney(root) {
   }
 
   function paint() {
-    back.textContent = open ? '← Pocket money' : '← Home';
+    back.textContent = open ? '← Pocket money' : '← Back';
     if (!data) { body.replaceChildren(h('p', { class: 'muted' }, 'Loading…')); return; }
     if (open) { paintChild(open); return; }
     title.textContent = 'Pocket money';

@@ -142,7 +142,7 @@ export function renderVotes(root) {
   }
 
   root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' }, h('button', { onClick: () => go('home') }, '← Home'), h('span', { class: 'title' }, 'Family votes'), h('span', { class: 'spacer' }),
+    h('div', { class: 'topbar' }, h('button', { onClick: () => go('back') }, '← Back'), h('span', { class: 'title' }, 'Family votes'), h('span', { class: 'spacer' }),
       h('button', { class: 'primary', onClick: newPoll }, '🗳️ New vote')),
     body));
   load();

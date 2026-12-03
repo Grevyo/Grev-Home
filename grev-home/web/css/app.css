@@ -85,7 +85,15 @@ p { font-size: 22px; margin: 0; line-height: 1.4; }
 .lock .member { display: flex; flex-direction: column; align-items: center; gap: 12px; background: none; border: none; font-size: 24px; min-height: 0; padding: 8px; }
 .lock .hint { font-size: 20px; color: var(--muted); }
 
-/* ---- front page tiles ---- */
+/* ---- side panel ---- */
+#app.with-panel { display: flex; }
+.stage { flex: 1; min-width: 0; height: 100%; }
+.side-panel { width: 124px; flex: none; height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 20px 10px; background: rgba(0, 0, 0, 0.22); border-right: 1px solid var(--line); }
+.side-panel button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 84px; flex: none; padding: 6px 0; font-size: 18px; color: var(--muted); background: transparent; border-color: transparent; }
+.side-panel .icon { font-size: 32px; line-height: 1.1; }
+.side-panel button.active { color: var(--text); border-color: var(--accent); background: rgba(47, 199, 255, 0.14); }
+
+/* ---- home and category tiles ---- */
 .tiles {
   flex: 1; display: grid; gap: var(--gap); grid-template-columns: repeat(4, 1fr); grid-auto-rows: minmax(170px, 1fr); grid-auto-flow: row dense;
   overflow-y: auto; padding-bottom: 8px;
@@ -95,6 +103,8 @@ p { font-size: 22px; margin: 0; line-height: 1.4; }
   display: flex; flex-direction: column; gap: 8px; overflow: hidden; position: relative; text-align: left;
   min-height: 0; font-size: inherit;
 }
+.category-tiles { grid-auto-rows: minmax(190px, 240px); align-content: start; }
+.category-tiles .tile.launch { justify-content: flex-start; }
 .tile.wide { grid-column: span 2; }
 .tile.large { grid-column: span 2; grid-row: span 2; }
 .tile .label { font-size: 18px; color: var(--muted); text-transform: uppercase; letter-spacing: 1.5px; }

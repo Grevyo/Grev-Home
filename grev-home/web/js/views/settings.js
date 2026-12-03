@@ -361,7 +361,7 @@ export function renderSettings(root) {
   }
 
   root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' }, h('button', { onClick: () => go('home') }, '← Home'), h('span', { class: 'title' }, 'Settings')),
+    h('div', { class: 'topbar' }, h('button', { onClick: () => go('back') }, '← Back'), h('span', { class: 'title' }, 'Settings')),
     h('div', { class: 'settings' }, nav, pane)));
   show();
   return () => { if (paneCleanup) paneCleanup(); };

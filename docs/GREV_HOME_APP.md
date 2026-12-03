@@ -22,12 +22,12 @@ The resting screen.
 - Tap the name at the top right of the home screen for account settings: name, colour, birthday, a 4, 6 or 8 digit PIN or a password, and how long before the screen locks.
 
 ### Front page
-The home screen after unlocking: a grid of tiles.
+After unlocking, a panel down the left leads to Home, the categories (Plans, Kitchen, Family, House, Apps), Settings
+and Lock. It stays there on every screen.
 
-- Tiles can be added, removed, moved and resized (small, wide, large).
-- The family front page is shared; each member can also have their own.
-- Swipe between pages if there are more tiles than fit.
-- A dock or edge swipe for the app switcher, timers and settings.
+- Home shows a few tiles worth a glance: clock, weather, coming up, chores and dinner.
+- Everything else is on its category's page. "Back" in an app returns there.
+- Edit adds, removes and moves the tiles on Home. The family's is shared; each member can also have their own.
 
 ### App view
 An app opens full-screen inside the Grev Home app. Swipe or tap Home to go back. Timers and notifications still
@@ -107,7 +107,7 @@ Example manifest:
 
 ### Apps in Grev Home now
 
-Each one is a home screen tile that can be moved or hidden (Edit on the home screen).
+Each one is a tile on its category's page, and can be added to Home (Edit on the home page).
 
 | App | What it does |
 |---|---|

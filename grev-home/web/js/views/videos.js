@@ -26,7 +26,7 @@ function embedUrl(v) {
 export function renderVideos(root) {
   const body = h('div', { class: 'videos-body' });
   const title = h('span', { class: 'title' }, 'YouTube Kitchen');
-  const back = h('button', { onClick: () => (playing ? showList() : go('home')) }, '← Home');
+  const back = h('button', { onClick: () => (playing ? showList() : go('back')) }, '← Back');
   let panelTimer = 0;
 
   const addVideo = () => openKeyboard({
@@ -42,7 +42,7 @@ export function renderVideos(root) {
   async function showList() {
     playing = false;
     clearInterval(panelTimer);
-    back.textContent = '← Home';
+    back.textContent = '← Back';
     title.textContent = 'YouTube Kitchen';
     body.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
     /** @type {Video[]} */

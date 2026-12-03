@@ -91,7 +91,7 @@ export function renderPhotos(root) {
   const tabs = h('div', { class: 'segmented' });
   const tools = h('div', { class: 'row' });
   const body = h('div', { class: 'photos-body' });
-  const back = h('button', { onClick: () => { if (album) { album = null; picking = null; paint(); } else go('home'); } }, '← Home');
+  const back = h('button', { onClick: () => { if (album) { album = null; picking = null; paint(); } else go('back'); } }, '← Back');
 
   async function load() {
     body.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
@@ -114,7 +114,7 @@ export function renderPhotos(root) {
   }
 
   function paint() {
-    back.textContent = album ? '← Albums' : '← Home';
+    back.textContent = album ? '← Albums' : '← Back';
     tabs.replaceChildren(
       h('button', { class: tab === 'local' ? 'active' : '', onClick: () => { tab = 'local'; album = null; picking = null; load(); } }, '🖥️ On this screen'),
       h('button', { class: tab === 'immich' ? 'active' : '', onClick: () => { tab = 'immich'; album = null; picking = null; load(); } }, '☁️ Immich'));

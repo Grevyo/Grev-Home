@@ -57,7 +57,7 @@ export function renderRoutines(root) {
   let open = null;
   const body = h('div', { class: 'routines-body' });
   const title = h('span', { class: 'title' }, 'Routines');
-  const back = h('button', { onClick: () => { if (open) { open = null; paint(); } else go('home'); } }, '← Home');
+  const back = h('button', { onClick: () => { if (open) { open = null; paint(); } else go('back'); } }, '← Back');
 
   async function load() {
     try { routines = (await api.records('routine')).records.map((/** @type {any} */ r) => r.record); } catch (e) { toast(/** @type {Error} */ (e).message); }
@@ -68,7 +68,7 @@ export function renderRoutines(root) {
   const steps = (/** @type {any} */ r) => (r.body || '').split('\n').map((/** @type {string} */ l) => l.trim()).filter(Boolean);
 
   function paint() {
-    back.textContent = open ? '← Routines' : '← Home';
+    back.textContent = open ? '← Routines' : '← Back';
     title.textContent = open ? `${open.extra.emoji || '🌅'} ${open.title}` : 'Routines';
     if (open) { paintRoutine(open); return; }
     if (!routines.length) {

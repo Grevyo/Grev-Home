@@ -113,7 +113,7 @@ export function renderToday(root) {
   }
 
   root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' }, h('button', { onClick: () => go('home') }, '← Home'), h('span', { class: 'title' }, 'Today'), h('span', { class: 'spacer' }),
+    h('div', { class: 'topbar' }, h('button', { onClick: () => go('back') }, '← Back'), h('span', { class: 'title' }, 'Today'), h('span', { class: 'spacer' }),
       canSpeak ? speak : '', switcher),
     body));
   paint();

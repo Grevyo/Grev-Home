@@ -39,7 +39,7 @@ export function renderStore(root, startWith) {
   let busy = false;
 
   const title = h('span', { class: 'title' }, 'GrevStore');
-  const back = h('button', { onClick: () => { if (detail) { detail = null; paint(); } else go('home'); } }, '← Home');
+  const back = h('button', { onClick: () => { if (detail) { detail = null; paint(); } else go('back'); } }, '← Back');
   const body = h('div', { class: 'store-body' }, h('p', { class: 'muted' }, 'Loading…'));
 
   async function load() {
@@ -63,7 +63,7 @@ export function renderStore(root, startWith) {
         toast(app.kind === 'flatpak' && app.state !== 'installed' ? `Installing ${app.name}…` : `${app.name} is on Grev Home`);
       } else {
         await api.removeApp(app.id, approval);
-        toast(app.builtIn ? `${app.name} is off the home screen` : `Removing ${app.name}`);
+        toast(app.builtIn ? `${app.name} is off Grev Home` : `Removing ${app.name}`);
       }
     } catch (e) {
       toast(/** @type {Error} */ (e).message);
@@ -75,7 +75,7 @@ export function renderStore(root, startWith) {
 
   function paint() {
     if (!data) return;
-    back.textContent = detail ? '← GrevStore' : '← Home';
+    back.textContent = detail ? '← GrevStore' : '← Back';
     const app = detail ? data.apps.find((a) => a.id === detail) : null;
     title.textContent = app ? app.name : 'GrevStore';
     body.replaceChildren(...(app ? productPage(app) : catalogue(data.apps)));
@@ -127,7 +127,7 @@ export function renderStore(root, startWith) {
         actions.append(open);
         if (app.isBrowser && !app.isDefaultBrowser) actions.append(h('button', { onClick: () => makeDefault(app) }, 'Make it the default browser'));
         if (app.isDefaultBrowser) { /* it is the Internet tile; it can't be taken off or removed while it is the default */ }
-        else if (app.builtIn) actions.append(app.onHome ? remove('Take off the home screen') : add('Add to Grev Home'));
+        else if (app.builtIn) actions.append(app.onHome ? remove('Take off Grev Home') : add('Add to Grev Home'));
         else actions.append(remove('Remove'));
         break;
       case 'failed':
@@ -151,7 +151,7 @@ export function renderStore(root, startWith) {
       busyNow && app.message ? h('div', { class: 'muted small-text' }, app.message) : null,
       app.state === 'failed' && app.message ? h('div', { class: 'error-text' }, app.message) : null,
       actions,
-      app.isDefaultBrowser ? h('div', { class: 'muted small-text' }, 'This is the browser the Internet tile on the home screen opens. To change it, install another browser and make that the default.') : null,
+      app.isDefaultBrowser ? h('div', { class: 'muted small-text' }, 'This is the browser the Internet tile opens. To change it, install another browser and make that the default.') : null,
       app.state === 'available' ? h('div', { class: 'muted small-text' }, 'An admin approves adding and removing apps.') : null)];
   }
 
