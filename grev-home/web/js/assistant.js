@@ -5,12 +5,14 @@
 import { api } from './api.js';
 import { h, openKeyboard } from './ui.js';
 import { state } from './main.js';
+import { startTimer, stopTimer, timerSummaries } from './views/kitchen.js';
+import { parseTimerCommand, durationWords } from './timer-words.js';
 
 /** @type {{ role: 'user' | 'assistant', content: string, source?: string, changes?: string[] }[]} */
 let history = [];
 let lastUsed = 0;
 
-const SUGGESTIONS = ["We've run out of milk", 'We need bread and eggs', 'What have we got on today?', 'What can I cook with what we have?', 'Add football at 5pm on Saturday to the calendar'];
+const SUGGESTIONS = ['Set a pasta timer for 10 minutes', "We've run out of milk", 'We need bread and eggs', 'What have we got on today?', 'What can I cook with what we have?', 'Add football at 5pm on Saturday to the calendar'];
 
 export function openAssistant() {
   // A new conversation after ten quiet minutes.
@@ -44,6 +46,13 @@ export function openAssistant() {
     const previous = history.filter((m) => m.source !== 'error').map((m) => ({ role: m.role, content: m.content }));
     history.push({ role: 'user', content: text });
     paint();
+    const timer = timerReply(text);
+    if (timer) {
+      history.push({ role: 'assistant', content: timer, source: 'grevos' });
+      busy = false;
+      paint();
+      return;
+    }
     status.textContent = 'Thinking…';
     try {
       const reply = await api.askAi(text, previous, state.member ? state.member.grevId : null);
@@ -72,4 +81,28 @@ export function openAssistant() {
   layer.addEventListener('pointerdown', (e) => { if (e.target === layer) close(); });
   document.body.append(layer);
   paint();
+}
+
+/** Timers run on this screen, so Ask Grev sets, checks and cancels them here. @param {string} text */
+function timerReply(text) {
+  const asked = parseTimerCommand(text);
+  if (!asked) return null;
+  const running = timerSummaries();
+  switch (asked.action) {
+    case 'ask': return 'How long for? Say, for example, "timer for 10 minutes" or "pasta timer for 8 minutes".';
+    case 'start': {
+      if (asked.minutes > 24 * 60) return 'Timers can be up to 24 hours.';
+      const words = durationWords(asked.minutes);
+      startTimer(asked.minutes, asked.label ? `${asked.label} timer` : words);
+      return `⏲️ ${asked.label ? `${asked.label} timer` : 'Timer'} set for ${words}.`;
+    }
+    case 'left':
+      if (!running.length) return 'There are no timers running.';
+      return running.map((t) => (t.done ? `${t.label} is done!` : `${t.label}: ${t.text} left`)).join('. ') + '.';
+    case 'cancel':
+      if (!running.length) return 'There are no timers running.';
+      running.forEach((t) => stopTimer(t.id));
+      return running.length === 1 ? `Stopped the ${running[0].label}.` : `Stopped all ${running.length} timers.`;
+  }
+  return null;
 }

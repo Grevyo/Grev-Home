@@ -113,7 +113,7 @@ Each one is a home screen tile that can be moved or hidden (Edit on the home scr
 | Lists and meals | Shopping by aisle, to-dos, a week of meals from family recipes, ingredients onto the shopping list |
 | Chores | Chores with points, rewards bought with points (a grown-up approves) |
 | Home supplies | Fridge, freezer, cupboards, toiletries, baby, cleaning, medicine and more: what's low, what to use soon |
-| Timers | Named cooking and family timers, and a stopwatch |
+| Timers | Named cooking and family timers, and a stopwatch; Ask Grev sets, checks and stops them ("pasta timer for 8 minutes", "how long is left?") |
 | Routines | Morning and bedtime steps with pictures for children |
 | Pocket money | Weekly pocket money, money in and out (a grown-up approves) and savings goals |
 | Family votes | A question, everyone taps an answer; a tea vote's winner can go on tonight's dinner |
