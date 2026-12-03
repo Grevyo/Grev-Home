@@ -34,7 +34,7 @@ public static class RecordKinds
     /// <summary>Extra fields each kind may carry, and how long each may be.</summary>
     public static readonly IReadOnlyDictionary<string, string[]> ExtraFields = new Dictionary<string, string[]>
     {
-        ["note"] = ["colour"],
+        ["note"] = ["colour", "to"],
         ["countdown"] = ["emoji"],
         ["contact"] = ["phone", "email", "address", "role"],
         ["info"] = ["emoji"],

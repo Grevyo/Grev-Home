@@ -9,7 +9,7 @@ import { adminApproval } from '../admin.js';
 /**
  * @typedef {{ id: string, kind: string, title: string, body: string | null, date: string | null, repeat: string, amount: number | null,
  *   memberId: string | null, pinned: boolean, done: boolean, extra: Record<string, string>, created: string, updated: string }} FamilyRecord
- * @typedef {{ key: string, label: string, kind?: 'text' | 'number' | 'choice' | 'colour' | 'days', options?: string[], max?: number }} ExtraField
+ * @typedef {{ key: string, label: string, kind?: 'text' | 'number' | 'choice' | 'colour' | 'days' | 'member', options?: string[], max?: number }} ExtraField
  * @typedef {{ name: string, icon: string, blurb: string, add: string, titleLabel: string, titleMax?: number, body?: string,
  *   date?: string, dateRequired?: boolean, repeat?: boolean, amount?: string, money?: boolean, member?: string, pin?: boolean,
  *   extra?: ExtraField[], doneLabel?: string, locked?: boolean, empty: string }} KindInfo
@@ -24,7 +24,8 @@ const NOTE_COLOURS = ['#F7D046', '#FF9F1C', '#FF5C7A', '#3EE08F', '#2FC7FF', '#C
 export const KINDS = {
   note: {
     name: 'Message board', icon: '📌', blurb: 'Notes for the whole family', add: '+ Note', titleLabel: 'Message', titleMax: 300,
-    member: 'From', pin: true, date: 'Take down after (optional)', extra: [{ key: 'colour', label: 'Colour', kind: 'colour', options: NOTE_COLOURS }],
+    member: 'From', pin: true, date: 'Take down after (optional)',
+    extra: [{ key: 'to', label: 'For (everyone, or just one person)', kind: 'member' }, { key: 'colour', label: 'Colour', kind: 'colour', options: NOTE_COLOURS }],
     empty: 'No notes yet. Leave one for the family.',
   },
   countdown: {
@@ -185,8 +186,10 @@ export function renderRecords(root) {
   /** @param {FamilyRecord} r */
   function noteCard(r) {
     const who = memberOf(r.memberId);
-    return h('button', { class: r.pinned ? 'note-card pinned' : 'note-card', style: { background: r.extra.colour || NOTE_COLOURS[0] }, onClick: () => editor(r) },
+    const to = r.extra.to ? memberOf(r.extra.to) : null;
+    return h('button', { class: `note-card${r.pinned ? ' pinned' : ''}${r.done ? ' read' : ''}`, style: { background: r.extra.colour || NOTE_COLOURS[0] }, onClick: () => editor(r) },
       r.pinned ? h('span', { class: 'pin' }, '📌') : null,
+      to ? h('div', { class: 'note-to' }, `💌 For ${to.name}${r.done ? ' (read)' : ''}`) : null,
       h('div', { class: 'note-text' }, r.title),
       h('div', { class: 'note-meta' }, who ? `— ${who.name}` : '', r.date ? ` · until ${shortDate(r.date)}` : ''));
   }
@@ -296,6 +299,17 @@ export function renderRecords(root) {
           class: chosen().has(d) ? 'choice on' : 'choice',
           onClick: () => { const set = chosen(); if (set.has(d)) set.delete(d); else set.add(d); data.extra[f.key] = WEEKDAYS.map(([x]) => x).filter((x) => set.has(x)).join(','); paint(); },
         }, label)));
+        paint();
+        fields.push(h('label', null, f.label), box);
+        continue;
+      }
+      if (f.kind === 'member' && state.status) {
+        const box = h('div', { class: 'choices' });
+        const paint = () => box.replaceChildren(
+          h('button', { class: !data.extra[f.key] ? 'choice on' : 'choice', onClick: () => { data.extra[f.key] = ''; paint(); } }, 'Everyone'),
+          ...(/** @type {NonNullable<typeof state.status>} */ (state.status)).members.map((m) => h('button', {
+            class: data.extra[f.key] === m.grevId ? 'choice on' : 'choice', onClick: () => { data.extra[f.key] = m.grevId; paint(); },
+          }, avatar(m), m.name)));
         paint();
         fields.push(h('label', null, f.label), box);
         continue;

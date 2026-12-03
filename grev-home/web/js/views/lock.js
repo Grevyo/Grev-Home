@@ -98,9 +98,57 @@ export function renderLock(root) {
     } catch { weather.replaceChildren(); }
   };
 
+  // The message board: pinned notes for everyone show under the clock; a note for one person puts 💌 on their
+  // picture, and opens when they unlock.
+  const notesRow = h('div', { class: 'lock-notes' });
+  const membersRow = h('div', { class: 'members' });
+  /** @type {any[]} */
+  let notes = [];
+  const forMember = (/** @type {string} */ id) => notes.filter((n) => n.extra.to === id && !n.done);
+  const paintMembers = () => membersRow.replaceChildren(
+    ...status.members.map((m) => {
+      const waiting = forMember(m.grevId).length;
+      return h('button', { class: 'member', onClick: () => tryUnlock(m) },
+        h('span', { class: 'member-pic' }, avatar(m, true), waiting ? h('span', { class: 'member-mail', title: `${waiting} message${waiting === 1 ? '' : 's'}` }, '💌') : ''), m.name);
+    }),
+    h('button', { class: 'member', onClick: () => unlockAs(null) },
+      h('span', { class: 'avatar big', style: { background: 'linear-gradient(135deg,#2fc7ff,#8b5cf6)' } }, '🏠'), 'Family'));
+  const loadNotes = async () => {
+    try {
+      const today = dayKey(new Date());
+      notes = (await api.records('note')).records.map((/** @type {any} */ x) => x.record).filter((/** @type {any} */ n) => !n.date || n.date >= today);
+    } catch { notes = []; }
+    const pinned = notes.filter((n) => n.pinned && !n.extra.to && !n.done).slice(0, 2);
+    notesRow.replaceChildren(...pinned.map((n) => {
+      const from = n.memberId ? status.members.find((m) => m.grevId === n.memberId) : null;
+      return h('div', { class: 'lock-note', style: { background: n.extra.colour || '#F7D046' } }, `📌 ${n.title}`, from ? h('span', { class: 'lock-note-from' }, ` — ${from.name}`) : '');
+    }));
+    paintMembers();
+  };
+
+  /** Messages left for someone, shown once they've unlocked. @param {any} member */
+  const showMessages = (member) => {
+    const mine = forMember(member.grevId);
+    if (!mine.length) return;
+    const layer = h('div', { class: 'assistant-layer centre' });
+    layer.append(h('div', { class: 'sheet messages-sheet' },
+      h('h2', null, `💌 ${mine.length === 1 ? 'A message' : `${mine.length} messages`} for you, ${member.name}`),
+      ...mine.map((n) => {
+        const from = n.memberId ? status.members.find((m) => m.grevId === n.memberId) : null;
+        return h('div', { class: 'message-note', style: { background: n.extra.colour || '#F7D046' } }, h('div', { class: 'note-text' }, n.title), from ? h('div', { class: 'note-meta' }, `— ${from.name}`) : '');
+      }),
+      h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: async () => {
+        layer.remove();
+        await Promise.all(mine.map((n) => api.completeRecord(n.id).catch(() => null)));
+      } }, 'Got it 👍'))));
+    document.body.append(layer);
+  };
+  /** @param {any} member */
+  const enter = (member) => { unlockAs(member); setTimeout(() => showMessages(member), 0); };
+
   /** @param {any} member */
   const tryUnlock = async (member) => {
-    if (!member.hasPin) { unlockAs(member); return; }
+    if (!member.hasPin) { enter(member); return; }
     const pin = await openPinPad({
       title: `Hi ${member.name}`,
       check: async (p) => {
@@ -108,7 +156,7 @@ export function renderLock(root) {
         catch (e) { return /** @type {Error} */ (e).message; }
       },
     });
-    if (pin) unlockAs(member);
+    if (pin) enter(member);
   };
 
   // Standby: the family's photos and videos behind the clock, by day only. From Photos and Videos on this screen
@@ -159,17 +207,16 @@ export function renderLock(root) {
   tick();
   loadWeather();
   loadUpcoming();
+  paintMembers();
+  loadNotes();
   const clock = setInterval(tick, 1000);
-  const weatherTimer = setInterval(() => { loadWeather(); loadUpcoming(); }, 5 * 60 * 1000);
+  const weatherTimer = setInterval(() => { loadWeather(); loadUpcoming(); loadNotes(); }, 5 * 60 * 1000);
 
   screen.append(
     h('div', { class: 'muted', style: { fontSize: '24px' } }, status.household || 'Grev Home'),
-    h('div', null, time, date, h('div', { style: { height: '18px' } }), weather, upcoming),
+    h('div', null, time, date, h('div', { style: { height: '18px' } }), weather, upcoming, notesRow),
     h('div', { style: { display: 'flex', flexDirection: 'column', gap: '20px', alignItems: 'center' } },
-      h('div', { class: 'members' },
-        ...status.members.map((m) => h('button', { class: 'member', onClick: () => tryUnlock(m) }, avatar(m, true), m.name)),
-        h('button', { class: 'member', onClick: () => unlockAs(null) },
-          h('span', { class: 'avatar big', style: { background: 'linear-gradient(135deg,#2fc7ff,#8b5cf6)' } }, '🏠'), 'Family')),
+      membersRow,
       h('div', { class: 'hint' }, 'Tap your picture to unlock')));
   root.append(screen);
   screen.append(frame);
