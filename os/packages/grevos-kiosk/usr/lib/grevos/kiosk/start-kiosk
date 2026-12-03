@@ -1,35 +1,39 @@
 #!/bin/sh
-# Starts the Grev Home app full screen, in sway, so apps can open beside its side bar. The installer USB stick has no apps:
-# there it is cage, which shows one window. So is it when sway can't start, and apps then cover Grev Home.
+# Starts the Grev Home app full screen: cage shows exactly one window, Chromium in kiosk mode.
 set -u
+
+url="http://127.0.0.1:8470/"
 
 # Wait (up to a minute) for the GrevOS Agent so the first thing shown is Grev Home, not an error page.
 i=0
 while [ "$i" -lt 60 ]; do
-    if curl -fs http://127.0.0.1:8470/api/health >/dev/null 2>&1; then break; fi
+    if curl -fs "${url}api/health" >/dev/null 2>&1; then break; fi
     i=$((i + 1))
     sleep 1
 done
 
-session=/usr/lib/grevos/kiosk/kiosk-session
-if ! grep -qw grevos.installer /proc/cmdline 2>/dev/null; then
-    started="${RUNTIME_DIRECTORY:-/run/grevos-kiosk}/started" # kiosk-session makes it
-    rm -f "$started"
-    # systemd only stops this script, as the rest is in the kiosk's login session. So stop whatever the last run left...
-    left='sway|kiosk-session|app-launcher|sound-level|screen-mode|internal-displa'
-    i=0
-    while pkill -u "$(id -u)" -x "$left" && [ "$i" -lt 20 ]; do
-        i=$((i + 1))
-        sleep 0.25
-    done
-    # ...and take sway along when this is stopped.
-    sway -c /usr/share/grevos/kiosk/sway.conf &
-    sway=$!
-    stopped=""
-    trap 'stopped=yes; kill "$sway" 2>/dev/null' TERM INT HUP
-    while kill -0 "$sway" 2>/dev/null; do wait "$sway"; done
-    pkill -u "$(id -u)" -x "$left"
-    if [ -n "$stopped" ] || [ -e "$started" ]; then exit 0; fi # systemd starts it again
-    logger -t grevos-kiosk "sway didn't start; using cage"
+profile="${HOME}/.config/grevos-chromium"
+mkdir -p "$profile"
+# Never show Chromium's "restore pages" bubble after a power cut.
+if [ -f "$profile/Default/Preferences" ]; then
+    sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"Crashed"/"exit_type":"Normal"/' "$profile/Default/Preferences" || true
 fi
-exec cage -d -s -- "$session"
+
+# 0.3.7 ran in sway, which can outlive the update from it and keep the screen.
+pkill -KILL -u "$(id -u)" -x 'sway|chromium|app-launcher|kiosk-session|sound-level|screen-mode|internal-displa' && sleep 1
+
+exec cage -d -s -- /usr/lib/grevos/kiosk/kiosk-session chromium \
+    --kiosk \
+    --ozone-platform=wayland \
+    --user-data-dir="$profile" \
+    --no-first-run \
+    --noerrdialogs \
+    --disable-infobars \
+    --disable-session-crashed-bubble \
+    --disable-features=Translate,TouchpadOverscrollHistoryNavigation \
+    --overscroll-history-navigation=0 \
+    --disable-pinch \
+    --password-store=basic \
+    --check-for-update-interval=31536000 \
+    --autoplay-policy=no-user-gesture-required \
+    "$url"

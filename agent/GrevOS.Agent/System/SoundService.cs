@@ -5,9 +5,8 @@ namespace GrevOS.Agent.SystemServices;
 
 /// <param name="Available">The kiosk has somewhere to play sound.</param>
 /// <param name="Microphone">The kiosk has a microphone.</param>
-/// <param name="Playing">Something is playing.</param>
 /// <param name="Presses">How many times a volume button has been pressed since the agent started.</param>
-public sealed record SoundLevel(bool Available, int Volume, bool Muted, bool Microphone, bool Playing, long Presses);
+public sealed record SoundLevel(bool Available, int Volume, bool Muted, bool Microphone, long Presses);
 
 /// <summary>
 /// The volume of everything (Grev Home, apps, radio). Sound belongs to the kiosk's user, so the agent leaves the wanted
@@ -17,7 +16,7 @@ public sealed record SoundLevel(bool Available, int Volume, bool Muted, bool Mic
 public sealed class SoundService
 {
     private sealed record Level(int Volume, bool Muted);
-    private sealed record Status(int? Volume, bool Muted, bool Microphone, bool Playing);
+    private sealed record Status(int? Volume, bool Muted, bool Microphone);
     private const int Step = 5;
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private readonly Lock gate = new();
@@ -51,7 +50,7 @@ public sealed class SoundService
     {
         var actual = Read(Path.Combine(options.SystemPath(options.KioskStatusDirectory), "sound.json"));
         var level = Wanted() ?? (actual?.Volume is { } volume ? new Level(volume, actual.Muted) : new Level(50, false));
-        return new SoundLevel(actual?.Volume is not null, level.Volume, level.Muted, actual?.Microphone == true, actual?.Playing == true, presses.Count);
+        return new SoundLevel(actual?.Volume is not null, level.Volume, level.Muted, actual?.Microphone == true, presses.Count);
     }
 
     public SoundLevel Set(int volume, bool muted)

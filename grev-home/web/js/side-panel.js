@@ -5,7 +5,7 @@ import { api } from './api.js';
 import { h, toast } from './ui.js';
 import { state, go, lock } from './main.js';
 import { FEATURES, arrange } from './features.js';
-import { appInfo, homeApps, loadStore, onOpenApps, openApp, openApps } from './apps.js';
+import { homeApps, openApp } from './apps.js';
 
 /**
  * The categories, and the tiles on each one's page until someone changes it (views/home.js). GrevStore apps go in "apps".
@@ -37,21 +37,17 @@ const items = () => ({
 
 function paint() {
   /** @param {string} id @param {Item} item */
-  const button = (id, { icon, name, open }) => h('button', { class: id === state.side ? 'active' : '', 'aria-label': name, 'aria-current': id === state.side ? 'page' : null, onClick: () => {
+  const button = (id, { icon, name, open }) => h('button', { class: id === state.side ? 'active' : '', 'aria-current': id === state.side ? 'page' : null, onClick: () => {
     open();
-    if (!/^(browser$|app:|open:)/.test(id)) { state.side = id; paint(); } // apps light their own button below
+    if (id !== 'browser' && !id.startsWith('app:')) { state.side = id; paint(); } // apps open over the screen that's there
   } }, h('span', { class: 'icon' }, icon), h('span', { class: 'name' }, name));
   const all = items();
-  const open = openApps();
-  const scrolled = panel.firstElementChild?.scrollTop || 0;
-  panel.replaceChildren(h('div', { class: 'side-list' },
+  panel.replaceChildren(
     button('home', { icon: '🏡', name: 'Home', open: () => go('home') }),
-    ...shown.filter((id) => Object.hasOwn(all, id)).map((id) => button(id, all[id]))),
-    ...(open.length ? [h('hr'), h('div', { class: 'side-list open-apps' }, ...open.map(({ app }) => button(`open:${app}`, { ...appInfo(app), open: () => openApp({ id: app }) })))] : []),
+    ...shown.filter((id) => Object.hasOwn(all, id)).map((id) => button(id, all[id])),
     h('span', { class: 'spacer' }),
     button('settings', { icon: '⚙️', name: 'Settings', open: () => go('settings') }),
     button('lock', { icon: '🔒', name: 'Lock', open: lock }));
-  /** @type {Element} */ (panel.firstElementChild).scrollTop = scrolled;
 }
 
 async function load() {
@@ -60,14 +56,13 @@ async function load() {
   if (whose !== owner) return;
   shown = arrange(layout, STANDARD);
   paint();
-  const data = await loadStore();
+  const data = await api.store();
   apps = Object.fromEntries(homeApps(data).map((app) => [`app:${app.id}`, { icon: app.icon, name: app.name, open: () => openApp(app) }]));
   paint();
 }
 
 export function sidePanel() {
   const now = state.member ? state.member.grevId : 'family';
-  onOpenApps(paint);
   if (owner !== now) { owner = now; shown = STANDARD; load().catch(() => {}); }
   paint();
   return panel;

@@ -1,5 +1,0 @@
-/* The keyboard in apps, like Grev Home's own (.keyboard in app.css). app-launcher adds the colours. */
-sq_view { background-color: @board; color: @text; font-family: "Noto Sans", sans-serif; font-size: 1.1em; }
-sq_button { background: @key; color: @text; border: 1px solid @line; border-radius: 8px; margin: 3px; }
-sq_button.wide, sq_button.space, sq_button.enter { font-size: 0.8em; }
-sq_button:active, sq_button.latched, sq_button.locked, #Return { background: @accent; color: #ffffff; }
