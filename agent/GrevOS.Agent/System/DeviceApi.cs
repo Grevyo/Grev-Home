@@ -5,7 +5,10 @@ public static partial class AgentHost
 {
     private static void MapDeviceApi(RouteGroupBuilder api)
     {
-        api.MapGet("/sound", (SoundService sound) => Results.Ok(sound.Get()));
+        // With `after`, a long poll: answers when a volume button has been pressed more than that many times (or after 25 s).
+        api.MapGet("/sound", async (long? after, SoundService sound, CancellationToken ct) => Results.Ok(after is { } a ? await sound.WaitAsync(a, ct) : sound.Get()));
+        // For the top bar. Null without a battery.
+        api.MapGet("/battery", (DeviceHealthService health) => Results.Ok(new { battery = health.ReadBattery() }));
         api.MapGet("/screen", (ScreenService screen) => Results.Ok(screen.Get()));
         api.MapPut("/screen", (ScreenMode mode, ScreenService screen) => screen.Try(mode) ? Results.Ok(screen.Get()) : Problem("This screen can't show that."));
         api.MapPost("/screen/keep", (ScreenService screen) => screen.Keep() ? Results.Ok(screen.Get()) : Problem("It already went back."));

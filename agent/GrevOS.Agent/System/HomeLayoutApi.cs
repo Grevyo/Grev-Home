@@ -3,45 +3,51 @@ using System.Text.RegularExpressions;
 using GrevOS.Agent;
 using GrevOS.Agent.Data;
 
-/// <summary>The tiles on a home page. Each family member can have their own.</summary>
+/// <summary>The tiles on the home page or a category's page, or the side panel's buttons. Each family member can have their own.</summary>
 /// <param name="Shown">The tiles, in order. Null for the standard ones.</param>
-/// <param name="Hidden">Only in layouts saved before 0.3.3, when every tile was on the home page: the ones taken off.</param>
+/// <param name="Hidden">The ones taken off, so anything new since then can still appear.</param>
 public sealed record HomeLayout(IReadOnlyList<string>? Shown, IReadOnlyList<string>? Hidden = null);
 
 public static partial class AgentHost
 {
+    private const string Layouts = "/{page}/layout/{owner}";
+
+    private static bool HasLayout(HomeStore store, string page, string owner) =>
+        page is "home" or "side" or "plans" or "kitchen" or "family" or "house" or "apps" && (owner == "family" || store.GetMember(owner) is not null);
+
     private static void MapHomeLayoutApi(RouteGroupBuilder api)
     {
         // owner is "family" or a member's GrevID. A member without their own layout gets the family's.
-        api.MapGet("/home/layout/{owner}", (string owner, HomeStore store) =>
+        api.MapGet(Layouts, (string page, string owner, HomeStore store) =>
         {
-            if (owner != "family" && store.GetMember(owner) is null) return Results.NotFound();
-            var own = ReadLayout(store, owner);
-            return Results.Ok(new { layout = own ?? ReadLayout(store, "family") ?? new HomeLayout(null), personal = own is not null && owner != "family" });
+            if (!HasLayout(store, page, owner)) return Results.NotFound();
+            var own = ReadLayout(store, page, owner);
+            return Results.Ok(new { layout = own ?? ReadLayout(store, page, "family") ?? new HomeLayout(null), personal = own is not null && owner != "family" });
         });
 
-        api.MapPut("/home/layout/{owner}", (string owner, HomeLayout request, HomeStore store) =>
+        api.MapPut(Layouts, (string page, string owner, HomeLayout request, HomeStore store) =>
         {
-            if (owner != "family" && store.GetMember(owner) is null) return Results.NotFound();
-            if (request.Shown is not { Count: <= 80 } shown || shown.Any(id => id is null || !TileIdPattern().IsMatch(id)))
+            if (!HasLayout(store, page, owner)) return Results.NotFound();
+            if (request.Shown is not { Count: <= 80 } shown || request.Hidden is { Count: > 200 } ||
+                shown.Concat(request.Hidden ?? []).Any(id => id is null || !TileIdPattern().IsMatch(id)))
                 return Problem("That layout doesn't look right.");
-            var layout = new HomeLayout(shown.Distinct().ToList());
-            store.SetSetting($"home.layout.{owner}", JsonSerializer.Serialize(layout, JsonOptions.Default));
+            var layout = new HomeLayout(shown.Distinct().ToList(), request.Hidden);
+            store.SetSetting($"{page}.layout.{owner}", JsonSerializer.Serialize(layout, JsonOptions.Default));
             return Results.Ok(new { layout, personal = owner != "family" });
         });
 
         // Back to the family's layout (or the built-in one, for the family).
-        api.MapDelete("/home/layout/{owner}", (string owner, HomeStore store) =>
+        api.MapDelete(Layouts, (string page, string owner, HomeStore store) =>
         {
-            if (owner != "family" && store.GetMember(owner) is null) return Results.NotFound();
-            store.SetSetting($"home.layout.{owner}", null);
+            if (!HasLayout(store, page, owner)) return Results.NotFound();
+            store.SetSetting($"{page}.layout.{owner}", null);
             return Results.Ok(new { reset = true });
         });
     }
 
-    private static HomeLayout? ReadLayout(HomeStore store, string owner)
+    private static HomeLayout? ReadLayout(HomeStore store, string page, string owner)
     {
-        var json = store.GetSetting($"home.layout.{owner}");
+        var json = store.GetSetting($"{page}.layout.{owner}");
         if (json is null) return null;
         try { return JsonSerializer.Deserialize<HomeLayout>(json, JsonOptions.Default); } catch (JsonException) { return null; }
     }

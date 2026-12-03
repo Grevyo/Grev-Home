@@ -122,5 +122,12 @@ public sealed class HomeLayoutTests(AgentFixture agent) : IClassFixture<AgentFix
 
         Assert.Equal(HttpStatusCode.BadRequest, (await Client.PutAsJsonAsync("/api/home/layout/family", new { shown = new[] { "<script>" } })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Client.GetAsync("/api/home/layout/nobody")).StatusCode);
+
+        // The side panel and the category pages have their own.
+        (await Client.PutAsJsonAsync("/api/side/layout/family", new { shown = new[] { "stock" }, hidden = new[] { "calendar" } })).EnsureSuccessStatusCode();
+        var side = (await Client.GetFromJsonAsync<JsonElement>($"/api/side/layout/{adminId}")).GetProperty("layout");
+        Assert.Equal(("stock", "calendar"), (side.GetProperty("shown")[0].GetString(), side.GetProperty("hidden")[0].GetString()));
+        Assert.Equal("weather", (await Client.GetFromJsonAsync<JsonElement>("/api/home/layout/family")).GetProperty("layout").GetProperty("shown")[0].GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await Client.GetAsync("/api/other/layout/family")).StatusCode);
     }
 }

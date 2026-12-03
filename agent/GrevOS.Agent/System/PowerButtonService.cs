@@ -9,67 +9,58 @@ namespace GrevOS.Agent.SystemServices;
 /// The power button. systemd-logind is set (grevos-agent's logind.conf.d/90-grevos.conf) to ignore a short press
 /// and to turn the device off when the button is held for a few seconds. This service reads the button itself
 /// (the agent's service is in group "input") and counts each short press, so Grev Home can lock and turn the
-/// screen off, like a tablet does.
+/// screen off, like a tablet does. It reads the volume buttons too (SoundService changes the volume).
 /// </summary>
 public sealed class PowerButtonService(AgentOptions options, ILogger<PowerButtonService> logger) : BackgroundService
 {
     private const ushort EvKey = 1;
+    public const int KeyMute = 113;
+    public const int KeyVolumeDown = 114;
+    public const int KeyVolumeUp = 115;
     private const ushort KeyPower = 116;
     private const int EventSize = 24; // struct input_event on 64-bit Linux: timeval (16), type, code, value
     /// <summary>Held at least this long is a "turn off" press (logind powers off), not a tap.</summary>
     private static readonly TimeSpan TapLimit = TimeSpan.FromSeconds(3);
 
-    private readonly object _gate = new();
-    private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private long _presses;
+    private readonly PressCounter _presses = new();
 
     /// <summary>Raised on every tap (GrevStore closes an open app, so nothing is left open behind the lock screen).</summary>
     public event Action? Tapped;
 
-    /// <summary>How many times the button has been tapped since the agent started.</summary>
-    public long Presses { get { lock (_gate) return _presses; } }
+    /// <summary>Raised when a volume button is pressed, and again while it is held: KeyMute, KeyVolumeDown or KeyVolumeUp.</summary>
+    public event Action<int>? VolumeKey;
 
-    /// <summary>Waits until the count is above <paramref name="after"/>, or until the timeout. Returns the count.</summary>
-    public async Task<long> WaitAsync(long after, TimeSpan timeout, CancellationToken cancellationToken)
-    {
-        Task changed;
-        lock (_gate)
-        {
-            if (_presses > after) return _presses;
-            changed = _changed.Task;
-        }
-        try { await changed.WaitAsync(timeout, cancellationToken); }
-        catch (TimeoutException) { }
-        return Presses;
-    }
+    /// <summary>How many times the button has been tapped since the agent started.</summary>
+    public long Presses => _presses.Count;
+
+    public Task<long> WaitAsync(long after, TimeSpan timeout, CancellationToken cancellationToken) => _presses.WaitAsync(after, timeout, cancellationToken);
 
     internal void Pressed()
     {
-        lock (_gate)
-        {
-            _presses++;
-            _changed.TrySetResult();
-            _changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        }
+        _presses.Add();
         try { Tapped?.Invoke(); }
         catch (Exception ex) { logger.LogWarning("Power button tap handler failed: {Message}", ex.Message); }
     }
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    /// <summary>Reads every device with these buttons. Looks again now and then: a keyboard or headset can be connected later.</summary>
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        IReadOnlyList<string> devices;
-        try { devices = FindPowerButtons(); }
-        catch (Exception ex) { logger.LogWarning("Power button not available: {Message}", ex.Message); return Task.CompletedTask; }
-        if (devices.Count == 0)
+        IReadOnlyList<string> reading = [];
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
+        try
         {
-            logger.LogInformation("No power button input device was found.");
-            return Task.CompletedTask;
+            do
+            {
+                var found = FindButtons();
+                foreach (var device in found.Except(reading)) _ = Task.Run(() => ReadAsync(device, stoppingToken), stoppingToken);
+                reading = found;
+            } while (await timer.WaitForNextTickAsync(stoppingToken));
         }
-        return Task.WhenAll(devices.Select(device => Task.Run(() => ReadAsync(device, stoppingToken), stoppingToken)));
+        catch (OperationCanceledException) { }
     }
 
-    /// <summary>The /dev/input/eventN devices that have a power key, from /proc/bus/input/devices.</summary>
-    public IReadOnlyList<string> FindPowerButtons()
+    /// <summary>The /dev/input/eventN devices that have a power or volume key, from /proc/bus/input/devices.</summary>
+    public IReadOnlyList<string> FindButtons()
     {
         string text;
         try { text = File.ReadAllText(options.SystemPath("/proc/bus/input/devices")); }
@@ -87,7 +78,7 @@ public sealed class PowerButtonService(AgentOptions options, ILogger<PowerButton
                 else if (line.StartsWith("B: KEY=", StringComparison.Ordinal))
                     keys = line[7..].Trim();
             }
-            if (handler is not null && keys is not null && HasKey(keys, KeyPower)) found.Add(options.SystemPath($"/dev/input/{handler}"));
+            if (handler is not null && keys is not null && (HasKey(keys, KeyPower) || HasKey(keys, KeyVolumeUp))) found.Add(options.SystemPath($"/dev/input/{handler}"));
         }
         return found;
     }
@@ -120,7 +111,13 @@ public sealed class PowerButtonService(AgentOptions options, ILogger<PowerButton
                 var type = BinaryPrimitives.ReadUInt16LittleEndian(buffer.AsSpan(16));
                 var code = BinaryPrimitives.ReadUInt16LittleEndian(buffer.AsSpan(18));
                 var value = BinaryPrimitives.ReadInt32LittleEndian(buffer.AsSpan(20));
-                if (type != EvKey || code != KeyPower) continue;
+                if (type != EvKey) continue;
+                if (code is KeyMute or KeyVolumeDown or KeyVolumeUp && value != 0)
+                {
+                    try { VolumeKey?.Invoke(code); }
+                    catch (Exception ex) { logger.LogWarning("The volume button didn't work: {Message}", ex.Message); }
+                }
+                if (code != KeyPower) continue;
                 var time = TimeSpan.FromSeconds(BinaryPrimitives.ReadInt64LittleEndian(buffer)) +
                            TimeSpan.FromMicroseconds(BinaryPrimitives.ReadInt64LittleEndian(buffer.AsSpan(8)));
                 if (value == 1) downAt = time;
@@ -135,7 +132,7 @@ public sealed class PowerButtonService(AgentOptions options, ILogger<PowerButton
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            logger.LogWarning("Can't read the power button {Device}: {Message}", device, ex.Message);
+            logger.LogWarning("Can't read the buttons of {Device}: {Message}", device, ex.Message);
         }
     }
 

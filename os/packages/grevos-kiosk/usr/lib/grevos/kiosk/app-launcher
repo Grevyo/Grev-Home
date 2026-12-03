@@ -67,13 +67,18 @@ stop_app() {
 # Firefox settings for GrevStore: play protected video (Netflix needs Widevine), and no first-run pages,
 # default-browser questions or "restore session" prompts. A web app has no toolbars, so it looks like an app.
 prepare_firefox() { # profile-dir kind
+    local width size=-1.0 # its usual size
     mkdir -p "$1/chrome"
+    # On a very sharp screen (a Surface) everything in the frame is twice the size, which is too big for web pages.
+    width="$(wlr-randr 2>/dev/null | awk '/current/ { split($1, size, "x"); print size[1]; exit }')"
+    if [ "${width:-0}" -ge 2400 ] 2>/dev/null; then size=1.5; fi
     if [ "$2" = web ]; then
         echo '#navigator-toolbox { visibility: collapse !important; height: 0 !important; min-height: 0 !important; border: none !important; }' > "$1/chrome/userChrome.css"
     else
         rm -f "$1/chrome/userChrome.css"
     fi
     {
+        echo "user_pref(\"layout.css.devPixelsPerPx\", \"$size\");"
         echo 'user_pref("media.eme.enabled", true);'
         echo 'user_pref("media.gmp-widevinecdm.enabled", true);'
         echo 'user_pref("media.gmp-widevinecdm.visible", true);'

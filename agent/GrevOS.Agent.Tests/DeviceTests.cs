@@ -62,7 +62,7 @@ public sealed class DeviceTests(AgentFixture agent) : IClassFixture<AgentFixture
         Assert.True(file.GetProperty("muted").GetBoolean());
 
         Directory.CreateDirectory(Path.Combine(agent.SysRoot, "run", "grevos-kiosk"));
-        File.WriteAllText(Path.Combine(agent.SysRoot, "run", "grevos-kiosk", "sound.json"), """{"volume":40,"muted":false}""");
+        File.WriteAllText(Path.Combine(agent.SysRoot, "run", "grevos-kiosk", "sound.json"), """{"volume":40,"muted":false,"microphone":true}""");
         level = await Client.GetFromJsonAsync<JsonElement>("/api/sound");
         Assert.True(level.GetProperty("available").GetBoolean());
         Assert.Equal(100, level.GetProperty("volume").GetInt32());

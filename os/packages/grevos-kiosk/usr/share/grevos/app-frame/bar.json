@@ -1,9 +1,13 @@
 {
   "layer": "top",
   "position": "top",
-  "height": 52,
+  "height": 28,
   "modules-left": ["custom/home"],
-  "modules-right": ["custom/keyboard"],
-  "custom/home": { "format": "🏡  Grev Home", "tooltip": false, "on-click": "kill -TERM \"$GREVOS_FRAME_PID\"" },
-  "custom/keyboard": { "format": "⌨  Keyboard", "tooltip": false, "on-click": "/usr/lib/grevos/kiosk/app-frame --keyboard" }
+  "modules-right": ["pulseaudio", "network", "battery", "clock", "custom/keyboard"],
+  "custom/home": { "format": "🏡 Grev Home", "tooltip": false, "on-click": "kill -TERM \"$GREVOS_FRAME_PID\"" },
+  "custom/keyboard": { "format": "⌨ Keyboard", "tooltip": false, "on-click": "/usr/lib/grevos/kiosk/app-frame --keyboard" },
+  "pulseaudio": { "format": "🔊 {volume}%", "format-muted": "🔇", "tooltip": false, "scroll-step": 0 },
+  "network": { "format": "📶", "format-ethernet": "", "format-disconnected": "No Wi-Fi", "tooltip": false },
+  "battery": { "format": "🔋 {capacity}%", "format-charging": "", "format-plugged": "", "format-full": "", "format-not-charging": "", "tooltip": false },
+  "clock": { "format": "{:%H:%M}", "tooltip": false }
 }

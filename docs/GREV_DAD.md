@@ -36,12 +36,12 @@ So the new Grev Home must **not** use the `grev-home` names. Plan:
    Grevstation build uses it, then is retired. This is a separate change in the Grevstation and grev.dad
    repos and is not needed to build Grev Home.
 
-## Screen linking (built)
+## Account linking (built)
 
-- **On the screen:** Settings → grev.dad → *Link this screen* (needs an admin). The screen shows a code
-  such as `ABCD-2345` and the address `grev.dad/link`.
-- **Each person's own account:** tap your name at the top right of the home screen → *Link my account* (an admin
-  approves it, since it shows that account the family's shared lists). Anyone can remove their own.
+- **On the screen:** everyone links their own account. Unlock as yourself, then Settings → grev.dad → *Link my account*
+  (an admin approves it, since it shows that account the family's shared lists). The screen shows a code such as
+  `ABCD-2345` and the address `grev.dad/link`. Anyone can remove their own. The whole screen could have a link before
+  0.3.5; it keeps working until it's removed on the same page.
 - **On grev.dad:** a signed-in member opens `grev.dad/link` (or the **GrevOS** tab), types the code and
   presses *Link this screen*. The screen notices within a few seconds and collects its device token once.
   grev.dad keeps only a SHA-256 hash of the token.

@@ -1,5 +1,5 @@
 // @ts-check
-// Account settings, from the name at the top right of the home screen: your name, colour, birthday, PIN or password,
+// Account settings, from the name in the top bar: your name, colour, birthday, PIN or password,
 // and how long before the screen locks. The Family account has no PIN, so it only has the lock time.
 import { api } from '../api.js';
 import { h, toast, avatar, textField, askPin, choosePin, colours } from '../ui.js';
@@ -7,6 +7,7 @@ import { state, go, refreshStatus, resetIdle } from '../main.js';
 import { birthdaySheet, birthdayText } from './settings.js';
 import { workCard } from './work.js';
 import { grevDadCard } from './grevdad.js';
+import { editSidePanel } from '../side-panel.js';
 
 const LOCK_TIMES = /** @type {[number, string][]} */ ([[1, '1 minute'], [2, '2 minutes'], [5, '5 minutes'], [10, '10 minutes'], [30, '30 minutes'], [60, '1 hour']]);
 
@@ -35,6 +36,10 @@ export function renderAccount(root) {
     h('div', { class: 'choices' }, ...LOCK_TIMES.map(([minutes, label]) =>
       h('button', { class: minutes === current ? 'choice on' : 'choice', onClick: () => save(() => set(minutes), 'Saved') }, label))));
 
+  const sideBar = () => h('div', { class: 'card' }, h('h2', null, 'Side bar'),
+    h('p', { class: 'muted' }, 'Choose the pages, features and apps down the left. To change a page itself, tap Edit on it.'),
+    h('div', { class: 'row' }, h('button', { onClick: editSidePanel }, 'Change')));
+
   function paint() {
     const me = state.member;
     const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
@@ -42,7 +47,8 @@ export function renderAccount(root) {
       body.replaceChildren(
         h('div', { class: 'card' }, h('h2', null, 'Family account'),
           h('p', { class: 'muted' }, 'Everything the family adds shows here, except what someone has marked private. To change your own name or PIN, lock the screen and tap your picture.')),
-        lockCard(status.familyAutoLock, (minutes) => api.setFamilyAutoLock(minutes)));
+        lockCard(status.familyAutoLock, (minutes) => api.setFamilyAutoLock(minutes)),
+        sideBar());
       return;
     }
 
@@ -85,6 +91,7 @@ export function renderAccount(root) {
           me.hasPin ? h('button', { class: 'danger', onClick: removePin }, 'Remove') : null)),
       workCard(me, (work) => save(() => api.saveWork(me.grevId, work), work ? 'Work hours saved' : 'Work hours removed')),
       lockCard(me.autoLock, (minutes) => profile({ autoLock: minutes })),
+      sideBar(),
       grevDad,
       h('div', { class: 'card' }, h('h2', null, 'Private things'),
         h('p', { class: 'muted' }, 'What you add is shared with the Family account. Mark an event, list, note or your own calendar link as private and only you see it, once you have unlocked.')));

@@ -7,6 +7,8 @@ import { renderSetup } from './views/setup.js';
 import { renderLock } from './views/lock.js';
 import { renderHome, renderCategory } from './views/home.js';
 import { sidePanel } from './side-panel.js';
+import { statusBar, startStatusBar } from './status-bar.js';
+import { forgetPrivateNotifications } from './notifications.js';
 import { renderSettings } from './views/settings.js';
 import { renderCalendar } from './views/calendar.js';
 import { renderOrganiser } from './views/organiser.js';
@@ -61,7 +63,7 @@ export async function refreshStatus() {
   return state.status;
 }
 
-/** Screens that fill the display, with no side panel. */
+/** Screens that fill the display, with no side bar or top bar. */
 const FULL = ['installer', 'setup', 'lock'];
 
 /** Shows a screen. 'back' is the home or category page the current one was opened from.
@@ -78,7 +80,7 @@ export function go(screen) {
   const full = FULL.includes(screen);
   const stage = full ? root : h('main', { class: 'stage' });
   root.classList.toggle('with-panel', !full);
-  root.replaceChildren(...(full ? [] : [sidePanel(), stage]));
+  root.replaceChildren(...(full ? [] : [sidePanel(), h('div', { class: 'page' }, statusBar(), stage)]));
   const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, category: renderCategory, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather, radio: renderRadio, emergency: renderEmergency, files: renderFiles, photos: renderPhotos, routines: renderRoutines, today: renderToday, money: renderMoney, votes: renderVotes, guests: renderGuests, school: renderSchool, account: renderAccount };
   cleanup = views[screen](stage) || null;
 }
@@ -96,6 +98,7 @@ export function lock() {
   state.member = null;
   setMemberSession('');
   document.querySelectorAll('.reminder.private').forEach((el) => el.remove());
+  forgetPrivateNotifications();
   go('lock');
 }
 
@@ -158,7 +161,7 @@ async function start() {
       go(status.installer ? 'installer' : status.setupComplete ? 'lock' : 'setup');
       resetIdle();
       watchPowerButton();
-      if (!status.installer) startReminders();
+      if (!status.installer) { startReminders(); startStatusBar(); }
       return;
     } catch {
       root.textContent = attempt < 3 ? '' : 'Waiting for Grevbian…';

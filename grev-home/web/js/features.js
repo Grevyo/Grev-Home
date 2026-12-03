@@ -1,0 +1,52 @@
+// @ts-check
+// Everything Grev Home can open, for the tiles (views/home.js) and the side bar (side-panel.js).
+import { api } from './api.js';
+import { go } from './main.js';
+import { defaultBrowser, openApp } from './apps.js';
+import { openRecords } from './views/family.js';
+import { organiserScreen } from './views/organiser.js';
+
+/** @typedef {{ icon: string, name: string, about: string, open: () => void }} Feature */
+/** @param {string} icon @param {string} name @param {string} about @param {() => void} open @returns {Feature} */
+const feature = (icon, name, about, open) => ({ icon, name, about, open });
+
+async function openBrowser() {
+  const browser = await api.store().then(defaultBrowser).catch(() => null);
+  if (browser) openApp(browser); else go('store');
+}
+
+/** @type {Record<string, Feature>} */
+export const FEATURES = {
+  today: feature('☀️', 'Today', 'The day at a glance', () => go('today')),
+  calendar: feature('📅', 'Calendar', 'Family calendar', () => go('calendar')),
+  school: feature('📚', 'School', 'Homework, lunches and holidays', () => go('school')),
+  'weather-page': feature('🌦️', 'Weather', 'Today and the week ahead', () => go('weather')),
+  dinner: feature('🍲', 'Meals', "What's for dinner", () => organiserScreen('meals')),
+  lists: feature('🛒', 'Lists', 'Shopping and to-dos', () => organiserScreen('lists')),
+  stock: feature('🥫', 'Home supplies', 'Food, toilet roll, nappies and more', () => go('stock')),
+  timers: feature('⏲️', 'Timers', 'Cooking, teeth, screen time', () => go('kitchen')),
+  videos: feature('▶️', 'YouTube Kitchen', 'Cooking videos, with timers', () => go('videos')),
+  notes: feature('📝', 'Notes', 'The message board', () => openRecords('note')),
+  chores: feature('🧹', 'Chores', 'Who does what', () => organiserScreen('chores')),
+  week: feature('⏳', 'Countdowns', 'Days until something', () => openRecords('countdown')),
+  routines: feature('🌅', 'Routines', 'Morning and bedtime, step by step', () => go('routines')),
+  money: feature('🐷', 'Pocket money', 'Pocket money and saving up', () => go('money')),
+  votes: feature('🗳️', 'Family votes', "What's for tea? Film night?", () => go('votes')),
+  hub: feature('📌', 'Family hub', 'Reminders, contacts, bins and more', () => go('hub')),
+  smarthome: feature('💡', 'Smart home', 'Lights, heating, plugs', () => go('smarthome')),
+  guests: feature('👋', 'Guests', 'Guest Wi-Fi and notes for the babysitter', () => go('guests')),
+  files: feature('🗂️', 'Files', 'For admins: USB sticks and files', () => go('files')),
+  browser: feature('🌐', 'Internet', 'The browser', openBrowser),
+  photos: feature('🖼️', 'Photos', 'Family photos and videos', () => go('photos')),
+  radio: feature('📻', 'Radio', 'Internet radio stations', () => go('radio')),
+  store: feature('🛍️', 'GrevStore', 'Add apps like Netflix', () => go('store')),
+};
+
+/**
+ * What is on a page or the side bar, in order: someone's own arrangement, plus anything added to Grev Home since.
+ * @param {{ shown?: string[] | null, hidden?: string[] | null }} layout @param {string[]} standard
+ */
+export function arrange({ shown, hidden }, standard) {
+  if (!shown) return standard.filter((id) => !(hidden || []).includes(id));
+  return hidden ? [...shown, ...standard.filter((id) => !shown.includes(id) && !hidden.includes(id))] : shown;
+}

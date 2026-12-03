@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Text.Json;
 using GrevOS.Agent.Online;
 using GrevOS.Agent.SystemServices;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace GrevOS.Agent.Tests;
@@ -13,13 +14,19 @@ public sealed class PowerTests : IAsyncLifetime
     public Task InitializeAsync() => _agent.InitializeAsync();
     public Task DisposeAsync() => _agent.DisposeAsync();
 
-    // Two devices from a Surface Pro 7: the ACPI power button and the keyboard (no power key).
+    // From a Surface Pro 7: the power button, the volume buttons and the keyboard, which has volume keys too.
     private const string Devices = """
         I: Bus=0019 Vendor=0000 Product=0001 Version=0000
         N: Name="Power Button"
         H: Handlers=kbd event2
         B: EV=3
         B: KEY=10000000000000 0
+
+        I: Bus=0019 Vendor=0001 Product=0001 Version=0100
+        N: Name="gpio-keys"
+        H: Handlers=kbd event3
+        B: EV=100003
+        B: KEY=c000000000000 0
 
         I: Bus=0003 Vendor=045e Product=09c0 Version=0111
         N: Name="Microsoft Surface Type Cover Keyboard"
@@ -30,7 +37,7 @@ public sealed class PowerTests : IAsyncLifetime
         """;
 
     [Fact]
-    public void Finds_only_devices_with_a_power_key()
+    public void Finds_only_devices_with_a_power_or_volume_key()
     {
         Assert.True(PowerButtonService.HasKey("10000000000000 0", 116));
         Assert.False(PowerButtonService.HasKey("1000000000007 ff9f207ac14057ff feaeffdfffefffff fffffffffffffffe", 116));
@@ -40,8 +47,36 @@ public sealed class PowerTests : IAsyncLifetime
         Directory.CreateDirectory(proc);
         File.WriteAllText(Path.Combine(proc, "devices"), Devices);
         var service = new PowerButtonService(new AgentOptions { SystemRoot = _agent.SysRoot }, NullLogger<PowerButtonService>.Instance);
-        var found = Assert.Single(service.FindPowerButtons());
-        Assert.EndsWith("dev/input/event2", found.Replace('\\', '/'));
+        Assert.Equal(["event2", "event3", "event5"], service.FindButtons().Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task Volume_buttons_change_the_volume()
+    {
+        var input = Path.Combine(_agent.SysRoot, "dev", "input");
+        Directory.CreateDirectory(input);
+        Directory.CreateDirectory(Path.Combine(_agent.SysRoot, "proc", "bus", "input"));
+        File.WriteAllText(Path.Combine(_agent.SysRoot, "proc", "bus", "input", "devices"), Devices);
+        var t = TimeSpan.FromSeconds(1000);
+        byte[][] events = [PowerButtonService.Event(t, 1, 115, 1), PowerButtonService.Event(t, 1, 115, 2), PowerButtonService.Event(t, 1, 115, 0), PowerButtonService.Event(t, 1, 114, 1)];
+        File.WriteAllBytes(Path.Combine(input, "event3"), events.SelectMany(e => e).ToArray());
+        var buttons = new PowerButtonService(new AgentOptions { SystemRoot = _agent.SysRoot }, NullLogger<PowerButtonService>.Instance);
+        var pressed = new List<int>();
+        var done = new TaskCompletionSource();
+        buttons.VolumeKey += key => { pressed.Add(key); if (pressed.Count == 3) done.SetResult(); };
+        await buttons.StartAsync(CancellationToken.None);
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await buttons.StopAsync(CancellationToken.None);
+        Assert.Equal([115, 115, 114], pressed);
+
+        (await _agent.Client.PutAsJsonAsync("/api/sound", new { volume = 98, muted = true })).EnsureSuccessStatusCode();
+        var sound = _agent.Services.GetRequiredService<SoundService>();
+        sound.Press(PowerButtonService.KeyVolumeUp);
+        var now = await _agent.Client.GetFromJsonAsync<JsonElement>("/api/sound?after=0");
+        Assert.Equal((100, false, 1), (now.GetProperty("volume").GetInt32(), now.GetProperty("muted").GetBoolean(), now.GetProperty("presses").GetInt32()));
+        sound.Press(PowerButtonService.KeyMute);
+        sound.Press(PowerButtonService.KeyVolumeDown);
+        Assert.Equal(95, sound.Get().Volume);
     }
 
     [Fact]

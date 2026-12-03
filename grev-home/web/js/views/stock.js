@@ -5,7 +5,6 @@
 import { api } from '../api.js';
 import { h, toast, textField, openKeyboard, dateText } from '../ui.js';
 import { state, go } from '../main.js';
-import { askLabel, openAssistant } from '../assistant.js';
 
 /**
  * @typedef {{ id: string, name: string, location: string, quantity: number, unit: string, min: number | null,
@@ -277,7 +276,6 @@ export function renderStock(root) {
       back,
       title,
       h('span', { class: 'spacer' }),
-      h('button', { onClick: openAssistant }, askLabel()),
       h('button', { onClick: addSeveral }, '+ Add several'),
       h('button', { class: 'primary', onClick: () => editor(null) }, '+ Add item')),
     tabs, head, body));

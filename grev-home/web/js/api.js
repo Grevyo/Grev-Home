@@ -113,7 +113,9 @@ export const api = {
   tryScreen: (mode) => request('PUT', '/api/screen', mode),
   keepScreen: () => request('POST', '/api/screen/keep'),
   screenBack: () => request('POST', '/api/screen/back'),
-  sound: () => request('GET', '/api/sound'),
+  /** With `after`, waits (up to 25 s) for a volume button. @param {number} [after] */
+  sound: (after) => request('GET', after === undefined ? '/api/sound' : `/api/sound?after=${after}`),
+  battery: () => request('GET', '/api/battery'),
   /** @param {number} volume @param {boolean} muted */
   setSound: (volume, muted) => request('PUT', '/api/sound', { volume, muted }),
   bluetooth: () => request('GET', '/api/bluetooth'),
@@ -380,13 +382,13 @@ export const api = {
   fileAction: (action, body) => request('POST', `/api/files/${action}`, body, unlockHeader()),
   /** @param {string[]} ids @param {string} to */
   saveFromImmich: (ids, to) => request('POST', '/api/files/from-immich', { ids, to }, unlockHeader()),
-  // ---- home page layout ('family' or a member's GrevID) ----
-  /** @param {string} owner */
-  homeLayout: (owner) => request('GET', `/api/home/layout/${encodeURIComponent(owner)}`),
-  /** @param {string} owner @param {string[]} shown tile ids, in order */
-  saveHomeLayout: (owner, shown) => request('PUT', `/api/home/layout/${encodeURIComponent(owner)}`, { shown }),
-  /** @param {string} owner */
-  resetHomeLayout: (owner) => request('DELETE', `/api/home/layout/${encodeURIComponent(owner)}`),
+  // ---- what's on a page ('home', 'side' for the side bar, or a category), for 'family' or a member's GrevID ----
+  /** @param {string} page @param {string} owner */
+  layout: (page, owner) => request('GET', `/api/${page}/layout/${encodeURIComponent(owner)}`),
+  /** @param {string} page @param {string} owner @param {string[]} shown ids, in order @param {string[]} hidden the ones taken off */
+  saveLayout: (page, owner, shown, hidden) => request('PUT', `/api/${page}/layout/${encodeURIComponent(owner)}`, { shown, hidden }),
+  /** @param {string} page @param {string} owner */
+  resetLayout: (page, owner) => request('DELETE', `/api/${page}/layout/${encodeURIComponent(owner)}`),
   // ---- radio ----
   /** @param {string | null} q @param {string | null} country */
   radioSearch: (q, country) => request('GET', `/api/radio/search?${new URLSearchParams({ ...(q ? { q } : {}), ...(country ? { country } : {}) })}`),

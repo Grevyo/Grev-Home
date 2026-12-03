@@ -68,7 +68,13 @@ start_frame() {
     # shellcheck disable=SC1091 # written by --ready above
     . "$frame/env"
 
-    waybar -c "$share/bar.json" -s "$share/bar.css" >/dev/null 2>&1 &
+    # The clock like Grev Home's.
+    if curl -fs -m 2 http://127.0.0.1:8470/api/status | grep -q '"timeFormat":"12h"'; then
+        sed 's/%H:%M/%-I:%M %p/' "$share/bar.json" > "$frame/bar.json"
+    else
+        cp "$share/bar.json" "$frame/bar.json"
+    fi
+    waybar -c "$frame/bar.json" -s "$share/bar.css" >/dev/null 2>&1 &
     helpers+=("$!")
 
     # The keyboard's settings go in a plain file, so there is no settings service to install.

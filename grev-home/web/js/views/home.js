@@ -1,15 +1,16 @@
 // @ts-check
 // The home page (a few tiles worth a glance) and the category pages that hold everything else.
-// "Edit" lets each family member (or the family as a whole) choose which tiles are on their home page, and their order.
+// "Edit" lets each family member (or the family as a whole) choose which tiles are on each page, and their order.
 import { api } from '../api.js';
-import { h, avatar, toast } from '../ui.js';
+import { h, toast } from '../ui.js';
 import { state, go } from '../main.js';
-import { CATEGORIES } from '../side-panel.js';
+import { CATEGORIES, editSidePanel } from '../side-panel.js';
+import { barActions } from '../status-bar.js';
+import { FEATURES, arrange } from '../features.js';
 import { clockTile, weatherTile, launchTile, agendaTile, choresTile, dinnerTile, notesTile, weekTile } from '../tiles.js';
 import { openRecords } from './family.js';
 import { organiserScreen } from './organiser.js';
 import { appIcon, homeApps, openApp, defaultBrowser } from '../apps.js';
-import { askLabel, openAssistant } from '../assistant.js';
 
 /** What the home page shows until someone changes it. */
 const STANDARD = ['clock', 'weather', 'agenda', 'chores', 'dinner'];
@@ -44,6 +45,7 @@ function tileSet(appsLoaded) {
   const internet = browserTile();
   /** @type {Record<string, () => { el: HTMLElement, stop?: () => void }>} */
   const makers = {
+    ...Object.fromEntries(Object.entries(FEATURES).map(([id, f]) => [id, () => launchTile(f.icon, f.name, f.about, f.open)])),
     clock: () => clockTile(status.timeFormat),
     weather: () => weatherTile(() => go('weather')),
     agenda: () => agendaTile(status.members, status.timeFormat, () => go('calendar')),
@@ -51,25 +53,7 @@ function tileSet(appsLoaded) {
     dinner: () => dinnerTile(() => organiserScreen('meals')),
     notes: () => notesTile(() => openRecords('note')),
     week: () => weekTile(() => openRecords('countdown')),
-    today: () => launchTile('☀️', 'Today', 'The day at a glance', () => go('today')),
-    calendar: () => launchTile('📅', 'Calendar', 'Family calendar', () => go('calendar')),
-    school: () => launchTile('📚', 'School', 'Homework, lunches and holidays', () => go('school')),
-    'weather-page': () => launchTile('🌦️', 'Weather', 'Today and the week ahead', () => go('weather')),
-    lists: () => launchTile('🛒', 'Lists', 'Shopping and to-dos', () => organiserScreen('lists')),
-    stock: () => launchTile('🥫', 'Home supplies', 'Food, toilet roll, nappies and more', () => go('stock')),
-    timers: () => launchTile('⏲️', 'Timers', 'Cooking, teeth, screen time', () => go('kitchen')),
-    videos: () => launchTile('▶️', 'YouTube Kitchen', 'Cooking videos, with timers', () => go('videos')),
-    routines: () => launchTile('🌅', 'Routines', 'Morning and bedtime, step by step', () => go('routines')),
-    money: () => launchTile('🐷', 'Pocket money', 'Pocket money and saving up', () => go('money')),
-    votes: () => launchTile('🗳️', 'Family votes', "What's for tea? Film night?", () => go('votes')),
-    hub: () => launchTile('📌', 'Family hub', 'Reminders, contacts, bins and more', () => go('hub')),
-    smarthome: () => launchTile('💡', 'Smart home', 'Lights, heating, plugs', () => go('smarthome')),
-    guests: () => launchTile('👋', 'Guests', 'Guest Wi-Fi and notes for the babysitter', () => go('guests')),
-    files: () => launchTile('🗂️', 'Files', 'For admins: USB sticks and files', () => go('files')),
     browser: () => internet,
-    photos: () => launchTile('🖼️', 'Photos', 'Family photos and videos', () => go('photos')),
-    radio: () => launchTile('📻', 'Radio', 'Internet radio stations', () => go('radio')),
-    store: () => launchTile('🛍️', 'GrevStore', 'Add apps like Netflix', () => go('store')),
   };
   /** @type {Map<string, { el: HTMLElement, stop?: () => void }>} */
   const made = new Map();
@@ -97,38 +81,31 @@ function tileSet(appsLoaded) {
       makers[`app:${app.id}`] = () => ({ el: appTile(app) });
       set.apps.push(`app:${app.id}`);
     }
-    appsLoaded();
-  }).catch(() => {});
+  }).catch(() => {}).then(appsLoaded);
   return set;
 }
 
-/** One category's page: all its tiles. @param {HTMLElement} root */
+/** @param {HTMLElement} root */
 export function renderCategory(root) {
   const category = CATEGORIES.find((c) => c.id === state.category) || CATEGORIES[0];
-  const grid = h('div', { class: 'tiles category-tiles' });
-  const tiles = tileSet(() => { if (grid.isConnected) paint(); });
-  function paint() {
-    const ids = [...category.tiles];
-    if (category.id === 'apps') ids.splice(ids.indexOf('store'), 0, ...tiles.apps);
-    grid.replaceChildren(...ids.map(tiles.get));
-  }
-  root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' }, h('h1', null, category.name), h('span', { class: 'spacer' }),
-      h('button', { class: 'ask-grev', onClick: openAssistant }, askLabel())),
-    grid));
-  paint();
-  return tiles.stop;
+  return tilePage(root, category.id, category.name, (apps) => (category.id === 'apps' ? [...category.tiles.slice(0, -1), ...apps, 'store'] : category.tiles));
 }
 
 /** @param {HTMLElement} root */
-export function renderHome(root) {
+export function renderHome(root) { return tilePage(root, 'home', '', () => STANDARD); }
+
+/** @param {HTMLElement} root @param {string} page @param {string} title @param {(apps: string[]) => string[]} standard its tiles until someone changes them */
+function tilePage(root, page, title, standard) {
   const who = state.member;
   const owner = who ? who.grevId : 'family';
-  const grid = h('div', { class: 'tiles' });
-  const tiles = tileSet(() => { if (grid.isConnected) paint(); });
-  /** Tile ids on the home page, in order. It can name an app that hasn't loaded yet or was removed. */
-  let shown = [...STANDARD];
+  const grid = h('div', { class: title ? 'tiles category-tiles' : 'tiles' });
+  /** @type {{ shown?: string[] | null, hidden?: string[] | null }} */
+  let layout = {};
+  const tiles = tileSet(() => { editButton.disabled = false; if (grid.isConnected) paintSaved(); });
+  /** Tile ids on the page, in order. It can name an app that hasn't loaded yet or was removed. @type {string[]} */
+  let shown = [];
   let editing = false;
+  const paintSaved = () => { shown = [...arrange(layout, standard(tiles.apps))]; paint(); };
 
   function paint() {
     const on = shown.filter(tiles.has);
@@ -150,11 +127,9 @@ export function renderHome(root) {
     }));
   }
 
-  /** The saved home page. One saved before there were categories only says which tiles were hidden. */
   async function load() {
-    const { layout } = await api.homeLayout(owner);
-    shown = layout.shown || STANDARD.filter((id) => !(layout.hidden || []).includes(id));
-    if (grid.isConnected) paint();
+    layout = (await api.layout(page, owner)).layout;
+    if (grid.isConnected) paintSaved();
   }
   load().catch(() => {});
 
@@ -206,40 +181,35 @@ export function renderHome(root) {
   // In edit mode a tap shouldn't open the tile.
   grid.addEventListener('click', (e) => { if (editing && !(e.target instanceof Element && e.target.closest('.tile-edit'))) { e.stopPropagation(); e.preventDefault(); } }, true);
 
-  const editButton = h('button', { onClick: () => setEditing(!editing) }, '✏️ Edit');
+  const editButton = /** @type {HTMLButtonElement} */ (h('button', { disabled: true, onClick: () => setEditing(!editing) }, '✏️ Edit'));
   const editBar = h('div', { class: 'edit-bar' });
   /** @param {boolean} on */
   async function setEditing(on) {
     if (!on) {
       try {
-        await api.saveHomeLayout(owner, shown);
-        toast(who ? `Saved your home page, ${who.name}` : 'Saved the family home page');
+        ({ layout } = await api.saveLayout(page, owner, shown, tiles.ids().filter((id) => !shown.includes(id))));
+        toast('Saved');
       } catch (e) { toast(/** @type {Error} */ (e).message); }
     }
     editing = on;
     editButton.textContent = on ? '✓ Done' : '✏️ Edit';
     editButton.className = on ? 'primary' : '';
     editBar.replaceChildren(...(on ? [
-      h('span', { class: 'muted' }, `Add or remove tiles, or hold and drag to move them. ${who ? `This is ${who.name}'s home page.` : 'This is the family home page (unlock as someone to make your own).'}`),
+      h('span', { class: 'muted' }, `Add or remove tiles, or hold and drag to move them. ${who ? `This is ${who.name}'s page.` : 'This is the family page (unlock as someone to make your own).'}`),
+      h('span', { class: 'spacer' }),
+      h('button', { onClick: editSidePanel }, 'Side bar'),
       h('button', { class: 'ghost', onClick: async () => {
-        await api.resetHomeLayout(owner).catch(() => {});
+        await api.resetLayout(page, owner).catch(() => {});
         await load().catch(() => {});
-        toast(who ? "Back to the family's home page" : 'Back to the standard home page');
+        toast(who ? "Back to the family's page" : 'Back to the standard page');
       } }, '↺ Reset'),
     ] : []));
     paint();
   }
 
-  root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' },
-      h('img', { src: 'assets/grev-home-wordmark.png', alt: 'Grev Home' }),
-      h('span', { class: 'spacer' }),
-      h('button', { class: 'chip', 'aria-label': 'Account settings', onClick: () => go('account') }, who ? avatar(who) : h('span', { class: 'avatar', style: { background: 'linear-gradient(135deg,#2fc7ff,#8b5cf6)' } }, '🏠'), who ? who.name : 'Family'),
-      editButton,
-      h('button', { class: 'ask-grev', onClick: openAssistant }, askLabel())),
-    editBar,
-    grid));
-  paint();
+  barActions(editButton);
+  root.append(h('div', { class: 'screen' }, title ? h('h1', null, title) : '', editBar, grid));
+  paintSaved();
 
   return tiles.stop;
 }
