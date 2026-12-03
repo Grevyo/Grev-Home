@@ -26,6 +26,7 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         if (MoneyPattern().Match(said) is { Success: true } cash) return Money(cash.Groups["name"].Value, memberId);
         if (WifiPattern().IsMatch(said)) return GuestWifi();
         if (HomeworkPattern().Match(said) is { Success: true } hw) return Homework(hw.Groups["name"].Value, memberId);
+        if (BirthdayPattern().Match(said) is { Success: true } bd) return Birthday(bd.Groups["name"].Value, bd.Groups["old"].Success, memberId);
 
         if (RunOutPattern().Match(said) is { Success: true } runOut) return RanOut(Items(runOut.Groups["items"].Value), memberId);
 
@@ -124,6 +125,29 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         }
         var list = string.Join("; ", todo.Take(5).Select(h => $"{h.Title} ({When(h.Due)})"));
         return new CommandResult(true, $"{who} {todo.Count} piece{(todo.Count == 1 ? "" : "s")} of homework: {list}.", []);
+    }
+
+    /// <summary>"When is Ava's birthday?" / "How old is Leo?"</summary>
+    public CommandResult Birthday(string name, bool howOld, string? memberId)
+    {
+        var members = store.GetMembers();
+        var me = name is "my" or "i" or "me";
+        var person = me ? members.FirstOrDefault(m => m.GrevId == memberId)
+            : members.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (person is null) return new CommandResult(true, me ? "Tap your picture first, so I know who you are." : $"I don't know anyone called {Title(name)}.", []);
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        if (GrevOS.Agent.Data.HomeStore.NextBirthday(person.Birthday, today) is not { } next)
+            return new CommandResult(true, $"I don't know {(me ? "your" : $"{person.Name}'s")} birthday yet. Add it in Settings → Family.", []);
+        var away = next.Day.DayNumber - today.DayNumber;
+        var when = away == 0 ? "today" : away == 1 ? "tomorrow" : $"on {next.Day.ToString("dddd d MMMM", CultureInfo.InvariantCulture)}, in {away} days";
+        if (howOld)
+        {
+            if (next.Age is not { } age) return new CommandResult(true, $"I know {person.Name}'s birthday but not the year they were born.", []);
+            var now = away == 0 ? age : age - 1;
+            return new CommandResult(true, away == 0 ? $"{person.Name} is {now} today. Happy birthday!" : $"{person.Name} is {now}, and turns {age} {when}.", []);
+        }
+        var reply = away == 0 ? $"It's {(me ? "your" : $"{person.Name}'s")} birthday today! Happy birthday!" : $"{(me ? "Your" : $"{person.Name}'s")} birthday is {when}{(next.Age is { } turns ? $", turning {turns}" : "")}.";
+        return new CommandResult(true, reply, []);
     }
 
     public CommandResult RanOut(IReadOnlyList<string> items, string? memberId)
@@ -249,6 +273,9 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
 
     [GeneratedRegex(@"^(?:what|which|any)\s+homework\s+(?:has|have|does|do)\s+(?<name>[a-z]+)\s+(?:got|have|to\s+do)$|^(?:has|have|does|do)\s+(?<name>[a-z]+)\s+(?:got|have)\s+(?:any\s+)?homework$")]
     private static partial Regex HomeworkPattern();
+
+    [GeneratedRegex(@"^when(?:'s|\s+is)\s+(?<name>[a-z]+?)(?:'s)?\s+birthday$|^how\s+old\s+(?:is|am)\s+(?<old>)(?<name>[a-z]+)$")]
+    private static partial Regex BirthdayPattern();
 
     [GeneratedRegex(@"\b(bins?|bin day|rubbish|recycling) (day|go(es)? out|collect\w*)|\b(which|what|when).*\b(bins?|bin day|recycling)\b", RegexOptions.IgnoreCase)]
     private static partial Regex BinsPattern();

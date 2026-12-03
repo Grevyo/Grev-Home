@@ -6,13 +6,14 @@ import { api } from '../api.js';
 import { h, toast } from '../ui.js';
 import { state, go } from '../main.js';
 import { organiserScreen } from './organiser.js';
+import { openViewer, memoryItems, memoryYears } from './photos.js';
 
 /** @typedef {{ kind: string, icon: string, text: string, time: string | null, memberId: string | null, go: string | null }} BriefingItem */
 
 const GROUPS = /** @type {[string, string, string[]][]} */ ([
   ['plan', 'The plan', ['event', 'reminder']],
   ['home', 'At home', ['school', 'bag', 'dinner', 'chores', 'bins']],
-  ['coming', 'Coming up', ['coming']],
+  ['coming', 'Coming up', ['birthday', 'coming']],
   ['supplies', 'Supplies', ['supplies']],
 ]);
 
@@ -23,6 +24,8 @@ export function renderToday(root) {
   let tomorrow = null;
   /** @type {any} */
   let briefing = null;
+  /** @type {any[]} Immich photos from today's date in past years */
+  let memories = [];
   let stopped = false;
   const body = h('div', { class: 'today-body' });
   const switcher = h('div', { class: 'segmented' });
@@ -37,6 +40,22 @@ export function renderToday(root) {
       briefing = await api.briefing(query.toString());
     } catch (e) { toast(/** @type {Error} */ (e).message); }
     if (!stopped) paint();
+    if (!memories.length) {
+      try { memories = (await api.onThisDay()).memories || []; } catch { memories = []; }
+      if (!stopped && memories.length) paint();
+    }
+  }
+
+  function memoryStrip() {
+    if (!memories.length || (briefing && briefing.tomorrow)) return null;
+    const items = memoryItems(memories);
+    const thumbs = items.filter((i) => i.kind === 'image').slice(0, 6);
+    if (!thumbs.length) return null;
+    return h('section', { class: 'today-memories' },
+      h('h3', null, `📸 On this day · ${memoryYears(memories)}`),
+      h('div', { class: 'today-memory-row' }, ...thumbs.map((t) => h('button', { class: 'today-memory', onClick: () => openViewer(items, items.indexOf(t)) },
+        h('img', { src: api.immichImageSrc(t.id), alt: '', loading: 'lazy' }))),
+      items.length > thumbs.length ? h('button', { class: 'today-memory more', onClick: () => openViewer(items, 0, { slideshow: true }) }, `▶ All ${items.length}`) : ''));
   }
 
   /** @param {BriefingItem} item */
@@ -78,6 +97,7 @@ export function renderToday(root) {
       h('div', { class: 'today-hero' },
         h('div', null, h('h1', null, briefing.greeting), h('div', { class: 'today-date' }, briefing.date)),
         weather ? h('button', { class: 'today-weather', onClick: () => go('weather') }, h('span', { class: 'today-weather-icon' }, weather.icon), h('span', null, weather.text)) : null),
+      memoryStrip(),
       h('div', { class: 'today-columns' }, ...sections),
     ].filter((x) => x !== null));
   }

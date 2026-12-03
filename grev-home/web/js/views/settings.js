@@ -76,7 +76,9 @@ export function renderSettings(root) {
       case 'family': {
         const list = h('div', { class: 'card' }, h('h2', null, status.household || 'Family'),
           ...status.members.map((m) => h('div', { class: 'list-item' }, avatar(m), h('span', { style: { flex: '1' } }, m.name,
-            m.isAdmin ? h('span', { class: 'muted' }, '  · admin') : '', m.hasPin ? h('span', { class: 'muted' }, '  · PIN') : ''),
+            m.isAdmin ? h('span', { class: 'muted' }, '  · admin') : '', m.hasPin ? h('span', { class: 'muted' }, '  · PIN') : '',
+            m.birthday ? h('span', { class: 'muted' }, `  · 🎂 ${birthdayText(m.birthday)}`) : ''),
+            h('button', { onClick: () => birthdaySheet(m, show) }, m.birthday ? '🎂 Birthday' : '🎂 Add birthday'),
             h('button', { class: 'danger', onClick: async () => {
               const approval = await adminApproval();
               if (!approval) return;
@@ -334,4 +336,47 @@ export function renderSettings(root) {
     h('div', { class: 'settings' }, nav, pane)));
   show();
   return () => { if (paneCleanup) paneCleanup(); };
+}
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** "10 June 2018", or "25 December" without the year. @param {string} birthday */
+function birthdayText(birthday) {
+  const parts = birthday.replace(/^--/, '').split('-').map(Number);
+  const [year, month, day] = parts.length === 3 ? parts : [null, parts[0], parts[1]];
+  return `${day} ${MONTH_NAMES[month - 1]}${year ? ` ${year}` : ''}`;
+}
+
+/** Set or clear a member's birthday. Without the year, Grev says the day but not the age. @param {any} m @param {() => void} done */
+function birthdaySheet(m, done) {
+  let keepYear = !m.birthday || !m.birthday.startsWith('--');
+  const date = /** @type {HTMLInputElement} */ (h('input', { type: 'date', class: 'field date', max: new Date().toISOString().slice(0, 10) }));
+  if (m.birthday) date.value = m.birthday.startsWith('--') ? `2000${m.birthday.slice(1)}` : m.birthday;
+  const layer = h('div', { class: 'assistant-layer centre' });
+  const yearToggle = h('button', { class: 'chip' });
+  const paintToggle = () => { yearToggle.className = keepYear ? 'chip active' : 'chip'; yearToggle.textContent = keepYear ? '✓ Show their age' : 'Don\'t show their age'; };
+  yearToggle.addEventListener('click', () => { keepYear = !keepYear; paintToggle(); });
+  paintToggle();
+  /** @param {string | null} birthday */
+  const save = async (birthday) => {
+    try {
+      await api.setBirthday(m.grevId, birthday);
+      await refreshStatus();
+      layer.remove();
+      toast(birthday ? `${m.name}'s birthday saved` : `${m.name}'s birthday removed`);
+      done();
+    } catch (e) { toast(/** @type {Error} */ (e).message); }
+  };
+  layer.append(h('div', { class: 'sheet' },
+    h('h2', null, `🎂 ${m.name}'s birthday`),
+    h('p', { class: 'muted' }, 'Today, the lock screen and Ask Grev celebrate it, and count down to it a fortnight before.'),
+    date, h('div', { class: 'chips' }, yearToggle),
+    h('div', { class: 'row actions' },
+      h('button', { class: 'primary', onClick: () => {
+        if (!date.value) { toast('Choose the birthday.'); return; }
+        save(keepYear ? date.value : `--${date.value.slice(5)}`);
+      } }, 'Save'),
+      m.birthday ? h('button', { class: 'danger', onClick: () => save(null) }, 'Remove') : '',
+      h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Cancel'))));
+  document.body.append(layer);
 }

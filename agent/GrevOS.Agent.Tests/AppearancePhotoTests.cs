@@ -61,6 +61,30 @@ public sealed class AppearancePhotoTests(AgentFixture agent) : IClassFixture<Age
         Assert.Contains(agent.Feeds.Seen, s => s.Url.EndsWith("thumbnail?size=preview"));
         Assert.Equal(HttpStatusCode.NotFound, (await Client.GetAsync("/api/photos/not-a-guid")).StatusCode);
     }
+
+    [Fact]
+    public async Task On_this_day_groups_photos_from_todays_date_in_past_years()
+    {
+        (await Client.PutAsJsonAsync("/api/photos/settings", new { url = Immich, key = "immich-key", adminGrevId = adminId, adminPin = "1234" })).EnsureSuccessStatusCode();
+        var today = DateTime.Now;
+        string On(int yearsBack, int dayShift = 0) => today.AddYears(-yearsBack).AddDays(dayShift).ToString("yyyy-MM-dd") + "T10:15:00.000Z";
+        // Immich answers every year's search with these (a test stand-in): only today's date in past years counts.
+        agent.Feeds.Responses[$"{Immich}/api/search/metadata"] = (HttpStatusCode.OK, $$"""
+            {"assets":{"items":[
+              {"id":"11111111-1111-4111-8111-111111111111","type":"IMAGE","fileCreatedAt":"{{On(3)}}","localDateTime":"{{On(3)}}"},
+              {"id":"22222222-2222-4222-8222-222222222222","type":"VIDEO","fileCreatedAt":"{{On(5)}}","localDateTime":"{{On(5)}}"},
+              {"id":"33333333-3333-4333-8333-333333333333","type":"IMAGE","fileCreatedAt":"{{On(3, 1)}}","localDateTime":"{{On(3, 1)}}"},
+              {"id":"44444444-4444-4444-8444-444444444444","type":"IMAGE","fileCreatedAt":"{{On(0)}}","localDateTime":"{{On(0)}}"}
+            ] } }
+            """);
+        var result = await Client.GetFromJsonAsync<JsonElement>("/api/photos/on-this-day");
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("error").ValueKind);
+        var memories = result.GetProperty("memories").EnumerateArray().ToList();
+        Assert.Equal([3, 5], memories.Select(m => m.GetProperty("yearsAgo").GetInt32()));
+        Assert.Equal("11111111-1111-4111-8111-111111111111", memories[0].GetProperty("assets")[0].GetProperty("id").GetString());
+        Assert.Equal("video", memories[1].GetProperty("assets")[0].GetProperty("type").GetString());
+        Assert.Contains(agent.Feeds.Seen, s => s.Url.EndsWith("/api/search/metadata") && s.Body.Contains("takenAfter"));
+    }
 }
 
 public sealed class HomeLayoutTests(AgentFixture agent) : IClassFixture<AgentFixture>, IAsyncLifetime

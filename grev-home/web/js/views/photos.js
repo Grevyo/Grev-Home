@@ -55,6 +55,22 @@ export function openViewer(items, start, options) {
   document.body.append(layer);
 }
 
+const ON_THIS_DAY = 'on-this-day';
+
+/** "3 years ago", "1 and 5 years ago". @param {{ yearsAgo: number }[]} memories */
+export function memoryYears(memories) {
+  const years = memories.map((m) => m.yearsAgo);
+  if (years.length === 1) return years[0] === 1 ? 'A year ago today' : `${years[0]} years ago today`;
+  return `${years.slice(0, -1).join(', ')} and ${years[years.length - 1]} years ago today`;
+}
+
+/** Memories as viewer items, captioned with how long ago. @param {any[]} memories @returns {MediaItem[]} */
+export function memoryItems(memories) {
+  return memories.flatMap((m) => m.assets.map((/** @type {any} */ a) => ({
+    kind: a.type, source: /** @type {'immich'} */ ('immich'), id: a.id, name: `${m.yearsAgo === 1 ? 'A year' : `${m.yearsAgo} years`} ago (${m.year})`,
+  })));
+}
+
 /** @param {HTMLElement} root */
 export function renderPhotos(root) {
   /** @type {'local' | 'immich'} */
@@ -66,6 +82,8 @@ export function renderPhotos(root) {
   /** @type {MediaItem[]} */
   let items = [];
   let connected = true;
+  /** @type {any[]} Immich photos from today's date in past years */
+  let memories = [];
   /** @type {Set<string> | null} chosen to save to this screen (select mode) */
   let picking = null;
   let stopped = false;
@@ -79,12 +97,14 @@ export function renderPhotos(root) {
     body.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
     try {
       if (tab === 'local') items = await api.mediaLibrary();
+      else if (album && album.id === ON_THIS_DAY) items = memoryItems(memories);
       else if (album) {
         const data = await api.photoAlbum(album.id);
         if (data.error) toast(data.error);
         items = data.assets.map((/** @type {any} */ a) => ({ kind: a.type, source: 'immich', id: a.id, name: a.name }));
       } else {
-        const data = await api.photoAlbums();
+        const [data, day] = await Promise.all([api.photoAlbums(), api.onThisDay().catch(() => ({ memories: [] }))]);
+        memories = day.memories || [];
         connected = data.connected;
         albums = data.albums;
         if (data.error && data.connected) toast(data.error);
@@ -141,7 +161,11 @@ export function renderPhotos(root) {
         h('button', { class: 'primary', onClick: () => go('settings') }, '⚙️ Open Settings')));
       return;
     }
+    const first = memories.length ? memories[0].assets.find((/** @type {any} */ a) => a.type === 'image') : null;
     body.replaceChildren(h('div', { class: 'album-grid' },
+      memories.length ? h('button', { class: 'album-card memory', onClick: () => { album = { id: ON_THIS_DAY, name: 'On this day' }; load(); } },
+        first ? h('img', { class: 'album-cover', src: api.immichImageSrc(first.id), alt: '', loading: 'lazy' }) : h('span', { class: 'album-cover icon' }, '📅'),
+        h('div', { class: 'medium' }, '📅 On this day'), h('div', { class: 'small muted' }, memoryYears(memories))) : '',
       h('button', { class: 'album-card', onClick: () => { album = { id: null, name: 'A random mix' }; load(); } },
         h('span', { class: 'album-cover icon' }, '🎲'), h('div', { class: 'medium' }, 'A random mix'), h('div', { class: 'small muted' }, 'From all your photos')),
       ...(albums || []).map((a) => h('button', { class: 'album-card', onClick: () => { album = { id: a.id, name: a.name }; load(); } },

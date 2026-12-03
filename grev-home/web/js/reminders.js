@@ -1,7 +1,7 @@
 // @ts-check
 // Reminders on every screen (the lock screen too): calendar events ten minutes before they start, and the family's
 // own reminders ("Call the dentist" at 15:00) when they are due. A banner with a chime stays until it is tapped.
-// Alarms ring full screen until someone taps Stop or Snooze.
+// Alarms ring full screen until someone taps Stop or Snooze. A banner also warns when rain is on the way.
 import { api } from './api.js';
 import { h, formatTime } from './ui.js';
 import { state } from './main.js';
@@ -152,10 +152,27 @@ async function check() {
   } catch { /* agent restarting */ }
 }
 
+/** Rain on the way: a banner when the next hour looks wet after a dry one, at most every three hours. */
+let lastWeatherCheck = 0;
+async function checkRain() {
+  const now = new Date();
+  if (!state.status || !state.status.setupComplete || Date.now() - lastWeatherCheck < 10 * 60 * 1000 || now.getHours() < 7 || now.getHours() >= 21) return;
+  lastWeatherCheck = Date.now();
+  try {
+    const report = await api.weather();
+    const hours = report && !report.stale ? report.hours : null;
+    if (!hours || hours.length < 2 || hours[0].rainChance >= 50 || hours[1].rainChance < 70) return;
+    const last = Number(localStorage.getItem('rain-alert') || 0);
+    if (Date.now() - last < 3 * 60 * 60 * 1000) return;
+    localStorage.setItem('rain-alert', String(Date.now()));
+    banner('🌧️', 'Rain on the way', `Likely from about ${hours[1].time.slice(11, 16)}: bring the washing in and take a coat.`, '#2FC7FF');
+  } catch { /* no weather just now */ }
+}
+
 let started = false;
 export function startReminders() {
   if (started) return;
   started = true;
   check();
-  setInterval(check, 20 * 1000);
+  setInterval(() => { check(); checkRain(); }, 20 * 1000);
 }

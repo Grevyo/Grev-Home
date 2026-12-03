@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -15,6 +16,7 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
     public const string HttpClientName = "photos";
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private (DateTimeOffset At, IReadOnlyList<ImmichAsset> Assets)? _cache;
+    private (string Day, DateTimeOffset At, IReadOnlyList<PhotoMemory> Memories)? _memories;
 
     public string? Url => store.GetSetting("photos.url");
     public string? Album => store.GetSetting("photos.album");
@@ -149,6 +151,56 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
         }
     }
 
+    /// <summary>
+    /// "On this day": photos and videos taken on today's date in each of the last 15 years, newest year first. Asks
+    /// Immich for each year's day in turn and keeps the answer for an hour.
+    /// </summary>
+    public async Task<(IReadOnlyList<PhotoMemory> Memories, string? Error)> OnThisDayAsync(CancellationToken ct)
+    {
+        if (!Connected) return ([], "Photos aren't set up.");
+        var local = _time.GetLocalNow();
+        var today = DateOnly.FromDateTime(local.DateTime);
+        var dayKey = today.ToString("MM-dd", CultureInfo.InvariantCulture);
+        if (_memories is { } m && m.Day == today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) && _time.GetUtcNow() - m.At < TimeSpan.FromHours(1)) return (m.Memories, null);
+        try
+        {
+            using var client = Client(store.GetSetting("photos.key"));
+            var found = new Dictionary<string, (int Year, ImmichAsset Asset)>();
+            for (var back = 1; back <= 15; back++)
+            {
+                // 29 February in a year without one: no photos that year.
+                if (today.Month == 2 && today.Day == 29 && !DateTime.IsLeapYear(today.Year - back)) continue;
+                var day = new DateOnly(today.Year - back, today.Month, today.Day);
+                var start = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), _time.LocalTimeZone.GetUtcOffset(day.ToDateTime(TimeOnly.MinValue)));
+                using var response = await client.PostAsJsonAsync($"{Url}/api/search/metadata", new
+                {
+                    takenAfter = start.AddHours(-14).UtcDateTime.ToString("O"), // a wide window: the day is checked below, in local time
+                    takenBefore = start.AddHours(38).UtcDateTime.ToString("O"),
+                    size = 100,
+                }, ct);
+                if (!response.IsSuccessStatusCode) return ([], $"Immich answered {(int)response.StatusCode}.");
+                var items = (await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["assets"]?["items"] as JsonArray ?? [];
+                foreach (var item in items.OfType<JsonObject>())
+                {
+                    if (ToAsset(item) is not { } asset || found.ContainsKey(asset.Id)) continue;
+                    // Immich's localDateTime is when the photo was taken where it was taken, which is the day people remember.
+                    var when = item["localDateTime"] is JsonValue lv && lv.TryGetValue<string>(out var l) ? l : asset.Taken;
+                    if (when is not { Length: >= 10 } || when[5..10] != dayKey || !int.TryParse(when[..4], CultureInfo.InvariantCulture, out var year) || year >= today.Year) continue;
+                    found[asset.Id] = (year, asset);
+                }
+            }
+            var memories = found.Values.GroupBy(f => f.Year).OrderByDescending(g => g.Key)
+                .Select(g => new PhotoMemory(today.Year - g.Key, g.Key, g.Select(x => x.Asset).OrderBy(a => a.Taken, StringComparer.Ordinal).Take(60).ToList()))
+                .ToList();
+            _memories = (today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), _time.GetUtcNow(), memories);
+            return (memories, null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+        {
+            return ([], $"Couldn't reach Immich ({ex.Message}).");
+        }
+    }
+
     private static ImmichAsset? ToAsset(JsonObject a)
     {
         var id = a["id"]?.GetValue<string>();
@@ -239,3 +291,6 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
 
 /// <summary>One photo or video in Immich. <paramref name="Type"/> is image or video.</summary>
 public sealed record ImmichAsset(string Id, string Type, string? Name, string? Taken);
+
+/// <summary>The photos from one past year on today's date.</summary>
+public sealed record PhotoMemory(int YearsAgo, int Year, IReadOnlyList<ImmichAsset> Assets);

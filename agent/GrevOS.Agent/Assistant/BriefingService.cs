@@ -54,9 +54,11 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
         {
             var rain = w.RainChance >= 40 ? $", {w.RainChance}% chance of rain" : "";
             var text = $"{w.Summary}, {Math.Round(w.Max)}° (low {Math.Round(w.Min)}°){rain}";
-            var tip = tomorrow ? null : report.Tips?.FirstOrDefault();
+            var tip = (tomorrow ? report.TomorrowTips : report.Tips)?.FirstOrDefault();
             items.Add(new BriefingItem("weather", w.Icon, tip is null ? text : $"{text}. {tip}", Go: "weather"));
             said.Add($"{(tomorrow ? "Tomorrow" : "Today")} it's {w.Summary.ToLower(En)}, up to {Math.Round(w.Max)} degrees{(w.RainChance >= 40 ? $", with a {w.RainChance} percent chance of rain" : "")}.");
+            // The tip without its picture, said as advice: "Frost tonight: cover the windscreen..." → "Frost tonight, cover the windscreen..."
+            if (tip is not null && tip.IndexOf(' ') is var space and > 0) said.Add(tip[(space + 1)..].Replace(": ", ", "));
         }
 
         // Calendar
@@ -171,7 +173,29 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
             said.Add($"{chores.Count} {(chores.Count == 1 ? "chore" : "chores")} to do{mine}.");
         }
 
-        // Birthdays, countdowns, plants and parcels
+        // Family birthdays: the day itself, and the fortnight before
+        var birthdaysToday = new List<string>();
+        foreach (var (member, next) in members.Select(m => (m, HomeStore.NextBirthday(m.Birthday, day))).Where(x => x.Item2 is not null).OrderBy(x => x.Item2!.Value.Day))
+        {
+            var (when, age) = next!.Value;
+            var away = when.DayNumber - day.DayNumber;
+            if (away > 14) continue;
+            var turns = age is { } a ? $" ({member.Name} turns {a})" : "";
+            if (away == 0)
+            {
+                birthdaysToday.Add(member.Name);
+                items.Add(new BriefingItem("birthday", "🎂", age is { } a0 ? $"{member.Name} is {a0} {dayWord}! Happy birthday!" : $"It's {member.Name}'s birthday {dayWord}! Happy birthday!", MemberId: member.GrevId));
+                said.Add(age is { } a1 ? $"It's {member.Name}'s birthday {dayWord}, turning {a1}!" : $"It's {member.Name}'s birthday {dayWord}!");
+            }
+            else
+            {
+                var whenText = away == 1 ? (tomorrow ? "the day after" : "tomorrow") : $"in {away} days";
+                items.Add(new BriefingItem("coming", "🎂", $"{member.Name}'s birthday {whenText}{turns}", MemberId: member.GrevId));
+                if (away == 1) said.Add($"{member.Name}'s birthday is {whenText}.");
+            }
+        }
+
+        // Countdowns, plants and parcels
         foreach (var (record, due) in records.ComingUp(day, 7, includeProtected: false).Where(x => x.Record.Kind is "countdown" or "plant" or "parcel"))
         {
             var away = due.DayNumber - day.DayNumber;
@@ -219,9 +243,10 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
         var low = inventory.List().Count(i => i.Quantity <= 0 || (i.Min is { } m && i.Quantity <= m));
         if (low > 0) items.Add(new BriefingItem("supplies", "🛒", $"{low} {(low == 1 ? "thing is" : "things are")} running low at home", Go: "stock"));
 
-        var greeting = (now.Hour < 12 ? "Good morning" : now.Hour < 17 ? "Good afternoon" : "Good evening") + (name is null ? "" : $", {name}");
+        var greeting = !tomorrow && birthdaysToday.Count > 0 ? $"Happy birthday, {Join(birthdaysToday)}!"
+            : (now.Hour < 12 ? "Good morning" : now.Hour < 17 ? "Good afternoon" : "Good evening") + (name is null ? "" : $", {name}");
         var date = (tomorrow ? "Tomorrow, " : "") + day.ToString("dddd d MMMM", En);
-        var intro = tomorrow ? $"{greeting}. Here's tomorrow, {day.ToString("dddd d MMMM", En)}." : $"{greeting}! It's {day.ToString("dddd d MMMM", En)}.";
+        var intro = tomorrow ? $"{greeting}. Here's tomorrow, {day.ToString("dddd d MMMM", En)}." : $"{greeting.TrimEnd('!')}! It's {day.ToString("dddd d MMMM", En)}.";
         return new Briefing(greeting, date, items, string.Join(" ", new[] { intro }.Concat(said)), tomorrow);
     }
 
