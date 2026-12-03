@@ -83,6 +83,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<OrganiserService>();
         builder.Services.AddSingleton<InventoryService>();
         builder.Services.AddSingleton<GrevOS.Agent.Family.RecordsService>();
+        builder.Services.AddSingleton<GrevOS.Agent.Family.MoneyService>();
         builder.Services.AddSingleton<HouseholdCommands>();
         builder.Services.AddTransient<GrevOS.Agent.Assistant.BriefingService>();
         builder.Services.AddSingleton<MealShopping>();
@@ -236,7 +237,7 @@ public static partial class AgentHost
                     ? Results.Ok(new { unlocked = true })
                     : Problem("That PIN is not right.", StatusCodes.Status403Forbidden));
 
-        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records) =>
+        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records, GrevOS.Agent.Family.MoneyService money) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
             {
@@ -249,6 +250,7 @@ public static partial class AgentHost
             organiser.ForgetMember(grevId);
             inventory.ForgetMember(grevId);
             records.ForgetMember(grevId);
+            money.ForgetMember(grevId);
             return Results.Ok(new { removed = true });
         });
 
@@ -348,6 +350,7 @@ public static partial class AgentHost
         MapInventoryApi(api);
         MapAssistantApi(api);
         MapRecordsApi(api);
+        MapMoneyApi(api);
         MapSmartHomeApi(api);
         MapAppearanceApi(api);
         MapPhotoApi(api);

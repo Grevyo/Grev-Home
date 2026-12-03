@@ -245,6 +245,21 @@ export const api = {
   // ---- standby: photos and videos on the lock screen ----
   standby: () => request('GET', '/api/media/standby'),
   nextBins: () => request('GET', '/api/bins/next'),
+  money: () => request('GET', '/api/money'),
+  /** @param {string} memberId */
+  moneyHistory: (memberId) => request('GET', `/api/money/${encodeURIComponent(memberId)}/history`),
+  /** @param {string} memberId @param {any} body amount in pence, kind, note and an admin's approval */
+  moneyChange: (memberId, body) => request('POST', `/api/money/${encodeURIComponent(memberId)}/change`, body),
+  /** @param {string} memberId @param {any} body weekly (pence), payDay (0 Sunday) and an admin's approval */
+  setPocketMoney: (memberId, body) => request('PUT', `/api/money/${encodeURIComponent(memberId)}/pocket-money`, body),
+  /** @param {{ memberId: string, title: string, emoji: string, target: number }} goal */
+  addGoal: (goal) => request('POST', '/api/money/goals', goal),
+  /** @param {string} id @param {number} amount pence; negative takes money out */
+  moveToGoal: (id, amount) => request('POST', `/api/money/goals/${encodeURIComponent(id)}/move`, { amount }),
+  /** @param {string} id @param {any} approval */
+  goalReached: (id, approval) => request('POST', `/api/money/goals/${encodeURIComponent(id)}/reached`, approval),
+  /** @param {string} id */
+  removeGoal: (id) => request('DELETE', `/api/money/goals/${encodeURIComponent(id)}`),
   /** @param {string} query */
   briefing: (query) => request('GET', `/api/briefing${query ? `?${query}` : ''}`),
   mediaLibrary: () => request('GET', '/api/media/library'),
