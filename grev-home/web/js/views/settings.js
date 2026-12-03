@@ -4,6 +4,7 @@ import { api, setMemberSession } from '../api.js';
 import { h, toast, avatar, textField, choosePin, colours } from '../ui.js';
 import { state, go, refreshStatus } from '../main.js';
 import { wifiCard } from './wifi.js';
+import { connectCalendar } from './calendar-connect.js';
 import { adminApproval } from '../admin.js';
 import { aiSettings } from './ai-settings.js';
 import { smartHomeSettings } from './smarthome.js';
@@ -126,14 +127,14 @@ export function renderSettings(root) {
       }
 
       case 'calendars': {
-        const list = h('div', { class: 'card' }, h('h2', null, 'Calendar links'), h('p', { class: 'muted' }, 'Loading…'));
+        const list = h('div', { class: 'card' }, h('h2', null, 'Calendars'), h('p', { class: 'muted' }, 'Loading…'));
         const paintList = async () => {
           try {
             const sources = await api.calendarSources();
             const who = (/** @type {string | null} */ id) => (status.members.find((m) => m.grevId === id) || { name: 'Family' }).name;
-            list.replaceChildren(h('h2', null, 'Calendar links'),
+            list.replaceChildren(h('h2', null, 'Calendars'),
               ...(sources.length ? sources.map((/** @type {any} */ s) => h('div', { class: 'list-item' },
-                h('span', { style: { flex: '1' } }, s.private ? '🔒 ' : '', s.name, h('span', { class: 'muted' }, `  · ${who(s.memberId)} · ${s.eventCount} events · ${s.host}`),
+                h('span', { style: { flex: '1' } }, s.private ? '🔒 ' : '', s.name, h('span', { class: 'muted' }, `  · ${who(s.memberId)} · ${s.eventCount} events · ${s.host}${s.canEdit ? '' : ' · read-only'}`),
                   h('div', { class: s.lastError ? 'error-text' : 'muted small-text' },
                     s.lastError || (s.lastSync ? `Updated ${new Date(s.lastSync).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Not downloaded yet'))),
                 s.private || (state.member && s.memberId === state.member.grevId) ? h('button', { onClick: async () => {
@@ -142,7 +143,7 @@ export function renderSettings(root) {
                 } }, s.private ? 'Share' : 'Make private') : '',
                 h('button', { onClick: async () => { try { await api.syncCalendarSource(s.id); toast('Updated'); } catch (e) { toast(/** @type {Error} */ (e).message); } paintList(); } }, 'Update'),
                 h('button', { class: 'danger', onClick: async () => { await api.removeCalendarSource(s.id); toast(`${s.name} removed`); paintList(); } }, 'Remove')))
-                : [h('p', { class: 'muted' }, 'No calendar links yet. Events added on this screen are kept on this screen.')]));
+                : [h('p', { class: 'muted' }, 'No other calendars yet. Events added on this screen are kept on this screen.')]));
           } catch (e) { list.replaceChildren(h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); }
         };
         paintList();
@@ -171,7 +172,7 @@ export function renderSettings(root) {
               show();
             } catch (e) { toast(/** @type {Error} */ (e).message); }
           } }, 'Add calendar')));
-        return [list, addCard];
+        return [list, connectCalendar(status.members, show), addCard];
       }
 
       case 'location': {

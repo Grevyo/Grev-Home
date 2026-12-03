@@ -30,7 +30,8 @@ public sealed record CalendarSource(
     DateTimeOffset? LastSync,
     string? LastError,
     int EventCount,
-    bool Private = false);
+    bool Private = false,
+    bool CanEdit = false);
 
 /// <summary>A family event made on the screen. Times: UTC instants, or whole days (end is the day after).</summary>
 /// <param name="PrivateTo">The only member who sees it; null when it's shared.</param>
@@ -78,6 +79,9 @@ public sealed class CalendarService
         Migrate();
     }
 
+    /// <summary>Downloads a signed-in account's calendar as iCal text (set by CalendarAccountService).</summary>
+    public Func<string, string, CancellationToken, Task<string>>? DownloadAccount { get; set; }
+
     private SqliteConnection Open()
     {
         var connection = new SqliteConnection(_connectionString);
@@ -112,10 +116,19 @@ public sealed class CalendarService
                 last_sync  TEXT NULL,
                 last_error TEXT NULL
             );
+            CREATE TABLE IF NOT EXISTS calendar_accounts (
+                id     TEXT PRIMARY KEY,
+                kind   TEXT NOT NULL,
+                user   TEXT NOT NULL,
+                secret TEXT NOT NULL
+            );
             """;
         command.ExecuteNonQuery();
         Data.HomeStore.AddColumn(connection, "calendar_events", "private_to", "TEXT NULL");
         Data.HomeStore.AddColumn(connection, "calendar_sources", "private_to", "TEXT NULL");
+        Data.HomeStore.AddColumn(connection, "calendar_sources", "account_id", "TEXT NULL");
+        Data.HomeStore.AddColumn(connection, "calendar_sources", "remote", "TEXT NULL");
+        Data.HomeStore.AddColumn(connection, "calendar_sources", "can_edit", "INTEGER NOT NULL DEFAULT 0");
     }
 
     // ---- events on the screen -------------------------------------------------------------------
@@ -222,7 +235,7 @@ public sealed class CalendarService
 
     // ---- calendar links -------------------------------------------------------------------------
 
-    private sealed record SourceRow(string Id, string Name, string Url, string? MemberId, DateTimeOffset? LastSync, string? LastError, string? PrivateTo)
+    private sealed record SourceRow(string Id, string Name, string Url, string? MemberId, DateTimeOffset? LastSync, string? LastError, string? PrivateTo, AccountCalendar? Account)
     {
         public bool VisibleTo(string? viewer) => PrivateTo is null || PrivateTo == viewer;
     }
@@ -231,7 +244,7 @@ public sealed class CalendarService
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id, name, url, member_id, last_sync, last_error, private_to FROM calendar_sources ORDER BY created";
+        command.CommandText = "SELECT id, name, url, member_id, last_sync, last_error, private_to, account_id, remote, can_edit FROM calendar_sources ORDER BY created";
         using var reader = command.ExecuteReader();
         var rows = new List<SourceRow>();
         while (reader.Read())
@@ -241,14 +254,15 @@ public sealed class CalendarService
                 reader.IsDBNull(3) ? null : reader.GetString(3),
                 reader.IsDBNull(4) ? null : DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture),
                 reader.IsDBNull(5) ? null : reader.GetString(5),
-                reader.IsDBNull(6) ? null : reader.GetString(6)));
+                reader.IsDBNull(6) ? null : reader.GetString(6),
+                reader.IsDBNull(7) ? null : new AccountCalendar(reader.GetString(7), reader.GetString(8), reader.GetBoolean(9))));
         }
         return rows;
     }
 
     /// <summary>The links, without their full addresses: those are secret (anyone with one can read the calendar).</summary>
     public IReadOnlyList<CalendarSource> GetSources(string? viewer = null) => GetSourceRows().Where(r => r.VisibleTo(viewer))
-        .Select(r => new CalendarSource(r.Id, r.Name, new Uri(r.Url).Host, r.MemberId, r.LastSync, r.LastError, LoadFeed(r.Id).Count, r.PrivateTo is not null))
+        .Select(r => new CalendarSource(r.Id, r.Name, new Uri(r.Url).Host, r.MemberId, r.LastSync, r.LastError, LoadFeed(r.Id).Count, r.PrivateTo is not null, r.Account is { CanEdit: true }))
         .ToList();
 
     /// <summary>Keeps a calendar link to one member, or with null shares it with the family.</summary>
@@ -290,6 +304,63 @@ public sealed class CalendarService
         return GetSources().First(s => s.Id == id);
     }
 
+    // ---- signed-in accounts (CalendarAccountService) ---------------------------------------------
+
+    public AccountCalendar? AccountSource(string sourceId) => GetSourceRows().FirstOrDefault(s => s.Id == sourceId)?.Account;
+
+    public CalendarAccount? GetAccount(string id)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT kind, user, secret FROM calendar_accounts WHERE id = $id";
+        command.Parameters.AddWithValue("$id", id);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? new CalendarAccount(id, reader.GetString(0), reader.GetString(1), reader.GetString(2)) : null;
+    }
+
+    public void SaveAccount(CalendarAccount account)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT OR REPLACE INTO calendar_accounts(id, kind, user, secret) VALUES($id, $kind, $user, $secret)";
+        command.Parameters.AddWithValue("$id", account.Id);
+        command.Parameters.AddWithValue("$kind", account.Kind);
+        command.Parameters.AddWithValue("$user", account.User);
+        command.Parameters.AddWithValue("$secret", account.Secret);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>Adds an account's calendar. If the same person connected it before, that one uses the new sign-in.</summary>
+    public string AddAccountSource(RemoteCalendar calendar, string accountId, string url, string? memberId)
+    {
+        var id = GetSourceRows().FirstOrDefault(s => s.Account?.Remote == calendar.Remote && s.Url == url && s.MemberId == memberId)?.Id ?? NewId();
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO calendar_sources(id, name, url, member_id, created, account_id, remote, can_edit)
+            VALUES($id, $name, $url, $member, $now, $account, $remote, $edit)
+            ON CONFLICT(id) DO UPDATE SET name = excluded.name, account_id = excluded.account_id, can_edit = excluded.can_edit;
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$name", calendar.Name);
+        command.Parameters.AddWithValue("$url", url);
+        command.Parameters.AddWithValue("$member", (object?)memberId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        command.Parameters.AddWithValue("$account", accountId);
+        command.Parameters.AddWithValue("$remote", calendar.Remote);
+        command.Parameters.AddWithValue("$edit", calendar.CanEdit ? 1 : 0);
+        command.ExecuteNonQuery();
+        ForgetUnusedAccounts(connection);
+        return id;
+    }
+
+    private static void ForgetUnusedAccounts(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM calendar_accounts WHERE id NOT IN (SELECT account_id FROM calendar_sources WHERE account_id IS NOT NULL)";
+        command.ExecuteNonQuery();
+    }
+
     public bool RemoveSource(string id)
     {
         using var connection = Open();
@@ -299,6 +370,7 @@ public sealed class CalendarService
         var removed = command.ExecuteNonQuery() > 0;
         if (removed)
         {
+            ForgetUnusedAccounts(connection);
             File.Delete(FeedPath(id));
             lock (_cacheLock) _feedCache.Remove(id);
         }
@@ -313,6 +385,12 @@ public sealed class CalendarService
         string? error = null;
         try
         {
+            if (source.Account is { } account)
+            {
+                if (DownloadAccount is null) return false;
+                await SaveFeedAsync(id, await DownloadAccount(account.AccountId, account.Remote, ct), ct);
+                return Synced(id, null);
+            }
             var client = _http.CreateClient(HttpClientName);
             using var response = await client.GetAsync(source.Url, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!response.IsSuccessStatusCode)
@@ -343,20 +421,32 @@ public sealed class CalendarService
                     }
                     else
                     {
-                        var path = FeedPath(id);
-                        await File.WriteAllTextAsync(path + ".tmp", text, ct);
-                        File.Move(path + ".tmp", path, overwrite: true);
+                        await SaveFeedAsync(id, text, ct);
                     }
                 }
             }
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        catch (CalendarAccountException ex) { error = ex.Message; }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or System.Text.Json.JsonException)
         {
             if (ct.IsCancellationRequested) throw;
             error = "Could not download the calendar (no internet?). Showing the last copy.";
             _log.LogInformation("Calendar {Id} sync failed: {Message}", id, ex.Message);
         }
+        return Synced(id, error);
+    }
 
+    private async Task SaveFeedAsync(string id, string text, CancellationToken ct)
+    {
+        var path = FeedPath(id);
+        var tmp = $"{path}.{NewId()}.tmp"; // a change on the screen can download at the same time as the 15 minute update
+        await File.WriteAllTextAsync(tmp, text, ct);
+        File.Move(tmp, path, overwrite: true);
+        lock (_cacheLock) _feedCache.Remove(id);
+    }
+
+    private bool Synced(string id, string? error)
+    {
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = error is null
@@ -411,7 +501,7 @@ public sealed class CalendarService
             foreach (var o in Ics.Occurrences(LoadFeed(source.Id), fromUtc, toUtc))
             {
                 events.Add(ToEvent(o, $"{source.Id}:{o.Item.Uid}:{Stamp(o.Start)}", o.Item.Uid, source.MemberId,
-                    o.Item.Rule is null ? null : "repeats", source.Id, source.Name, editable: false) with { Private = source.PrivateTo is not null });
+                    o.Item.Rule is null ? null : "repeats", source.Id, source.Name, editable: source.Account is { CanEdit: true } && o.Item is { Rule: null, RecurrenceId: null }) with { Private = source.PrivateTo is not null });
             }
         }
 

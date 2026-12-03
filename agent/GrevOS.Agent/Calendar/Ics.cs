@@ -453,6 +453,10 @@ public static class Ics
         return (head[0].Trim().ToUpperInvariant(), parameters, line[(colon + 1)..]);
     }
 
+    /// <summary>Text as it is written in an iCalendar file.</summary>
+    public static string Escape(string value) => value
+        .Replace("\\", "\\\\").Replace(";", "\\;").Replace(",", "\\,").Replace("\r", "").Replace("\n", "\\n");
+
     private static string Unescape(string value) => value
         .Replace("\\n", "\n").Replace("\\N", "\n").Replace("\\,", ",").Replace("\\;", ";").Replace("\\\\", "\\");
 

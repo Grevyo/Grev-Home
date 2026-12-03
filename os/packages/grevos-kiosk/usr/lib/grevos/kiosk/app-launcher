@@ -3,7 +3,7 @@
 # the GrevOS Agent asks for. cage shows the newest window full screen, so an opened app covers Grev Home, and
 # when the app closes Grev Home is there again. Apps open in a frame with a Home button and a keyboard (app-frame).
 #
-#   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|close|forget|forget-member|terminal",
+#   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|close|forget|forget-member|terminal|sign-in",
 #                                                      "app": "netflix", "profile": "family|gh-0a1b2c3d4e5f"}
 #   This writes       /run/grevos-kiosk/apps.json     {"state": "idle|running|failed", "app": ..., "request": ..., "message": ...}
 #   (state and app say what is on the screen; message says why the last request could not be done)
@@ -153,6 +153,21 @@ open_terminal() {
     write_status running terminal ""
 }
 
+# Google's sign-in page, for connecting a calendar (Settings → Calendars), in a browser that keeps nothing.
+open_sign_in() { # url
+    local dir="$data/sign-in/firefox"
+    if ! [[ "$1" =~ ^https://accounts\.google\.com/o/oauth2/v2/auth\?[A-Za-z0-9._~%\&=+-]+$ ]]; then refuse "That isn't a sign-in page."; return; fi
+    stop_app
+    rm -rf "$data/sign-in"
+    prepare_firefox "$dir" browser
+    echo 'user_pref("browser.privatebrowsing.autostart", true);' >> "$dir/user.js"
+    setsid "$frame" firefox-esr --no-remote --profile "$dir" "$1" </dev/null >/dev/null 2>&1 &
+    pid=$!
+    app=sign-in
+    log "Opened the calendar sign-in (process $pid)"
+    write_status running sign-in ""
+}
+
 forget_app() { # id: a removed web app's sign-ins and history
     local id="$1"
     [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || return 0
@@ -224,6 +239,7 @@ while :; do
         forget) forget_app "$target" ;;
         forget-member) forget_member "$profile" ;;
         terminal) open_terminal ;;
+        sign-in) open_sign_in "$(jq -r '.url // empty' "$requests" 2>/dev/null || true)" ;;
         *) log "Unknown request: $action" ;;
     esac
 done

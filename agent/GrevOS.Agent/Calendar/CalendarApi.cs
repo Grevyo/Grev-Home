@@ -79,8 +79,64 @@ public static partial class AgentHost
             return Results.Ok(service.GetSources(viewer).First(s => s.Id == id));
         });
 
+        // ---- signed-in accounts, whose events can be changed here ----
+
+        calendar.MapGet("/accounts", (CalendarAccountService accounts) => Results.Ok(new { available = accounts.Available(), status = accounts.Status }));
+
+        calendar.MapPost("/accounts/{kind}", (string kind, AccountRequest request, HomeStore store, CalendarAccountService accounts, CancellationToken ct) => TryAccount(async () =>
+        {
+            if (request.MemberId is not null && store.GetMember(request.MemberId) is null) return Problem("That family member was not found.");
+            switch (kind)
+            {
+                case "icloud":
+                    if (string.IsNullOrWhiteSpace(request.User) || string.IsNullOrWhiteSpace(request.Password)) return Problem("Enter the Apple Account email and an app-specific password.");
+                    var added = await accounts.AddICloudAsync(request.User.Trim(), request.Password.Trim(), request.MemberId, ct);
+                    return Results.Ok(new SignInStatus("done", $"Connected: {added} calendar{(added == 1 ? "" : "s")}."));
+                case "google":
+                    accounts.StartGoogle(request.MemberId);
+                    return Results.Ok(accounts.Status);
+                case "outlook":
+                    return Results.Ok(await accounts.StartOutlookAsync(request.MemberId, ct));
+                default:
+                    return Results.NotFound();
+            }
+        }));
+
+        calendar.MapPost("/sources/{id}/events", (string id, EventRequest request, HttpRequest http, CalendarService service, HomeStore store, MemberSessions sessions, CalendarAccountService accounts, CancellationToken ct) =>
+            ChangeRemote(id, request, http, service, store, sessions, ev => accounts.CreateAsync(id, ev, ct)));
+
+        // The event's id is the calendar's own and can hold any character, so it isn't part of the path.
+        calendar.MapPut("/sources/{id}/events", (string id, string uid, EventRequest request, HttpRequest http, CalendarService service, HomeStore store, MemberSessions sessions, CalendarAccountService accounts, CancellationToken ct) =>
+            ChangeRemote(id, request, http, service, store, sessions, ev => accounts.UpdateAsync(id, uid, ev, ct)));
+
+        calendar.MapDelete("/sources/{id}/events", (string id, string uid, HttpRequest http, CalendarService service, MemberSessions sessions, CalendarAccountService accounts, CancellationToken ct) => TryAccount(async () =>
+        {
+            if (service.GetSources(sessions.Who(http)).All(s => s.Id != id)) return Results.NotFound();
+            await accounts.DeleteAsync(id, uid, ct);
+            return Results.Ok(new { removed = true });
+        }));
+
         calendar.MapDelete("/sources/{id}", (string id, HttpRequest http, CalendarService service, MemberSessions sessions) =>
             service.GetSources(sessions.Who(http)).Any(s => s.Id == id) && service.RemoveSource(id) ? Results.Ok(new { removed = true }) : Results.NotFound());
+    }
+
+    private static Task<IResult> ChangeRemote(string sourceId, EventRequest request, HttpRequest http, CalendarService service, HomeStore store, MemberSessions sessions, Func<RemoteEvent, Task> change) => TryAccount(async () =>
+    {
+        var viewer = sessions.Who(http);
+        if (service.GetSources(viewer).All(s => s.Id != sourceId)) return Results.NotFound();
+        var (ev, error) = ValidateEvent(request, "", store, viewer);
+        if (error is not null) return Problem(error);
+        await change(new RemoteEvent(ev!.Title, ev.AllDay, ev.Start, ev.End, ev.Location, ev.Repeat));
+        return Results.Ok(new { saved = true });
+    });
+
+    private static async Task<IResult> TryAccount(Func<Task<IResult>> action)
+    {
+        try { return await action(); }
+        catch (Exception ex) when (ex is CalendarAccountException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            return Problem(CalendarAccountService.Explain(ex));
+        }
     }
 
     private static (LocalEvent? Event, string? Error) ValidateEvent(EventRequest request, string id, HomeStore store, string? viewer)
@@ -122,5 +178,6 @@ public static partial class AgentHost
 }
 
 public sealed record EventRequest(string? Title, bool AllDay, string? Start, string? End, string? MemberId, string? Location, string? Notes, string? Repeat, bool Private = false);
+public sealed record AccountRequest(string? MemberId, string? User, string? Password);
 public sealed record PrivateRequest(bool Private);
 public sealed record SourceRequest(string? Name, string? Url, string? MemberId);

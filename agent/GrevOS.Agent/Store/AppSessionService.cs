@@ -67,6 +67,14 @@ public sealed class AppSessionService
     public (string? Request, string? Error) OpenTerminal() =>
         Status() is null ? (null, "The terminal can't open right now. Restart the screen and try again.") : (Write("terminal", null), null);
 
+    /// <summary>Asks the launcher to open Google's sign-in page in a browser that forgets everything. Returns an error, or null.</summary>
+    public string? OpenSignIn(string url)
+    {
+        if (Status() is null) return "The sign-in page can't open right now. Restart the screen and try again.";
+        Write("sign-in", null, url: url);
+        return null;
+    }
+
     /// <summary>Asks the launcher to close the open app, if any. Returns the request id.</summary>
     public string Close() => Write("close", null);
 
@@ -105,14 +113,14 @@ public sealed class AppSessionService
         Close();
     }
 
-    private string Write(string action, string? app, string? profile = null)
+    private string Write(string action, string? app, string? profile = null, string? url = null)
     {
         var request = Guid.NewGuid().ToString("N");
         lock (gate)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(RequestFile)!);
             var tmp = RequestFile + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(new { id = request, action, app, profile, time = DateTimeOffset.UtcNow }, Json));
+            File.WriteAllText(tmp, JsonSerializer.Serialize(new { id = request, action, app, profile, url, time = DateTimeOffset.UtcNow }, Json));
             File.Move(tmp, RequestFile, overwrite: true);
         }
         return request;
