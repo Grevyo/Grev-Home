@@ -1,0 +1,308 @@
+// @ts-check
+// Household records: the message board, countdowns and birthdays, contacts, household info, rewards, plants,
+// parcels, and (behind an admin's PIN) bills and medicines. One screen drives them all from the kind's fields.
+import { api, unlocked } from '../api.js';
+import { h, toast, textField, avatar } from '../ui.js';
+import { state, go } from '../main.js';
+import { adminApproval } from '../admin.js';
+
+/**
+ * @typedef {{ id: string, kind: string, title: string, body: string | null, date: string | null, repeat: string, amount: number | null,
+ *   memberId: string | null, pinned: boolean, done: boolean, extra: Record<string, string>, created: string, updated: string }} FamilyRecord
+ * @typedef {{ key: string, label: string, kind?: 'text' | 'number' | 'choice' | 'colour', options?: string[], max?: number }} ExtraField
+ * @typedef {{ name: string, icon: string, blurb: string, add: string, titleLabel: string, titleMax?: number, body?: string,
+ *   date?: string, dateRequired?: boolean, repeat?: boolean, amount?: string, money?: boolean, member?: string, pin?: boolean,
+ *   extra?: ExtraField[], doneLabel?: string, locked?: boolean, empty: string }} KindInfo
+ */
+
+const NOTE_COLOURS = ['#F7D046', '#FF9F1C', '#FF5C7A', '#3EE08F', '#2FC7FF', '#C9A7FF'];
+
+/** @type {Record<string, KindInfo>} */
+export const KINDS = {
+  note: {
+    name: 'Message board', icon: '📌', blurb: 'Notes for the whole family', add: '+ Note', titleLabel: 'Message', titleMax: 300,
+    member: 'From', pin: true, date: 'Take down after (optional)', extra: [{ key: 'colour', label: 'Colour', kind: 'colour', options: NOTE_COLOURS }],
+    empty: 'No notes yet. Leave one for the family.',
+  },
+  countdown: {
+    name: 'Countdowns', icon: '🎂', blurb: 'Birthdays, holidays, big days', add: '+ Countdown', titleLabel: "What, e.g. Mia's birthday",
+    date: 'Date', dateRequired: true, repeat: true, member: 'Whose (optional)',
+    extra: [{ key: 'emoji', label: 'Picture', kind: 'choice', options: ['🎂', '🎄', '✈️', '🎉', '💍', '🏖️', '🎃', '🎓', '⚽', '📅'] }],
+    empty: 'Add birthdays, holidays and anything worth counting down to.',
+  },
+  contact: {
+    name: 'Contacts', icon: '📇', blurb: 'Doctor, school, family, trades', add: '+ Contact', titleLabel: 'Name', body: 'Notes',
+    extra: [
+      { key: 'role', label: 'Who they are', kind: 'choice', options: ['Family', 'Emergency', 'Doctor', 'School', 'Trades', 'Friends', 'Other'] },
+      { key: 'phone', label: 'Phone', max: 30 }, { key: 'email', label: 'Email', max: 80 }, { key: 'address', label: 'Address', max: 160 },
+    ],
+    empty: 'Keep important numbers here: the doctor, school, plumber, grandparents.',
+  },
+  info: {
+    name: 'Household info', icon: '🏠', blurb: 'Bin day, guest Wi-Fi, how-tos', add: '+ Info', titleLabel: 'Title, e.g. Bin day', body: 'Details',
+    extra: [{ key: 'emoji', label: 'Picture', kind: 'choice', options: ['🗑️', '📶', '🔥', '🚰', '🔌', '🐾', '🚗', '🔑', '📋', '🧺'] }],
+    empty: 'Write down things everyone needs to know: bin days, the guest Wi-Fi, where the stopcock is.',
+  },
+  reward: {
+    name: 'Rewards', icon: '🏆', blurb: 'Spend chore points', add: '+ Reward', titleLabel: 'Reward, e.g. Pick the film', amount: 'Cost in points',
+    extra: [{ key: 'emoji', label: 'Picture', kind: 'choice', options: ['🎬', '🍦', '🎮', '📱', '🛝', '🍕', '💷', '🧸', '🌙', '🎁'] }],
+    empty: 'Add rewards the children can spend their chore points on.',
+  },
+  plant: {
+    name: 'Garden & plants', icon: '🪴', blurb: 'Watering reminders', add: '+ Plant', titleLabel: 'Plant', date: 'Last watered', body: 'Notes',
+    extra: [{ key: 'everyDays', label: 'Water every … days', kind: 'number', max: 3 }, { key: 'where', label: 'Where, e.g. Kitchen window', max: 40 }],
+    doneLabel: '💧 Watered', empty: 'Add your plants and Grev will remind you when they need water.',
+  },
+  parcel: {
+    name: 'Parcels', icon: '📦', blurb: 'Deliveries on the way', add: '+ Parcel', titleLabel: 'What is coming', date: 'Expected',
+    extra: [{ key: 'carrier', label: 'Carrier, e.g. Royal Mail', max: 40 }, { key: 'tracking', label: 'Tracking number', max: 60 }],
+    doneLabel: '✅ Arrived', empty: 'Note down parcels you are waiting for.',
+  },
+  bill: {
+    name: 'Bills', icon: '💷', blurb: 'Bills and subscriptions', add: '+ Bill', titleLabel: 'Bill, e.g. Council tax', amount: 'Amount (£)', money: true,
+    date: 'Next due', repeat: true, body: 'Notes',
+    extra: [{ key: 'provider', label: 'Who it is paid to', max: 60 }, { key: 'account', label: 'Account or reference', max: 60 }],
+    doneLabel: '✅ Paid', locked: true, empty: 'Add bills and subscriptions. They are only shown after an admin enters their PIN.',
+  },
+  medication: {
+    name: 'Medicines', icon: '💊', blurb: 'Doses and times', add: '+ Medicine', titleLabel: 'Medicine', member: 'For', body: 'Notes',
+    extra: [{ key: 'dose', label: 'Dose, e.g. 5ml', max: 40 }, { key: 'times', label: 'When, e.g. 8am and 8pm', max: 60 }, { key: 'stock', label: 'How many left', max: 20 }],
+    locked: true, empty: 'Add medicines and when to take them. They are only shown after an admin enters their PIN.',
+  },
+};
+
+/** @type {string} */
+let currentKind = 'note';
+/** Open the screen for one kind of record. @param {string} kind */
+export function openRecords(kind) { currentKind = kind; go('records'); }
+
+const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+/** @param {string} day */
+export const daysFrom = (day) => Math.round((Date.parse(day) - Date.parse(todayKey())) / 86400000);
+/** @param {string} day */
+const shortDate = (day) => new Date(day).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+
+/** "today", "tomorrow", "in 5 days", "2 days ago". @param {number} d */
+export function inDays(d) {
+  return d === 0 ? 'today' : d === 1 ? 'tomorrow' : d === -1 ? 'yesterday' : d > 0 ? `in ${d} days` : `${-d} days ago`;
+}
+
+/** @param {string | null} id */
+const memberOf = (id) => (state.status && id ? state.status.members.find((m) => m.grevId === id) || null : null);
+
+/** Ask an admin to unlock bills and medicines. @returns {Promise<boolean>} */
+async function unlockProtected() {
+  const approval = await adminApproval();
+  if (!approval) return false;
+  try { await api.unlockRecords(approval); return true; } catch (e) { toast(/** @type {Error} */ (e).message); return false; }
+}
+
+/** @param {HTMLElement} root */
+export function renderRecords(root) {
+  const kind = currentKind;
+  const info = KINDS[kind];
+  /** @type {{ record: FamilyRecord, due: string | null }[]} */
+  let rows = [];
+  /** @type {any} */
+  let extras = null;
+  const body = h('div', { class: 'organiser-body records-body' });
+  const lockButton = h('span');
+
+  async function load() {
+    if (info.locked && !unlocked()) {
+      body.replaceChildren(h('div', { class: 'locked-panel' }, h('div', { class: 'icon' }, '🔒'), h('h2', null, `${info.name} are locked`),
+        h('p', { class: 'muted' }, 'An admin needs to enter their PIN. They lock again after ten minutes.'),
+        h('button', { class: 'primary', onClick: async () => { if (await unlockProtected()) load(); } }, 'Unlock')));
+      lockButton.replaceChildren();
+      return;
+    }
+    try {
+      const data = await api.records(kind);
+      rows = data.records; extras = data;
+    } catch (e) {
+      if (/** @type {any} */ (e).status === 403) { load(); return; }
+      toast(/** @type {Error} */ (e).message);
+    }
+    lockButton.replaceChildren(info.locked ? h('button', { onClick: async () => { await api.lockRecords(); load(); } }, '🔒 Lock') : '');
+    paint();
+  }
+
+  function paint() {
+    /** @param {(HTMLElement | null)[]} parts */
+    const show = (...parts) => body.replaceChildren(.../** @type {HTMLElement[]} */ (parts.filter(Boolean)));
+    if (!rows.length) { show(rewardHead(), h('p', { class: 'muted empty' }, info.empty)); return; }
+    if (kind === 'note') {
+      show(h('div', { class: 'notes-board' }, ...rows.map(({ record }) => noteCard(record))));
+      return;
+    }
+    show(rewardHead(), h('div', { class: 'record-list' }, ...rows.map(({ record, due }) => recordRow(record, due))), rewardHistory());
+  }
+
+  /** @param {FamilyRecord} r */
+  function noteCard(r) {
+    const who = memberOf(r.memberId);
+    return h('button', { class: r.pinned ? 'note-card pinned' : 'note-card', style: { background: r.extra.colour || NOTE_COLOURS[0] }, onClick: () => editor(r) },
+      r.pinned ? h('span', { class: 'pin' }, '📌') : null,
+      h('div', { class: 'note-text' }, r.title),
+      h('div', { class: 'note-meta' }, who ? `— ${who.name}` : '', r.date ? ` · until ${shortDate(r.date)}` : ''));
+  }
+
+  /** @param {FamilyRecord} r @param {string | null} due */
+  function recordRow(r, due) {
+    const who = memberOf(r.memberId);
+    const d = due ? daysFrom(due) : null;
+    /** @type {(string | null)[]} */
+    const bits = [];
+    if (kind === 'countdown' && due && d !== null) bits.push(`${shortDate(due)} · ${inDays(d)}`);
+    if (kind === 'plant') bits.push(due && d !== null ? (d <= 0 ? `Needs water ${d === 0 ? 'today' : `(${-d} days late)`}` : `Water ${inDays(d)}`) : 'No schedule', r.extra.where || null);
+    if (kind === 'parcel') bits.push(r.done ? 'Arrived' : due && d !== null ? `Expected ${inDays(d)}` : null, r.extra.carrier || null, r.extra.tracking || null);
+    if (kind === 'bill') bits.push(r.amount !== null ? `£${r.amount.toFixed(2)}` : null, due && d !== null ? `due ${inDays(d)}` : null, r.repeat !== 'none' ? r.repeat : null, r.extra.provider || null);
+    if (kind === 'contact') bits.push(r.extra.role || null, r.extra.phone || null, r.extra.email || null);
+    if (kind === 'reward') bits.push(`${r.amount} points`);
+    if (kind === 'medication') bits.push(who ? `For ${who.name}` : null, r.extra.dose || null, r.extra.times || null, r.extra.stock ? `${r.extra.stock} left` : null);
+    if (kind === 'info' && r.body) bits.push(r.body.length > 90 ? `${r.body.slice(0, 90)}…` : r.body);
+    const icon = r.extra.emoji || info.icon;
+    const urgent = d !== null && !r.done && ((kind === 'plant' && d <= 0) || (kind === 'bill' && d <= 3) || (kind === 'countdown' && d <= 7));
+    return h('div', { class: r.done ? 'record-row done' : urgent ? 'record-row urgent' : 'record-row' },
+      kind === 'countdown' && d !== null ? h('div', { class: 'countdown-days' }, h('b', null, String(Math.max(0, d))), d === 1 ? 'day' : 'days') : h('span', { class: 'icon' }, icon),
+      h('button', { class: 'record-main', onClick: () => editor(r) },
+        h('div', { class: 'medium' }, `${kind === 'countdown' ? `${icon} ` : ''}${r.title}`),
+        h('div', { class: 'small' }, bits.filter(Boolean).join(' · ')),
+        kind === 'contact' && r.extra.address ? h('div', { class: 'small' }, r.extra.address) : null),
+      who && kind !== 'medication' ? avatar(who) : null,
+      kind === 'reward' ? h('button', { class: 'primary', onClick: () => spend(r) }, 'Spend') : null,
+      info.doneLabel && !(kind === 'parcel' && r.done) ? h('button', { onClick: async () => { await api.completeRecord(r.id); toast(`${r.title}: ${info.doneLabel}`); load(); } }, /** @type {string} */ (info.doneLabel)) : null);
+  }
+
+  // ---- rewards: points balances, spending and history ----
+  function rewardHead() {
+    if (kind !== 'reward' || !extras || !state.status) return null;
+    const balances = /** @type {{ memberId: string, earned: number, spent: number, balance: number }[]} */ (extras.balances);
+    return h('div', { class: 'points-row' }, ...balances.filter((b) => b.earned > 0 || !memberOf(b.memberId)?.isAdmin).map((b) => {
+      const m = memberOf(b.memberId);
+      return m ? h('div', { class: 'points-card' }, avatar(m, true), h('div', { class: 'medium' }, m.name), h('div', { class: 'big' }, String(b.balance)), h('div', { class: 'small' }, 'points to spend')) : null;
+    }).filter(Boolean));
+  }
+  function rewardHistory() {
+    if (kind !== 'reward' || !extras || !extras.redemptions.length) return null;
+    return h('div', { class: 'reward-history' }, h('h3', null, 'Spent recently'),
+      ...extras.redemptions.slice(0, 10).map((/** @type {any} */ x) => h('div', { class: 'small history-line' },
+        `${new Date(x.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · ${memberOf(x.memberId)?.name || 'Someone'} · ${x.reward} (${x.points} points)`,
+        h('button', { class: 'ghost small-button', onClick: async () => {
+          const approval = await adminApproval(); if (!approval) return;
+          try { await api.undoRedeem(x.id, approval); toast('Points given back'); load(); } catch (e) { toast(/** @type {Error} */ (e).message); }
+        } }, 'Undo'))));
+  }
+  /** @param {FamilyRecord} reward */
+  function spend(reward) {
+    const members = (state.status ? state.status.members : []).filter((m) => !m.isAdmin);
+    const layer = h('div', { class: 'assistant-layer centre' });
+    const close = () => layer.remove();
+    layer.append(h('div', { class: 'sheet' }, h('h2', null, `${reward.extra.emoji || '🏆'} ${reward.title}`), h('p', { class: 'muted' }, `Costs ${reward.amount} points. Who is spending?`),
+      h('div', { class: 'choices' }, ...(members.length ? members : (state.status ? state.status.members : [])).map((m) => h('button', { class: 'choice', onClick: async () => {
+        close();
+        const approval = await adminApproval(); if (!approval) return;
+        try { await api.redeem(reward.id, m.grevId, approval); toast(`🎉 ${m.name}: ${reward.title}!`); load(); } catch (e) { toast(/** @type {Error} */ (e).message); }
+      } }, avatar(m), m.name))),
+      h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: close }, 'Cancel'))));
+    document.body.append(layer);
+  }
+
+  // ---- editor ----
+  /** @param {FamilyRecord | null} record */
+  function editor(record) {
+    const data = {
+      title: record ? record.title : '', body: record ? record.body : null, date: record ? record.date : (kind === 'plant' ? todayKey() : null),
+      repeat: record ? record.repeat : (kind === 'countdown' ? 'yearly' : kind === 'bill' ? 'monthly' : 'none'),
+      amount: record ? record.amount : null, memberId: record ? record.memberId : (kind === 'note' && state.member ? state.member.grevId : null),
+      pinned: record ? record.pinned : false, extra: /** @type {Record<string, string>} */ ({ ...(record ? record.extra : {}) }),
+    };
+    if (kind === 'note' && !data.extra.colour) data.extra.colour = NOTE_COLOURS[Math.floor(Math.random() * NOTE_COLOURS.length)];
+    const layer = h('div', { class: 'assistant-layer centre' });
+    const close = () => layer.remove();
+    /** @type {(HTMLElement | null)[]} */
+    const fields = [];
+    fields.push(textField({ value: data.title, placeholder: info.titleLabel, maxLength: info.titleMax || 80, onChange: (v) => { data.title = v; } }).el);
+    if (info.amount) {
+      fields.push(h('label', null, info.amount), textField({ value: data.amount === null ? '' : String(data.amount), placeholder: info.money ? 'e.g. 45.99' : 'e.g. 10', maxLength: 10,
+        onChange: (v) => { const n = Number(v.replace(/[£,\s]/g, '')); data.amount = v.trim() === '' || Number.isNaN(n) ? null : n; } }).el);
+    }
+    if (info.date) {
+      const input = /** @type {HTMLInputElement} */ (h('input', { type: 'date', class: 'field date', value: data.date || '' }));
+      input.addEventListener('change', () => { data.date = input.value || null; });
+      fields.push(h('label', null, info.date), input);
+    }
+    if (info.repeat) {
+      const repeats = h('div', { class: 'choices' });
+      const paint = () => repeats.replaceChildren(...[['none', 'Once'], ['weekly', 'Every week'], ['monthly', 'Every month'], ['yearly', 'Every year']].map(([k, label]) =>
+        h('button', { class: data.repeat === k ? 'choice on' : 'choice', onClick: () => { data.repeat = k; paint(); } }, label)));
+      paint();
+      fields.push(h('label', null, 'Repeats'), repeats);
+    }
+    for (const f of info.extra || []) {
+      if (f.kind === 'choice' || f.kind === 'colour') {
+        const box = h('div', { class: f.kind === 'colour' ? 'choices swatches' : 'choices' });
+        const paint = () => box.replaceChildren(...(f.options || []).map((o) => h('button', {
+          class: data.extra[f.key] === o ? 'choice on' : 'choice', style: f.kind === 'colour' ? { background: o } : null,
+          onClick: () => { data.extra[f.key] = data.extra[f.key] === o ? '' : o; paint(); },
+        }, f.kind === 'colour' ? '' : o)));
+        paint();
+        fields.push(h('label', null, f.label), box);
+      } else {
+        fields.push(textField({ value: data.extra[f.key] || '', placeholder: f.label, maxLength: f.max || 60, onChange: (v) => { data.extra[f.key] = v; } }).el);
+      }
+    }
+    if (info.member && state.status) {
+      const people = h('div', { class: 'choices' });
+      const paint = () => people.replaceChildren(...(/** @type {NonNullable<typeof state.status>} */ (state.status)).members.map((m) =>
+        h('button', { class: data.memberId === m.grevId ? 'choice on' : 'choice', onClick: () => { data.memberId = data.memberId === m.grevId ? null : m.grevId; paint(); } }, avatar(m), m.name)));
+      paint();
+      fields.push(h('label', null, info.member), people);
+    }
+    if (info.body) fields.push(textField({ value: data.body || '', placeholder: info.body, maxLength: 1000, onChange: (v) => { data.body = v || null; } }).el);
+    if (info.pin) {
+      const pin = h('button', { class: data.pinned ? 'choice on' : 'choice', onClick: () => { data.pinned = !data.pinned; pin.className = data.pinned ? 'choice on' : 'choice'; } }, '📌 Pin to the top');
+      fields.push(pin);
+    }
+    const save = async () => {
+      if (!data.title.trim()) { toast(kind === 'note' ? 'Write the message.' : 'Give it a name.'); return; }
+      try {
+        if (record) await api.saveRecord(record.id, data); else await api.addRecord(kind, data);
+        close(); toast('Saved'); await load();
+      } catch (e) { toast(/** @type {Error} */ (e).message); }
+    };
+    layer.append(h('div', { class: 'sheet record-editor' },
+      h('h2', null, record ? `${info.icon} ${kind === 'note' ? 'Note' : record.title}` : `${info.icon} ${info.add.replace('+ ', 'New ')}`),
+      ...fields,
+      h('div', { class: 'row actions' },
+        h('button', { class: 'primary', onClick: save }, 'Save'),
+        record ? h('button', { class: 'danger', onClick: async () => { await api.removeRecord(record.id); close(); toast('Removed'); load(); } }, kind === 'note' ? 'Take down' : 'Delete') : null,
+        h('button', { class: 'ghost', onClick: close }, 'Cancel'))));
+    document.body.append(layer);
+  }
+
+  root.append(h('div', { class: 'screen' },
+    h('div', { class: 'topbar' },
+      h('button', { onClick: () => go('hub') }, '← Family hub'),
+      h('span', { class: 'title' }, `${info.icon} ${info.name}`),
+      h('span', { class: 'spacer' }),
+      lockButton,
+      h('button', { class: 'primary', onClick: () => { if (info.locked && !unlocked()) { load(); return; } editor(null); } }, info.add)),
+    body));
+  load();
+}
+
+/** The family hub: every household tool in one place. @param {HTMLElement} root */
+export function renderHub(root) {
+  const order = ['note', 'countdown', 'contact', 'info', 'reward', 'plant', 'parcel', 'bill', 'medication'];
+  root.append(h('div', { class: 'screen' },
+    h('div', { class: 'topbar' },
+      h('button', { onClick: () => go('home') }, '← Home'),
+      h('span', { class: 'title' }, 'Family hub'),
+      h('span', { class: 'spacer' })),
+    h('div', { class: 'tiles hub-tiles' }, ...order.map((k) => {
+      const info = KINDS[k];
+      return h('button', { class: 'tile launch', onClick: () => openRecords(k) },
+        h('span', { class: 'icon' }, info.icon), h('div', { class: 'medium' }, info.name), h('div', { class: 'small' }, info.locked ? `🔒 ${info.blurb}` : info.blurb));
+    }))));
+}

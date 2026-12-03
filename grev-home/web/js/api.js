@@ -16,11 +16,12 @@ export class ApiError extends Error {
  * @param {string} method
  * @param {string} path
  * @param {unknown} [body]
+ * @param {Record<string, string>} [extra] more headers
  * @returns {Promise<any>}
  */
-async function request(method, path, body) {
+async function request(method, path, body, extra) {
   /** @type {Record<string, string>} */
-  const headers = { 'X-GrevOS-Token': token };
+  const headers = { 'X-GrevOS-Token': token, ...(extra || {}) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let response;
   try {
@@ -34,6 +35,12 @@ async function request(method, path, body) {
   if (!response.ok) throw new ApiError((data && data.error) || `Request failed (${response.status}).`, response.status);
   return data;
 }
+
+/** Unlock for bills and medicines, from an admin's PIN (kept in memory only, for ten minutes). */
+let unlock = { token: '', until: 0 };
+export const unlocked = () => unlock.token !== '' && Date.now() < unlock.until;
+export function forgetUnlock() { unlock = { token: '', until: 0 }; }
+const unlockHeader = () => (unlocked() ? { 'X-GrevOS-Unlock': unlock.token } : undefined);
 
 export const api = {
   status: () => request('GET', '/api/status'),
@@ -165,4 +172,28 @@ export const api = {
   testAi: (connection, key) => request('POST', '/api/ai/test', { connection, key }),
   /** @param {string} message @param {{ role: string, content: string }[]} history @param {string | null} memberId */
   askAi: (message, history, memberId) => request('POST', '/api/ai/ask', { message, history, memberId }),
+  // ---- household records (message board, countdowns, contacts, rewards, plants, parcels, bills, medicines) ----
+  /** @param {string} kind */
+  records: (kind) => request('GET', `/api/records/${kind}`, undefined, unlockHeader()),
+  /** @param {string} kind @param {any} record */
+  addRecord: (kind, record) => request('POST', `/api/records/${kind}`, record, unlockHeader()),
+  /** @param {string} id @param {any} record */
+  saveRecord: (id, record) => request('PUT', `/api/records/item/${id}`, record, unlockHeader()),
+  /** @param {string} id */
+  removeRecord: (id) => request('DELETE', `/api/records/item/${id}`, undefined, unlockHeader()),
+  /** @param {string} id */
+  completeRecord: (id) => request('POST', `/api/records/item/${id}/done`, {}, unlockHeader()),
+  /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  unlockRecords: async (approval) => {
+    const result = await request('POST', '/api/records/unlock', approval);
+    unlock = { token: result.token, until: Date.now() + 9.5 * 60 * 1000 };
+    return result;
+  },
+  lockRecords: async () => { const header = unlockHeader(); forgetUnlock(); if (header) await request('POST', '/api/records/lock', {}, header); },
+  /** @param {number} [days] */
+  comingUp: (days) => request('GET', `/api/coming-up?days=${days || 7}`, undefined, unlockHeader()),
+  /** @param {string} id @param {string} memberId @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  redeem: (id, memberId, approval) => request('POST', `/api/rewards/${id}/redeem`, { memberId, ...approval }),
+  /** @param {string} id @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  undoRedeem: (id, approval) => request('POST', `/api/rewards/redemptions/${id}/undo`, approval),
 };

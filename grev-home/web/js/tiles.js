@@ -137,3 +137,43 @@ export function launchTile(icon, title, subtitle, open) {
       h('span', { class: 'icon' }, icon), h('div', { class: 'medium' }, title), h('div', { class: 'small' }, subtitle)),
   };
 }
+
+/** The newest notes on the message board. @param {() => void} open */
+export function notesTile(open) {
+  const body = h('div', { class: 'agenda-tile' });
+  const load = async () => {
+    try {
+      const { records } = await api.records('note');
+      const today = dayKey(new Date());
+      const notes = records.map((/** @type {any} */ x) => x.record).filter((/** @type {any} */ n) => !n.date || n.date >= today).slice(0, 3);
+      body.replaceChildren(...(notes.length
+        ? notes.map((/** @type {any} */ n) => h('div', { class: 'mini-note', style: { borderColor: n.extra.colour || '#F7D046' } }, `${n.pinned ? '📌 ' : ''}${n.title}`))
+        : [h('div', { class: 'medium' }, 'No notes'), h('div', { class: 'small' }, 'Tap to leave one for the family.')]));
+    } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
+  };
+  load();
+  const timer = setInterval(load, 2 * 60 * 1000);
+  return { el: h('button', { class: 'tile', onClick: open }, h('div', { class: 'label' }, 'Message board'), body), stop: () => clearInterval(timer) };
+}
+
+/** Birthdays and countdowns, plants to water and parcels due this week. @param {() => void} open */
+export function weekTile(open) {
+  const body = h('div', { class: 'agenda-tile' });
+  const load = async () => {
+    try {
+      const items = await api.comingUp(14);
+      /** @param {any} x */
+      const line = (x) => {
+        const r = x.record;
+        const when = x.days === 0 ? 'Today' : x.days === 1 ? 'Tomorrow' : x.days < 0 ? 'Overdue' : `${x.days} days`;
+        const what = r.kind === 'plant' ? `💧 Water the ${r.title.toLowerCase()}` : r.kind === 'parcel' ? `📦 ${r.title}` : r.kind === 'bill' ? `💷 ${r.title}` : `${r.extra.emoji || '🎉'} ${r.title}`;
+        return h('div', { class: 'agenda-line' }, h('span', { class: 'when' }, when), h('span', { class: 'what' }, what));
+      };
+      body.replaceChildren(...(items.length ? items.slice(0, 4).map(line)
+        : [h('div', { class: 'medium' }, 'Nothing due'), h('div', { class: 'small' }, 'Birthdays, plants and parcels show here.')]));
+    } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
+  };
+  load();
+  const timer = setInterval(load, 10 * 60 * 1000);
+  return { el: h('button', { class: 'tile wide', onClick: open }, h('div', { class: 'label' }, 'Next two weeks'), body), stop: () => clearInterval(timer) };
+}

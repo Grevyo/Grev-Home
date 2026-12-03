@@ -3,7 +3,8 @@
 import { api } from '../api.js';
 import { h, avatar } from '../ui.js';
 import { state, go, lock } from '../main.js';
-import { clockTile, dateTile, weatherTile, launchTile, agendaTile, choresTile, dinnerTile } from '../tiles.js';
+import { clockTile, dateTile, weatherTile, launchTile, agendaTile, choresTile, dinnerTile, notesTile, weekTile } from '../tiles.js';
+import { openRecords } from './family.js';
 import { organiserScreen } from './organiser.js';
 import { appIcon, homeApps, openApp } from '../apps.js';
 import { openAssistant } from '../assistant.js';
@@ -34,6 +35,9 @@ export function renderHome(root) {
     add(launchTile('⚙️', 'Settings', 'Wi-Fi, brightness, family', () => go('settings'))),
     add(choresTile(status.members, () => organiserScreen('chores'))),
     add(dinnerTile(() => organiserScreen('meals'))),
+    add(notesTile(() => openRecords('note'))),
+    add(weekTile(() => openRecords('countdown'))),
+    add(launchTile('👨‍👩‍👧', 'Family hub', 'Contacts, rewards, bills, plants', () => go('hub'))),
     add(launchTile('🛒', 'Lists', 'Shopping and to-dos', () => organiserScreen('lists'))),
     add(launchTile('⏲️', 'Kitchen timers', 'Countdowns with an alarm', () => go('kitchen'))),
     add(launchTile('🧊', 'Kitchen stock', 'Fridge, freezer and cupboards', () => go('stock'))),

@@ -1,0 +1,134 @@
+using GrevOS.Agent.Data;
+using GrevOS.Agent.Family;
+
+public static partial class AgentHost
+{
+    public const string UnlockHeader = "X-GrevOS-Unlock";
+
+    private static void MapRecordsApi(RouteGroupBuilder api)
+    {
+        // ---- message board, countdowns, contacts, household info, rewards, plants, parcels, bills, medicines ----
+
+        api.MapGet("/records/{kind}", (string kind, HttpRequest http, RecordsService records, HomeStore store) =>
+        {
+            if (!RecordKinds.IsKnown(kind)) return Results.NotFound();
+            if (RecordKinds.IsProtected(kind) && !records.IsUnlocked(http.Headers[UnlockHeader]))
+                return Problem("Locked. An admin needs to unlock this with their PIN.", StatusCodes.Status403Forbidden);
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            var list = records.List(kind).Select(r => new { record = r, due = RecordsService.DueOn(r, today) is { } d ? RecordsService.Day(d) : null });
+            if (kind != "reward") return Results.Ok(new { records = list });
+            var members = store.GetMembers().Select(m => m.GrevId);
+            return Results.Ok(new { records = list, balances = records.Balances(members), redemptions = records.Redemptions() });
+        });
+
+        api.MapPost("/records/{kind}", (string kind, RecordRequest request, HttpRequest http, RecordsService records, HomeStore store) =>
+        {
+            if (!RecordKinds.IsKnown(kind)) return Results.NotFound();
+            if (RecordKinds.IsProtected(kind) && !records.IsUnlocked(http.Headers[UnlockHeader]))
+                return Problem("Locked. An admin needs to unlock this with their PIN.", StatusCodes.Status403Forbidden);
+            var (record, error) = ValidateRecord(kind, request, "", store);
+            return error is not null ? Problem(error) : Results.Ok(records.Save(record!));
+        });
+
+        api.MapPut("/records/item/{id}", (string id, RecordRequest request, HttpRequest http, RecordsService records, HomeStore store) =>
+        {
+            if (records.Get(id) is not { } existing) return Results.NotFound();
+            if (RecordKinds.IsProtected(existing.Kind) && !records.IsUnlocked(http.Headers[UnlockHeader]))
+                return Problem("Locked. An admin needs to unlock this with their PIN.", StatusCodes.Status403Forbidden);
+            var (record, error) = ValidateRecord(existing.Kind, request, id, store);
+            return error is not null ? Problem(error) : Results.Ok(records.Save(record! with { Done = request.Done ?? existing.Done }));
+        });
+
+        api.MapDelete("/records/item/{id}", (string id, HttpRequest http, RecordsService records) =>
+        {
+            if (records.Get(id) is not { } existing) return Results.NotFound();
+            if (RecordKinds.IsProtected(existing.Kind) && !records.IsUnlocked(http.Headers[UnlockHeader]))
+                return Problem("Locked. An admin needs to unlock this with their PIN.", StatusCodes.Status403Forbidden);
+            return records.Remove(id) ? Results.Ok(new { removed = true }) : Results.NotFound();
+        });
+
+        // Paid, watered, delivered, done.
+        api.MapPost("/records/item/{id}/done", (string id, HttpRequest http, RecordsService records) =>
+        {
+            if (records.Get(id) is not { } existing) return Results.NotFound();
+            if (RecordKinds.IsProtected(existing.Kind) && !records.IsUnlocked(http.Headers[UnlockHeader]))
+                return Problem("Locked. An admin needs to unlock this with their PIN.", StatusCodes.Status403Forbidden);
+            return Results.Ok(records.Complete(id, DateOnly.FromDateTime(DateTime.Now)));
+        });
+
+        // Bills and medicines open for ten minutes after an admin's PIN.
+        api.MapPost("/records/unlock", (AdminApproval request, HomeStore store, RecordsService records) =>
+        {
+            if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
+                return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            var (token, until) = records.Unlock();
+            return Results.Ok(new { token, until });
+        });
+
+        api.MapPost("/records/lock", (HttpRequest http, RecordsService records) =>
+        {
+            records.Lock(http.Headers[UnlockHeader]);
+            return Results.Ok(new { locked = true });
+        });
+
+        // For the home screen: birthdays and countdowns, plants to water and parcels due this week.
+        api.MapGet("/coming-up", (int? days, HttpRequest http, RecordsService records) =>
+        {
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            var items = records.ComingUp(today, Math.Clamp(days ?? 7, 1, 60), records.IsUnlocked(http.Headers[UnlockHeader]));
+            return Results.Ok(items.Select(x => new { record = x.Record, due = RecordsService.Day(x.Due), days = x.Due.DayNumber - today.DayNumber }));
+        });
+
+        // A grown-up hands over the reward, so spending points needs an admin's PIN.
+        api.MapPost("/rewards/{id}/redeem", (string id, RedeemRequest request, HomeStore store, RecordsService records) =>
+        {
+            if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
+                return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            if (request.MemberId is null || store.GetMember(request.MemberId) is null) return Problem("Choose who is spending their points.");
+            var (redemption, error) = records.Redeem(id, request.MemberId);
+            return error is not null ? Problem(error) : Results.Ok(redemption);
+        });
+
+        api.MapPost("/rewards/redemptions/{id}/undo", (string id, AdminApproval request, HomeStore store, RecordsService records) =>
+        {
+            if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
+                return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            return records.Undo(id) ? Results.Ok(new { undone = true }) : Results.NotFound();
+        });
+    }
+
+    private static (FamilyRecord? Record, string? Error) ValidateRecord(string kind, RecordRequest r, string id, HomeStore store)
+    {
+        var title = r.Title?.Trim() ?? "";
+        if (title.Length == 0) return (null, kind == "note" ? "Write the message." : "Give it a name.");
+        if (title.Length > (kind == "note" ? 300 : 80)) return (null, "That's too long.");
+        var body = string.IsNullOrWhiteSpace(r.Body) ? null : r.Body.Trim();
+        if (body is { Length: > 1000 }) return (null, "Notes must be 1000 characters or fewer.");
+        var date = string.IsNullOrWhiteSpace(r.Date) ? null : r.Date.Trim();
+        if (date is not null && RecordsService.Parse(date) is null) return (null, "Dates must look like 2026-12-03.");
+        if (kind is "countdown" && date is null) return (null, "Choose the date.");
+        var repeat = string.IsNullOrWhiteSpace(r.Repeat) ? "none" : r.Repeat;
+        if (!RecordKinds.Repeats.Contains(repeat)) return (null, "Repeat must be none, weekly, monthly or yearly.");
+        if (r.Amount is < 0 or > 10_000_000 || r.Amount is double a && double.IsNaN(a)) return (null, "That amount doesn't look right.");
+        if (kind == "reward" && r.Amount is not (>= 1 and <= 1000)) return (null, "Rewards cost between 1 and 1000 points.");
+        if (r.MemberId is not null && store.GetMember(r.MemberId) is null) return (null, "That family member was not found.");
+        var allowed = RecordKinds.ExtraFields.GetValueOrDefault(kind) ?? [];
+        var extra = new Dictionary<string, string>();
+        foreach (var (key, value) in r.Extra ?? [])
+        {
+            if (!allowed.Contains(key)) return (null, $"Unknown field: {key}.");
+            if (string.IsNullOrWhiteSpace(value)) continue;
+            if (value.Length > 200) return (null, "Keep each field to 200 characters or fewer.");
+            extra[key] = value.Trim();
+        }
+        if (kind == "plant" && extra.TryGetValue("everyDays", out var every) && (!int.TryParse(every, out var n) || n is < 1 or > 365))
+            return (null, "Water every 1 to 365 days.");
+        var now = DateTimeOffset.UtcNow;
+        return (new FamilyRecord(id, kind, title, body, date, repeat, r.Amount, r.MemberId, r.Pinned ?? false, r.Done ?? false, extra, now, now), null);
+    }
+}
+
+public sealed record RecordRequest(string? Title, string? Body, string? Date, string? Repeat, double? Amount, string? MemberId,
+    bool? Pinned, bool? Done, Dictionary<string, string>? Extra);
+
+public sealed record RedeemRequest(string? MemberId, string? AdminGrevId, string? AdminPin);

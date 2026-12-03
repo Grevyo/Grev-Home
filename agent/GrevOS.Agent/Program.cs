@@ -82,6 +82,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<CalendarService>();
         builder.Services.AddSingleton<OrganiserService>();
         builder.Services.AddSingleton<InventoryService>();
+        builder.Services.AddSingleton<GrevOS.Agent.Family.RecordsService>();
         builder.Services.AddSingleton<HouseholdCommands>();
         builder.Services.AddHttpClient(AiAgentService.HttpClientName, client =>
         {
@@ -204,7 +205,7 @@ public static partial class AgentHost
                     ? Results.Ok(new { unlocked = true })
                     : Problem("That PIN is not right.", StatusCodes.Status403Forbidden));
 
-        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory) =>
+        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
             {
@@ -216,6 +217,7 @@ public static partial class AgentHost
             calendar.ForgetMember(grevId);
             organiser.ForgetMember(grevId);
             inventory.ForgetMember(grevId);
+            records.ForgetMember(grevId);
             return Results.Ok(new { removed = true });
         });
 
@@ -314,6 +316,7 @@ public static partial class AgentHost
         MapStoreApi(api);
         MapInventoryApi(api);
         MapAssistantApi(api);
+        MapRecordsApi(api);
     }
 
     private static bool IsAdminApproved(HomeStore store, string? adminGrevId, string? adminPin) =>
