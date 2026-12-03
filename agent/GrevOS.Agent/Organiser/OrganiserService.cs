@@ -80,6 +80,9 @@ public sealed class OrganiserService
                 chore_id TEXT NOT NULL REFERENCES chores(id) ON DELETE CASCADE, day TEXT NOT NULL, member_id TEXT NULL,
                 points INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (chore_id, day));
             CREATE TABLE IF NOT EXISTS meals (day TEXT NOT NULL, slot TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY (day, slot));
+            CREATE TABLE IF NOT EXISTS list_usual (
+                list_id TEXT NOT NULL REFERENCES lists(id) ON DELETE CASCADE, key TEXT NOT NULL, text TEXT NOT NULL,
+                times INTEGER NOT NULL, last TEXT NOT NULL, PRIMARY KEY (list_id, key));
             """);
         if (!Query("SELECT name FROM pragma_table_info('chores')", r => r.GetString(0)).Contains("rota"))
             Execute("ALTER TABLE chores ADD COLUMN rota TEXT NULL");
@@ -122,6 +125,7 @@ public sealed class OrganiserService
     /// <summary>Adds an item, or un-ticks a matching ticked one (so "milk" every week reuses the same line).</summary>
     public ListItem AddItem(string listId, string text, string? memberId)
     {
+        RememberUsual(listId, text);
         var existing = Query("SELECT id FROM list_items WHERE list_id = $list AND lower(text) = lower($text)", r => r.GetString(0),
             ("$list", listId), ("$text", text)).FirstOrDefault();
         if (existing is not null)
@@ -134,6 +138,26 @@ public sealed class OrganiserService
             ("$id", id), ("$list", listId), ("$text", text), ("$member", memberId), ("$now", Now()));
         return GetItems(listId).First(i => i.Id == id);
     }
+
+    /// <summary>
+    /// Counts each add, so the list can offer what this family usually puts on it ("the usual shop"). Kept apart from
+    /// the items, which are cleared away once bought.
+    /// </summary>
+    private void RememberUsual(string listId, string text) => Execute("""
+        INSERT INTO list_usual(list_id, key, text, times, last) VALUES ($list, lower($text), $text, 1, $now)
+        ON CONFLICT(list_id, key) DO UPDATE SET times = times + 1, last = $now, text = $text
+        """, ("$list", listId), ("$text", text), ("$now", Now()));
+
+    /// <summary>
+    /// What usually goes on a list and isn't on it now: added at least twice, most often first, then most recently.
+    /// Something not added for 120 days drops out.
+    /// </summary>
+    public IReadOnlyList<string> Usual(string listId, int count = 12) => Query("""
+        SELECT u.text FROM list_usual u
+        WHERE u.list_id = $list AND u.times >= 2 AND u.last >= $since
+          AND NOT EXISTS (SELECT 1 FROM list_items i WHERE i.list_id = u.list_id AND lower(i.text) = u.key AND i.done = 0)
+        ORDER BY u.times DESC, u.last DESC LIMIT $count
+        """, r => r.GetString(0), ("$list", listId), ("$since", DateTimeOffset.UtcNow.AddDays(-120).ToString("O")), ("$count", count));
 
     public ListItem? ToggleItem(string listId, string itemId, string? memberId)
     {

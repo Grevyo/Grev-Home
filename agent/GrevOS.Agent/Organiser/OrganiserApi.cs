@@ -21,6 +21,8 @@ public static partial class AgentHost
 
         api.MapGet("/lists/{id}/items", (string id, OrganiserService o) => o.ListExists(id) ? Results.Ok(o.GetItems(id)) : Results.NotFound());
 
+        api.MapGet("/lists/{id}/usual", (string id, OrganiserService o) => o.ListExists(id) ? Results.Ok(o.Usual(id)) : Results.NotFound());
+
         api.MapPost("/lists/{id}/items", (string id, NewItemRequest request, OrganiserService o, HomeStore store) =>
         {
             if (!o.ListExists(id)) return Results.NotFound();

@@ -80,8 +80,8 @@ export function renderOrganiser(root) {
 
     if (!list) { body.replaceChildren(h('div', { class: 'lists' }, side, h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Make a list to start.')))); return; }
 
-    let items;
-    try { items = await api.listItems(list.id); } catch (e) { fail(e); return; }
+    let items; let usual;
+    try { [items, usual] = await Promise.all([api.listItems(list.id), api.listUsual(list.id).catch(() => [])]); } catch (e) { fail(e); return; }
     const open = items.filter((/** @type {any} */ i) => !i.done);
     const done = items.filter((/** @type {any} */ i) => i.done);
 
@@ -103,8 +103,15 @@ export function renderOrganiser(root) {
 
     const existing = new Set(open.map((/** @type {any} */ i) => i.text.toLowerCase()));
     const isShopping = list.name.toLowerCase().includes('shop');
-    const quick = isShopping
-      ? h('div', { class: 'choices' }, ...QUICK_ITEMS.filter((q) => !existing.has(q.toLowerCase())).map((q) => h('button', { class: 'choice', onClick: () => add(q) }, `+ ${q}`)))
+    // One-tap adds: what this family usually puts on the list, topped up with everyday basics on a shopping list
+    // until there's enough history.
+    /** @type {string[]} */
+    const suggestions = [...usual];
+    if (isShopping) for (const q of QUICK_ITEMS) if (suggestions.length < 12 && !suggestions.some((s) => s.toLowerCase() === q.toLowerCase())) suggestions.push(q);
+    const offered = suggestions.filter((q) => !existing.has(q.toLowerCase()));
+    const quick = offered.length
+      ? h('div', { class: 'quick-add' }, usual.length ? h('span', { class: 'label' }, 'The usual') : null,
+        h('div', { class: 'choices' }, ...offered.map((q) => h('button', { class: 'choice', onClick: () => add(q) }, `+ ${q}`))))
       : null;
 
     body.replaceChildren(h('div', { class: 'lists' }, side,

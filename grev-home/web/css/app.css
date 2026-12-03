@@ -590,6 +590,7 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 /* ---- shopping aisles, meal planning and recipes ---- */
 .aisles { display: flex; flex-direction: column; gap: 14px; }
 .aisle .label { margin-bottom: 6px; }
+.quick-add { display: flex; flex-direction: column; gap: 6px; }
 .meal-sheet { width: min(900px, 94vw); max-height: 92vh; overflow-y: auto; }
 .recipe-view { display: flex; flex-direction: column; gap: 8px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); border-radius: 18px; padding: 14px 18px; }
 .recipe-view ul { margin: 0; padding-left: 26px; font-size: 21px; line-height: 1.5; }

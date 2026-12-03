@@ -111,6 +111,8 @@ export const api = {
   removeList: (id) => request('DELETE', `/api/lists/${encodeURIComponent(id)}`),
   /** @param {string} id */
   listItems: (id) => request('GET', `/api/lists/${encodeURIComponent(id)}/items`),
+  /** What usually goes on a list and isn't on it now. @param {string} id */
+  listUsual: (id) => request('GET', `/api/lists/${encodeURIComponent(id)}/usual`),
   /** @param {string} id @param {string} text @param {string | null} memberId */
   addListItem: (id, text, memberId) => request('POST', `/api/lists/${encodeURIComponent(id)}/items`, { text, memberId }),
   /** @param {string} id @param {string} itemId @param {string | null} memberId */

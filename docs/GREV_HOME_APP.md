@@ -110,7 +110,7 @@ Each one is a home screen tile that can be moved or hidden (Edit on the home scr
 | Today | The day at a glance from everything below; after 7pm, tomorrow. Read aloud; Ask Grev answers "good morning" |
 | Calendar | Family calendar, events made on the screen and iCal links (Google, Outlook, iCloud) |
 | Internet | The default browser (Firefox at first; another from GrevStore can be made the default) |
-| Lists and meals | Shopping by aisle, to-dos, a week of meals from family recipes, ingredients onto the shopping list |
+| Lists and meals | Shopping by aisle with one-tap "the usual" from what the family adds most, to-dos, a week of meals from family recipes, ingredients onto the shopping list |
 | Chores | Chores with points, rewards bought with points (a grown-up approves) |
 | Home supplies | Fridge, freezer, cupboards, toiletries, baby, cleaning, medicine and more: what's low, what to use soon |
 | Timers | Named cooking and family timers, and a stopwatch; Ask Grev sets, checks and stops them ("pasta timer for 8 minutes", "how long is left?") |
