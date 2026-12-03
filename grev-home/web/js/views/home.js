@@ -43,7 +43,7 @@ export function renderHome(root) {
     add(launchTile('🧊', 'Kitchen stock', 'Fridge, freezer and cupboards', () => go('stock'))),
     add(launchTile('▶️', 'YouTube Kitchen', 'Cooking videos, with timers', () => go('videos'))),
     storeTile,
-    add(launchTile('💡', 'Smart Home', 'Coming in Stage 9', null)));
+    add(launchTile('💡', 'Smart home', 'Lights, heating, plugs', () => go('smarthome'))));
 
   // Apps added from GrevStore go just before the GrevStore tile.
   api.store().then((data) => { if (storeTile.isConnected) storeTile.before(...homeApps(data).map(appTile)); }).catch(() => {});

@@ -89,6 +89,12 @@ public static partial class AgentHost
             client.Timeout = TimeSpan.FromSeconds(120); // local models on small machines can be slow
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
         });
+        builder.Services.AddHttpClient(GrevOS.Agent.SmartHome.SmartHomeService.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
+        });
+        builder.Services.AddSingleton<GrevOS.Agent.SmartHome.SmartHomeService>();
         builder.Services.AddSingleton<AiAgentService>();
         builder.Services.AddHostedService<CalendarSyncWorker>();
         configureServices?.Invoke(builder.Services);
@@ -317,6 +323,7 @@ public static partial class AgentHost
         MapInventoryApi(api);
         MapAssistantApi(api);
         MapRecordsApi(api);
+        MapSmartHomeApi(api);
     }
 
     private static bool IsAdminApproved(HomeStore store, string? adminGrevId, string? adminPin) =>

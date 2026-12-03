@@ -30,7 +30,7 @@ public sealed record AiReply(string Reply, string Source, IReadOnlyList<string> 
 /// actions as tools.
 /// </summary>
 public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, HouseholdCommands commands, InventoryService inventory,
-    OrganiserService organiser, CalendarService calendar, ILogger<AiAgentService> logger)
+    OrganiserService organiser, CalendarService calendar, SmartHome.SmartHomeService smartHome, ILogger<AiAgentService> logger)
 {
     public const string HttpClientName = "ai";
     public static readonly string[] Types = ["openai", "ollama", "webhook", "homeassistant"];
@@ -107,10 +107,11 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
     {
         var local = commands.Run(message, memberId);
         if (local.Handled) return new AiReply(local.Reply, "grevos", local.Changes);
+        if (await smartHome.CommandAsync(message, ct) is { } device) return new AiReply(device.Reply, "grevos", device.Change.Length > 0 ? [device.Change] : []);
 
         if (Connection is not { } connection)
         {
-            return new AiReply("I can look after the shopping list and kitchen stock (try \"we've run out of milk\"). For anything else, connect an AI agent in Settings → AI agent.", "grevos", []);
+            return new AiReply("I can look after the shopping list and kitchen stock (try \"we've run out of milk\") and switch smart home devices (\"turn off the kitchen lights\"). For anything else, connect an AI agent in Settings → AI agent.", "grevos", []);
         }
         var changes = new List<string>();
         try
