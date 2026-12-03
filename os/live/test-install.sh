@@ -182,6 +182,44 @@ check "closing the app shows Grev Home again" 't=$(curl -s http://127.0.0.1:8470
     curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/apps/close >/dev/null || exit 1
     for _ in $(seq 1 20); do ! pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e ".state == \"idle\"" /run/grevos-kiosk/apps.json && exit 0; sleep 1; done; exit 1'
 ssh_vm 'journalctl -t grevos-apps --no-pager | tail -n 10' 2>&1 | sed 's/^/    /' || true
+
+# A web app, opened by a family member: it can play the usual kind of video, and Back on its bar works. Its page is on this
+# machine (10.0.2.2 in the VM), and asks for /first-probably whenever it shows, if Firefox can play that video.
+mkdir "$work/web"
+cat > "$work/web/index.html" <<'HTML'
+<title>First</title><a href="second.html" style="position:fixed;inset:0;font-size:40px">First page</a>
+<script>addEventListener('pageshow', () => setTimeout(() => fetch('/first-' + document.createElement('video').canPlayType('video/mp4; codecs="avc1.42E01E, mp4a.40.2"')), 2000));</script>
+HTML
+echo '<title>Second</title><h1>Second page</h1>' > "$work/web/second.html"
+python3 -m http.server 9000 --directory "$work/web" >"$out/web.log" 2>&1 &
+web_pid=$!
+ssh_vm 'cat > /tmp/web-app' <<'VM' || true
+t=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
+who=$(curl -fs -H "X-GrevOS-Token: $t" -H "Content-Type: application/json" -d '{"householdName":"Test","memberName":"Sam","colour":"#FF9F1C"}' \
+    http://127.0.0.1:8470/api/setup | jq -r ".grevId | ascii_downcase")
+home=/home/grevhome
+mapfile -d "" -t screen < <(grep -zE "^(WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS)=" "/proc/$(pgrep -u grevhome -f kiosk/app-launcher | head -n1)/environ")
+setsid runuser -u grevhome -- env "${screen[@]}" HOME="$home" GREVOS_APP_KIND=web GREVOS_APP_WHO="$who" /usr/lib/grevos/kiosk/app-frame \
+    firefox-esr --no-remote --profile "$home/.local/share/grevos-apps/firefox/firefox" http://10.0.2.2:9000/ </dev/null >/dev/null 2>&1 &
+VM
+ssh_vm "echo '$password' | sudo -S -p '' bash /tmp/web-app" || true
+web_shows() { # description, what the page asked for, how many times
+    for _ in $(seq 1 30); do
+        if [ "$(grep -c "GET $2 " "$out/web.log")" -ge "$3" ]; then echo "PASS  $1"; return; fi
+        sleep 1
+    done
+    echo "FAIL  $1"; status=1; sed 's/^/    /' "$out/web.log"
+}
+web_shows "Firefox can play H.264 video with AAC sound" /first-probably 1
+picture grevos-web-app
+touch_vm 50 60 50 60
+web_shows "a link in a web app opens" /second.html 1
+sleep 3
+touch_vm 12 3 12 3
+web_shows "tapping Back goes back a page" /first-probably 2
+touch_vm 5 3 5 3
+check "tapping the logo closes the web app" 'for _ in $(seq 1 20); do pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null || exit 0; sleep 1; done; exit 1'
+kill "$web_pid" 2>/dev/null || true
 check "Grev Home can start the updater" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
     curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/updates/install >/dev/null || exit 1
     for _ in $(seq 1 30); do test -f /var/lib/grevos-update/status.json && exit 0; sleep 2; done; exit 1'

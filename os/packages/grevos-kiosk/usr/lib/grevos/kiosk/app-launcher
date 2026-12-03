@@ -21,6 +21,7 @@ status="$status_dir/apps.json"
 catalogue="${GREVOS_STORE_CATALOGUE:-/usr/share/grevos/store/catalogue.json}"
 members="$(dirname "$requests")/members.json"  # family members still here, for deleting removed members' sign-ins
 frame="$(dirname "$0")/app-frame"
+next="$status_dir/next" # what Grev Home opens once the app closes, after one of the buttons on the app's bar
 data="${HOME:-/home/grevhome}/.local/share/grevos-apps"
 
 # Flathub apps need the session's D-Bus and sound (PipeWire), which systemd starts for the kiosk user.
@@ -104,7 +105,7 @@ profile_dir() { # id profile
 }
 
 open_app() { # id profile
-    local id="$1" profile="${2:-family}" entry kind url dir flatpak_ref="" command=()
+    local id="$1" profile="${2:-family}" viewer="${2:-family}" entry kind url dir flatpak_ref="" command=()
     if ! [[ "$profile" =~ ^(family|gh-[0-9a-f]{12})$ ]]; then refuse "Whose app that is isn't clear."; return; fi
     entry="$(jq -c --arg id "$id" 'first(.apps[] | select(.id == $id)) // empty' "$catalogue" 2>/dev/null)"
     if [ -z "$entry" ]; then refuse "That app is not in GrevStore."; return; fi
@@ -142,7 +143,8 @@ open_app() { # id profile
         printf 'origin\tmicrophone\t1\t%s\n' "$(cut -d/ -f1-3 <<<"$url")" > "$dir/allowed"
         printf 'user_pref("permissions.manager.defaultsUrl", "file://%s/allowed");\n' "$dir" >> "$dir/user.js"
     fi
-    setsid "$frame" "${command[@]}" </dev/null >/dev/null 2>&1 &
+    rm -f "$next"
+    GREVOS_APP_KIND="$kind" GREVOS_APP_WHO="$viewer" GREVOS_APP_NEXT="$next" setsid "$frame" "${command[@]}" </dev/null >/dev/null 2>&1 &
     pid=$!
     app="$id"
     ref="$flatpak_ref"
