@@ -123,16 +123,37 @@ function show(to) {
   cleanup = /** @type {any} */ (views)[screen](stage) || null;
 }
 
+/** The session of whoever unlocked. */
+let current = '';
+/** Sessions of those who locked the screen lately: their picture opens without a PIN until their time is up. @type {Map<string, { session: string, until: number }>} */
+const recent = new Map();
+
+/** @param {string} grevId */
+export const recentSession = (grevId) => recent.get(grevId)?.session;
+
 /** @param {Member | null} member @param {string} [session] from unlocking, for their private things */
 export function unlockAs(member, session) {
   state.member = member;
-  setMemberSession(session || '');
+  current = session || '';
+  setMemberSession(current);
+  if (member) recent.delete(member.grevId);
   resetIdle();
   go('home');
 }
 
 export function lock() {
-  if (state.member) api.lockMember().catch(() => {});
+  if (state.member) {
+    const { grevId } = state.member;
+    const locked = { session: current, until: touched + lockAfter() };
+    recent.set(grevId, locked);
+    const end = () => {
+      if (recent.get(grevId) !== locked) return; // unlocked again
+      if (Date.now() < locked.until) { setTimeout(end, Math.min(locked.until - Date.now(), 5000)); return; } // the device may sleep through a longer one
+      recent.delete(grevId);
+      api.lockMember(locked.session).catch(() => {});
+    };
+    end();
+  }
   state.member = null;
   setMemberSession('');
   document.querySelectorAll('.reminder.private').forEach((el) => el.remove());
@@ -157,17 +178,16 @@ function lockIdle() {
 }
 ['pointerdown', 'keydown'].forEach((type) => window.addEventListener(type, resetIdle, { passive: true }));
 
-// Power button: a tap turns the screen off; touching the screen or another tap wakes it. It locks like it does with the
-// screen on: after as long without touches as whoever unlocked has chosen.
+// Power button: a tap locks and turns the screen off; touching the screen or another tap wakes it.
 // (Holding the button for a few seconds turns the device off; systemd-logind does that.)
 const sleepLayer = /** @type {HTMLElement} */ (document.getElementById('sleep'));
 function sleepScreen() {
+  if (state.screen !== 'lock') lock();
   sleepLayer.classList.add('on');
   api.sleepDisplay().catch(() => {});
 }
 /** @param {boolean} [byItself] a reminder woke it */
 function wakeScreen(byItself) {
-  if (Date.now() - touched > lockAfter()) lockIdle(); // the device may have slept through the timer
   sleepLayer.classList.remove('on');
   api.wakeDisplay().catch(() => {});
   if (!byItself) resetIdle();

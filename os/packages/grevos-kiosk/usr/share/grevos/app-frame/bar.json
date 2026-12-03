@@ -1,7 +1,7 @@
 {
   "layer": "top",
   "position": "top",
-  "height": 56,
+  "height": 108,
   "modules-left": ["custom/home", "custom/back", "custom/forward"],
   "modules-right": ["custom/ask", "group/account", "group/status", "custom/keyboard"],
   "custom/home": { "format": " ", "tooltip": false, "on-click": "kill -TERM \"$GREVOS_FRAME_PID\"" },

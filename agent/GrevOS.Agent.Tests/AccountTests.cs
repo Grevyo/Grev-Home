@@ -263,12 +263,36 @@ public sealed class AccountTests(AgentFixture agent) : IClassFixture<AgentFixtur
         var members = JsonDocument.Parse((await Send(HttpMethod.Get, "/api/members", null)).Body).RootElement;
         var admin = members[0].GetProperty("grevId").GetString();
         Assert.Equal("admin", members[0].GetProperty("role").GetString());
-        object Role(string role, string pin = "1234") => new { role, adminGrevId = admin, adminPin = pin };
+        object Role(string role, string pin = "1234", string name = "Role", string? newPin = null) => new { name, colour = "#FF8800", pin = newPin, role, adminGrevId = admin, adminPin = pin };
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await Send(HttpMethod.Put, $"/api/members/{id}/role", null, Role("admin", "0000"))).Status);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Put, $"/api/members/{admin}/role", null, Role("adult"))).Status);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Put, $"/api/members/{id}/role", null, Role("boss"))).Status);
-        var saved = JsonDocument.Parse((await Send(HttpMethod.Put, $"/api/members/{id}/role", null, Role("adult"))).Body).RootElement;
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(HttpMethod.Put, $"/api/members/{id}", null, Role("admin", "0000"))).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Put, $"/api/members/{admin}", null, Role("adult"))).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Put, $"/api/members/{id}", null, Role("boss"))).Status);
+        var saved = JsonDocument.Parse((await Send(HttpMethod.Put, $"/api/members/{id}", null, Role("adult"))).Body).RootElement;
         Assert.Equal(("adult", false), (saved.GetProperty("role").GetString(), saved.GetProperty("isAdmin").GetBoolean()));
+
+        // Their name and PIN too. A new PIN ends their sessions, no PIN given keeps it, and an empty one removes it.
+        var session = await Unlock(id);
+        saved = JsonDocument.Parse((await Send(HttpMethod.Put, $"/api/members/{id}", null, Role("child", name: "Renamed", newPin: "2468"))).Body).RootElement;
+        Assert.Equal(("Renamed", true), (saved.GetProperty("name").GetString(), saved.GetProperty("hasPin").GetBoolean()));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(HttpMethod.Post, $"/api/members/{id}/unlock", session, new { pin = (string?)null })).Status);
+        await Send(HttpMethod.Put, $"/api/members/{id}", null, Role("child"));
+        await Unlock(id, "2468");
+        await Send(HttpMethod.Put, $"/api/members/{id}", null, Role("child", newPin: ""));
+        await Unlock(id);
+    }
+
+    [Fact]
+    public async Task A_session_from_before_locking_opens_only_its_own_account_until_it_ends()
+    {
+        var id = await AddMember("Back", "1357");
+        var other = await AddMember("Other", "1357");
+        var session = await Unlock(id, "1357");
+        async Task<HttpStatusCode> Again(string who, string? pin = null) => (await Send(HttpMethod.Post, $"/api/members/{who}/unlock", session, new { pin })).Status;
+        Assert.Equal(HttpStatusCode.OK, await Again(id));
+        Assert.Equal(HttpStatusCode.Forbidden, await Again(id, "0000"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Again(other));
+        await Send(HttpMethod.Post, "/api/members/lock", session);
+        Assert.Equal(HttpStatusCode.Forbidden, await Again(id));
     }
 }
