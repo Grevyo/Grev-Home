@@ -46,6 +46,8 @@ So the new Grev Home must **not** use the `grev-home` names. Plan:
 - **Sending videos:** the GrevOS page on grev.dad lists the family's screens (online, last seen, GrevOS
   version) and has a *Send to screen* box for YouTube links. The screen checks every minute and adds what
   was sent to its YouTube Kitchen, then confirms it, so nothing is lost while the screen is off.
+- **Lists:** the screen puts its shared lists (never private ones) on grev.dad whenever they change. Adding or
+  ticking something on the GrevOS page goes through the same inbox as videos.
 - **Removing:** *Remove link* on the screen, or *Remove* on grev.dad. Either side stops the token working;
   local data on the screen is never deleted.
 - grev.dad API (in `src/grevos-devices.ts`): `POST /api/grevos/link/start` and `/link/status` for the

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using GrevOS.Agent.SystemServices;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GrevOS.Agent.Tests;
 
@@ -18,6 +19,37 @@ public sealed class DeviceTests(AgentFixture agent) : IClassFixture<AgentFixture
           "/org/bluez/hci0/dev_B":{"org.bluez.Device1":{"Address":{"type":"s","data":"BB:BB:BB:BB:BB:BB"},"Alias":{"type":"s","data":"BB-BB"},
             "Paired":{"type":"b","data":false},"Connected":{"type":"b","data":false}}}}]}
         """;
+
+    [Fact]
+    public async Task A_new_resolution_goes_back_unless_it_is_kept()
+    {
+        var kiosk = Path.Combine(agent.SysRoot, "run", "grevos-kiosk");
+        Directory.CreateDirectory(kiosk);
+        File.WriteAllText(Path.Combine(kiosk, "screen.json"), """
+            {"builtIn":true,"current":{"width":2736,"height":1824,"refresh":59.959},"modes":[{"width":2736,"height":1824,"refresh":59.959,"preferred":true}]}
+            """);
+        var screen = agent.Services.GetRequiredService<ScreenService>();
+        var modes = (await Client.GetFromJsonAsync<JsonElement>("/api/screen")).GetProperty("modes").EnumerateArray().Select(m => m.GetProperty("width").GetInt32());
+        Assert.Equal([2736, 2052, 1368], modes);
+        int? Wanted() => JsonDocument.Parse(File.ReadAllText(Path.Combine(agent.SysRoot, "run", "grevos-apps", "screen.json"))).RootElement.GetProperty("mode")
+            is { ValueKind: JsonValueKind.Object } mode ? mode.GetProperty("width").GetInt32() : null;
+        Assert.Null(Wanted());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PutAsJsonAsync("/api/screen", new { width = 640, height = 480, refresh = 60 })).StatusCode);
+        screen.TryFor = TimeSpan.FromMilliseconds(300);
+        Assert.Equal(HttpStatusCode.OK, (await Client.PutAsJsonAsync("/api/screen", new { width = 1368, height = 912, refresh = 60 })).StatusCode);
+        for (var i = 0; i < 50 && screen.Get().Trying; i++) await Task.Delay(100);
+        Assert.Null(Wanted());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsync("/api/screen/keep", null)).StatusCode);
+
+        screen.TryFor = TimeSpan.FromMinutes(1);
+        await Client.PutAsJsonAsync("/api/screen", new { width = 1368, height = 912, refresh = 60 });
+        Assert.Equal(HttpStatusCode.OK, (await Client.PostAsync("/api/screen/keep", null)).StatusCode);
+        await Client.PutAsJsonAsync("/api/screen", new { width = 2052, height = 1368, refresh = 60 });
+        Assert.Equal(2052, Wanted());
+        await Client.PostAsync("/api/screen/back", null);
+        Assert.Equal(1368, Wanted());
+    }
 
     [Fact]
     public async Task The_volume_is_passed_to_the_kiosk_and_remembered()

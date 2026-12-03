@@ -102,6 +102,34 @@ public sealed class GrevDadLinkTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Shared_lists_go_to_grev_dad_and_come_back_with_changes_from_phones()
+    {
+        await Link();
+        var list = (await Client.GetFromJsonAsync<JsonElement>("/api/lists"))[0].GetProperty("id").GetString();
+        var milk = (await (await Client.PostAsJsonAsync($"/api/lists/{list}/items", new { text = "Milk" })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+        _agent.Feeds.Responses[$"{Base}/api/grevos/device"] = (HttpStatusCode.OK, """{"ok":true}""");
+        _agent.Feeds.Responses[$"{Base}/api/grevos/device/lists"] = (HttpStatusCode.OK, """{"ok":true}""");
+        _agent.Feeds.Responses[$"{Base}/api/grevos/device/inbox/ack"] = (HttpStatusCode.OK, """{"ok":true}""");
+        _agent.Feeds.Responses[$"{Base}/api/grevos/device/inbox"] = (HttpStatusCode.OK, JsonSerializer.Serialize(new
+        {
+            items = new object[]
+            {
+                new { id = "1", kind = "list", list, item = milk, done = true },
+                new { id = "2", kind = "list", list, text = "Bread" },
+                new { id = "3", kind = "list", list = "gone", text = "Nothing" },
+            },
+        }));
+        // The second time nothing is new, so nothing is sent or done twice.
+        for (var i = 0; i < 2; i++) await Client.PostAsJsonAsync("/api/grevdad/sync", new { });
+
+        var sent = Assert.Single(_agent.Feeds.Seen, r => r.Url.EndsWith("/device/lists", StringComparison.Ordinal));
+        Assert.Equal("Bearer device-token-1", sent.Auth);
+        var items = JsonDocument.Parse(sent.Body).RootElement.GetProperty("lists")[0].GetProperty("items").EnumerateArray()
+            .Select(i => (i.GetProperty("text").GetString(), i.GetProperty("done").GetBoolean()));
+        Assert.Equal([("Bread", false), ("Milk", true)], items);
+    }
+
+    [Fact]
     public async Task Removing_needs_an_admin_and_tells_grev_dad()
     {
         var admin = await Link();

@@ -112,23 +112,23 @@ Each one is a tile on its category's page, and can be added to Home (Edit on the
 
 | App | What it does |
 |---|---|
-| Today | The day at a glance from everything below; after 7pm, tomorrow. Read aloud; Ask Grev answers "good morning" |
+| Today | The day at a glance from everything below; after 7pm, tomorrow. Read aloud; the assistant answers "good morning" |
 | Calendar | Family calendar, events made on the screen, [connected accounts](CALENDARS.md) (iCloud, Google, Outlook) and iCal links |
 | Internet | The default browser (Firefox at first; another from GrevStore can be made the default) |
 | GrevStore apps | Web apps (YouTube, Netflix, Facebook…) and Firefox open signed in as whoever unlocked: each member keeps their own sign-ins, "Family" has shared ones. Flathub apps share one set. Removing a member deletes theirs |
 | Lists and meals | Shopping by aisle with one-tap "the usual" from what the family adds most, to-dos, a week of meals from family recipes, ingredients onto the shopping list |
 | Chores | Chores with points, rewards bought with points (a grown-up approves) |
 | Home supplies | Fridge, freezer, cupboards, toiletries, baby, cleaning, medicine and more: what's low, what to use soon |
-| Timers | Named cooking and family timers, and a stopwatch; Ask Grev sets, checks and stops them ("pasta timer for 8 minutes", "how long is left?") |
+| Timers | Named cooking and family timers, and a stopwatch; the assistant sets, checks and stops them ("pasta timer for 8 minutes", "how long is left?") |
 | Routines | Morning and bedtime steps with pictures for children |
 | Pocket money | Weekly pocket money, money in and out (a grown-up approves) and savings goals |
 | Family votes | A question, everyone taps an answer; a tea vote's winner can go on tonight's dinner |
 | Guests | Guest Wi-Fi with a code phones scan to join, notes for babysitters, who to call, tonight's dinner and routines |
-| School | Each child's homework (tick it off), packed lunch or school dinner each weekday, holidays and INSET days; shows in Today, on the lock screen and in Ask Grev |
+| School | Each child's homework (tick it off), packed lunch or school dinner each weekday, holidays and INSET days; shows in Today, on the lock screen and in the assistant |
 | Family hub | Notes (pinned ones on the lock screen; a note for one person shows 💌 on their picture and opens when they unlock), reminders, countdowns, bin days, school bags, contacts, recipes, plants, parcels, bills and medicines (PIN) |
 | Photos | Photos and videos on the screen and Immich albums; they also play on the lock screen. "On this day" shows photos from today's date in past years, on Photos and Today |
 | Files | For admins: family files and read-only USB sticks |
-| Birthdays | Each member's birthday (Settings → Family): a countdown a fortnight before, "Happy birthday" and confetti on the day, and Ask Grev knows ages |
+| Birthdays | Each member's birthday (Settings → Family): a countdown a fortnight before, "Happy birthday" and confetti on the day, and the assistant knows ages |
 | Weather | Current, hourly and weekly weather; tips (umbrella, frost, sun cream, drying day) on Today and the lock screen, tomorrow's in the evening, and an alert when rain is on the way |
 | Radio, YouTube Kitchen, Smart home, GrevStore, Emergency, Settings | |
 

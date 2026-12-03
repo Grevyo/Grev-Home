@@ -110,6 +110,14 @@ check "PipeWire plays sound in the kiosk session" 'pgrep -u grevhome -x pipewire
 check "Grev Home can set the volume" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
     curl -fs -X PUT -H "X-GrevOS-Token: $t" -H "Content-Type: application/json" -d "{\"volume\":30,\"muted\":false}" http://127.0.0.1:8470/api/sound >/dev/null || exit 1
     for _ in $(seq 1 15); do jq -e ".volume == 30" /run/grevos-kiosk/sound.json && exit 0; sleep 1; done; exit 1'
+check "the resolution can be changed, and goes back by itself" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
+    for _ in $(seq 1 15); do test -f /run/grevos-kiosk/screen.json && break; sleep 1; done
+    now() { jq -c .current /run/grevos-kiosk/screen.json; }
+    was=$(now); other=$(jq -c "first(.current as \$now | .modes[] | select(.width != \$now.width and .width >= 1024) | {width, height, refresh})" /run/grevos-kiosk/screen.json)
+    curl -fs -X PUT -H "X-GrevOS-Token: $t" -H "Content-Type: application/json" -d "$other" http://127.0.0.1:8470/api/screen >/dev/null || exit 1
+    for _ in $(seq 1 10); do test "$(now)" = "$other" && break; sleep 1; done; test "$(now)" = "$other" || exit 1
+    for _ in $(seq 1 30); do test "$(now)" = "$was" && exit 0; sleep 1; done; exit 1'
+ssh_vm 'cat /run/grevos-kiosk/screen.json' 2>&1 | head -c 400 | sed 's/^/    /' || true
 check "the Bluetooth service can be reached" 'test -x /usr/bin/bluetoothctl && systemctl is-enabled --quiet bluetooth'
 check "the agent may start the app installer, which refuses apps outside the catalogue" "echo '$password' | sudo -S -p '' -u grevos systemctl start grevos-store-install@steam.service 2>&1 | grep -q 'control process exited'"
 # A finger on the VM's touchscreen: from one place to another, in hundredths of the screen.

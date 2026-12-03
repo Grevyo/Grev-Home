@@ -78,6 +78,18 @@
       "description": "The Spotify web player, full screen in Firefox."
     },
     {
+      "id": "discord",
+      "name": "Discord",
+      "kind": "web",
+      "url": "https://discord.com/app",
+      "microphone": true,
+      "icon": "🎮",
+      "colour": "#5865F2",
+      "category": "Talk",
+      "summary": "Messages and voice chat",
+      "description": "Opens Discord full screen in Firefox. Each family member signs in with their own account, kept separate from everyone else's. Discord may use the microphone for voice chat."
+    },
+    {
       "id": "claude",
       "name": "Claude",
       "kind": "web",

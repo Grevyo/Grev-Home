@@ -98,6 +98,14 @@ export const api = {
   powerButton: (after) => request('GET', after === undefined ? '/api/power/button' : `/api/power/button?after=${after}`),
   /** @param {number} percent */
   setBrightness: (percent) => request('PUT', '/api/display/brightness', { percent }),
+  /** @param {string} id @param {string} day yyyy-MM-dd @param {boolean} off */
+  setDayOff: (id, day, off) => request('PUT', `/api/members/${encodeURIComponent(id)}/day-off`, { day, off }),
+  /** @returns {Promise<import('./views/device-settings.js').ScreenInfo>} */
+  screen: () => request('GET', '/api/screen'),
+  /** Shows a mode, which goes back by itself unless kept. @param {import('./views/device-settings.js').ScreenMode} mode */
+  tryScreen: (mode) => request('PUT', '/api/screen', mode),
+  keepScreen: () => request('POST', '/api/screen/keep'),
+  screenBack: () => request('POST', '/api/screen/back'),
   sound: () => request('GET', '/api/sound'),
   /** @param {number} volume @param {boolean} muted */
   setSound: (volume, muted) => request('PUT', '/api/sound', { volume, muted }),
@@ -216,6 +224,10 @@ export const api = {
   /** @param {string} text @param {string | null} memberId */
   command: (text, memberId) => request('POST', '/api/command', { text, memberId }),
   ai: () => request('GET', '/api/ai'),
+  /** @param {string} text */
+  renameAiButton: (text) => request('PUT', '/api/ai/button', { text }),
+  /** @param {string} address @param {string | null} key */
+  findAi: (address, key) => request('POST', '/api/ai/find', { address, key }),
   /** @param {object} body */
   saveAi: (body) => request('PUT', '/api/ai', body),
   /** @param {{ adminGrevId: string, adminPin: string | null }} approval */

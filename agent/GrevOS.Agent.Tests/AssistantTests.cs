@@ -212,6 +212,31 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
     }
 
     [Fact]
+    public async Task AI_apps_on_a_home_server_are_found_from_its_address()
+    {
+        agent.Feeds.Responses["http://zima.test:11434/api/tags"] = (HttpStatusCode.OK, """{"models":[{"name":"qwen3:8b"},{"name":"llama3.2"}]}""");
+        agent.Feeds.Responses["http://zima.test:3000/api/config"] = (HttpStatusCode.OK, """{"status":true,"name":"Open WebUI","version":"0.6.5","features":{}}""");
+        agent.Feeds.Responses["http://zima.test:3000/api/models"] = (HttpStatusCode.Unauthorized, """{"detail":"Not authenticated"}""");
+        var response = await Client.PostAsJsonAsync("/api/ai/find", new { address = "zima.test" });
+        var found = (await response.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().ToList();
+        Assert.Equal(["ollama http://zima.test:11434 False", "openai http://zima.test:3000/api True"],
+            found.Select(f => $"{f.GetProperty("type")} {f.GetProperty("url")} {f.GetProperty("needsKey").GetBoolean()}"));
+        Assert.Equal(["llama3.2", "qwen3:8b"], found[0].GetProperty("models").EnumerateArray().Select(m => m.GetString()));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/ai/find", new { address = "ftp://zima.test" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_assistant_button_can_be_renamed()
+    {
+        async Task<string?> Button() => (await Client.GetFromJsonAsync<JsonElement>("/api/status")).GetProperty("aiButton").GetString();
+        Assert.Equal("Ask Local AI", await Button());
+        await Client.PutAsJsonAsync("/api/ai/button", new { text = " Ask Jarvis " });
+        Assert.Equal("Ask Jarvis", await Button());
+        await Client.PutAsJsonAsync("/api/ai/button", new { text = "" });
+        Assert.Equal("Ask Local AI", await Button());
+    }
+
+    [Fact]
     public async Task Test_lists_models_and_explains_failures()
     {
         agent.Feeds.Responses["http://models.test/v1/models"] = (HttpStatusCode.OK, JsonSerializer.Serialize(new { data = new[] { new { id = "mistral" }, new { id = "llama3" } } }));

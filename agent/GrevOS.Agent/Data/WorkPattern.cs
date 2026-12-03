@@ -8,7 +8,9 @@ namespace GrevOS.Agent.Data;
 /// <param name="Kind">none (only shifts added by hand), weekly (the same days each week) or rotating.</param>
 /// <param name="Days">Weekly: 0 Sunday to 6 Saturday.</param>
 /// <param name="On">Rotating: shifts in a row, then <paramref name="Off"/> days off, over and over from <paramref name="First"/> (yyyy-MM-dd).</param>
-public sealed record WorkPattern(string Start, string End, string Kind, int[]? Days = null, int On = 0, int Off = 0, string? First = null)
+/// <param name="DaysOff">Days (yyyy-MM-dd) whose shift isn't worked: holiday, or off sick.</param>
+public sealed record WorkPattern(string Start, string End, string Kind, int[]? Days = null, int On = 0, int Off = 0, string? First = null,
+    string[]? DaysOff = null)
 {
     public string? Problem() =>
         Time(Start) is null || Time(End) is null ? "Choose the hours."
@@ -24,6 +26,19 @@ public sealed record WorkPattern(string Start, string End, string Kind, int[]? D
 
     private static TimeOnly? Time(string? text) => TimeOnly.TryParseExact(text, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time) ? time : null;
 
+    /// <summary>Takes a day off, or goes back to working it. Days off long past are forgotten.</summary>
+    public WorkPattern WithDayOff(DateOnly day, bool off)
+    {
+        var (text, old) = (Text(day), Text(DateOnly.FromDateTime(DateTime.Now).AddYears(-1)));
+        var others = (DaysOff ?? []).Where(d => d != text && string.CompareOrdinal(d, old) >= 0);
+        return this with { DaysOff = [.. others, .. off ? [text] : Array.Empty<string>()] };
+    }
+
+    public bool IsOff(DateOnly day) => DaysOff?.Contains(Text(day)) == true;
+
+    private static string Text(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>Whether the pattern has a shift that day, taken off or not.</summary>
     public bool WorksOn(DateOnly day) => Kind switch
     {
         "weekly" => Days!.Contains((int)day.DayOfWeek),
@@ -37,7 +52,7 @@ public sealed record WorkPattern(string Start, string End, string Kind, int[]? D
         var (start, end) = (Time(Start)!.Value, Time(End)!.Value);
         for (var day = from; day <= to; day = day.AddDays(1))
         {
-            if (WorksOn(day)) yield return (RealTime(day.ToDateTime(start)), RealTime((end > start ? day : day.AddDays(1)).ToDateTime(end)));
+            if (WorksOn(day) && !IsOff(day)) yield return (RealTime(day.ToDateTime(start)), RealTime((end > start ? day : day.AddDays(1)).ToDateTime(end)));
         }
     }
 

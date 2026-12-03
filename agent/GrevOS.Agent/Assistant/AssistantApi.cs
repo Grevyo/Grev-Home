@@ -25,6 +25,15 @@ public static partial class AgentHost
             return Results.Ok(new { connection = (AiConnection?)null, hasKey = false });
         });
 
+        api.MapPut("/ai/button", (AiButtonRequest request, AiAgentService ai) =>
+        {
+            ai.Button = request.Text ?? "";
+            return Results.Ok(new { text = ai.Button });
+        });
+
+        api.MapPost("/ai/find", async (AiFindRequest request, AiAgentService ai, CancellationToken ct) =>
+            await ai.FindAsync(request.Address ?? "", request.Key, ct) is { } found ? Results.Ok(found) : Problem("Enter the address you open it with, like 192.168.1.50."));
+
         // Tries a connection (before or after saving it) and lists the models it offers.
         api.MapPost("/ai/test", async (AiTestRequest request, AiAgentService ai, CancellationToken ct) =>
         {
@@ -54,5 +63,7 @@ public static partial class AgentHost
 }
 
 public sealed record AiSaveRequest(AiConnection? Connection, string? Key, string? AdminGrevId, string? AdminPin);
+public sealed record AiButtonRequest(string? Text);
+public sealed record AiFindRequest(string? Address, string? Key);
 public sealed record AiTestRequest(AiConnection? Connection, string? Key);
 public sealed record AiAskRequest(string? Message, List<AiMessage>? History, string? MemberId);

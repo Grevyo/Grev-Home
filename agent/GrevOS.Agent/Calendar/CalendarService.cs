@@ -502,7 +502,17 @@ public sealed class CalendarService
         foreach (var member in members.Where(m => m.Work is not null))
         {
             // From the day before, for a night shift that is still going.
-            foreach (var (start, end) in member.Work!.Shifts(DateOnly.FromDateTime(fromUtc.ToLocalTime()).AddDays(-1), DateOnly.FromDateTime(toUtc.ToLocalTime())))
+            var (first, last) = (DateOnly.FromDateTime(fromUtc.ToLocalTime()).AddDays(-1), DateOnly.FromDateTime(toUtc.ToLocalTime()));
+            for (var day = first; day <= last; day = day.AddDays(1))
+            {
+                if (!member.Work!.IsOff(day) || !member.Work.WorksOn(day)) continue;
+                var date = day.ToDateTime(TimeOnly.MinValue);
+                var item = new CalendarItem("off:" + member.GrevId, $"{member.Name} off work", CalTime.Day(date), CalTime.Day(date.AddDays(1)), null, null, null, [], null, false);
+                var off = new Occurrence(item, item.Start, item.End);
+                if (off.EndUtc > fromUtc && off.StartUtc < toUtc)
+                    events.Add(ToEvent(off, $"{item.Uid}:{Stamp(off.Start)}", item.Uid, member.GrevId, null, null, null, editable: false));
+            }
+            foreach (var (start, end) in member.Work!.Shifts(first, last))
             {
                 var item = new CalendarItem("work:" + member.GrevId, "", new CalTime(start, TimeZoneInfo.Local, false), new CalTime(end, TimeZoneInfo.Local, false), null, null, null, [], null, false);
                 var shift = new Occurrence(item, item.Start, item.End);

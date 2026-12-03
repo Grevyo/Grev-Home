@@ -20,7 +20,7 @@ public sealed record PendingLinkInfo(string UserCode, string VerificationUri, st
 /// screen collects a device token once. The token is kept in the household database and is only sent to
 /// grev.dad. Removing the link on either side stops it working.
 /// </summary>
-public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, VideoService videos, SystemInfoService system,
+public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, VideoService videos, Organiser.OrganiserService organiser, SystemInfoService system,
     IHttpClientFactory httpClients, ILogger<GrevDadLinkService> log)
 {
     public const string HttpClientName = "grevdad";
@@ -33,6 +33,7 @@ public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, Vi
     private readonly SemaphoreSlim _gate = new(1, 1);
     private PendingLink? _pending;
     private string? _message;
+    private string? _sentLists;
 
     private sealed record PendingLink(string LinkId, string DeviceCode, PendingLinkInfo Info);
 
@@ -175,9 +176,11 @@ public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, Vi
                         if (video is not null) added++;
                         else log.LogWarning("A video sent from grev.dad was not added: {Error}", error);
                     }
+                    if (Str(item, "kind") == "list") ChangeList(item);
                     done.Add(id); // confirmed even if it couldn't be used, so it isn't sent again and again
                 }
             }
+            await SendListsAsync(ct); // before confirming, so the phone never sees a list without what was just done to it
             if (done.Count > 0)
             {
                 using var ack = DeviceRequest(HttpMethod.Post, "/api/grevos/device/inbox/ack");
@@ -192,8 +195,40 @@ public sealed class GrevDadLinkService(AgentOptions options, HomeStore store, Vi
         finally { _gate.Release(); }
     }
 
+    /// <summary>Something added to or ticked on a shared list from a phone. Safe to do twice.</summary>
+    private void ChangeList(JsonElement change)
+    {
+        var list = Str(change, "list");
+        if (!organiser.ListExists(list)) return; // removed or made private since
+        var items = organiser.GetItems(list);
+        var text = Str(change, "text").Trim();
+        if (text.Length is > 0 and <= 120)
+        {
+            if (!items.Any(i => !i.Done && string.Equals(i.Text, text, StringComparison.OrdinalIgnoreCase))) organiser.AddItem(list, text, null);
+        }
+        else if (change.TryGetProperty("done", out var done) && items.FirstOrDefault(i => i.Id == Str(change, "item")) is { } item
+            && item.Done != (done.ValueKind == JsonValueKind.True)) organiser.ToggleItem(list, item.Id, null);
+    }
+
+    /// <summary>Puts the shared lists (never private ones) on grev.dad for the family's phones, when they have changed.</summary>
+    private async Task SendListsAsync(CancellationToken ct)
+    {
+        var lists = organiser.GetLists().Take(30).Select(l => new
+        {
+            id = l.Id, name = l.Name, icon = l.Icon,
+            items = organiser.GetItems(l.Id).Take(200).Select(i => new { id = i.Id, text = i.Text, done = i.Done }),
+        });
+        var body = JsonSerializer.Serialize(new { lists });
+        if (body == _sentLists) return;
+        using var request = DeviceRequest(HttpMethod.Post, "/api/grevos/device/lists");
+        request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+        using var response = await Client().SendAsync(request, ct);
+        if (response.IsSuccessStatusCode) _sentLists = body;
+    }
+
     private void Forget(string? message)
     {
+        _sentLists = null;
         foreach (var key in new[] { TokenKey, DeviceKey, UsernameKey, DisplayNameKey, LastSyncKey }) store.SetSetting(key, null);
         _message = message;
     }

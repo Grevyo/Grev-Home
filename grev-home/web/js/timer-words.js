@@ -1,5 +1,5 @@
 // @ts-check
-// Understands timer requests said to Ask Grev: "set a timer for 10 minutes", "pasta timer 8 mins", "half an hour
+// Understands timer requests said to the assistant: "set a timer for 10 minutes", "pasta timer 8 mins", "half an hour
 // timer for the oven", "an hour and a half", "how long is left on the timer?", "cancel the timer". Timers run on the
 // screen, so these are handled here rather than by the agent.
 

@@ -20,6 +20,9 @@ namespace GrevOS.Agent.Assistant;
 /// <param name="AllowActions">Let the agent add to lists, update home supplies and add calendar events.</param>
 public sealed record AiConnection(string Type, string Url, string? Model, string? Name, bool ShareHousehold, bool AllowActions);
 
+/// <summary>An AI app found on a home server, ready to connect to.</summary>
+public sealed record AiFound(string App, string Type, string Url, bool NeedsKey, IReadOnlyList<string> Models);
+
 public sealed record AiMessage(string Role, string Content);
 
 public sealed record AiReply(string Reply, string Source, IReadOnlyList<string> Changes);
@@ -73,6 +76,58 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         return null;
     }
 
+    /// <summary>What the button that opens the assistant says: the family's name for their AI, or anything else.</summary>
+    public string Button
+    {
+        get => store.GetSetting("ai.button") ?? "Ask Local AI";
+        set => store.SetSetting("ai.button", string.IsNullOrWhiteSpace(value) ? null : value.Trim()[..Math.Min(24, value.Trim().Length)]);
+    }
+
+    /// <summary>Where AI apps answer on ZimaOS, CasaOS, Umbrel and other home servers: Ollama, then Open WebUI, LocalAI and LM Studio.</summary>
+    private static readonly int[] ServerPorts = [11434, 3000, 3050, 8080, 1234];
+
+    /// <summary>
+    /// Looks for AI apps on a home server, given the address its own page opens with. They answer on the home network,
+    /// each on its own port, and say what they are. Null when the address isn't one.
+    /// </summary>
+    public async Task<IReadOnlyList<AiFound>?> FindAsync(string address, string? key, CancellationToken ct)
+    {
+        if (!Uri.TryCreate(address.Contains("://", StringComparison.Ordinal) ? address.Trim() : "http://" + address.Trim(), UriKind.Absolute, out var server)
+            || server.Scheme is not ("http" or "https") || server.Host.Length == 0) return null;
+        // The saved key only goes to the server it is for.
+        if (string.IsNullOrEmpty(key)) key = Uri.TryCreate(Connection?.Url, UriKind.Absolute, out var saved) && saved.Host == server.Host ? store.GetSetting("ai.key") : null;
+        var ports = server.IsDefaultPort ? ServerPorts : [server.Port, .. ServerPorts.Where(p => p != server.Port)];
+        var found = await Task.WhenAll(ports.Select(port => IdentifyAsync($"http://{server.Host}:{port}", key, ct)));
+        return found.OfType<AiFound>().ToList();
+    }
+
+    private async Task<AiFound?> IdentifyAsync(string url, string? key, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(6));
+        async Task<(int Status, JsonObject? Body)> Get(string path, string? withKey = null)
+        {
+            using var client = Client(withKey);
+            using var response = await client.GetAsync(url + path, timeout.Token);
+            try { return ((int)response.StatusCode, JsonNode.Parse(await response.Content.ReadAsStringAsync(timeout.Token)) as JsonObject); }
+            catch (JsonException) { return ((int)response.StatusCode, null); }
+        }
+        static List<string> Names(JsonArray models, string field) => models.Select(m => m?[field]?.ToString()).OfType<string>().Order().ToList();
+        try
+        {
+            if ((await Get("/api/tags")).Body?["models"] is JsonArray ollama) return new AiFound("Ollama", "ollama", url, false, Names(ollama, "name"));
+            if ((await Get("/api/config")).Body is { } config && config.ContainsKey("version") && config.ContainsKey("features"))
+            {
+                var webui = (await Get("/api/models", key)).Body?["data"] as JsonArray;
+                return new AiFound("Open WebUI", "openai", url + "/api", webui is null, webui is null ? [] : Names(webui, "id"));
+            }
+            var (status, body) = await Get("/v1/models", key);
+            if (body?["data"] is JsonArray other) return new AiFound("AI server", "openai", url + "/v1", false, Names(other, "id"));
+            return status is 401 or 403 && body is not null ? new AiFound("AI server", "openai", url + "/v1", true, []) : null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or InvalidOperationException && !ct.IsCancellationRequested) { return null; }
+    }
+
     /// <summary>The models the agent offers (OpenAI-compatible and Ollama), to pick from.</summary>
     public async Task<(IReadOnlyList<string> Models, string? Error)> ModelsAsync(AiConnection connection, string? key, CancellationToken ct)
     {
@@ -111,7 +166,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
 
         if (Connection is not { } connection)
         {
-            return new AiReply("I can look after the shopping list and home supplies (try \"we've run out of milk\") and switch smart home devices (\"turn off the kitchen lights\"). For anything else, connect an AI agent in Settings → AI agent.", "grevos", []);
+            return new AiReply("I can look after the shopping list and home supplies (try \"we've run out of milk\") and switch smart home devices (\"turn off the kitchen lights\"). For anything else, connect your AI in Settings → Local AI.", "grevos", []);
         }
         var changes = new List<string>();
         try
@@ -129,7 +184,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         {
             if (ct.IsCancellationRequested) throw;
             logger.LogWarning("AI agent did not answer: {Message}", ex.Message);
-            return new AiReply($"{connection.Name ?? "The AI agent"} didn't answer: {Describe(ex)}", "error", changes);
+            return new AiReply($"{connection.Name ?? "Your AI"} didn't answer: {Describe(ex)}", "error", changes);
         }
     }
 
@@ -239,7 +294,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
     private JsonArray Conversation(AiConnection c, string message, IReadOnlyList<AiMessage> history)
     {
         var system = new StringBuilder();
-        system.Append("You are Grev, the assistant on a family's Grev Home touchscreen in their kitchen. Answer briefly and warmly: ")
+        system.Append("You are the assistant on a family's Grev Home touchscreen in their kitchen. Answer briefly and warmly: ")
               .Append("your reply is read on a wall screen. Use British English.");
         if (c.AllowActions) system.Append(" Use the tools to change the shopping list, home supplies or calendar when asked; say what you changed.");
         if (c.ShareHousehold) system.Append("\n\nHousehold right now (JSON): ").Append(HouseholdContext().ToJsonString());

@@ -1,6 +1,6 @@
 // @ts-check
-// "Ask Grev": the assistant button. Household commands ("we've run out of milk") are done on the device; anything
-// else goes to the family's own AI agent, connected in Settings → AI agent (Ollama, LM Studio, a ZimaOS app, Home
+// The assistant, opened by the "Ask Local AI" button (renamed in Settings → Local AI). Household commands ("we've run out of milk") are done on the device; anything
+// else goes to the family's own AI agent, connected in Settings → Local AI (Ollama, LM Studio, a ZimaOS app, Home
 // Assistant, or any agent with a web address).
 import { api } from './api.js';
 import { h, openKeyboard } from './ui.js';
@@ -13,6 +13,9 @@ let history = [];
 let lastUsed = 0;
 
 const SUGGESTIONS = ['Set a pasta timer for 10 minutes', "We've run out of milk", 'We need bread and eggs', 'What have we got on today?', 'What can I cook with what we have?', 'Add football at 5pm on Saturday to the calendar'];
+
+/** What the button says. */
+export const askLabel = () => `✨ ${state.status ? state.status.aiButton : ''}`;
 
 export function openAssistant() {
   // A new conversation after ten quiet minutes.
@@ -28,7 +31,7 @@ export function openAssistant() {
     log.replaceChildren(...(history.length === 0
       ? [h('div', { class: 'assistant-empty' },
         h('div', { class: 'assistant-orb' }, '✨'),
-        h('p', null, 'Ask Grev anything, or tell it what happened in the kitchen.'),
+        h('p', null, 'Ask anything, or say what happened in the kitchen.'),
         h('div', { class: 'choices' }, ...SUGGESTIONS.map((s) => h('button', { onClick: () => send(s) }, s))))]
       : history.map((m) => h('div', { class: `bubble ${m.role}${m.source === 'error' ? ' error' : ''}` },
         h('div', null, m.content),
@@ -66,11 +69,11 @@ export function openAssistant() {
     paint();
   };
 
-  const type = () => openKeyboard({ title: 'Ask Grev…', maxLength: 500, onDone: (v) => send(v) });
+  const type = () => openKeyboard({ title: askLabel(), maxLength: 500, onDone: (v) => send(v) });
 
   layer.append(h('div', { class: 'assistant-panel' },
     h('div', { class: 'row' },
-      h('span', { class: 'assistant-title' }, '✨ Ask Grev'),
+      h('span', { class: 'assistant-title' }, askLabel()),
       h('span', { class: 'spacer' }),
       history.length ? h('button', { class: 'ghost', onClick: () => { history = []; paint(); } }, 'New chat') : null,
       h('button', { onClick: close }, '✕ Close')),
@@ -83,7 +86,7 @@ export function openAssistant() {
   paint();
 }
 
-/** Timers run on this screen, so Ask Grev sets, checks and cancels them here. @param {string} text */
+/** Timers run on this screen, so the assistant sets, checks and cancels them here. @param {string} text */
 function timerReply(text) {
   const asked = parseTimerCommand(text);
   if (!asked) return null;
