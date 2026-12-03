@@ -59,7 +59,7 @@ export function renderHome(root) {
     ['week', () => add(weekTile(() => openRecords('countdown')))],
     ['hub', () => add(launchTile('🏡', 'Family hub', 'Notes, contacts, rewards', () => go('hub')))],
     ['lists', () => add(launchTile('🛒', 'Lists', 'Shopping and to-dos', () => organiserScreen('lists')))],
-    ['timers', () => add(launchTile('⏲️', 'Kitchen timers', 'Countdowns with an alarm', () => go('kitchen')))],
+    ['timers', () => add(launchTile('⏲️', 'Timers', 'Cooking, teeth, screen time', () => go('kitchen')))],
     ['stock', () => add(launchTile('🏠', 'Home supplies', 'Food, toilet roll, nappies and more', () => go('stock')))],
     ['videos', () => add(launchTile('▶️', 'YouTube Kitchen', 'Cooking videos, with timers', () => go('videos')))],
     ['photos', () => add(launchTile('🖼️', 'Photos', 'Family photos and videos', () => go('photos')))],

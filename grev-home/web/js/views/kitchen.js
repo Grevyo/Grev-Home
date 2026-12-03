@@ -14,6 +14,19 @@ let ticker = 0;
 let audio = null;
 
 const PRESETS = [1, 3, 5, 10, 15, 20, 30, 45, 60];
+/** Named timers for cooking and for the family. [icon, label, minutes] */
+const NAMED = /** @type {[string, [string, string, number][]][]} */ ([
+  ['Cooking', [['🥚', 'Soft-boiled egg', 6], ['🥚', 'Hard-boiled egg', 10], ['🍝', 'Pasta', 11], ['🍚', 'Rice', 12], ['🥦', 'Steamed veg', 8], ['🍟', 'Oven chips', 20],
+    ['🍕', 'Pizza', 14], ['🥔', 'Jacket potato', 60], ['🍗', 'Chicken breasts', 25], ['🍞', 'Bread to rise', 45], ['🍪', 'Biscuits', 12], ['☕', 'Tea to brew', 4]]],
+  ['Family', [['🪥', 'Brush teeth', 2], ['📺', 'Screen time', 30], ['📚', 'Homework', 20], ['🎹', 'Practice', 15], ['🛁', 'Bath time', 20], ['🌙', 'Bedtime', 15],
+    ['🧹', 'Tidy up', 10], ['🧘', 'Calm down', 5], ['👕', 'Washing machine', 60]]],
+]);
+
+/** Stopwatch: started at, and time already counted before a pause. */
+const stopwatch = { startedAt: 0, counted: 0, running: false, laps: /** @type {number[]} */ ([]) };
+const watchTime = () => stopwatch.counted + (stopwatch.running ? Date.now() - stopwatch.startedAt : 0);
+/** @param {number} ms */
+const watchText = (ms) => { const cs = Math.floor(ms / 10) % 100; return `${clock(Math.floor(ms / 1000) * 1000)}.${String(cs).padStart(2, '0')}`; };
 
 /** @param {Timer} t */
 function left(t) { return t.pausedLeft !== null ? t.pausedLeft : Math.max(0, t.endsAt - Date.now()); }
@@ -131,14 +144,36 @@ export function renderKitchen(root) {
     paint();
   } });
 
-  root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' }, h('button', { onClick: () => go('home') }, '← Home'), h('span', { class: 'title' }, 'Kitchen timers')),
+  const watchFace = h('div', { class: 'timer-time watch-time' });
+  const watchButtons = h('div', { class: 'row' });
+  const lapList = h('div', { class: 'muted laps' });
+  const paintWatch = () => {
+    watchFace.textContent = watchText(watchTime());
+    watchButtons.replaceChildren(
+      h('button', { class: stopwatch.running ? '' : 'primary', onClick: () => {
+        if (stopwatch.running) { stopwatch.counted = watchTime(); stopwatch.running = false; } else { stopwatch.startedAt = Date.now(); stopwatch.running = true; }
+        paintWatch();
+      } }, stopwatch.running ? '⏸ Stop' : '▶ Start'),
+      stopwatch.running ? h('button', { onClick: () => { stopwatch.laps.unshift(watchTime()); paintWatch(); } }, '🏁 Lap') : '',
+      !stopwatch.running && watchTime() > 0 ? h('button', { onClick: () => { stopwatch.counted = 0; stopwatch.laps = []; paintWatch(); } }, '↺ Reset') : '');
+    lapList.replaceChildren(...stopwatch.laps.slice(0, 5).map((l, i) => h('div', null, `Lap ${stopwatch.laps.length - i}: ${watchText(l)}`)));
+  };
+
+  root.append(h('div', { class: 'screen kitchen-screen' },
+    h('div', { class: 'topbar' }, h('button', { onClick: () => go('home') }, '← Home'), h('span', { class: 'title' }, 'Timers')),
     list,
     h('div', { class: 'card' }, h('h2', null, 'New timer'),
       h('div', { class: 'choices presets' },
         ...PRESETS.map((m) => h('button', { class: 'choice', onClick: () => { startTimer(m); paint(); } }, m < 60 ? `${m} min` : '1 hour')),
-        h('button', { class: 'choice', onClick: custom }, 'Other…')))));
+        h('button', { class: 'choice', onClick: custom }, 'Other…')),
+      ...NAMED.flatMap(([group, items]) => [
+        h('div', { class: 'label' }, group),
+        h('div', { class: 'choices presets' }, ...items.map(([icon, label, m]) =>
+          h('button', { class: 'choice', onClick: () => { startTimer(m, `${icon} ${label}`); paint(); } }, `${icon} ${label} · ${m < 60 ? `${m}m` : `${m / 60}h`}`))),
+      ])),
+    h('div', { class: 'card stopwatch' }, h('h2', null, '⏱️ Stopwatch'), watchFace, watchButtons, lapList)));
   paint();
-  const repaint = setInterval(paint, 500);
+  paintWatch();
+  const repaint = setInterval(() => { paint(); if (stopwatch.running) paintWatch(); }, 500);
   return () => clearInterval(repaint);
 }
