@@ -82,8 +82,8 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
             var result = inventory.Adjust(item.Id, -amount, "used", memberId);
             changes.Add($"{item.Name}: {Format(result.Item.Quantity)} left{(result.AddedToShopping ? ", on the shopping list" : "")}");
         }
-        // Not kitchen stock ("I had a shower"): leave it for the AI agent.
-        if (changes.Count == 0) return new CommandResult(false, $"I couldn't find {Join(unknown)} in the kitchen stock.", []);
+        // Not home supplies ("I had a shower"): leave it for the AI agent.
+        if (changes.Count == 0) return new CommandResult(false, $"I couldn't find {Join(unknown)} in the home supplies.", []);
         var reply = string.Join(". ", changes) + ".";
         if (unknown.Count > 0) reply += $" (I couldn't find {Join(unknown)}.)";
         return new CommandResult(true, reply, changes);

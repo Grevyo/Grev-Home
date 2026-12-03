@@ -145,6 +145,8 @@ export const api = {
   installApp: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/install`, approval),
   /** @param {string} id @param {{ adminGrevId: string, adminPin: string | null }} approval */
   removeApp: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/remove`, approval),
+  /** @param {string} id @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  setDefaultBrowser: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/default-browser`, approval),
   /** @param {string} id */
   openApp: (id) => request('POST', `/api/apps/${encodeURIComponent(id)}/open`, {}),
   closeApp: () => request('POST', '/api/apps/close', {}),

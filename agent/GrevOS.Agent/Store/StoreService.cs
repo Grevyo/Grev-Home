@@ -9,7 +9,11 @@ namespace GrevOS.Agent.Store;
 /// <param name="Kind">"browser" (Firefox, built in), "web" (a website opened full screen in Firefox) or "flatpak" (from Flathub).</param>
 public sealed record CatalogueApp(
     string Id, string Name, string Kind, string? Url, string? Flatpak, string Icon, string Colour,
-    string Category, string? Size, string Summary, string Description);
+    string Category, string? Size, string Summary, string Description, bool Browser = false)
+{
+    /// <summary>Firefox, or a Flathub app marked "browser": true. One of them is the default browser.</summary>
+    public bool IsBrowser => Kind == "browser" || Browser;
+}
 
 /// <summary>A catalogue app with its state on this device, as the GrevStore screen shows it.</summary>
 /// <param name="State">available, installing, installed, removing or failed.</param>
@@ -17,7 +21,8 @@ public sealed record CatalogueApp(
 /// <param name="BuiltIn">Part of Grevbian: it can be added to or taken off the home screen, never uninstalled.</param>
 public sealed record StoreApp(
     string Id, string Name, string Kind, string Icon, string Colour, string Category, string? Size,
-    string Summary, string Description, string State, bool OnHome, bool BuiltIn, string? Message);
+    string Summary, string Description, string State, bool OnHome, bool BuiltIn, string? Message,
+    bool IsBrowser = false, bool IsDefaultBrowser = false);
 
 /// <summary>What the root-side installer (grevos-store) last wrote to /var/lib/grevos-store/&lt;id&gt;.json.</summary>
 public sealed record AppInstallStatus(string State, string? Message, string? Time);
@@ -70,10 +75,35 @@ public sealed partial class StoreService(AgentOptions options, ICommandRunner ru
     public IReadOnlyList<StoreApp> List()
     {
         var home = ReadHome();
-        return Catalogue().Select(app => Describe(app, home)).ToList();
+        var browser = DefaultBrowser();
+        return Catalogue().Select(app => Describe(app, home, browser)).ToList();
     }
 
-    public StoreApp? Get(string id) => Find(id) is { } app ? Describe(app, ReadHome()) : null;
+    public StoreApp? Get(string id) => Find(id) is { } app ? Describe(app, ReadHome(), DefaultBrowser()) : null;
+
+    /// <summary>
+    /// The browser the home screen's Internet tile opens: the one the family chose, while it is installed, otherwise
+    /// Firefox (built in, so a fresh Grevbian always has a browser on the home screen).
+    /// </summary>
+    public string DefaultBrowser()
+    {
+        var chosen = ReadFile().DefaultBrowser;
+        if (chosen is not null && Find(chosen) is { IsBrowser: true } app && Describe(app, ReadHome(), null).State == "installed") return chosen;
+        return Catalogue().FirstOrDefault(a => a.Kind == "browser")?.Id ?? "firefox";
+    }
+
+    /// <summary>Makes an installed browser the default. Returns an error or null.</summary>
+    public string? SetDefaultBrowser(string id)
+    {
+        if (Find(id) is not { } app) return "That app is not in GrevStore.";
+        if (!app.IsBrowser) return $"{app.Name} isn't a web browser.";
+        if (Describe(app, ReadHome(), null).State != "installed") return $"Install {app.Name} first.";
+        lock (gate)
+        {
+            WriteFile(ReadFile() with { DefaultBrowser = id });
+        }
+        return null;
+    }
 
     /// <summary>Whether the app can be opened now (built in, added web app, or an installed Flathub app).</summary>
     public bool CanOpen(string id) => Get(id) is { State: "installed" } app && (app.BuiltIn || app.OnHome);
@@ -82,7 +112,7 @@ public sealed partial class StoreService(AgentOptions options, ICommandRunner ru
     public async Task<string?> InstallAsync(string id, CancellationToken cancellationToken)
     {
         if (Find(id) is not { } app) return "That app is not in GrevStore.";
-        var current = Describe(app, ReadHome());
+        var current = Describe(app, ReadHome(), null);
         if (current.State is "installing") return null;
         if (current.State is "removing") return $"{app.Name} is still being removed. Try again in a moment.";
         if (app.Kind != "flatpak" || current.State == "installed")
@@ -100,7 +130,7 @@ public sealed partial class StoreService(AgentOptions options, ICommandRunner ru
     public async Task<string?> RemoveAsync(string id, CancellationToken cancellationToken)
     {
         if (Find(id) is not { } app) return "That app is not in GrevStore.";
-        var current = Describe(app, ReadHome());
+        var current = Describe(app, ReadHome(), null);
         if (current.State is "installing") return $"{app.Name} is still being installed. Try again when it has finished.";
         if (current.State is "removing") return null;
         if (app.Kind == "flatpak" && current.State is "installed" or "failed")
@@ -112,7 +142,7 @@ public sealed partial class StoreService(AgentOptions options, ICommandRunner ru
         return null;
     }
 
-    private StoreApp Describe(CatalogueApp app, HashSet<string> home)
+    private StoreApp Describe(CatalogueApp app, HashSet<string> home, string? defaultBrowser)
     {
         var onHome = home.Contains(app.Id);
         string state;
@@ -137,7 +167,7 @@ public sealed partial class StoreService(AgentOptions options, ICommandRunner ru
                 break;
         }
         return new StoreApp(app.Id, app.Name, app.Kind, app.Icon, app.Colour, app.Category, app.Size, app.Summary,
-            app.Description, state, onHome, app.Kind == "browser", message);
+            app.Description, state, onHome, app.Kind == "browser", message, app.IsBrowser, app.Id == defaultBrowser);
     }
 
     private AppInstallStatus? ReadInstallStatus(string id)
@@ -160,21 +190,31 @@ public sealed partial class StoreService(AgentOptions options, ICommandRunner ru
         }
     }
 
-    private HashSet<string> ReadHome()
+    private HashSet<string> ReadHome() => [.. ReadFile().OnHome ?? []];
+
+    private HomeFileData ReadFile()
     {
         lock (gate)
         {
             try
             {
-                if (!File.Exists(HomeFile)) return [];
-                return [.. JsonSerializer.Deserialize<HomeFileData>(File.ReadAllText(HomeFile), Json)?.OnHome ?? []];
+                if (!File.Exists(HomeFile)) return new HomeFileData([]);
+                return JsonSerializer.Deserialize<HomeFileData>(File.ReadAllText(HomeFile), Json) ?? new HomeFileData([]);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
                 logger.LogWarning("GrevStore home screen list can't be read: {Message}", ex.Message);
-                return [];
+                return new HomeFileData([]);
             }
         }
+    }
+
+    private void WriteFile(HomeFileData data)
+    {
+        Directory.CreateDirectory(options.DataDirectory);
+        var tmp = HomeFile + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(data, Json));
+        File.Move(tmp, HomeFile, overwrite: true);
     }
 
     private void SetOnHome(string id, bool on)
@@ -186,10 +226,7 @@ public sealed partial class StoreService(AgentOptions options, ICommandRunner ru
             // Keep the order apps were added in, so new apps go to the end of the home screen.
             var ordered = ReadOrder().Where(home.Contains).ToList();
             ordered.AddRange(home.Where(a => !ordered.Contains(a)));
-            Directory.CreateDirectory(options.DataDirectory);
-            var tmp = HomeFile + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(new HomeFileData(ordered), Json));
-            File.Move(tmp, HomeFile, overwrite: true);
+            WriteFile(ReadFile() with { OnHome = ordered });
         }
     }
 
@@ -198,8 +235,7 @@ public sealed partial class StoreService(AgentOptions options, ICommandRunner ru
     {
         lock (gate)
         {
-            try { return File.Exists(HomeFile) ? JsonSerializer.Deserialize<HomeFileData>(File.ReadAllText(HomeFile), Json)?.OnHome ?? [] : []; }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return []; }
+            return ReadFile().OnHome ?? [];
         }
     }
 
@@ -227,5 +263,5 @@ public sealed partial class StoreService(AgentOptions options, ICommandRunner ru
 
     private sealed record CatalogueFile([property: JsonPropertyName("apps")] List<CatalogueApp>? Apps);
 
-    private sealed record HomeFileData(List<string> OnHome);
+    private sealed record HomeFileData(List<string>? OnHome, string? DefaultBrowser = null);
 }

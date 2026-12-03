@@ -9,7 +9,7 @@
       "colour": "#FF7139",
       "category": "Browse",
       "summary": "The web browser built into Grevbian",
-      "description": "Browse any website with pinch to zoom and smooth scrolling. Close the window to come back to Grev Home."
+      "description": "Browse any website with pinch to zoom and smooth scrolling. Firefox is the Internet tile on the home screen until you choose another browser. Swipe up from the bottom edge to come back to Grev Home."
     },
     {
       "id": "netflix",
@@ -87,7 +87,47 @@
       "category": "Browse",
       "size": "about 400 MB",
       "summary": "A web browser that blocks adverts",
-      "description": "Brave, downloaded from Flathub. Close the window to come back to Grev Home."
+      "description": "Brave, downloaded from Flathub. Once it is installed you can make it the browser the Internet tile opens. Swipe up from the bottom edge to come back to Grev Home.",
+      "browser": true
+    },
+    {
+      "id": "chromium",
+      "name": "Chromium",
+      "kind": "flatpak",
+      "flatpak": "org.chromium.Chromium",
+      "icon": "🌐",
+      "colour": "#4C8BF5",
+      "category": "Browse",
+      "size": "about 350 MB",
+      "browser": true,
+      "summary": "The open-source browser Chrome is built on",
+      "description": "Chromium, downloaded from Flathub. Once it is installed you can make it the browser the Internet tile opens."
+    },
+    {
+      "id": "chrome",
+      "name": "Google Chrome",
+      "kind": "flatpak",
+      "flatpak": "com.google.Chrome",
+      "icon": "🟡",
+      "colour": "#34A853",
+      "category": "Browse",
+      "size": "about 400 MB",
+      "browser": true,
+      "summary": "Google's web browser",
+      "description": "Google Chrome, downloaded from Flathub. Sign in to bring your bookmarks. Once it is installed you can make it the browser the Internet tile opens."
+    },
+    {
+      "id": "librewolf",
+      "name": "LibreWolf",
+      "kind": "flatpak",
+      "flatpak": "io.gitlab.librewolf-community",
+      "icon": "🐺",
+      "colour": "#00ACFF",
+      "category": "Browse",
+      "size": "about 300 MB",
+      "browser": true,
+      "summary": "Firefox with extra privacy",
+      "description": "LibreWolf, a version of Firefox that blocks trackers, downloaded from Flathub. Once it is installed you can make it the browser the Internet tile opens."
     },
     {
       "id": "freetube",

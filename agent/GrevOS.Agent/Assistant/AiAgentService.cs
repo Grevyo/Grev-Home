@@ -17,7 +17,7 @@ namespace GrevOS.Agent.Assistant;
 /// <param name="Url">The agent's address, e.g. http://zimaos.local:11434/v1.</param>
 /// <param name="Model">Model name (openai, ollama) or Assist agent id (homeassistant).</param>
 /// <param name="ShareHousehold">Send today's calendar, the shopping list and low stock with each question.</param>
-/// <param name="AllowActions">Let the agent add to lists, update kitchen stock and add calendar events.</param>
+/// <param name="AllowActions">Let the agent add to lists, update home supplies and add calendar events.</param>
 public sealed record AiConnection(string Type, string Url, string? Model, string? Name, bool ShareHousehold, bool AllowActions);
 
 public sealed record AiMessage(string Role, string Content);
@@ -111,7 +111,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
 
         if (Connection is not { } connection)
         {
-            return new AiReply("I can look after the shopping list and kitchen stock (try \"we've run out of milk\") and switch smart home devices (\"turn off the kitchen lights\"). For anything else, connect an AI agent in Settings → AI agent.", "grevos", []);
+            return new AiReply("I can look after the shopping list and home supplies (try \"we've run out of milk\") and switch smart home devices (\"turn off the kitchen lights\"). For anything else, connect an AI agent in Settings → AI agent.", "grevos", []);
         }
         var changes = new List<string>();
         try
@@ -241,7 +241,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         var system = new StringBuilder();
         system.Append("You are Grev, the assistant on a family's Grev Home touchscreen in their kitchen. Answer briefly and warmly: ")
               .Append("your reply is read on a wall screen. Use British English.");
-        if (c.AllowActions) system.Append(" Use the tools to change the shopping list, kitchen stock or calendar when asked; say what you changed.");
+        if (c.AllowActions) system.Append(" Use the tools to change the shopping list, home supplies or calendar when asked; say what you changed.");
         if (c.ShareHousehold) system.Append("\n\nHousehold right now (JSON): ").Append(HouseholdContext().ToJsonString());
         var messages = new JsonArray { new JsonObject { ["role"] = "system", ["content"] = system.ToString() } };
         foreach (var m in history.TakeLast(20).Where(m => m.Role is "user" or "assistant" && !string.IsNullOrWhiteSpace(m.Content)))
@@ -300,11 +300,11 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         [
             Tool("add_to_list", "Add an item to a family list (the shopping list unless another list is named).",
                 new JsonObject { ["item"] = Str("What to add, e.g. 'Milk'"), ["list"] = Str("List name, e.g. 'Shopping' or 'To do'") }, "item"),
-            Tool("ran_out_of", "Record that the household has run out of something: sets the kitchen stock to none and adds it to the shopping list.",
+            Tool("ran_out_of", "Record that the household has run out of something: sets the home supplies to none and adds it to the shopping list.",
                 new JsonObject { ["item"] = Str("e.g. 'milk'") }, "item"),
-            Tool("used_stock", "Record that some of a kitchen stock item was used.",
+            Tool("used_stock", "Record that some of a home supplies item was used.",
                 new JsonObject { ["item"] = Str("e.g. 'eggs'"), ["amount"] = Num("How many or how much (default 1)") }, "item"),
-            Tool("bought_stock", "Record shopping that was bought, adding it to the kitchen stock.",
+            Tool("bought_stock", "Record shopping that was bought, adding it to the home supplies.",
                 new JsonObject { ["item"] = Str("e.g. 'yoghurts'"), ["amount"] = Num("How many (default 1)"), ["location"] = Str("fridge, freezer, cupboard, drinks, cleaning or toiletries") }, "item"),
             Tool("add_calendar_event", "Add an event to the family calendar.",
                 new JsonObject

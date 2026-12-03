@@ -8,7 +8,7 @@ import { state, go, lock } from '../main.js';
 import { clockTile, dateTile, weatherTile, launchTile, agendaTile, choresTile, dinnerTile, notesTile, weekTile } from '../tiles.js';
 import { openRecords } from './family.js';
 import { organiserScreen } from './organiser.js';
-import { appIcon, homeApps, openApp } from '../apps.js';
+import { appIcon, homeApps, openApp, defaultBrowser } from '../apps.js';
 import { openAssistant } from '../assistant.js';
 
 /** A home screen tile for a GrevStore app. @param {import('../apps.js').StoreApp} app */
@@ -16,6 +16,20 @@ function appTile(app) {
   const installing = app.state === 'installing';
   return h('button', { class: installing ? 'tile launch app-tile soon' : 'tile launch app-tile', onClick: () => (installing ? go('store') : openApp(app)) },
     appIcon(app), h('div', { class: 'medium' }, app.name), h('div', { class: 'small' }, installing ? 'Installing…' : app.summary));
+}
+
+/**
+ * The Internet tile: opens the default browser. Firefox from the first boot; GrevStore can swap it for another.
+ * @returns {{ el: HTMLElement, set: (app: import('../apps.js').StoreApp | null) => void }}
+ */
+function browserTile() {
+  /** @type {import('../apps.js').StoreApp | null} */
+  let browser = null;
+  const icon = h('span', { class: 'icon' }, '🦊');
+  const sub = h('div', { class: 'small' }, 'Firefox');
+  const el = h('button', { class: 'tile launch', onClick: () => (browser ? openApp(browser) : go('store')) },
+    icon, h('div', { class: 'medium' }, 'Internet'), sub);
+  return { el, set: (app) => { browser = app; if (app) { icon.textContent = app.icon; sub.textContent = app.name; } } };
 }
 
 /** @param {HTMLElement} root */
@@ -28,6 +42,7 @@ export function renderHome(root) {
   /** @param {{ el: HTMLElement, stop?: () => void }} tile */
   const add = (tile) => { if (tile.stop) stops.push(tile.stop); return tile.el; };
 
+  const internet = browserTile();
   // Every built-in tile, by id, in the built-in order.
   /** @type {[string, () => HTMLElement][]} */
   const builtIn = [
@@ -36,6 +51,7 @@ export function renderHome(root) {
     ['agenda', () => add(agendaTile(status.members, status.timeFormat, () => go('calendar')))],
     ['date', () => add(dateTile())],
     ['calendar', () => add(launchTile('📅', 'Calendar', 'Family calendar', () => go('calendar')))],
+    ['browser', () => internet.el],
     ['settings', () => add(launchTile('⚙️', 'Settings', 'Wi-Fi, brightness, family', () => go('settings')))],
     ['chores', () => add(choresTile(status.members, () => organiserScreen('chores')))],
     ['dinner', () => add(dinnerTile(() => organiserScreen('meals')))],
@@ -44,7 +60,7 @@ export function renderHome(root) {
     ['hub', () => add(launchTile('🏡', 'Family hub', 'Notes, contacts, rewards', () => go('hub')))],
     ['lists', () => add(launchTile('🛒', 'Lists', 'Shopping and to-dos', () => organiserScreen('lists')))],
     ['timers', () => add(launchTile('⏲️', 'Kitchen timers', 'Countdowns with an alarm', () => go('kitchen')))],
-    ['stock', () => add(launchTile('🧊', 'Kitchen stock', 'Fridge, freezer and cupboards', () => go('stock')))],
+    ['stock', () => add(launchTile('🏠', 'Home supplies', 'Food, toilet roll, nappies and more', () => go('stock')))],
     ['videos', () => add(launchTile('▶️', 'YouTube Kitchen', 'Cooking videos, with timers', () => go('videos')))],
     ['radio', () => add(launchTile('📻', 'Radio', 'Internet radio stations', () => go('radio')))],
     ['store', () => add(launchTile('🛍️', 'GrevStore', 'Add apps like Netflix', () => go('store')))],
@@ -98,6 +114,7 @@ export function renderHome(root) {
 
   // Apps added from GrevStore go just before the GrevStore tile (unless moved).
   api.store().then((data) => {
+    internet.set(defaultBrowser(data));
     const apps = homeApps(data);
     const all = [...tiles.entries()];
     const at = all.findIndex(([id]) => id === 'store');

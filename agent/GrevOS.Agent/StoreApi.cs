@@ -8,7 +8,16 @@ public static partial class AgentHost
         // ---- GrevStore: the catalogue, and adding or removing apps (an admin approves) ------------------
 
         api.MapGet("/store", (StoreService store, AppSessionService session) =>
-            Results.Ok(new { apps = store.List(), home = store.ReadOrder(), session = session.Status() }));
+            Results.Ok(new { apps = store.List(), home = store.ReadOrder(), defaultBrowser = store.DefaultBrowser(), session = session.Status() }));
+
+        // Which browser the home screen's Internet tile opens (Firefox until another is chosen).
+        api.MapPost("/store/{id}/default-browser", (string id, AdminApproval request, HomeStore home, StoreService store) =>
+        {
+            if (store.Find(id) is null) return Results.NotFound();
+            if (!IsAdminApproved(home, request.AdminGrevId, request.AdminPin)) return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            var error = store.SetDefaultBrowser(id);
+            return error is null ? Results.Ok(new { defaultBrowser = store.DefaultBrowser() }) : Problem(error, StatusCodes.Status409Conflict);
+        });
 
         api.MapPost("/store/{id}/install", async (string id, AdminApproval request, HomeStore home, StoreService store, CancellationToken ct) =>
         {

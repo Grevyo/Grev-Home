@@ -1,6 +1,7 @@
 // @ts-check
-// Kitchen stock: what's in the fridge, freezer, cupboards and the rest of the house. Low stock goes on the shopping
-// list by itself, and use-by dates are watched.
+// Home supplies: what's in the fridge, freezer and cupboards, and the rest of the house (toilet roll, nappies,
+// cleaning, medicine, pet food). The first screen shows each area; tap one to see and change what's in it. Low
+// stock goes on the shopping list by itself, and use-by dates are watched.
 import { api } from '../api.js';
 import { h, toast, textField, openKeyboard } from '../ui.js';
 import { state, go } from '../main.js';
@@ -12,13 +13,27 @@ import { openAssistant } from '../assistant.js';
  * @typedef {{ items: number, low: number, expiringSoon: number, expired: number, wastedThisMonth: number, frequentlyUsed: string[] }} StockSummary
  */
 
-const PLACES = /** @type {Record<string, string>} */ ({
-  fridge: '🧊 Fridge', freezer: '❄️ Freezer', cupboard: '🥫 Cupboard', drinks: '🥤 Drinks', cleaning: '🧽 Cleaning', toiletries: '🧴 Toiletries',
+/** The usual areas of the house, with things people often keep there (tap one to add it). */
+const AREAS = /** @type {Record<string, { icon: string, name: string, hint: string, common: string[] }>} */ ({
+  fridge: { icon: '🧊', name: 'Fridge', hint: 'Milk, cheese, leftovers', common: ['Milk', 'Butter', 'Cheese', 'Eggs', 'Yoghurt', 'Ham', 'Orange juice', 'Salad'] },
+  freezer: { icon: '❄️', name: 'Freezer', hint: 'Frozen food and batch cooking', common: ['Peas', 'Chips', 'Fish fingers', 'Ice cream', 'Chicken breasts', 'Mince', 'Pizza', 'Bread'] },
+  cupboard: { icon: '🥫', name: 'Food cupboards', hint: 'Tins, pasta, cereal, snacks', common: ['Pasta', 'Rice', 'Cereal', 'Baked beans', 'Chopped tomatoes', 'Bread', 'Tea bags', 'Coffee', 'Sugar', 'Flour', 'Crisps'] },
+  drinks: { icon: '🥤', name: 'Drinks', hint: 'Squash, fizzy drinks, water', common: ['Squash', 'Lemonade', 'Cola', 'Bottled water', 'Beer', 'Wine'] },
+  toiletries: { icon: '🧻', name: 'Bathroom', hint: 'Toilet roll, toothpaste, soap', common: ['Toilet roll', 'Toothpaste', 'Shampoo', 'Conditioner', 'Shower gel', 'Hand soap', 'Deodorant', 'Tissues'] },
+  baby: { icon: '👶', name: 'Baby', hint: 'Nappies, wipes, formula', common: ['Nappies', 'Wet wipes', 'Formula', 'Nappy cream', 'Baby food pouches', 'Nappy bags'] },
+  cleaning: { icon: '🧽', name: 'Cleaning', hint: 'Sprays, bin bags, dishwasher', common: ['Washing-up liquid', 'Dishwasher tablets', 'Bin bags', 'Bleach', 'Kitchen roll', 'Antibacterial spray', 'Sponges'] },
+  laundry: { icon: '🧺', name: 'Laundry', hint: 'Washing powder, softener', common: ['Washing powder', 'Laundry pods', 'Fabric softener', 'Stain remover'] },
+  medicine: { icon: '💊', name: 'Medicine', hint: 'First aid and medicines', common: ['Paracetamol', 'Ibuprofen', 'Calpol', 'Plasters', 'Antihistamines', 'Cough mixture'] },
+  pets: { icon: '🐾', name: 'Pets', hint: 'Pet food, litter, treats', common: ['Dog food', 'Cat food', 'Cat litter', 'Dog treats', 'Poo bags'] },
 });
-const placeName = (/** @type {string} */ p) => PLACES[p] || `📦 ${p.charAt(0).toUpperCase()}${p.slice(1)}`;
+/** @param {string} p */
+const area = (p) => AREAS[p] || { icon: '📦', name: `${p.charAt(0).toUpperCase()}${p.slice(1)}`, hint: 'A place you made', common: [] };
+const placeName = (/** @type {string} */ p) => `${area(p).icon} ${area(p).name}`;
 const today = () => new Date().toISOString().slice(0, 10);
 const daysUntil = (/** @type {string} */ day) => Math.round((Date.parse(day) - Date.parse(today())) / 86400000);
 const amount = (/** @type {StockItem} */ i) => `${Number(i.quantity.toFixed(2))}${i.unit ? ` ${i.unit}` : ''}`;
+const isLow = (/** @type {StockItem} */ i) => i.quantity <= 0 || (i.min !== null && i.quantity <= i.min);
+const useSoon = (/** @type {StockItem} */ i) => !!i.expires && i.quantity > 0 && daysUntil(i.expires) <= 3;
 const me = () => (state.member ? state.member.grevId : null);
 
 /** @param {StockItem} item */
@@ -38,8 +53,11 @@ export function renderStock(root) {
   let locations = [];
   /** @type {StockSummary | null} */
   let summary = null;
-  /** @type {string} 'all' | 'low' | 'expiring' | 'history' | a location */
-  let view = 'all';
+  /** @type {string} 'areas' (the overview) | 'all' | 'low' | 'expiring' | 'history' | an area */
+  let view = 'areas';
+  let search = '';
+  const title = h('span', { class: 'title' }, 'Home supplies');
+  const back = h('button', { onClick: () => { if (view === 'areas') go('home'); else { view = 'areas'; search = ''; paint(); } } }, '← Home');
   const tabs = h('div', { class: 'segmented stock-tabs' });
   const head = h('div', { class: 'row stock-summary' });
   const body = h('div', { class: 'organiser-body' });
@@ -53,30 +71,82 @@ export function renderStock(root) {
   }
 
   function paint() {
+    const inArea = locations.includes(view);
+    back.textContent = view === 'areas' ? '← Home' : '← All areas';
+    title.textContent = inArea ? placeName(view) : view === 'low' ? 'Running low' : view === 'expiring' ? 'Use soon' : view === 'history' ? 'Supplies history' : view === 'all' ? 'Everything' : 'Home supplies';
     const tab = (/** @type {string} */ id, /** @type {string} */ label) => h('button', { class: view === id ? 'active' : '', onClick: () => { view = id; paint(); } }, label);
-    tabs.replaceChildren(tab('all', 'Everything'), ...locations.map((l) => tab(l, placeName(l))), tab('low', 'Running low'), tab('expiring', 'Use soon'), tab('history', 'History'));
-    head.replaceChildren(...(summary ? /** @type {HTMLElement[]} */ ([
-      h('span', { class: 'chip' }, `📦 ${summary.items} items`),
-      summary.low ? h('span', { class: 'chip' }, `🛒 ${summary.low} running low`) : null,
-      summary.expiringSoon ? h('span', { class: 'chip warn' }, `⏳ ${summary.expiringSoon} to use soon`) : null,
+    tabs.replaceChildren(tab('areas', '🏠 Areas'), tab('all', '📋 Everything'), tab('low', `🛒 Running low${summary && summary.low ? ` (${summary.low})` : ''}`),
+      tab('expiring', `⏳ Use soon${summary && summary.expiringSoon + summary.expired ? ` (${summary.expiringSoon + summary.expired})` : ''}`), tab('history', '🕘 History'),
+      h('button', { class: search ? 'active' : '', onClick: () => openKeyboard({ title: 'Find something', value: search, maxLength: 40, onDone: (v) => { search = v.trim(); if (search && view === 'areas') view = 'all'; paint(); } }) }, search ? `🔍 “${search}” ✕` : '🔍 Find'));
+    head.replaceChildren(...(summary && view === 'areas' ? /** @type {HTMLElement[]} */ ([
+      h('span', { class: 'chip' }, `📦 ${summary.items} things kept`),
       summary.expired ? h('span', { class: 'chip bad' }, `⚠️ ${summary.expired} past date`) : null,
       summary.wastedThisMonth ? h('span', { class: 'chip' }, `🗑️ ${summary.wastedThisMonth} thrown away this month`) : null,
     ].filter(Boolean)) : []));
     if (view === 'history') { showHistory(); return; }
+    if (view === 'areas') { showAreas(); return; }
+    const needle = search.toLowerCase();
     const shown = rows.filter(({ item }) =>
-      view === 'all' ? true
-        : view === 'low' ? item.quantity <= 0 || (item.min !== null && item.quantity <= item.min)
-          : view === 'expiring' ? !!item.expires && item.quantity > 0 && daysUntil(item.expires) <= 3
-            : item.location === view);
+      (!needle || item.name.toLowerCase().includes(needle)) && (
+        view === 'all' ? true
+          : view === 'low' ? isLow(item)
+            : view === 'expiring' ? useSoon(item)
+              : item.location === view));
     if (view === 'expiring') shown.sort((a, b) => String(a.item.expires).localeCompare(String(b.item.expires)));
-    body.replaceChildren(shown.length === 0
-      ? h('p', { class: 'muted' }, view === 'all' ? 'Nothing here yet. Tap "Add item", or tell Grev what you bought.' : 'Nothing here.')
+    const children = [];
+    if (inArea) children.push(quickAdd(view));
+    children.push(shown.length === 0
+      ? h('p', { class: 'muted' }, search ? `Nothing called “${search}”.` : inArea ? `Nothing in ${area(view).name.toLowerCase()} yet. Tap something above to add it.` : 'Nothing here.')
       : h('div', { class: 'stock-list' }, ...shown.map(({ item, runsOut }) => stockRow(item, runsOut))));
+    body.replaceChildren(...children);
+  }
+
+  /** The overview: one card per area, with what needs doing there. */
+  function showAreas() {
+    const cards = locations.map((l) => {
+      const here = rows.filter((r) => r.item.location === l).map((r) => r.item);
+      const low = here.filter(isLow).length;
+      const soon = here.filter(useSoon).length;
+      const a = area(l);
+      return h('button', { class: here.length ? 'area-card' : 'area-card empty', onClick: () => { view = l; paint(); } },
+        h('span', { class: 'area-icon' }, a.icon),
+        h('div', { class: 'area-name' }, a.name),
+        h('div', { class: 'small muted' }, here.length ? `${here.length} ${here.length === 1 ? 'thing' : 'things'}` : a.hint),
+        h('div', { class: 'area-badges' },
+          ...[low ? h('span', { class: 'badge busy' }, `🛒 ${low} low`) : null, soon ? h('span', { class: 'badge bad' }, `⏳ ${soon} use soon`) : null].filter((x) => x !== null)));
+    });
+    cards.push(h('button', { class: 'area-card empty', onClick: () => openKeyboard({ title: 'New area, e.g. Garage freezer', maxLength: 30, onDone: (v) => {
+      const name = v.trim().toLowerCase();
+      if (!name) return;
+      if (!locations.includes(name)) locations.push(name);
+      view = name; paint();
+    } }) }, h('span', { class: 'area-icon' }, '➕'), h('div', { class: 'area-name' }, 'New area'), h('div', { class: 'small muted' }, 'Garage, shed, utility room…')));
+    body.replaceChildren(h('div', { class: 'area-grid' }, ...cards));
+  }
+
+  /** Buttons for the things people usually keep in this area: one tap adds one (or one more). @param {string} where */
+  function quickAdd(where) {
+    const common = area(where).common;
+    return h('div', { class: 'quick-add' },
+      h('div', { class: 'label' }, 'Quick add'),
+      h('div', { class: 'choices' },
+        ...common.map((name) => {
+          const have = rows.find((r) => r.item.name.toLowerCase() === name.toLowerCase());
+          return h('button', { class: have ? 'choice on' : 'choice', onClick: async () => {
+            try {
+              if (have) await api.adjustStock(have.item.id, 1, 'bought', me());
+              else await api.addStock({ name, location: where, quantity: 1, unit: '', min: null, expires: null, expiryKind: null, frozenOn: where === 'freezer' ? today() : null, notes: null, memberId: me() });
+              toast(have ? `One more ${name.toLowerCase()}` : `${name} added`);
+              await load();
+            } catch (e) { toast(/** @type {Error} */ (e).message); }
+          } }, have ? `${name} · ${have.item.quantity}` : `+ ${name}`);
+        }),
+        h('button', { class: 'choice', onClick: () => editor(null) }, '+ Something else…')));
   }
 
   /** @param {StockItem} item @param {string | null} runsOut */
   function stockRow(item, runsOut) {
-    const low = item.quantity <= 0 || (item.min !== null && item.quantity <= item.min);
+    const low = isLow(item);
     const adjust = async (/** @type {number} */ change, /** @type {string} */ reason) => {
       try {
         const r = await api.adjustStock(item.id, change, reason, me());
@@ -87,7 +157,7 @@ export function renderStock(root) {
     return h('div', { class: low ? 'stock-row low' : 'stock-row' },
       h('button', { class: 'ghost stock-name', onClick: () => editor(item) },
         h('div', { class: 'name' }, item.name),
-        h('div', { class: 'small muted' }, view === 'all' || view === 'low' || view === 'expiring' ? `${placeName(item.location)} · ` : '',
+        h('div', { class: 'small muted' }, locations.includes(view) ? '' : `${placeName(item.location)} · `,
           item.quantity <= 0 ? 'None left' : amount(item),
           item.min !== null ? ` · keep ${item.min}` : '',
           runsOut && item.quantity > 0 ? ` · runs out about ${new Date(runsOut).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}` : '',
@@ -150,7 +220,7 @@ export function renderStock(root) {
       } catch (e) { toast(/** @type {Error} */ (e).message); }
     };
     layer.append(h('div', { class: 'sheet stock-editor' },
-      h('h2', null, item ? item.name : 'Add to stock'),
+      h('h2', null, item ? item.name : 'Add to supplies'),
       name.el,
       h('label', null, 'Where'), places,
       h('label', null, 'How many'),
@@ -173,8 +243,8 @@ export function renderStock(root) {
 
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('button', { onClick: () => go('home') }, '← Home'),
-      h('span', { class: 'title' }, 'Kitchen stock'),
+      back,
+      title,
       h('span', { class: 'spacer' }),
       h('button', { onClick: openAssistant }, '✨ Tell Grev'),
       h('button', { class: 'primary', onClick: () => editor(null) }, '+ Add item')),
