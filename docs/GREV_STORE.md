@@ -87,7 +87,12 @@ whose catalogue entry is a Flathub app. Adding and removing need an admin's PIN;
 `/run/grevos-kiosk/apps.json` (only it can write there). cage shows the newest window full screen, so the app
 covers Grev Home, and Grev Home shows again when it closes.
 
-**Coming back.** cage can't draw a button over an app, so: **swipe up from the bottom edge** (the agent watches
+**The frame.** cage can't draw anything over an app, so apps open inside a small window manager (`app-frame`: sway in
+a cage window, only while an app is open) with a bar along the top: **Grev Home** closes the app, **Keyboard** shows or
+hides the on-screen keyboard (squeekboard), which also opens when a text box is tapped. If the frame can't start, the
+app opens without it.
+
+**Coming back.** Tap **Grev Home** in the bar, or **swipe up from the bottom edge** (the agent watches
 the touchscreen), or **tap the power button** (closes the app and locks), or close the app's own window.
 
 **Sound.** Apps play through PipeWire, which the kiosk session now runs.

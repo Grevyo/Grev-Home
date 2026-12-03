@@ -61,6 +61,8 @@ check "PipeWire is installed for app sound" sh -c 'command -v pipewire && comman
 check "the catalogue is installed and lists apps" jq -e '.apps | length > 5' /usr/share/grevos/store/catalogue.json
 check "the app installer is executable" test -x /usr/lib/grevos/store/grevos-store
 check "the app launcher is executable" test -x /usr/lib/grevos/kiosk/app-launcher
+check "apps get a frame with a Home button and a keyboard" sh -c 'test -x /usr/lib/grevos/kiosk/app-frame && command -v sway && command -v waybar && command -v squeekboard && command -v gsettings'
+check "the frame's settings are valid" sh -c 'jq -e . /usr/share/grevos/app-frame/bar.json >/dev/null && test -s /usr/share/grevos/app-frame/sway.conf'
 check "install and remove units are installed" sh -c 'test -f /lib/systemd/system/grevos-store-install@.service && test -f /lib/systemd/system/grevos-store-remove@.service'
 check "polkit lets the agent start only the GrevStore units" grep -q 'grevos-store-(install|remove)@' /usr/share/polkit-1/rules.d/50-grevos-agent.rules
 check "the app installer refuses apps outside the catalogue" sh -c '/usr/lib/grevos/store/grevos-store install steam; test $? = 2'
@@ -88,7 +90,7 @@ request() { # id action app [profile]
 for _ in $(seq 1 20); do [ -f "$fake/status/apps.json" ] && break; sleep 0.5; done
 check "the launcher starts and reports Grev Home showing" sh -c "jq -e '.state == \"idle\"' $fake/status/apps.json >/dev/null"
 request r1 open netflix
-check "opening Netflix starts Firefox full screen on Netflix" sh -c "jq -e '.state == \"running\" and .app == \"netflix\"' $fake/status/apps.json >/dev/null && grep -q -- '--kiosk' $fake/args && grep -q 'https://www.netflix.com/' $fake/args"
+check "opening Netflix starts Firefox on Netflix" sh -c "jq -e '.state == \"running\" and .app == \"netflix\"' $fake/status/apps.json >/dev/null && grep -q 'https://www.netflix.com/' $fake/args"
 check "Firefox gets a Netflix profile that plays protected video" grep -q 'media.eme.enabled", true' /home/grevhome/.local/share/grevos-apps/netflix/firefox/user.js
 request r2 open steam
 check "the launcher refuses apps outside the catalogue and keeps Netflix open" sh -c "jq -e '.state == \"running\" and .app == \"netflix\" and (.message | length > 0)' $fake/status/apps.json >/dev/null"

@@ -1,0 +1,9 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 52,
+  "modules-left": ["custom/home"],
+  "modules-right": ["custom/keyboard"],
+  "custom/home": { "format": "🏡  Grev Home", "tooltip": false, "on-click": "kill -TERM \"$GREVOS_FRAME_PID\"" },
+  "custom/keyboard": { "format": "⌨  Keyboard", "tooltip": false, "on-click": "/usr/lib/grevos/kiosk/app-frame --keyboard" }
+}

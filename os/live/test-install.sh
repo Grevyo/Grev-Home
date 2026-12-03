@@ -61,7 +61,7 @@ echo "Installer finished."
 echo "==> Booting the installed system"
 qemu-system-x86_64 "${machine[@]}" -vga std \
     -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
-    -display none -serial "file:$out/boot.log" -monitor "unix:$work/monitor.sock,server,nowait" &
+    -audiodev none,id=sound -device intel-hda -device hda-duplex,audiodev=sound -device virtio-multitouch-pci -qmp "unix:$work/qmp.sock,server,nowait"     -display none -serial "file:$out/boot.log" -monitor "unix:$work/monitor.sock,server,nowait" &
 vm_pid=$!
 
 ssh_vm() {
@@ -107,18 +107,68 @@ check "nightly updates are switched on" 'systemctl is-enabled --quiet grevos-upd
 check "GrevStore app launcher is running in the kiosk" 'pgrep -u grevhome -f /usr/lib/grevos/kiosk/app-launcher'
 check "the launcher reports Grev Home showing" 'jq -e ".state == \"idle\"" /run/grevos-kiosk/apps.json'
 check "PipeWire plays sound in the kiosk session" 'pgrep -u grevhome -x pipewire && pgrep -u grevhome -x wireplumber'
+check "Grev Home can set the volume" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
+    curl -fs -X PUT -H "X-GrevOS-Token: $t" -H "Content-Type: application/json" -d "{\"volume\":30,\"muted\":false}" http://127.0.0.1:8470/api/sound >/dev/null || exit 1
+    for _ in $(seq 1 15); do jq -e ".volume == 30" /run/grevos-kiosk/sound.json && exit 0; sleep 1; done; exit 1'
+check "the Bluetooth service can be reached" 'test -x /usr/bin/bluetoothctl && systemctl is-enabled --quiet bluetooth'
 check "the agent may start the app installer, which refuses apps outside the catalogue" "echo '$password' | sudo -S -p '' -u grevos systemctl start grevos-store-install@steam.service 2>&1 | grep -q 'control process exited'"
-check "GrevStore opens Firefox over Grev Home" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
+# A finger on the VM's touchscreen: from one place to another, in hundredths of the screen.
+touch_vm() { # x1 y1 x2 y2
+    python3 - "$work/qmp.sock" "$@" <<'PY' || true
+import json, socket, sys, time
+x1, y1, x2, y2 = (float(v) for v in sys.argv[2:])
+s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect(sys.argv[1]); f = s.makefile("rw")
+def call(name, **arguments):
+    f.write(json.dumps({"execute": name, "arguments": arguments}) + "\n"); f.flush()
+    while True:
+        answer = json.loads(f.readline())
+        if "error" in answer: print(answer)
+        if "error" in answer or "return" in answer: return
+f.readline(); call("qmp_capabilities")
+def mtt(kind, axis="x", value=0, finger=1):
+    return {"type": "mtt", "data": {"type": kind, "slot": 0, "tracking-id": finger, "axis": axis, "value": value}}
+def move(x, y): return [mtt("update"), mtt("data", "x", int(x * 327.67)), mtt("data", "y", int(y * 327.67))]
+button = lambda down: {"type": "btn", "data": {"button": "touch", "down": down}}
+call("input-send-event", events=[mtt("begin"), button(True)] + move(x1, y1)[1:])
+steps = 10 if (x1, y1) != (x2, y2) else 1
+for i in range(1, steps + 1):
+    time.sleep(0.03)
+    call("input-send-event", events=move(x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps))
+time.sleep(0.05)
+call("input-send-event", events=[mtt("end", finger=-1), button(False)])
+PY
+}
+picture() { # name
+    rm -f "$work/app.ppm"
+    echo "screendump $work/app.ppm" | socat - "UNIX-CONNECT:$work/monitor.sock" >/dev/null || true
+    sleep 2
+    [ -f "$work/app.ppm" ] || return 0
+    python3 -c "from PIL import Image; import sys; Image.open(sys.argv[1]).save(sys.argv[2])" \
+        "$work/app.ppm" "$out/$1.png" 2>/dev/null || cp "$work/app.ppm" "$out/$1.ppm"
+}
+open_firefox='t=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
     curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/apps/firefox/open >/dev/null || exit 1
     for _ in $(seq 1 30); do pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e ".state == \"running\"" /run/grevos-kiosk/apps.json && exit 0; sleep 1; done; exit 1'
+firefox_closed='for _ in $(seq 1 20); do ! pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e ".state == \"idle\"" /run/grevos-kiosk/apps.json && exit 0; sleep 1; done; exit 1'
+check "GrevStore opens Firefox over Grev Home" "$open_firefox"
 sleep 15 # let Firefox draw its window
-echo "screendump $work/app.ppm" | socat - "UNIX-CONNECT:$work/monitor.sock" >/dev/null || true
-sleep 2
-if [ -f "$work/app.ppm" ]; then
-    python3 -c "from PIL import Image; import sys; Image.open(sys.argv[1]).save(sys.argv[2])" \
-        "$work/app.ppm" "$out/grevos-firefox.png" 2>/dev/null || cp "$work/app.ppm" "$out/grevos-firefox.ppm"
-fi
+picture grevos-firefox
+check "Firefox is in a frame with a Home button and a keyboard" 'pgrep -u grevhome -x sway && pgrep -u grevhome -x waybar && pgrep -u grevhome -x squeekboard'
 check "Firefox is still open, and the launcher knows" 'pgrep -u grevhome -f "firefox-esr --no-remote" && jq -e ".state == \"running\" and .app == \"firefox\"" /run/grevos-kiosk/apps.json'
+osk_visible="echo '$password' | sudo -S -p '' -u grevhome env XDG_RUNTIME_DIR=/run/user/\$(id -u grevhome) busctl --user get-property sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 Visible"
+check "the on-screen keyboard opens by itself for a text box" "$osk_visible | grep -q true"
+touch_vm 94 3 94 3
+sleep 4
+picture grevos-keyboard
+check "tapping Keyboard hides it" "$osk_visible | grep -q false"
+touch_vm 5 3 5 3
+check "tapping Grev Home closes the app" "$firefox_closed"
+check "Firefox opens again" "$open_firefox"
+sleep 8
+touch_vm 50 99 50 55
+check "swiping up from the bottom edge closes the app" "$firefox_closed"
+check "Firefox opens a third time" "$open_firefox"
+sleep 5
 check "closing the app shows Grev Home again" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
     curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/apps/close >/dev/null || exit 1
     for _ in $(seq 1 20); do ! pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e ".state == \"idle\"" /run/grevos-kiosk/apps.json && exit 0; sleep 1; done; exit 1'

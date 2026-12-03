@@ -1,0 +1,33 @@
+#!/bin/sh
+# Sets the volume chosen in Grev Home's settings, and says what it is. Runs in the kiosk as grevhome, whose sound it is.
+#   The agent writes /run/grevos-apps/sound.json    {"volume": 0-100, "muted": true|false}
+#   This writes      /run/grevos-kiosk/sound.json   the same, for whatever is playing the sound now
+# It keeps checking, so a speaker connected later gets the same volume.
+set -u
+wanted=/run/grevos-apps/sound.json
+status="${RUNTIME_DIRECTORY:-/run/grevos-kiosk}/sound.json"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+level() { # "40 false", or nothing without a speaker
+    LC_ALL=C wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '/^Volume:/ { print int($2 * 100 + 0.5), (/MUTED/ ? "true" : "false") }'
+}
+
+last=unknown
+while :; do
+    now="$(level)"
+    want="$(jq -r 'select((.volume | type) == "number") | "\(.volume) \(.muted == true)"' "$wanted" 2>/dev/null)"
+    if [ -n "$now" ] && [ -n "$want" ] && [ "$now" != "$want" ]; then
+        wpctl set-volume @DEFAULT_AUDIO_SINK@ "${want% *}%" 2>/dev/null
+        if [ "${want#* }" = true ]; then wpctl set-mute @DEFAULT_AUDIO_SINK@ 1 2>/dev/null; else wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 2>/dev/null; fi
+        now="$(level)"
+    fi
+    if [ "$now" != "$last" ]; then
+        last="$now"
+        if [ -n "$now" ]; then
+            printf '{"volume": %s, "muted": %s}\n' "${now% *}" "${now#* }" > "$status.tmp" && mv "$status.tmp" "$status"
+        else
+            rm -f "$status"
+        fi
+    fi
+    inotifywait -qq -t 5 -e moved_to /run/grevos-apps >/dev/null 2>&1 || [ -d /run/grevos-apps ] || sleep 5
+done

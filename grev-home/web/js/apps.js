@@ -52,7 +52,7 @@ export async function openApp(app) {
     appIcon(app, true),
     h('h1', null, `Opening ${app.name}…`),
     app.kind !== 'flatpak' ? h('p', { class: 'app-splash-who' }, state.member ? `Signed in as ${state.member.name}` : 'Family sign-ins') : '',
-    h('div', { class: 'swipe-hint' }, h('span', { class: 'swipe-arrow' }, '↑'), h('span', null, 'To come back to Grev Home, swipe up from the bottom edge of the screen')));
+    h('div', { class: 'swipe-hint' }, h('span', { class: 'swipe-arrow' }, '↑'), h('span', null, 'To come back, tap Grev Home at the top or swipe up from the bottom edge')));
   document.body.append(splash);
   try {
     const { request } = await api.openApp(app.id, state.member ? state.member.grevId : null);

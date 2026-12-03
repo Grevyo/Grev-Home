@@ -50,6 +50,8 @@ public static partial class AgentHost
         builder.Services.AddHostedService(sp => sp.GetRequiredService<TouchGestureService>());
         builder.Services.AddSingleton<ICommandRunner, ProcessCommandRunner>();
         builder.Services.AddSingleton<WifiService>();
+        builder.Services.AddSingleton<SoundService>();
+        builder.Services.AddSingleton<BluetoothService>();
         builder.Services.AddHttpClient<WeatherService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
@@ -126,6 +128,7 @@ public static partial class AgentHost
         app.Services.GetRequiredService<OrganiserService>();
         app.Services.GetRequiredService<VideoService>();
         app.Services.GetRequiredService<AppSessionService>(); // closes open apps on a power tap or a swipe from the start
+        app.Services.GetRequiredService<SoundService>().Apply();
 
         // Only answer requests addressed to this machine by name or loopback address (blocks DNS rebinding).
         app.Use(async (context, next) =>
@@ -411,6 +414,7 @@ public static partial class AgentHost
         MapAppearanceApi(api);
         MapPhotoApi(api);
         MapHomeLayoutApi(api);
+        MapDeviceApi(api);
         MapRadioApi(api);
         MapFilesApi(api);
         MapMealShoppingApi(api);

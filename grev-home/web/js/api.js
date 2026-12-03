@@ -94,6 +94,14 @@ export const api = {
   powerButton: (after) => request('GET', after === undefined ? '/api/power/button' : `/api/power/button?after=${after}`),
   /** @param {number} percent */
   setBrightness: (percent) => request('PUT', '/api/display/brightness', { percent }),
+  sound: () => request('GET', '/api/sound'),
+  /** @param {number} volume @param {boolean} muted */
+  setSound: (volume, muted) => request('PUT', '/api/sound', { volume, muted }),
+  bluetooth: () => request('GET', '/api/bluetooth'),
+  /** @param {string} action on, off, scan, connect, disconnect or forget @param {string | null} address */
+  bluetoothAction: (action, address) => request('POST', `/api/bluetooth/${action}`, { address }),
+  /** @param {'restart' | 'off'} action */
+  power: (action) => request('POST', `/api/power/${action}`, {}),
   wifiStatus: () => request('GET', '/api/wifi/status'),
   wifiNetworks: () => request('GET', '/api/wifi/networks'),
   wifiDisconnect: () => request('POST', '/api/wifi/disconnect', {}),
