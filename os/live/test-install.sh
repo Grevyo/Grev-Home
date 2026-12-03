@@ -59,7 +59,7 @@ readable "$out/install.log" | grep -oE 'GrevOS autoinstall: .*' | awk '!seen[$0]
 echo "Installer finished."
 
 echo "==> Booting the installed system"
-qemu-system-x86_64 "${machine[@]}" -vga std \
+qemu-system-x86_64 "${machine[@]}" -vga std -global VGA.vgamem_mb=64 \
     -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
     -audiodev none,id=sound -device intel-hda -device hda-duplex,audiodev=sound -device virtio-multitouch-pci -qmp "unix:$work/qmp.sock,server,nowait"     -display none -serial "file:$out/boot.log" -monitor "unix:$work/monitor.sock,server,nowait" &
 vm_pid=$!
@@ -113,11 +113,11 @@ check "Grev Home can set the volume" 't=$(curl -s http://127.0.0.1:8470/ | grep 
 check "the resolution can be changed, and goes back by itself" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
     for _ in $(seq 1 15); do test -f /run/grevos-kiosk/screen.json && break; sleep 1; done
     now() { jq -c .current /run/grevos-kiosk/screen.json; }
-    was=$(now); other=$(jq -c "first(.current as \$now | .modes[] | select(.width != \$now.width and .width >= 1024) | {width, height, refresh})" /run/grevos-kiosk/screen.json)
+    was=$(now); other=$(jq -c "first(.current as \$now | .modes[] | select(.width < \$now.width and .width >= 1024) | {width, height, refresh})" /run/grevos-kiosk/screen.json)
     curl -fs -X PUT -H "X-GrevOS-Token: $t" -H "Content-Type: application/json" -d "$other" http://127.0.0.1:8470/api/screen >/dev/null || exit 1
     for _ in $(seq 1 10); do test "$(now)" = "$other" && break; sleep 1; done; test "$(now)" = "$other" || exit 1
     for _ in $(seq 1 30); do test "$(now)" = "$was" && exit 0; sleep 1; done; exit 1'
-ssh_vm 'cat /run/grevos-kiosk/screen.json' 2>&1 | head -c 400 | sed 's/^/    /' || true
+ssh_vm "cat /run/grevos-kiosk/screen.json; echo '$password' | sudo -S -p '' journalctl -b --no-pager -o cat | grep -iE 'wlr|drm|grevos-kiosk|screen can' | tail -n 15" 2>&1 | cut -c1-400 | sed 's/^/    /' || true
 check "the Bluetooth service can be reached" 'test -x /usr/bin/bluetoothctl && systemctl is-enabled --quiet bluetooth'
 check "the agent may start the app installer, which refuses apps outside the catalogue" "echo '$password' | sudo -S -p '' -u grevos systemctl start grevos-store-install@steam.service 2>&1 | grep -q 'control process exited'"
 # A finger on the VM's touchscreen: from one place to another, in hundredths of the screen.
