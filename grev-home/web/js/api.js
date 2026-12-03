@@ -269,6 +269,7 @@ export const api = {
   goalReached: (id, approval) => request('POST', `/api/money/goals/${encodeURIComponent(id)}/reached`, approval),
   /** @param {string} id */
   removeGoal: (id) => request('DELETE', `/api/money/goals/${encodeURIComponent(id)}`),
+  onThisDay: () => request('GET', '/api/photos/on-this-day'),
   school: () => request('GET', '/api/school'),
   /** @param {any} homework */
   addHomework: (homework) => request('POST', '/api/school/homework', homework),

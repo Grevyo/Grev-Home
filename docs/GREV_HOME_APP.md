@@ -120,7 +120,7 @@ Each one is a home screen tile that can be moved or hidden (Edit on the home scr
 | Guests | Guest Wi-Fi with a code phones scan to join, notes for babysitters, who to call, tonight's dinner and routines |
 | School | Each child's homework (tick it off), packed lunch or school dinner each weekday, holidays and INSET days; shows in Today, on the lock screen and in Ask Grev |
 | Family hub | Notes, reminders, countdowns, bin days, school bags, contacts, recipes, plants, parcels, bills and medicines (PIN) |
-| Photos | Photos and videos on the screen and Immich albums; they also play on the lock screen |
+| Photos | Photos and videos on the screen and Immich albums; they also play on the lock screen. "On this day" shows photos from today's date in past years, on Photos and Today |
 | Files | For admins: family files and read-only USB sticks |
 | Weather, Radio, YouTube Kitchen, Smart home, GrevStore, Emergency, Settings | |
 
