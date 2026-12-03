@@ -94,6 +94,6 @@ also opens when a text box is tapped. The other buttons close the app and open w
 app opens without it.
 
 **Coming back.** Tap the **Grev Home logo** in the bar, or **swipe up from the bottom edge** (the agent watches
-the touchscreen), or **tap the power button** (closes the app and locks), or close the app's own window.
+the touchscreen), or **tap the power button** (closes the app and turns the screen off), or close the app's own window.
 
 **Sound.** Apps play through PipeWire, which the kiosk session now runs.

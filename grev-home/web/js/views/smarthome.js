@@ -108,7 +108,6 @@ export function renderSmartHome(root) {
 
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('button', { onClick: () => go('back') }, '← Back'),
       h('span', { class: 'title' }, '💡 Smart home'),
       h('span', { class: 'spacer' }),
       h('button', { onClick: () => { editing = !editing; paint(); } }, '⭐ Choose favourites'),

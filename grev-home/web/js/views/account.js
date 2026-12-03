@@ -3,7 +3,7 @@
 // and how long before the screen locks. The Family account has no PIN, so it only has the lock time.
 import { api } from '../api.js';
 import { h, toast, avatar, textField, askPin, choosePin, colours } from '../ui.js';
-import { state, go, refreshStatus, resetIdle } from '../main.js';
+import { state, refreshStatus, resetIdle } from '../main.js';
 import { birthdaySheet, birthdayText } from './settings.js';
 import { workCard } from './work.js';
 import { grevDadCard } from './grevdad.js';
@@ -99,7 +99,6 @@ export function renderAccount(root) {
 
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('button', { onClick: () => go('back') }, '← Back'),
       h('span', { class: 'title' }, 'Account settings')),
     body));
   paint();

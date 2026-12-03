@@ -27,7 +27,9 @@ public sealed record CalendarEvent(
     IReadOnlyList<EventGuest>? Guests = null,
     IReadOnlyList<string>? Categories = null,
     IReadOnlyList<int>? Alerts = null,
-    bool Tentative = false);
+    bool Tentative = false,
+    string? Kind = null,
+    IReadOnlyList<string>? People = null);
 
 /// <summary>A calendar link (iCal / ICS address) from Google, Outlook, iCloud or anywhere else.</summary>
 public sealed record CalendarSource(
@@ -58,7 +60,23 @@ public sealed record LocalEvent(
     string? Repeat,
     string? PrivateTo = null,
     bool Shift = false,
-    string? Colour = null);
+    string? Colour = null,
+    EventDetails? Details = null);
+
+/// <summary>The rest of a family event.</summary>
+/// <param name="Kind">One of CalendarService.EventKinds; null for an ordinary event. Chores are on the chores page too.</param>
+/// <param name="People">Everyone it's for, when that's more than one member (MemberId is then null).</param>
+/// <param name="Guests">Names of people who aren't on this screen.</param>
+/// <param name="Alerts">Minutes before it starts to remind everyone; -1 for never, null for the usual.</param>
+/// <param name="Until">The last day it repeats (yyyy-MM-dd).</param>
+/// <param name="Points">What a chore earns.</param>
+public sealed record EventDetails(
+    string? Kind = null,
+    IReadOnlyList<string>? People = null,
+    IReadOnlyList<string>? Guests = null,
+    IReadOnlyList<int>? Alerts = null,
+    string? Until = null,
+    int? Points = null);
 
 /// <summary>
 /// The family calendar: events made on the screen (stored in SQLite) plus calendar links, which are
@@ -68,7 +86,8 @@ public sealed class CalendarService
 {
     public const string HttpClientName = "calendar";
     public const long MaxFeedBytes = 5 * 1024 * 1024;
-    public static readonly string[] RepeatOptions = ["daily", "weekly", "monthly", "yearly"];
+    public static readonly string[] RepeatOptions = ["daily", "weekdays", "weekly", "fortnightly", "monthly", "yearly"];
+    public static readonly string[] EventKinds = ["appointment", "birthday", "party", "visitors", "out", "school", "sport", "trip", "chore"];
 
     private readonly string _connectionString;
     private readonly string _feedDirectory;
@@ -142,6 +161,7 @@ public sealed class CalendarService
         Data.HomeStore.AddColumn(connection, "calendar_events", "private_to", "TEXT NULL");
         Data.HomeStore.AddColumn(connection, "calendar_events", "shift", "INTEGER NOT NULL DEFAULT 0");
         Data.HomeStore.AddColumn(connection, "calendar_events", "colour", "TEXT NULL");
+        Data.HomeStore.AddColumn(connection, "calendar_events", "details", "TEXT NULL");
         Data.HomeStore.AddColumn(connection, "calendar_sources", "private_to", "TEXT NULL");
         Data.HomeStore.AddColumn(connection, "calendar_sources", "colour", "TEXT NULL"); // NULL: not known yet. Empty: the person's colour.
         Data.HomeStore.AddColumn(connection, "calendar_sources", "account_id", "TEXT NULL");
@@ -157,7 +177,7 @@ public sealed class CalendarService
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT id, title, all_day, start_at, end_at, member_id, location, notes, repeat, private_to, shift, colour FROM calendar_events
+            SELECT id, title, all_day, start_at, end_at, member_id, location, notes, repeat, private_to, shift, colour, details FROM calendar_events
             WHERE private_to IS NULL OR private_to = $viewer
             """;
         command.Parameters.AddWithValue("$viewer", (object?)viewer ?? DBNull.Value);
@@ -174,7 +194,8 @@ public sealed class CalendarService
                 reader.IsDBNull(8) ? null : reader.GetString(8),
                 reader.IsDBNull(9) ? null : reader.GetString(9),
                 reader.GetBoolean(10),
-                reader.IsDBNull(11) ? null : reader.GetString(11)));
+                reader.IsDBNull(11) ? null : reader.GetString(11),
+                reader.IsDBNull(12) ? null : System.Text.Json.JsonSerializer.Deserialize<EventDetails>(reader.GetString(12))));
         }
         return events;
     }
@@ -188,14 +209,15 @@ public sealed class CalendarService
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO calendar_events(id, title, all_day, start_at, end_at, member_id, location, notes, repeat, private_to, shift, colour, created, updated)
-            VALUES($id, $title, $allDay, $start, $end, $member, $location, $notes, $repeat, $private, $shift, $colour, $now, $now)
+            INSERT INTO calendar_events(id, title, all_day, start_at, end_at, member_id, location, notes, repeat, private_to, shift, colour, details, created, updated)
+            VALUES($id, $title, $allDay, $start, $end, $member, $location, $notes, $repeat, $private, $shift, $colour, $details, $now, $now)
             ON CONFLICT(id) DO UPDATE SET title = excluded.title, all_day = excluded.all_day, start_at = excluded.start_at,
                 end_at = excluded.end_at, member_id = excluded.member_id, location = excluded.location, notes = excluded.notes,
-                repeat = excluded.repeat, private_to = excluded.private_to, shift = excluded.shift, colour = excluded.colour, updated = excluded.updated
+                repeat = excluded.repeat, private_to = excluded.private_to, shift = excluded.shift, colour = excluded.colour, details = excluded.details, updated = excluded.updated
             """;
         command.Parameters.AddWithValue("$shift", saved.Shift ? 1 : 0);
         command.Parameters.AddWithValue("$colour", (object?)saved.Colour ?? DBNull.Value);
+        command.Parameters.AddWithValue("$details", saved.Details is null ? DBNull.Value : System.Text.Json.JsonSerializer.Serialize(saved.Details));
         command.Parameters.AddWithValue("$private", (object?)saved.PrivateTo ?? DBNull.Value);
         command.Parameters.AddWithValue("$id", saved.Id);
         command.Parameters.AddWithValue("$title", saved.Title);
@@ -247,12 +269,20 @@ public sealed class CalendarService
         var rule = ev.Repeat switch
         {
             "daily" => RecurrenceRule.Simple(Frequency.Daily),
+            "weekdays" => RecurrenceRule.Simple(Frequency.Daily) with { ByDay = [.. Enumerable.Range(1, 5).Select(d => (0, (DayOfWeek)d))] },
+            "fortnightly" => RecurrenceRule.Simple(Frequency.Weekly) with { Interval = 2 },
             "weekly" => RecurrenceRule.Simple(Frequency.Weekly),
             "monthly" => RecurrenceRule.Simple(Frequency.Monthly),
             "yearly" => RecurrenceRule.Simple(Frequency.Yearly),
             _ => null,
         };
-        return new CalendarItem(ev.Id, ev.Title, start, end, ev.Location, ev.Notes, rule, [], null, false) { Colour = ev.Colour };
+        if (rule is not null && ev.Details?.Until is { } until) rule = rule with { Until = CalTime.Day(ParseStored(until)) };
+        return new CalendarItem(ev.Id, ev.Title, start, end, ev.Location, ev.Notes, rule, [], null, false)
+        {
+            Colour = ev.Colour,
+            Guests = [.. (ev.Details?.Guests ?? []).Select(name => new EventGuest(name, null))],
+            Alerts = ev.Details?.Alerts ?? [],
+        };
     }
 
     // ---- calendar links -------------------------------------------------------------------------
@@ -574,7 +604,12 @@ public sealed class CalendarService
         foreach (var o in Ics.Occurrences(local.Values.Select(ToItem).ToList(), fromUtc, toUtc))
         {
             var ev = local[o.Item.Uid];
-            var shown = ToEvent(o, $"local:{ev.Id}:{Stamp(o.Start)}", ev.Id, ev.MemberId, ev.Repeat, null, null, editable: true) with { Private = ev.PrivateTo is not null };
+            var shown = ToEvent(o, $"local:{ev.Id}:{Stamp(o.Start)}", ev.Id, ev.MemberId, ev.Repeat, null, null, editable: true) with
+            {
+                Private = ev.PrivateTo is not null,
+                Kind = ev.Details?.Kind,
+                People = ev.Details?.People?.Where(p => members.Any(m => m.GrevId == p)).ToList(),
+            };
             events.Add(ev.Shift ? AtWork(shown) : shown);
         }
 

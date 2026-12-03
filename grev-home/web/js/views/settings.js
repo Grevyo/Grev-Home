@@ -2,6 +2,7 @@
 // Settings: display, Wi-Fi, family members, location and about. Admin-only changes ask for an admin PIN.
 import { api, setMemberSession } from '../api.js';
 import { h, toast, avatar, textField, choosePin, colours, closeOverlay, dateText, formatTime } from '../ui.js';
+import { dateField } from '../pickers.js';
 import { state, go, refreshStatus } from '../main.js';
 import { wifiCard } from './wifi.js';
 import { connectCalendar } from './calendar-connect.js';
@@ -13,6 +14,8 @@ import { screenCard, brightnessCard, soundCard, bluetoothCard, powerCard } from 
 import { appearanceCard, photoSettings, standbySettings } from './look-settings.js';
 
 const ROLES = /** @type {['admin' | 'adult' | 'child', string][]} */ ([['admin', 'Admin'], ['adult', 'Adult'], ['child', 'Child']]);
+
+const roleName = (/** @type {import('../main.js').Member} */ m) => (ROLES.find(([role]) => role === m.role) || ['', ''])[1];
 
 /** @param {import('../main.js').Member} member @param {() => void} done */
 function roleSheet(member, done) {
@@ -34,9 +37,8 @@ function roleSheet(member, done) {
     h('button', { onClick: closeOverlay }, 'Cancel')));
 }
 
-let section = 'display';
 /** Opens one part of the settings. @param {string} id */
-export function openSettings(id) { section = id; go('settings'); }
+export function openSettings(id) { go('settings', id); }
 
 /** @param {HTMLElement} root */
 export function renderSettings(root) {
@@ -57,9 +59,9 @@ export function renderSettings(root) {
     ['updates', '⬆️  Updates'],
     ['about', 'ℹ️  About'],
     ['power', '⏻  Power'],
+    ...(state.member && state.member.isAdmin ? [['admin', '🛡️  Admin']] : []),
   ];
-  let current = section;
-  section = 'display';
+  let current = sections.some(([id]) => id === state.part) ? state.part : 'display';
   /** @type {(() => void) | null} */
   let paneCleanup = null;
   const nav = h('nav');
@@ -68,7 +70,7 @@ export function renderSettings(root) {
   const show = () => {
     if (paneCleanup) { paneCleanup(); paneCleanup = null; }
     nav.replaceChildren(...sections.map(([id, label]) =>
-      h('button', { class: id === current ? 'active' : '', onClick: () => { current = id; show(); } }, label)));
+      h('button', { class: id === current ? 'active' : '', onClick: () => { current = state.part = id; show(); } }, label)));
     pane.replaceChildren(...renderPane(current));
   };
 
@@ -105,12 +107,19 @@ export function renderSettings(root) {
       }
 
       case 'family': {
-        const list = h('div', { class: 'card' }, h('h2', null, status.household || 'Family'),
+        return [h('div', { class: 'card' }, h('h2', null, status.household || 'Family'),
           ...status.members.map((m) => h('div', { class: 'list-item' }, avatar(m), h('span', { style: { flex: '1' } }, m.name,
-            m.hasPin ? h('span', { class: 'muted' }, '  · PIN') : '',
+            h('span', { class: 'muted' }, `  · ${roleName(m)}`),
             m.birthday ? h('span', { class: 'muted' }, `  · 🎂 ${birthdayText(m.birthday)}`) : ''),
-            h('button', { onClick: () => roleSheet(m, show) }, (ROLES.find(([role]) => role === m.role) || ['', ''])[1]),
-            h('button', { onClick: () => birthdaySheet(m, show) }, m.birthday ? '🎂 Birthday' : '🎂 Add birthday'),
+            h('button', { onClick: () => birthdaySheet(m, show) }, m.birthday ? '🎂 Birthday' : '🎂 Add birthday'))),
+          h('p', { class: 'muted' }, 'Admins add people and choose their roles in Settings → Admin, once they have unlocked as themselves.'))];
+      }
+
+      case 'admin': {
+        const list = h('div', { class: 'card' }, h('h2', null, 'People and roles'),
+          ...status.members.map((m) => h('div', { class: 'list-item' }, avatar(m), h('span', { style: { flex: '1' } }, m.name,
+            m.hasPin ? h('span', { class: 'muted' }, '  · PIN') : ''),
+            h('button', { onClick: () => roleSheet(m, show) }, roleName(m)),
             h('button', { class: 'danger', onClick: async () => {
               const approval = await adminApproval();
               if (!approval) return;
@@ -147,7 +156,15 @@ export function renderSettings(root) {
                 show();
               } catch (e) { toast(/** @type {Error} */ (e).message); }
             } }, 'Add')));
-        return [list, addCard];
+        return [list, addCard, h('div', { class: 'card', style: { alignItems: 'flex-start' } },
+            h('h3', null, '⌨️  Terminal'),
+            h('p', { class: 'muted' }, 'Opens a terminal over Grev Home, for fixing things by hand. Type "su - grev" and the admin password from installing GrevOS for admin rights (sudo). Type "exit" or tap the Grev Home logo at the top to close it.'),
+            h('button', { class: 'primary', onClick: async () => {
+              const approval = await adminApproval();
+              if (!approval) return;
+              try { await api.openTerminal(approval); toast('Opening the terminal…'); }
+              catch (e) { toast(/** @type {Error} */ (e).message); }
+            } }, 'Open terminal'))];
       }
 
       case 'calendars': {
@@ -350,16 +367,7 @@ export function renderSettings(root) {
         ].flatMap(([k, v]) => [h('span', null, k), h('span', null, v)]))).catch((e) => kv.replaceChildren(h('span', null, e.message)));
         return [h('div', { class: 'card', style: { alignItems: 'flex-start' } },
           h('img', { src: 'assets/grevbian-logo.png', alt: 'Grevbian', style: { height: '90px' } }),
-          h('p', { class: 'muted' }, 'Grev Home on Grevbian, a GrevOS edition'), kv),
-          h('div', { class: 'card', style: { alignItems: 'flex-start' } },
-            h('h3', null, '⌨️  Terminal'),
-            h('p', { class: 'muted' }, 'Opens a terminal over Grev Home, for fixing things by hand. Type "su - grev" and the admin password from installing GrevOS for admin rights (sudo). Type "exit" or tap the Grev Home logo at the top to close it.'),
-            h('button', { class: 'primary', onClick: async () => {
-              const approval = await adminApproval();
-              if (!approval) return;
-              try { await api.openTerminal(approval); toast('Opening the terminal…'); }
-              catch (e) { toast(/** @type {Error} */ (e).message); }
-            } }, 'Open terminal'))];
+          h('p', { class: 'muted' }, 'Grev Home on Grevbian, a GrevOS edition'), kv)];
       }
       default:
         return [];
@@ -367,7 +375,7 @@ export function renderSettings(root) {
   }
 
   root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' }, h('button', { onClick: () => go('back') }, '← Back'), h('span', { class: 'title' }, 'Settings')),
+    h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'Settings')),
     h('div', { class: 'settings' }, nav, pane)));
   show();
   return () => { if (paneCleanup) paneCleanup(); };
@@ -446,8 +454,9 @@ export function birthdayText(birthday) {
 /** Set or clear a member's birthday. Without the year, Grev says the day but not the age. @param {any} m @param {() => void} done */
 export function birthdaySheet(m, done) {
   let keepYear = !m.birthday || !m.birthday.startsWith('--');
-  const date = /** @type {HTMLInputElement} */ (h('input', { type: 'date', class: 'field date', max: new Date().toISOString().slice(0, 10) }));
-  if (m.birthday) date.value = m.birthday.startsWith('--') ? `2000${m.birthday.slice(1)}` : m.birthday;
+  /** @type {string | null} */
+  let day = m.birthday && m.birthday.startsWith('--') ? `2000${m.birthday.slice(1)}` : m.birthday;
+  const date = dateField({ title: 'Birthday', value: day, max: new Date().toISOString().slice(0, 10), onChange: (v) => { day = v; } });
   const layer = h('div', { class: 'assistant-layer centre' });
   const yearToggle = h('button', { class: 'chip' });
   const paintToggle = () => { yearToggle.className = keepYear ? 'chip active' : 'chip'; yearToggle.textContent = keepYear ? '✓ Show their age' : 'Don\'t show their age'; };
@@ -466,11 +475,11 @@ export function birthdaySheet(m, done) {
   layer.append(h('div', { class: 'sheet' },
     h('h2', null, `🎂 ${m.name}'s birthday`),
     h('p', { class: 'muted' }, 'Today, the lock screen and the assistant celebrate it, and count down to it a fortnight before.'),
-    date, h('div', { class: 'chips' }, yearToggle),
+    date.el, h('div', { class: 'chips' }, yearToggle),
     h('div', { class: 'row actions' },
       h('button', { class: 'primary', onClick: () => {
-        if (!date.value) { toast('Choose the birthday.'); return; }
-        save(keepYear ? date.value : `--${date.value.slice(5)}`);
+        if (!day) { toast('Choose the birthday.'); return; }
+        save(keepYear ? day : `--${day.slice(5)}`);
       } }, 'Save'),
       m.birthday ? h('button', { class: 'danger', onClick: () => save(null) }, 'Remove') : '',
       h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Cancel'))));

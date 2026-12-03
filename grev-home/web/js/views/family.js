@@ -3,6 +3,7 @@
 // parcels, and (behind an admin's PIN) bills and medicines. One screen drives them all from the kind's fields.
 import { api, unlocked } from '../api.js';
 import { h, toast, textField, avatar, dateText } from '../ui.js';
+import { dateField, numberField, timeField } from '../pickers.js';
 import { state, go } from '../main.js';
 import { adminApproval } from '../admin.js';
 import { openMade } from './made.js';
@@ -10,7 +11,7 @@ import { openMade } from './made.js';
 /**
  * @typedef {{ id: string, kind: string, title: string, body: string | null, date: string | null, repeat: string, amount: number | null,
  *   memberId: string | null, pinned: boolean, done: boolean, extra: Record<string, string>, created: string, updated: string }} FamilyRecord
- * @typedef {{ key: string, label: string, kind?: 'text' | 'number' | 'choice' | 'colour' | 'days' | 'member', options?: string[], max?: number }} ExtraField
+ * @typedef {{ key: string, label: string, kind?: 'text' | 'number' | 'choice' | 'colour' | 'days' | 'member' | 'time', options?: string[], max?: number }} ExtraField
  * @typedef {{ name: string, icon: string, blurb: string, add: string, titleLabel: string, titleMax?: number, body?: string,
  *   date?: string, dateRequired?: boolean, repeat?: boolean, amount?: string, money?: boolean, member?: string, pin?: boolean,
  *   extra?: ExtraField[], doneLabel?: string, locked?: boolean, empty: string }} KindInfo
@@ -66,12 +67,12 @@ export const KINDS = {
   routine: {
     name: 'Routines', icon: '🌅', blurb: 'Morning and bedtime, step by step', add: '+ Routine', titleLabel: 'Routine, e.g. Morning',
     member: 'Whose (optional)', body: 'Steps, one per line (e.g. Brush teeth)',
-    extra: [{ key: 'emoji', label: 'Picture', kind: 'choice', options: ['🌅', '🌙', '🎒', '🛁', '🏫', '⚽', '🧸', '📚'] }, { key: 'time', label: 'Starts at (e.g. 07:00, optional)', max: 5 }],
+    extra: [{ key: 'emoji', label: 'Picture', kind: 'choice', options: ['🌅', '🌙', '🎒', '🛁', '🏫', '⚽', '🧸', '📚'] }, { key: 'time', label: 'Starts at (optional)', kind: 'time' }],
     empty: 'Make morning and bedtime routines with pictures. Children tap each step off on the screen.',
   },
   alarm: {
     name: 'Alarms', icon: '⏰', blurb: 'Wake-up and school-run alarms', add: '+ Alarm', titleLabel: 'Label, e.g. Wake up',
-    extra: [{ key: 'time', label: 'Time (24-hour, e.g. 07:00)', max: 5 }, { key: 'days', label: 'Days (none chosen: every day)', kind: 'days' },
+    extra: [{ key: 'time', label: 'Time', kind: 'time' }, { key: 'days', label: 'Days (none chosen: every day)', kind: 'days' },
       { key: 'emoji', label: 'Picture', kind: 'choice', options: ['⏰', '🌅', '🏫', '🚗', '💊', '🍳', '🛏️', '🏃'] }],
     doneLabel: '🔕 Turn off',
     empty: 'Set an alarm and Grev Home rings until someone taps Stop (or Snooze for 9 minutes), even on the lock screen.',
@@ -85,7 +86,7 @@ export const KINDS = {
   reminder: {
     name: 'Reminders', icon: '🔔', blurb: 'A chime and a message at a time', add: '+ Reminder', titleLabel: 'Remind us to…, e.g. Call the dentist',
     date: 'Day', dateRequired: true, repeat: true, member: 'For (optional)', body: 'Details (optional)',
-    extra: [{ key: 'time', label: 'Time (24-hour, e.g. 15:00)', max: 5 }, { key: 'emoji', label: 'Picture', kind: 'choice', options: ['🔔', '💊', '📞', '🦷', '🚗', '🎒', '🐾', '💧', '🏃', '🧺'] }],
+    extra: [{ key: 'time', label: 'Time', kind: 'time' }, { key: 'emoji', label: 'Picture', kind: 'choice', options: ['🔔', '💊', '📞', '🦷', '🚗', '🎒', '🐾', '💧', '🏃', '🧺'] }],
     empty: 'Set a reminder and Grev Home chimes and shows it at that time, on any screen.',
   },
   bin: {
@@ -117,10 +118,8 @@ export const KINDS = {
   },
 };
 
-/** @type {string} */
-let currentKind = 'note';
 /** Open the screen for one kind of record. @param {string} kind */
-export function openRecords(kind) { currentKind = kind; go('records'); }
+export function openRecords(kind) { go('records', kind); }
 
 const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 /** @param {string} day */
@@ -145,7 +144,7 @@ async function unlockProtected() {
 
 /** @param {HTMLElement} root */
 export function renderRecords(root) {
-  const kind = currentKind;
+  const kind = state.part;
   const info = KINDS[kind];
   /** @type {{ record: FamilyRecord, due: string | null }[]} */
   let rows = [];
@@ -266,25 +265,24 @@ export function renderRecords(root) {
   /** @param {FamilyRecord | null} record */
   function editor(record) {
     const data = {
-      title: record ? record.title : '', body: record ? record.body : null, date: record ? record.date : (kind === 'plant' ? todayKey() : null),
+      title: record ? record.title : '', body: record ? record.body : null, date: record ? record.date : (kind === 'plant' || kind === 'reminder' ? todayKey() : null),
       repeat: record ? record.repeat : (kind === 'countdown' ? 'yearly' : kind === 'bill' ? 'monthly' : kind === 'bin' ? 'fortnightly' : 'none'),
       amount: record ? record.amount : null, memberId: record ? record.memberId : (kind === 'note' && state.member ? state.member.grevId : null),
       pinned: record ? record.pinned : false, extra: /** @type {Record<string, string>} */ ({ ...(record ? record.extra : {}) }),
     };
     if (kind === 'note' && !data.extra.colour) data.extra.colour = NOTE_COLOURS[Math.floor(Math.random() * NOTE_COLOURS.length)];
+    if (kind === 'reminder' && !record) data.extra.time = `${String((new Date().getHours() + 1) % 24).padStart(2, '0')}:00`; // without one it never chimes
     const layer = h('div', { class: 'assistant-layer centre' });
     const close = () => layer.remove();
     /** @type {(HTMLElement | null)[]} */
     const fields = [];
     fields.push(textField({ value: data.title, placeholder: info.titleLabel, maxLength: info.titleMax || 80, onChange: (v) => { data.title = v; } }).el);
     if (info.amount) {
-      fields.push(h('label', null, info.amount), textField({ value: data.amount === null ? '' : String(data.amount), placeholder: info.money ? 'e.g. 45.99' : 'e.g. 10', maxLength: 10,
-        onChange: (v) => { const n = Number(v.replace(/[£,\s]/g, '')); data.amount = v.trim() === '' || Number.isNaN(n) ? null : n; } }).el);
+      fields.push(h('label', null, info.amount), numberField({ title: info.amount, value: data.amount, decimals: info.money, unit: (n) => (info.money ? `£${n.toFixed(2)}` : String(n)),
+        onChange: (n) => { data.amount = n; } }));
     }
     if (info.date) {
-      const input = /** @type {HTMLInputElement} */ (h('input', { type: 'date', class: 'field date', value: data.date || '' }));
-      input.addEventListener('change', () => { data.date = input.value || null; });
-      fields.push(h('label', null, info.date), input);
+      fields.push(h('label', null, info.date), dateField({ title: info.date, value: data.date, optional: !info.dateRequired, onChange: (v) => { data.date = v; } }).el);
     }
     if (info.repeat) {
       const repeats = h('div', { class: 'choices' });
@@ -294,6 +292,14 @@ export function renderRecords(root) {
       fields.push(h('label', null, 'Repeats'), repeats);
     }
     for (const f of info.extra || []) {
+      if (f.kind === 'time') {
+        fields.push(h('label', null, f.label), timeField({ title: f.label, value: /^\d\d:\d\d$/.test(data.extra[f.key]) ? data.extra[f.key] : null, optional: kind === 'routine', onChange: (v) => { data.extra[f.key] = v || ''; } }));
+        continue;
+      }
+      if (f.kind === 'number') {
+        fields.push(h('label', null, f.label), numberField({ title: f.label, value: Number(data.extra[f.key]) || null, min: 1, max: 10 ** (f.max || 3) - 1, none: 'Not set', onChange: (n) => { data.extra[f.key] = n === null ? '' : String(n); } }));
+        continue;
+      }
       if (f.kind === 'days') {
         const box = h('div', { class: 'choices' });
         const chosen = () => new Set((data.extra[f.key] || '').split(',').filter(Boolean));
@@ -368,7 +374,6 @@ export function renderRecords(root) {
 
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('button', { onClick: () => go('hub') }, '← Family hub'),
       h('span', { class: 'title' }, `${info.icon} ${info.name}`),
       h('span', { class: 'spacer' }),
       lockButton,
@@ -407,7 +412,6 @@ export function renderEmergency(root) {
   };
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('button', { onClick: () => go('hub') }, '← Family hub'),
       h('span', { class: 'title' }, '🚨 Emergency'),
       h('span', { class: 'spacer' })),
     body));
@@ -419,7 +423,6 @@ export function renderHub(root) {
   const order = ['note', 'reminder', 'alarm', 'countdown', 'bin', 'bag', 'contact', 'info', 'recipe', 'reward', 'plant', 'parcel', 'bill', 'medication'];
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('button', { onClick: () => go('back') }, '← Back'),
       h('span', { class: 'title' }, 'Family hub'),
       h('span', { class: 'spacer' })),
     h('div', { class: 'tiles hub-tiles' },

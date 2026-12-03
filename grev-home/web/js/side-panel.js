@@ -26,24 +26,20 @@ let apps = {};
 let shown = STANDARD;
 /** Whose side bar this is. */
 let owner = '';
-/** The button whose screen this is. */
-let opened = 'home';
 const panel = h('nav', { class: 'side-panel', 'aria-label': 'Grev Home' });
 
 /** @returns {Record<string, Item>} */
 const items = () => ({
-  ...Object.fromEntries(CATEGORIES.map((c) => [`page:${c.id}`, { icon: c.icon, name: c.name, open: () => { state.category = c.id; go('category'); } }])),
+  ...Object.fromEntries(CATEGORIES.map((c) => [`page:${c.id}`, { icon: c.icon, name: c.name, open: () => go('category', c.id) }])),
   ...FEATURES,
   ...apps,
 });
 
 function paint() {
-  if (state.screen === 'home' || state.screen === 'settings') opened = state.screen;
-  if (state.screen === 'category') opened = `page:${state.category}`;
   /** @param {string} id @param {Item} item */
-  const button = (id, { icon, name, open }) => h('button', { class: id === opened ? 'active' : '', 'aria-current': id === opened ? 'page' : null, onClick: () => {
-    if (id !== 'browser' && !id.startsWith('app:')) { opened = id; state.category = ''; } // apps open over the screen that's there
+  const button = (id, { icon, name, open }) => h('button', { class: id === state.side ? 'active' : '', 'aria-current': id === state.side ? 'page' : null, onClick: () => {
     open();
+    if (id !== 'browser' && !id.startsWith('app:')) { state.side = id; paint(); } // apps open over the screen that's there
   } }, h('span', { class: 'icon' }, icon), h('span', { class: 'name' }, name));
   const all = items();
   panel.replaceChildren(

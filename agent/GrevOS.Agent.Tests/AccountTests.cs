@@ -80,6 +80,42 @@ public sealed class AccountTests(AgentFixture agent) : IClassFixture<AgentFixtur
     }
 
     [Fact]
+    public async Task Events_keep_their_people_guests_and_reminders()
+    {
+        var (a, b) = (await AddMember("Ann"), await AddMember("Ben"));
+        var party = new { title = "Barbecue", start = "2027-03-01T15:00:00Z", end = "2027-03-01T17:00:00Z", repeat = "fortnightly",
+            details = new { kind = "party", people = new[] { a, b }, guests = new[] { "Nan" }, alerts = new[] { 60 }, until = "2027-03-20" } };
+        var id = Id((await Send(HttpMethod.Post, "/api/calendar/events", null, party)).Body);
+        async Task<List<JsonElement>> Events() => JsonDocument.Parse((await Send(HttpMethod.Get, "/api/calendar/events?from=2027-03-01T00:00:00Z&to=2027-04-30T00:00:00Z", null)).Body)
+            .RootElement.EnumerateArray().Where(e => e.GetProperty("eventId").GetString() == id).ToList();
+        var found = await Events();
+        Assert.Equal(["2027-03-01T15:00:00Z", "2027-03-15T15:00:00Z"], found.Select(e => e.GetProperty("start").GetString()));
+        Assert.Equal("party", found[0].GetProperty("kind").GetString());
+        Assert.Equal([a, b], found[0].GetProperty("people").EnumerateArray().Select(p => p.GetString()));
+        Assert.Equal("Nan", found[0].GetProperty("guests")[0].GetProperty("name").GetString());
+        Assert.Equal(60, found[0].GetProperty("alerts")[0].GetInt32());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, "/api/calendar/events", null, party with { details = party.details with { people = new[] { "GV-X" } } })).Status);
+        await Send(HttpMethod.Delete, $"/api/calendar/events/{id}", null);
+    }
+
+    [Fact]
+    public async Task A_chore_on_the_calendar_is_on_the_chores_page_until_either_is_removed()
+    {
+        var who = await AddMember("Cleaner");
+        object Chore(string title) => new { title, allDay = true, start = "2027-05-03", end = "2027-05-04", memberId = who, repeat = "weekly", details = new { kind = "chore", points = 3 } };
+        async Task<string> Chores() => (await Send(HttpMethod.Get, "/api/chores?day=2027-05-10", null)).Body;
+        var id = Id((await Send(HttpMethod.Post, "/api/calendar/events", null, Chore("Clean the car"))).Body);
+        Assert.Contains("Clean the car", await Chores());
+        await Send(HttpMethod.Put, $"/api/calendar/events/{id}", null, Chore("Wash the car"));
+        Assert.Contains("Wash the car", await Chores());
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Delete, $"/api/chores/{id}", null)).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Get, $"/api/calendar/events/{id}", null)).Status);
+        id = Id((await Send(HttpMethod.Post, "/api/calendar/events", null, Chore("Clean the car"))).Body);
+        await Send(HttpMethod.Delete, $"/api/calendar/events/{id}", null);
+        Assert.DoesNotContain("Clean the car", await Chores());
+    }
+
+    [Fact]
     public async Task Private_things_show_only_to_their_owner_and_everything_else_to_the_family()
     {
         var mine = await AddMember("Owner");

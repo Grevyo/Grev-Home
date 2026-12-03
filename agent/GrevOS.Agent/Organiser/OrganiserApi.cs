@@ -1,4 +1,5 @@
 using System.Globalization;
+using GrevOS.Agent.Calendar;
 using GrevOS.Agent.Data;
 using GrevOS.Agent.Organiser;
 
@@ -74,7 +75,12 @@ public static partial class AgentHost
                 due?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), rota));
         });
 
-        api.MapDelete("/chores/{id}", (string id, OrganiserService o) => o.RemoveChore(id) ? Results.Ok(new { removed = true }) : Results.NotFound());
+        api.MapDelete("/chores/{id}", (string id, OrganiserService o, CalendarService calendar) =>
+        {
+            if (!o.RemoveChore(id)) return Results.NotFound();
+            calendar.DeleteLocalEvent(id); // one added on the calendar is there too
+            return Results.Ok(new { removed = true });
+        });
 
         api.MapPost("/chores/{id}/toggle", (string id, ChoreToggleRequest request, OrganiserService o, HomeStore store) =>
         {

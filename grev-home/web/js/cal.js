@@ -8,11 +8,17 @@ import { formatTime } from './ui.js';
  *   memberId: string | null, location: string | null, notes: string | null, repeat: string | null,
  *   sourceId: string | null, sourceName: string | null, editable: boolean, private: boolean, shift: boolean,
  *   colour: string | null, url: string | null, organiser: string | null, guests: { name: string, answer: string | null }[] | null,
- *   categories: string[] | null, alerts: number[] | null, tentative: boolean }} CalEvent
+ *   categories: string[] | null, alerts: number[] | null, tentative: boolean, kind: string | null, people: string[] | null }} CalEvent
  * @typedef {{ grevId: string, name: string, colour: string }} CalMember
  */
 
 export const FAMILY_COLOUR = '#7b8bc4';
+
+/** Kinds of event, besides an ordinary one. @type {Record<string, [string, string]>} */
+export const EVENT_KINDS = {
+  appointment: ['🩺', 'Appointment'], birthday: ['🎂', 'Birthday'], party: ['🎉', 'Party'], visitors: ['👋', 'Visitors'], out: ['🎬', 'Going out'],
+  school: ['🏫', 'School'], sport: ['⚽', 'Sport or club'], trip: ['✈️', 'Trip'], chore: ['🧹', 'Chore'],
+};
 
 /** @param {Date} d */
 export function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
@@ -57,10 +63,16 @@ export function eventColour(e, members) {
   return e.colour || personColour(e, members);
 }
 
-/** @param {{ memberId: string | null }} e @param {CalMember[]} members */
+/** Who it's for; nobody means the whole family. @param {{ memberId: string | null, people?: string[] | null }} e @param {CalMember[]} members */
+function eventPeople(e, members) {
+  const ids = e.people && e.people.length ? e.people : [e.memberId];
+  return members.filter((m) => ids.includes(m.grevId));
+}
+
+/** @param {{ memberId: string | null, people?: string[] | null }} e @param {CalMember[]} members */
 export function personColour(e, members) {
-  const member = e.memberId ? members.find((m) => m.grevId === e.memberId) : null;
-  return member ? member.colour : FAMILY_COLOUR;
+  const [first] = eventPeople(e, members);
+  return first ? first.colour : FAMILY_COLOUR;
 }
 
 /** "10 minutes", "2 hours" or "1 day". @param {number} minutes */
@@ -69,10 +81,9 @@ export function duration(minutes) {
   return `${n} ${unit}${n === 1 ? '' : 's'}`;
 }
 
-/** @param {{ memberId: string | null }} e @param {CalMember[]} members */
+/** @param {{ memberId: string | null, people?: string[] | null }} e @param {CalMember[]} members */
 export function eventWho(e, members) {
-  const member = e.memberId ? members.find((m) => m.grevId === e.memberId) : null;
-  return member ? member.name : 'Family';
+  return eventPeople(e, members).map((m) => m.name).join(', ') || 'Family';
 }
 
 /**
@@ -98,5 +109,8 @@ export function timeLabel(e, format, day) {
 export async function loadEvents(from, to) {
   /** @type {CalEvent[]} */
   const events = await api.calendarEvents(from.toISOString(), to.toISOString());
-  return events.map((e) => (e.private ? { ...e, title: `🔒 ${e.title}` } : e));
+  return events.map((e) => {
+    const marks = [e.private ? '🔒' : '', e.kind && EVENT_KINDS[e.kind] ? EVENT_KINDS[e.kind][0] : ''].filter(Boolean);
+    return marks.length ? { ...e, title: `${marks.join(' ')} ${e.title}` } : e;
+  });
 }

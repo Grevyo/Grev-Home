@@ -2,6 +2,7 @@ using System.Globalization;
 using GrevOS.Agent.Calendar;
 using GrevOS.Agent.Data;
 using GrevOS.Agent.Files;
+using GrevOS.Agent.Organiser;
 
 public static partial class AgentHost
 {
@@ -21,10 +22,10 @@ public static partial class AgentHost
             return Results.Ok(service.GetEvents(fromUtc, toUtc, sessions.Who(http)));
         });
 
-        calendar.MapPost("/events", (EventRequest request, HttpRequest http, CalendarService service, HomeStore store, MemberSessions sessions) =>
+        calendar.MapPost("/events", (EventRequest request, HttpRequest http, CalendarService service, OrganiserService organiser, HomeStore store, MemberSessions sessions) =>
         {
             var (ev, error) = ValidateEvent(request, "", store, sessions.Who(http));
-            return error is not null ? Problem(error) : Results.Ok(service.SaveLocalEvent(ev!));
+            return error is not null ? Problem(error) : Results.Ok(SaveEvent(ev!, service, organiser));
         });
 
         // One event made on the screen, as stored (a repeating event's first date, not one occurrence).
@@ -32,21 +33,25 @@ public static partial class AgentHost
             service.GetLocalEvent(id, sessions.Who(http)) is { } ev
                 ? Results.Ok(new
                 {
-                    ev.Id, ev.Title, ev.AllDay, ev.MemberId, ev.Location, ev.Notes, ev.Repeat, ev.Shift, ev.Colour, Private = ev.PrivateTo is not null,
+                    ev.Id, ev.Title, ev.AllDay, ev.MemberId, ev.Location, ev.Notes, ev.Repeat, ev.Shift, ev.Colour, ev.Details, Private = ev.PrivateTo is not null,
                     Start = ev.AllDay ? ev.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : ev.Start.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
                     End = ev.AllDay ? ev.End.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : ev.End.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
                 })
                 : Results.NotFound());
 
-        calendar.MapPut("/events/{id}", (string id, EventRequest request, HttpRequest http, CalendarService service, HomeStore store, MemberSessions sessions) =>
+        calendar.MapPut("/events/{id}", (string id, EventRequest request, HttpRequest http, CalendarService service, OrganiserService organiser, HomeStore store, MemberSessions sessions) =>
         {
             if (service.GetLocalEvent(id, sessions.Who(http)) is null) return Results.NotFound();
             var (ev, error) = ValidateEvent(request, id, store, sessions.Who(http));
-            return error is not null ? Problem(error) : Results.Ok(service.SaveLocalEvent(ev!));
+            return error is not null ? Problem(error) : Results.Ok(SaveEvent(ev!, service, organiser));
         });
 
-        calendar.MapDelete("/events/{id}", (string id, HttpRequest http, CalendarService service, MemberSessions sessions) =>
-            service.GetLocalEvent(id, sessions.Who(http)) is not null && service.DeleteLocalEvent(id) ? Results.Ok(new { removed = true }) : Results.NotFound());
+        calendar.MapDelete("/events/{id}", (string id, HttpRequest http, CalendarService service, OrganiserService organiser, MemberSessions sessions) =>
+        {
+            if (service.GetLocalEvent(id, sessions.Who(http)) is null || !service.DeleteLocalEvent(id)) return Results.NotFound();
+            organiser.RemoveChore(id);
+            return Results.Ok(new { removed = true });
+        });
 
         // ---- calendar links ----
 
@@ -155,7 +160,8 @@ public static partial class AgentHost
         if (service.GetSources(viewer).All(s => s.Id != sourceId)) return Results.NotFound();
         var (ev, error) = ValidateEvent(request, "", store, viewer);
         if (error is not null) return Problem(error);
-        await change(new RemoteEvent(ev!.Title, ev.AllDay, ev.Start, ev.End, ev.Location, ev.Repeat, ev.Notes));
+        if (ev!.Repeat is "weekdays" or "fortnightly") return Problem("Only events on this screen's calendar can repeat like that.");
+        await change(new RemoteEvent(ev.Title, ev.AllDay, ev.Start, ev.End, ev.Location, ev.Repeat, ev.Notes));
         return Results.Ok(new { saved = true });
     });
 
@@ -168,6 +174,32 @@ public static partial class AgentHost
         }
     }
 
+    /// <summary>Saves an event. A chore is on the chores page too, with the same id, to tick off for points.</summary>
+    private static LocalEvent SaveEvent(LocalEvent ev, CalendarService service, OrganiserService organiser)
+    {
+        var saved = service.SaveLocalEvent(ev);
+        if (saved is { Details.Kind: "chore", PrivateTo: null })
+        {
+            var day = DateOnly.FromDateTime(saved.AllDay ? saved.Start : saved.Start.ToLocalTime());
+            organiser.KeepChore(saved.Id, saved.Title, saved.MemberId, saved.Details.Points ?? 1, saved.Repeat ?? "once", day);
+        }
+        else organiser.RemoveChore(saved.Id);
+        return saved;
+    }
+
+    private static string? DetailsProblem(EventDetails details, EventRequest request, HomeStore store)
+    {
+        if (details.Kind is not null && !CalendarService.EventKinds.Contains(details.Kind)) return "That kind of event isn't known.";
+        if (details.People is { } people && (people.Count > 30 || people.Any(p => store.GetMember(p) is null))) return "That family member was not found.";
+        if (details.Guests is { } guests && (guests.Count > 50 || guests.Any(g => string.IsNullOrWhiteSpace(g) || g.Length > 60))) return "A guest's name is too long.";
+        if (details.Alerts is { } alerts && (alerts.Count > 10 || alerts.Any(a => a is < -1 or > 1440))) return "Reminders can be up to a day before.";
+        if (details.Until is not null && !TryParseDay(details.Until, out _)) return "Choose the last day it repeats.";
+        if (details.Points is < 1 or > 20) return "Points must be between 1 and 20.";
+        if (details.Kind == "chore" && (request.Repeat is not (null or "daily" or "weekly") || details.Until is not null)) return "A chore can be once, every day or every week.";
+        if (details.Kind == "chore" && request.Title!.Trim().Length > 80) return "Give the chore a short name.";
+        return null;
+    }
+
     private static (LocalEvent? Event, string? Error) ValidateEvent(EventRequest request, string id, HomeStore store, string? viewer)
     {
         if (request.Private && viewer is null) return (null, "Unlock as yourself to make something private.");
@@ -175,7 +207,8 @@ public static partial class AgentHost
         var title = request.Title.Trim();
         if (title.Length > 120) return (null, "The event name must be 120 characters or fewer.");
         if (request.MemberId is not null && store.GetMember(request.MemberId) is null) return (null, "That family member was not found.");
-        if (request.Repeat is not null && !CalendarService.RepeatOptions.Contains(request.Repeat)) return (null, "Repeat must be daily, weekly, monthly or yearly.");
+        if (request.Repeat is not null && !CalendarService.RepeatOptions.Contains(request.Repeat)) return (null, "That isn't a way to repeat.");
+        if (request.Details is { } details && DetailsProblem(details, request, store) is { } detailsError) return (null, detailsError);
         if (request.Shift && (request.MemberId is null || request.AllDay || request.Private || request.Repeat is not null)) return (null, "Choose who is working, and the hours.");
         if (request.Colour is not null && ValidateColour(request.Colour) is { } colourError) return (null, colourError);
         if (request.Location is { Length: > 200 } || request.Notes is { Length: > 2000 }) return (null, "The place or notes are too long.");
@@ -196,7 +229,7 @@ public static partial class AgentHost
         }
 
         return (new LocalEvent(id, title, request.AllDay, start, end, request.MemberId,
-            EmptyToNull(request.Location?.Trim()), EmptyToNull(request.Notes?.Trim()), request.Repeat, request.Private ? viewer : null, request.Shift, request.Colour), null);
+            EmptyToNull(request.Location?.Trim()), EmptyToNull(request.Notes?.Trim()), request.Repeat, request.Private ? viewer : null, request.Shift, request.Colour, request.Details), null);
     }
 
     private static DateTime? ParseInstant(string? value) =>
@@ -209,7 +242,7 @@ public static partial class AgentHost
 }
 
 public sealed record EventRequest(string? Title, bool AllDay, string? Start, string? End, string? MemberId, string? Location, string? Notes, string? Repeat, bool Private = false, bool Shift = false,
-    string? Colour = null);
+    string? Colour = null, EventDetails? Details = null);
 public sealed record ColourRequest(string? Colour);
 public sealed record CalendarFileRequest(string? Root, string? Path, string? MemberId);
 public sealed record AccountRequest(string? MemberId, string? User, string? Password);
