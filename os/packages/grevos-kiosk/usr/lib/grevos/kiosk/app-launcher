@@ -1,0 +1,165 @@
+#!/bin/bash
+# GrevStore app launcher. Runs inside the kiosk (as grevhome, inside cage) next to Grev Home, and opens the apps
+# the GrevOS Agent asks for. cage shows the newest window full screen, so an opened app covers Grev Home, and
+# when the app closes Grev Home is there again.
+#
+#   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|close|forget", "app": "netflix"}
+#   This writes       /run/grevos-kiosk/apps.json     {"state": "idle|running|failed", "app": ..., "request": ..., "message": ...}
+#   (state and app say what is on the screen; message says why the last request could not be done)
+#
+# Only the agent can write the first and only the kiosk the second. Only apps in the GrevStore catalogue open:
+# web apps in Firefox (one profile each, so sign-ins stay separate), Firefox itself, and installed Flathub apps.
+set -u
+
+# (The GREVOS_* overrides are for tests.)
+requests="${GREVOS_APP_REQUESTS:-/run/grevos-apps/request.json}"
+status_dir="${GREVOS_APP_STATUS_DIR:-${RUNTIME_DIRECTORY:-/run/grevos-kiosk}}"
+status="$status_dir/apps.json"
+catalogue="${GREVOS_STORE_CATALOGUE:-/usr/share/grevos/store/catalogue.json}"
+data="${HOME:-/home/grevhome}/.local/share/grevos-apps"
+
+# Flathub apps need the session's D-Bus and sound (PipeWire), which systemd starts for the kiosk user.
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+
+pid=""      # the open app's process (its own process group)
+app=""      # the open app's id
+ref=""      # its Flathub id, for Flathub apps
+handled=""  # the last request handled
+
+log() { logger -t grevos-apps "$*" 2>/dev/null || echo "grevos-apps: $*" >&2; }
+
+write_status() { # state app message
+    mkdir -p "$status_dir"
+    jq -n --arg state "$1" --arg app "$2" --arg message "$3" --arg request "$handled" \
+        --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        '{state: $state, app: (if $app == "" then null else $app end), message: $message, request: $request, time: $time}' \
+        > "$status.tmp" && mv "$status.tmp" "$status"
+}
+
+running() { [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }
+
+# A request that can't be done: report why, while still saying truthfully what is on the screen.
+refuse() { # message
+    log "Not opening: $1"
+    if running; then write_status running "$app" "$1"; else write_status failed "" "$1"; fi
+}
+
+stop_app() {
+    [ -n "$pid" ] || return 0
+    log "Closing $app"
+    if [ -n "$ref" ]; then flatpak kill "$ref" >/dev/null 2>&1 || true; fi
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+    local i=0
+    while running && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    kill -KILL -- "-$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    pid="" app="" ref=""
+}
+
+# Firefox settings for GrevStore: play protected video (Netflix needs Widevine), and no first-run pages,
+# default-browser questions or "restore session" prompts.
+prepare_firefox() { # profile-dir
+    mkdir -p "$1"
+    {
+        echo 'user_pref("media.eme.enabled", true);'
+        echo 'user_pref("media.gmp-widevinecdm.enabled", true);'
+        echo 'user_pref("media.gmp-widevinecdm.visible", true);'
+        echo 'user_pref("browser.shell.checkDefaultBrowser", false);'
+        echo 'user_pref("browser.aboutwelcome.enabled", false);'
+        echo 'user_pref("browser.startup.homepage_override.mstone", "ignore");'
+        echo 'user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);'
+        echo 'user_pref("datareporting.policy.firstRunURL", "");'
+        echo 'user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);'
+        echo 'user_pref("browser.sessionstore.resume_from_crash", false);'
+        echo 'user_pref("browser.tabs.warnOnClose", false);'
+        echo 'user_pref("browser.warnOnQuit", false);'
+        echo 'user_pref("full-screen-api.warning.timeout", 0);'
+        echo 'user_pref("intl.locale.requested", "en-GB");'
+    } > "$1/user.js"
+}
+
+open_app() { # id
+    local id="$1" entry kind url dir flatpak_ref="" command=()
+    entry="$(jq -c --arg id "$id" 'first(.apps[] | select(.id == $id)) // empty' "$catalogue" 2>/dev/null)"
+    if [ -z "$entry" ]; then refuse "That app is not in GrevStore."; return; fi
+    if running && [ "$app" = "$id" ]; then write_status running "$id" ""; return; fi
+    kind="$(jq -r '.kind' <<<"$entry")"
+    case "$kind" in
+        web)
+            url="$(jq -r '.url // empty' <<<"$entry")"
+            case "$url" in https://*) ;; *) refuse "That app has no web address."; return ;; esac
+            dir="$data/$id/firefox"
+            command=(firefox-esr --kiosk --no-remote --profile "$dir" "$url")
+            ;;
+        browser)
+            dir="$data/$id/firefox"
+            command=(firefox-esr --no-remote --profile "$dir")
+            ;;
+        flatpak)
+            flatpak_ref="$(jq -r '.flatpak // empty' <<<"$entry")"
+            if ! [[ "$flatpak_ref" =~ ^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+$ ]] || ! flatpak info --system "$flatpak_ref" >/dev/null 2>&1; then
+                refuse "That app isn't installed yet."
+                return
+            fi
+            command=(flatpak run "$flatpak_ref")
+            ;;
+        *)
+            refuse "GrevOS can't open that kind of app."
+            return
+            ;;
+    esac
+    stop_app
+    if [ "$kind" != flatpak ]; then prepare_firefox "$dir"; fi
+    setsid "${command[@]}" </dev/null >/dev/null 2>&1 &
+    pid=$!
+    app="$id"
+    ref="$flatpak_ref"
+    log "Opened $id (process $pid)"
+    write_status running "$id" ""
+}
+
+forget_app() { # id: a removed web app's sign-ins and history
+    local id="$1"
+    [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || return 0
+    if [ "$app" = "$id" ]; then stop_app; write_status idle "" ""; fi
+    rm -rf "${data:?}/$id"
+    log "Forgot what $id kept"
+}
+
+wait_for_request() {
+    local dir
+    dir="$(dirname "$requests")"
+    if [ -d "$dir" ] && command -v inotifywait >/dev/null 2>&1; then
+        inotifywait -qq -t 2 -e close_write -e moved_to "$dir" >/dev/null 2>&1 || true
+    else
+        sleep 1
+    fi
+}
+
+mkdir -p "$data"
+# A request left from before the kiosk (re)started was for that session: don't act on it again.
+handled="$(jq -r '.id // empty' "$requests" 2>/dev/null || true)"
+write_status idle "" ""
+log "Ready"
+
+while :; do
+    wait_for_request
+    if [ -n "$pid" ] && ! running; then
+        wait "$pid" 2>/dev/null || true
+        log "$app closed"
+        pid="" app="" ref=""
+        write_status idle "" ""
+    fi
+    id="$(jq -r '.id // empty' "$requests" 2>/dev/null || true)"
+    if [ -z "$id" ] || [ "$id" = "$handled" ]; then continue; fi
+    handled="$id"
+    action="$(jq -r '.action // empty' "$requests" 2>/dev/null || true)"
+    target="$(jq -r '.app // empty' "$requests" 2>/dev/null || true)"
+    case "$action" in
+        open) open_app "$target" ;;
+        close) stop_app; write_status idle "" "" ;;
+        forget) forget_app "$target" ;;
+        *) log "Unknown request: $action" ;;
+    esac
+done

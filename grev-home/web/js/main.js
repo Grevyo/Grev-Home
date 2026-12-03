@@ -11,6 +11,7 @@ import { renderOrganiser } from './views/organiser.js';
 import { renderKitchen, activeTimers } from './views/kitchen.js';
 import { renderVideos, videoPlaying } from './views/videos.js';
 import { renderInstaller } from './views/installer.js';
+import { renderStore } from './views/store.js';
 
 const IDLE_LOCK_MS = 2 * 60 * 1000;
 
@@ -36,14 +37,14 @@ export async function refreshStatus() {
   return state.status;
 }
 
-/** @param {'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos'} screen */
+/** @param {'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'kitchen' | 'videos' | 'store'} screen */
 export function go(screen) {
   if (cleanup) { cleanup(); cleanup = null; }
   closeOverlay();
   state.screen = screen;
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
   root.replaceChildren();
-  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos };
+  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, kitchen: renderKitchen, videos: renderVideos, store: renderStore };
   cleanup = views[screen](root) || null;
 }
 

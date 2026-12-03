@@ -64,3 +64,30 @@ catalogue on grev.dad that serves both products:
    installers.
 
 Each product only ever shows and installs packages for its own platform.
+
+## GrevStore on Grevbian today (0.3)
+
+The first GrevStore offers **native apps**, not signed bundles yet. One icon on the home screen, **GrevStore**,
+opens the catalogue; added apps get their own home screen tile and open full screen over Grev Home.
+
+| Kind | Examples | How it is added | How it opens |
+|---|---|---|---|
+| Built in | Firefox ESR (Grevbian's browser) | Already installed; only added to the home screen | A normal Firefox window |
+| Web app | Netflix, YouTube, BBC iPlayer, Disney+, Prime Video, Spotify | Nothing to install | Firefox in kiosk mode, one profile per app (sign-ins stay separate; Widevine is on so Netflix plays) |
+| Flathub app | Brave, FreeTube, Tux Paint, GCompris | `grevos-store-install@<id>.service` (root) runs `flatpak install` from Flathub | `flatpak run` |
+
+**Trust.** The catalogue is `store/catalogue.json`, shipped in the grevos-agent package as
+`/usr/share/grevos/store/catalogue.json`. It is the only list of apps that can be added. The agent (user
+`grevos`) can only start the two `grevos-store-*@<id>` units (polkit), and the root script accepts only ids
+whose catalogue entry is a Flathub app. Adding and removing need an admin's PIN; opening an added app does not.
+
+**Opening apps.** The agent can't start programs in the kiosk, so it writes a request to
+`/run/grevos-apps/request.json` (only it can write there). The launcher inside the kiosk session
+(`/usr/lib/grevos/kiosk/app-launcher`, user `grevhome`) checks the catalogue, starts the app, and reports in
+`/run/grevos-kiosk/apps.json` (only it can write there). cage shows the newest window full screen, so the app
+covers Grev Home, and Grev Home shows again when it closes.
+
+**Coming back.** cage can't draw a button over an app, so: **swipe up from the bottom edge** (the agent watches
+the touchscreen), or **tap the power button** (closes the app and locks), or close the app's own window.
+
+**Sound.** Apps play through PipeWire, which the kiosk session now runs.

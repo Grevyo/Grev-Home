@@ -133,4 +133,13 @@ export const api = {
   syncCalendarSource: (id) => request('POST', `/api/calendar/sources/${encodeURIComponent(id)}/sync`),
   /** @param {string} id */
   removeCalendarSource: (id) => request('DELETE', `/api/calendar/sources/${encodeURIComponent(id)}`),
+  store: () => request('GET', '/api/store'),
+  /** @param {string} id @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  installApp: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/install`, approval),
+  /** @param {string} id @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  removeApp: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/remove`, approval),
+  /** @param {string} id */
+  openApp: (id) => request('POST', `/api/apps/${encodeURIComponent(id)}/open`, {}),
+  closeApp: () => request('POST', '/api/apps/close', {}),
+  appSession: () => request('GET', '/api/apps/session'),
 };

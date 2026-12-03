@@ -42,6 +42,18 @@ public sealed class AgentOptions
     /// <summary>Where the installer USB stick's agent and grevos-install exchange the request and progress (under GREVOS_SYSROOT).</summary>
     public string InstallerRunDirectory { get; init; } = "/run/grevos-install";
 
+    /// <summary>The GrevStore catalogue: the only apps that can be added (under GREVOS_SYSROOT).</summary>
+    public string StoreCataloguePath { get; init; } = "/usr/share/grevos/store/catalogue.json";
+
+    /// <summary>Progress files written by the root-side app installer, grevos-store (under GREVOS_SYSROOT).</summary>
+    public string StoreStatusDirectory { get; init; } = "/var/lib/grevos-store";
+
+    /// <summary>Where the agent leaves "open this app" requests for the kiosk's app launcher (under GREVOS_SYSROOT).</summary>
+    public string AppRequestDirectory { get; init; } = "/run/grevos-apps";
+
+    /// <summary>Where the kiosk's app launcher reports which app is open (under GREVOS_SYSROOT).</summary>
+    public string KioskStatusDirectory { get; init; } = "/run/grevos-kiosk";
+
     public string SystemPath(string absolutePath) =>
         string.IsNullOrEmpty(SystemRoot) ? absolutePath : Path.Combine(SystemRoot, absolutePath.TrimStart('/'));
 

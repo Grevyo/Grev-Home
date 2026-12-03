@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { h, toast, avatar, textField, openPinPad, colours } from '../ui.js';
 import { state, go, refreshStatus } from '../main.js';
 import { wifiCard } from './wifi.js';
+import { adminApproval } from '../admin.js';
 
 /** @param {HTMLElement} root */
 export function renderSettings(root) {
@@ -29,22 +30,6 @@ export function renderSettings(root) {
       h('button', { class: id === current ? 'active' : '', onClick: () => { current = id; show(); } }, label)));
     pane.replaceChildren(...renderPane(current));
   };
-
-  /**
-   * Ask an admin to approve a change.
-   * @returns {Promise<{ adminGrevId: string, adminPin: string | null } | null>}
-   */
-  async function adminApproval() {
-    const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
-    const admin = state.member && state.member.isAdmin ? state.member : status.members.find((m) => m.isAdmin);
-    if (!admin) return null;
-    if (!admin.hasPin) return { adminGrevId: admin.grevId, adminPin: null };
-    const pin = await openPinPad({
-      title: `${admin.name}, enter your PIN`,
-      check: async (p) => { try { await api.unlock(admin.grevId, p); return null; } catch (e) { return /** @type {Error} */ (e).message; } },
-    });
-    return pin ? { adminGrevId: admin.grevId, adminPin: pin } : null;
-  }
 
   /** @param {string} id @returns {HTMLElement[]} */
   function renderPane(id) {

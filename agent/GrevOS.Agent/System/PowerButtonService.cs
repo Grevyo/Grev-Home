@@ -23,6 +23,9 @@ public sealed class PowerButtonService(AgentOptions options, ILogger<PowerButton
     private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long _presses;
 
+    /// <summary>Raised on every tap (GrevStore closes an open app, so nothing is left open behind the lock screen).</summary>
+    public event Action? Tapped;
+
     /// <summary>How many times the button has been tapped since the agent started.</summary>
     public long Presses { get { lock (_gate) return _presses; } }
 
@@ -40,7 +43,7 @@ public sealed class PowerButtonService(AgentOptions options, ILogger<PowerButton
         return Presses;
     }
 
-    private void Pressed()
+    internal void Pressed()
     {
         lock (_gate)
         {
@@ -48,6 +51,8 @@ public sealed class PowerButtonService(AgentOptions options, ILogger<PowerButton
             _changed.TrySetResult();
             _changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
+        try { Tapped?.Invoke(); }
+        catch (Exception ex) { logger.LogWarning("Power button tap handler failed: {Message}", ex.Message); }
     }
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken)

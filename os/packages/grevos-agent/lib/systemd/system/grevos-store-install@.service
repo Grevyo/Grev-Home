@@ -1,0 +1,11 @@
+[Unit]
+Description=Install the GrevStore app %i
+Documentation=https://github.com/Grevyo/Grev-Home
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/grevos/store/grevos-store install %i
+TimeoutStartSec=2h
+Nice=10

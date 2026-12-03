@@ -102,6 +102,27 @@ check "place search works through Grev Home" 't=$(curl -s http://127.0.0.1:8470/
 check "power button: tap locks, hold turns off" 'grep -q "^HandlePowerKey=ignore" /usr/lib/systemd/logind.conf.d/90-grevos.conf'
 check "GrevOS Agent can read the power button" 'id -nG grevos | grep -qw input'
 check "nightly updates are switched on" 'systemctl is-enabled --quiet grevos-update.timer'
+# GrevStore: the launcher in the kiosk, PipeWire, the root installer's allow-list, and a real app opening over
+# Grev Home (Firefox, built in) and closing again.
+check "GrevStore app launcher is running in the kiosk" 'pgrep -u grevhome -f /usr/lib/grevos/kiosk/app-launcher'
+check "the launcher reports Grev Home showing" 'jq -e ".state == \"idle\"" /run/grevos-kiosk/apps.json'
+check "PipeWire plays sound in the kiosk session" 'pgrep -u grevhome -x pipewire && pgrep -u grevhome -x wireplumber'
+check "the agent may start the app installer, which refuses apps outside the catalogue" "echo '$password' | sudo -S -p '' -u grevos systemctl start grevos-store-install@steam.service 2>&1 | grep -q 'control process exited'"
+check "GrevStore opens Firefox over Grev Home" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
+    curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/apps/firefox/open >/dev/null || exit 1
+    for _ in $(seq 1 30); do pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e ".state == \"running\"" /run/grevos-kiosk/apps.json && exit 0; sleep 1; done; exit 1'
+sleep 15 # let Firefox draw its window
+echo "screendump $work/app.ppm" | socat - "UNIX-CONNECT:$work/monitor.sock" >/dev/null || true
+sleep 2
+if [ -f "$work/app.ppm" ]; then
+    python3 -c "from PIL import Image; import sys; Image.open(sys.argv[1]).save(sys.argv[2])" \
+        "$work/app.ppm" "$out/grevos-firefox.png" 2>/dev/null || cp "$work/app.ppm" "$out/grevos-firefox.ppm"
+fi
+check "Firefox is still open, and the launcher knows" 'pgrep -u grevhome -f "firefox-esr --no-remote" && jq -e ".state == \"running\" and .app == \"firefox\"" /run/grevos-kiosk/apps.json'
+check "closing the app shows Grev Home again" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
+    curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/apps/close >/dev/null || exit 1
+    for _ in $(seq 1 20); do ! pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e ".state == \"idle\"" /run/grevos-kiosk/apps.json && exit 0; sleep 1; done; exit 1'
+ssh_vm 'journalctl -t grevos-apps --no-pager | tail -n 10' 2>&1 | sed 's/^/    /' || true
 check "Grev Home can start the updater" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
     curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/updates/install >/dev/null || exit 1
     for _ in $(seq 1 30); do test -f /var/lib/grevos-update/status.json && exit 0; sleep 2; done; exit 1'

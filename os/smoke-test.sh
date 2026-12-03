@@ -53,5 +53,47 @@ setup="$(curl -fs -H "X-GrevOS-Token: $token" -H 'Content-Type: application/json
 check "first-run setup completes" sh -c "printf '%s' '$setup' | grep -q '\"isAdmin\":true'"
 check "data is stored in /var/lib/grevos" test -f /var/lib/grevos/grevos.db
 
+step "GrevStore"
+check "Firefox ESR is the built-in browser" command -v firefox-esr
+check "Flatpak is installed" command -v flatpak
+check "XWayland is installed (for Flathub apps)" command -v Xwayland
+check "PipeWire is installed for app sound" sh -c 'command -v pipewire && command -v wireplumber'
+check "the catalogue is installed and lists apps" jq -e '.apps | length > 5' /usr/share/grevos/store/catalogue.json
+check "the app installer is executable" test -x /usr/lib/grevos/store/grevos-store
+check "the app launcher is executable" test -x /usr/lib/grevos/kiosk/app-launcher
+check "install and remove units are installed" sh -c 'systemctl cat grevos-store-install@brave.service >/dev/null && systemctl cat grevos-store-remove@brave.service >/dev/null'
+check "polkit lets the agent start only the GrevStore units" grep -q 'grevos-store-(install|remove)@' /usr/share/polkit-1/rules.d/50-grevos-agent.rules
+check "the app installer refuses apps outside the catalogue" sh -c '/usr/lib/grevos/store/grevos-store install steam; test $? = 2'
+check "the app installer refuses web apps (nothing to install)" sh -c '/usr/lib/grevos/store/grevos-store install netflix; test $? = 2'
+check "the app installer refuses odd ids" sh -c '/usr/lib/grevos/store/grevos-store install ../../etc; test $? = 2'
+curl -fs -H "X-GrevOS-Token: $token" -o /tmp/store.json http://127.0.0.1:8470/api/store
+check "the agent lists the catalogue" jq -e '[.apps[].id] | index("netflix") != null and index("firefox") != null' /tmp/store.json
+
+# The launcher, as the kiosk user, with a stand-in for Firefox (there is no screen here).
+fake="$(mktemp -d)"
+mkdir -p "$fake/bin" "$fake/requests" "$fake/status"
+printf '#!/bin/sh\necho "$@" > %s/args\necho $$ > %s/pid\nexec sleep 300\n' "$fake" "$fake" > "$fake/bin/firefox-esr"
+chmod 0755 "$fake/bin/firefox-esr"
+chown -R grevhome "$fake"
+runuser -u grevhome -- env HOME=/home/grevhome PATH="$fake/bin:$PATH" GREVOS_APP_REQUESTS="$fake/requests/request.json" \
+    GREVOS_APP_STATUS_DIR="$fake/status" /usr/lib/grevos/kiosk/app-launcher >/tmp/launcher.log 2>&1 &
+launcher=$!
+request() { # id action app
+    printf '{"id":"%s","action":"%s","app":"%s"}' "$1" "$2" "$3" > "$fake/requests/request.tmp"
+    mv "$fake/requests/request.tmp" "$fake/requests/request.json"
+    for _ in $(seq 1 20); do [ "$(jq -r .request "$fake/status/apps.json" 2>/dev/null)" = "$1" ] && return 0; sleep 0.5; done
+    return 1
+}
+for _ in $(seq 1 20); do [ -f "$fake/status/apps.json" ] && break; sleep 0.5; done
+check "the launcher starts and reports Grev Home showing" sh -c "jq -e '.state == \"idle\"' $fake/status/apps.json >/dev/null"
+request r1 open netflix
+check "opening Netflix starts Firefox full screen on Netflix" sh -c "jq -e '.state == \"running\" and .app == \"netflix\"' $fake/status/apps.json >/dev/null && grep -q -- '--kiosk' $fake/args && grep -q 'https://www.netflix.com/' $fake/args"
+check "Firefox gets a Netflix profile that plays protected video" grep -q 'media.eme.enabled", true' /home/grevhome/.local/share/grevos-apps/netflix/firefox/user.js
+request r2 open steam
+check "the launcher refuses apps outside the catalogue and keeps Netflix open" sh -c "jq -e '.state == \"running\" and .app == \"netflix\" and (.message | length > 0)' $fake/status/apps.json >/dev/null"
+request r3 close
+check "closing the app shows Grev Home again" sh -c "jq -e '.state == \"idle\"' $fake/status/apps.json >/dev/null && ! kill -0 \$(cat $fake/pid) 2>/dev/null"
+kill "$launcher" 2>/dev/null || true
+
 echo
 echo "All GrevOS smoke tests passed."

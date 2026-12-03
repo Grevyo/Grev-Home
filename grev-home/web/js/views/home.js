@@ -1,9 +1,18 @@
 // @ts-check
-// Front page: a grid of tiles. Built-in tiles for now; store apps add their own tiles in Stage 6.
+// Front page: a grid of tiles. Apps added from GrevStore get a tile each, next to the GrevStore tile.
+import { api } from '../api.js';
 import { h, avatar } from '../ui.js';
 import { state, go, lock } from '../main.js';
 import { clockTile, dateTile, weatherTile, launchTile, agendaTile, choresTile, dinnerTile } from '../tiles.js';
 import { organiserScreen } from './organiser.js';
+import { appIcon, homeApps, openApp } from '../apps.js';
+
+/** A home screen tile for a GrevStore app. @param {import('../apps.js').StoreApp} app */
+function appTile(app) {
+  const installing = app.state === 'installing';
+  return h('button', { class: installing ? 'tile launch app-tile soon' : 'tile launch app-tile', onClick: () => (installing ? go('store') : openApp(app)) },
+    appIcon(app), h('div', { class: 'medium' }, app.name), h('div', { class: 'small' }, installing ? 'Installing…' : app.summary));
+}
 
 /** @param {HTMLElement} root */
 export function renderHome(root) {
@@ -14,6 +23,7 @@ export function renderHome(root) {
   /** @param {{ el: HTMLElement, stop?: () => void }} tile */
   const add = (tile) => { if (tile.stop) stops.push(tile.stop); return tile.el; };
 
+  const storeTile = add(launchTile('🛍️', 'GrevStore', 'Add apps like Netflix', () => go('store')));
   const tiles = h('div', { class: 'tiles' },
     add(clockTile(status.timeFormat)),
     add(weatherTile()),
@@ -26,7 +36,11 @@ export function renderHome(root) {
     add(launchTile('🛒', 'Lists', 'Shopping and to-dos', () => organiserScreen('lists'))),
     add(launchTile('⏲️', 'Kitchen timers', 'Countdowns with an alarm', () => go('kitchen'))),
     add(launchTile('▶️', 'YouTube Kitchen', 'Cooking videos, with timers', () => go('videos'))),
+    storeTile,
     add(launchTile('💡', 'Smart Home', 'Coming in Stage 9', null)));
+
+  // Apps added from GrevStore go just before the GrevStore tile.
+  api.store().then((data) => { if (storeTile.isConnected) storeTile.before(...homeApps(data).map(appTile)); }).catch(() => {});
 
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },

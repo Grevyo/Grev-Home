@@ -12,6 +12,9 @@ Type=simple
 User=grevhome
 PAMName=grevos-kiosk
 ExecStart=/usr/lib/grevos/kiosk/start-kiosk
+# GrevStore: the app launcher reports here which app is open (only the kiosk can write, the agent reads).
+RuntimeDirectory=grevos-kiosk
+RuntimeDirectoryMode=0755
 Restart=always
 RestartSec=2
 UtmpIdentifier=tty1

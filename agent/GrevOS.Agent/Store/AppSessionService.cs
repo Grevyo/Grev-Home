@@ -1,0 +1,93 @@
+using System.Text.Json;
+using GrevOS.Agent.SystemServices;
+
+namespace GrevOS.Agent.Store;
+
+/// <summary>What the kiosk's app launcher last reported (/run/grevos-kiosk/apps.json).</summary>
+/// <param name="State">idle (Grev Home is showing), running or failed.</param>
+/// <param name="Request">The id of the last request the launcher handled.</param>
+public sealed record AppSession(string State, string? App, string? Message, string? Request, string? Time);
+
+/// <summary>
+/// Opens and closes GrevStore apps on the screen. The agent (user grevos) can't start programs in the kiosk
+/// (user grevhome, inside cage), so the two talk through files that only their writer can change:
+/// the agent writes a request to /run/grevos-apps/request.json, and the launcher in the kiosk
+/// (/usr/lib/grevos/kiosk/app-launcher) opens the app, if it is in the catalogue, and reports in
+/// /run/grevos-kiosk/apps.json. An opened app covers Grev Home; when it closes, Grev Home shows again.
+/// </summary>
+public sealed class AppSessionService
+{
+    private readonly AgentOptions options;
+    private readonly StoreService store;
+    private readonly ILogger<AppSessionService> logger;
+    private readonly object gate = new();
+
+    public AppSessionService(AgentOptions options, StoreService store, PowerButtonService power, TouchGestureService gestures, ILogger<AppSessionService> logger)
+    {
+        this.options = options;
+        this.store = store;
+        this.logger = logger;
+        // A tap on the power button locks Grev Home: never leave an app open behind the lock screen.
+        power.Tapped += () => CloseIfOpen("the power button was tapped");
+        // Swiping up from the bottom edge is the way back to Grev Home (cage can't show a button over an app).
+        gestures.Swiped += () => CloseIfOpen("swiped up from the bottom edge");
+    }
+
+    private string RequestFile => Path.Combine(options.SystemPath(options.AppRequestDirectory), "request.json");
+    private string StatusFile => Path.Combine(options.SystemPath(options.KioskStatusDirectory), "apps.json");
+
+    /// <summary>The launcher's last report, or null when no launcher is running (installer stick, development).</summary>
+    public AppSession? Status()
+    {
+        try
+        {
+            if (!File.Exists(StatusFile)) return null;
+            var session = JsonSerializer.Deserialize<AppSession>(File.ReadAllText(StatusFile), Json);
+            return session is null || string.IsNullOrEmpty(session.State) ? null : session;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Asks the launcher to open an app. Returns the request id, or an error.</summary>
+    public (string? Request, string? Error) Open(string id)
+    {
+        if (store.Find(id) is not { } app) return (null, "That app is not in GrevStore.");
+        if (!store.CanOpen(id)) return (null, $"{app.Name} isn't on this screen yet. Add it in GrevStore.");
+        if (Status() is null) return (null, "Apps can't open right now. Restart the screen and try again.");
+        return (Write("open", id), null);
+    }
+
+    /// <summary>Asks the launcher to close the open app, if any. Returns the request id.</summary>
+    public string Close() => Write("close", null);
+
+    /// <summary>Asks the launcher to delete what a web app kept (sign-ins, history) after it was removed.</summary>
+    public void Forget(string id)
+    {
+        if (Status() is not null) Write("forget", id);
+    }
+
+    public void CloseIfOpen(string reason)
+    {
+        if (Status() is not { State: "running" } session) return;
+        logger.LogInformation("Closing {App}: {Reason}", session.App, reason);
+        Close();
+    }
+
+    private string Write(string action, string? app)
+    {
+        var request = Guid.NewGuid().ToString("N");
+        lock (gate)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(RequestFile)!);
+            var tmp = RequestFile + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(new { id = request, action, app, time = DateTimeOffset.UtcNow }, Json));
+            File.Move(tmp, RequestFile, overwrite: true);
+        }
+        return request;
+    }
+
+    private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+}

@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# grevos-store: installs or removes a GrevStore app from Flathub.
+#
+#   grevos-store install <id>    run by grevos-store-install@<id>.service
+#   grevos-store remove <id>     run by grevos-store-remove@<id>.service
+#
+# Runs as root. The GrevOS Agent may start those two units and nothing else (its polkit rule), and this script
+# only accepts apps in the GrevStore catalogue that ships with GrevOS: the id picks a catalogue entry, and the
+# entry names the Flathub app. Nothing else can be installed this way. Progress goes to
+# /var/lib/grevos-store/<id>.json for Grev Home.
+set -euo pipefail
+
+action="${1:-}"
+id="${2:-}"
+catalogue="/usr/share/grevos/store/catalogue.json"
+state_dir=/var/lib/grevos-store
+flathub_url="https://dl.flathub.org/repo/flathub.flatpakrepo"
+
+if ! [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]]; then echo "grevos-store: not a GrevStore app: $id" >&2; exit 2; fi
+case "$action" in install|remove) ;; *) echo "usage: grevos-store install|remove <id>" >&2; exit 2 ;; esac
+
+ref="$(jq -r --arg id "$id" 'first(.apps[] | select(.id == $id and .kind == "flatpak") | .flatpak) // empty' "$catalogue")"
+name="$(jq -r --arg id "$id" 'first(.apps[] | select(.id == $id) | .name) // empty' "$catalogue")"
+if ! [[ "$ref" =~ ^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+$ ]]; then
+    echo "grevos-store: $id is not a Flathub app in GrevStore" >&2
+    exit 2
+fi
+
+mkdir -p "$state_dir"
+chmod 0755 "$state_dir"
+status_file="$state_dir/$id.json"
+
+write_status() { # state message
+    jq -n --arg state "$1" --arg message "$2" --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        '{state: $state, message: $message, time: $time}' > "$status_file.tmp"
+    chmod 0644 "$status_file.tmp"
+    mv "$status_file.tmp" "$status_file"
+    echo "grevos-store: $id: $1: $2"
+}
+fail() { write_status failed "$1"; exit 1; }
+# shellcheck disable=SC2329 # called by the ERR trap
+unexpected() { write_status failed "Something went wrong. See: journalctl -u grevos-store-$action@$id"; }
+trap unexpected ERR
+
+# flatpak prints one "Installing ..." line for each part it fetches: the app and the runtimes it needs.
+progress() {
+    local line part=0
+    while IFS= read -r line; do
+        echo "flatpak: $line"
+        case "$line" in
+            Installing*|Updating*) part=$((part + 1)); write_status installing "Downloading $name (part $part)" ;;
+        esac
+    done
+}
+
+installed() { flatpak info --system "$ref" >/dev/null 2>&1; }
+
+case "$action" in
+    install)
+        write_status installing "Getting ready to install $name"
+        if ! flatpak remotes --system --columns=name | grep -qx flathub; then
+            write_status installing "Connecting to Flathub"
+            flatpak remote-add --system --if-not-exists flathub "$flathub_url" || fail "Could not reach Flathub. Check the internet connection."
+        fi
+        if ! flatpak install --system --noninteractive -y flathub "$ref" 2>&1 | progress; then
+            fail "$name could not be installed. Check the internet connection and try again."
+        fi
+        installed || fail "$name could not be installed."
+        write_status installed "$name is installed."
+        ;;
+    remove)
+        write_status removing "Removing $name"
+        if installed; then
+            flatpak uninstall --system --noninteractive -y --force-remove "$ref" 2>&1 | progress || fail "$name could not be removed."
+        fi
+        flatpak uninstall --system --noninteractive -y --unused >/dev/null 2>&1 || true
+        # What the app kept in the kiosk user's home (sign-ins, settings) goes too.
+        home="$(getent passwd grevhome | cut -d: -f6 || true)"
+        if [ -n "$home" ] && [ -d "$home/.var/app/$ref" ]; then rm -rf "${home:?}/.var/app/$ref"; fi
+        write_status removed "$name was removed."
+        ;;
+esac
