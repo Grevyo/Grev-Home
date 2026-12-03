@@ -196,4 +196,17 @@ export const api = {
   redeem: (id, memberId, approval) => request('POST', `/api/rewards/${id}/redeem`, { memberId, ...approval }),
   /** @param {string} id @param {{ adminGrevId: string, adminPin: string | null }} approval */
   undoRedeem: (id, approval) => request('POST', `/api/rewards/redemptions/${id}/undo`, approval),
+  // ---- smart home (Home Assistant) ----
+  smartHome: () => request('GET', '/api/smarthome'),
+  /** @param {string} url @param {string | null} token @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  saveSmartHome: (url, token, approval) => request('PUT', '/api/smarthome', { url, token, ...approval }),
+  /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  removeSmartHome: (approval) => request('POST', '/api/smarthome/remove', approval),
+  /** @param {string} url @param {string | null} token */
+  testSmartHome: (url, token) => request('POST', '/api/smarthome/test', { url, token }),
+  smartHomeDevices: () => request('GET', '/api/smarthome/devices'),
+  /** @param {string[]} entityIds */
+  smartHomeFavourites: (entityIds) => request('PUT', '/api/smarthome/favourites', { entityIds }),
+  /** @param {string} entityId @param {string} action @param {number | null} value @param {{ adminGrevId: string, adminPin: string | null } | null} approval */
+  smartHomeAction: (entityId, action, value, approval) => request('POST', `/api/smarthome/devices/${entityId}/action`, { action, value, ...(approval || {}) }),
 };

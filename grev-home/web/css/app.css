@@ -415,3 +415,19 @@ button.ask-grev { background: linear-gradient(135deg, rgba(47, 199, 255, 0.25), 
 .locked-panel { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 60px 20px; text-align: center; }
 .locked-panel .icon { font-size: 72px; }
 .mini-note { border-left: 6px solid; padding: 4px 10px; font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- Smart home ---- */
+.device-group { font-weight: 400; color: var(--muted); margin: 10px 0 0; }
+.device-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.device-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); }
+.device-card.on { border-color: rgba(247, 208, 70, 0.6); background: linear-gradient(135deg, rgba(247, 208, 70, 0.16), var(--panel)); }
+.device-top { display: flex; align-items: center; gap: 14px; text-align: left; background: none; border: none; padding: 0; min-height: 0; }
+.device-top .icon { font-size: 38px; }
+.device-top .medium { font-size: 24px; }
+.device-top .small { font-size: 18px; color: var(--muted); }
+.device-card .row button { flex: 1; }
+.slider { width: 100%; height: 44px; accent-color: #f7d046; }
+.device-card .stepper { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; }
+.device-card .stepper button { flex: 1; }
+.device-card .stepper .qty { flex: 1; text-align: center; font-size: 30px; }
+.device-card .stepper span { min-width: 0; }
