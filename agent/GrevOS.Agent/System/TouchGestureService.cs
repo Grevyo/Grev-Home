@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Hosting;
@@ -24,17 +25,38 @@ public sealed class TouchGestureService(AgentOptions options, ILogger<TouchGestu
     /// <summary>A touchscreen: its event device, and whether it reports several fingers (multi-touch).</summary>
     public sealed record Touchscreen(string Device, bool MultiTouch);
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    private readonly ConcurrentDictionary<string, string> lastNote = new();
+
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => WatchAsync(ReadAsync, TimeSpan.FromSeconds(3), stoppingToken);
+
+    /// <summary>
+    /// Reads every touchscreen, and keeps looking for new ones. On a Surface the touchscreen is made by a separate
+    /// program (iptsd), so it can appear after the agent starts, and go and come back when the device sleeps.
+    /// </summary>
+    public async Task WatchAsync(Func<Touchscreen, CancellationToken, Task> read, TimeSpan rescan, CancellationToken stoppingToken)
     {
-        IReadOnlyList<Touchscreen> screens;
-        try { screens = FindTouchscreens(); }
-        catch (Exception ex) { logger.LogWarning("Touchscreen not available: {Message}", ex.Message); return Task.CompletedTask; }
-        if (screens.Count == 0)
+        var readers = new Dictionary<string, Task>();
+        try
         {
-            logger.LogInformation("No touchscreen was found; swipe to go home is off.");
-            return Task.CompletedTask;
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                foreach (var screen in FindTouchscreens())
+                {
+                    if (readers.TryGetValue(screen.Device, out var reader) && !reader.IsCompleted) continue;
+                    readers[screen.Device] = Task.Run(() => read(screen, stoppingToken), stoppingToken);
+                }
+                await Task.Delay(rescan, stoppingToken);
+            }
         }
-        return Task.WhenAll(screens.Select(screen => Task.Run(() => ReadAsync(screen, stoppingToken), stoppingToken)));
+        catch (OperationCanceledException) { }
+    }
+
+    /// <summary>Logs something about a touchscreen, once: it is tried again every few seconds.</summary>
+    private void Note(string device, string message)
+    {
+        if (lastNote.TryGetValue(device, out var last) && last == message) return;
+        lastNote[device] = message;
+        logger.LogInformation("Touchscreen {Device}: {Message}", device, message);
     }
 
     /// <summary>Touchscreens from /proc/bus/input/devices: direct input devices (the screen itself) with a Y axis.</summary>
@@ -70,10 +92,10 @@ public sealed class TouchGestureService(AgentOptions options, ILogger<TouchGestu
             var axis = screen.MultiTouch ? AbsMtPositionY : AbsY;
             if (ReadAxisRange(stream, axis) is not var (min, max) || max <= min)
             {
-                logger.LogInformation("{Device} doesn't say how tall it is; swipe to go home is off for it.", screen.Device);
+                Note(screen.Device, "doesn't say how tall it is; swipe to go home is off for it.");
                 return;
             }
-            logger.LogInformation("Watching {Device} for a swipe up from the bottom edge.", screen.Device);
+            Note(screen.Device, "watching for a swipe up from the bottom edge.");
             var detector = new EdgeSwipeDetector(min, max, screen.MultiTouch);
             var buffer = new byte[EventSize];
             while (!stoppingToken.IsCancellationRequested)
@@ -96,7 +118,7 @@ public sealed class TouchGestureService(AgentOptions options, ILogger<TouchGestu
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            logger.LogWarning("Can't read the touchscreen {Device}: {Message}", screen.Device, ex.Message);
+            Note(screen.Device, $"can't be read: {ex.Message}");
         }
     }
 
@@ -142,6 +164,7 @@ public sealed class EdgeSwipeDetector
     {
         public bool Down;
         public int? StartY;
+        public int? LastY;
         public bool FromEdge;
         public bool Done;
         public TimeSpan Since;
@@ -151,14 +174,20 @@ public sealed class EdgeSwipeDetector
     {
         this.multiTouch = multiTouch;
         var height = maxY - minY;
-        edgeLine = maxY - height * 6 / 100;
+        edgeLine = maxY - height * 8 / 100;
         distance = Math.Max(1, height / 6);
     }
 
     /// <summary>Feeds one input event. Returns true once per finger, when its swipe is complete.</summary>
     public bool Feed(TimeSpan time, ushort type, ushort code, int value)
     {
-        if (type == EvSyn) return false;
+        if (type == EvSyn)
+        {
+            // Linux leaves out a height that hasn't changed, so a finger landing where the last one left has none.
+            foreach (var landed in fingers.Values)
+                if (landed is { Down: true, StartY: null, LastY: int y }) Start(landed, y);
+            return false;
+        }
         if (multiTouch && type == EvAbs && code == AbsMtSlot) { slot = value; return false; }
         if (multiTouch && type == EvAbs && code == AbsMtTrackingId)
         {
@@ -174,17 +203,23 @@ public sealed class EdgeSwipeDetector
         if (type != EvAbs || code != (multiTouch ? AbsMtPositionY : AbsY)) return false;
 
         var finger = Current();
+        finger.LastY = value;
         if (!finger.Down) return false;
         if (finger.StartY is null)
         {
-            finger.StartY = value;
-            finger.FromEdge = value >= edgeLine;
+            Start(finger, value);
             return false;
         }
         if (!finger.FromEdge || finger.Done || time - finger.Since > Limit) return false;
         if (finger.StartY.Value - value < distance) return false;
         finger.Done = true;
         return true;
+    }
+
+    private void Start(Finger finger, int y)
+    {
+        finger.StartY = y;
+        finger.FromEdge = y >= edgeLine;
     }
 
     private void Begin(TimeSpan time)
