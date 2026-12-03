@@ -13,7 +13,7 @@ public sealed record WeatherDay(string Date, double Max, double Min, int Code, s
 public sealed record WeatherHour(string Time, double Temperature, int Code, string Icon, int RainChance);
 
 public sealed record WeatherReport(string Place, WeatherNow Now, IReadOnlyList<WeatherDay> Days, DateTimeOffset Fetched, bool Stale,
-    IReadOnlyList<WeatherHour>? Hours = null, IReadOnlyList<string>? Tips = null);
+    IReadOnlyList<WeatherHour>? Hours = null, IReadOnlyList<string>? Tips = null, IReadOnlyList<string>? TomorrowTips = null);
 
 /// <summary>
 /// Weather and place search from Open-Meteo (free, no API key). The last good report is kept in memory and
@@ -142,7 +142,7 @@ public sealed class WeatherService(HttpClient http, AgentOptions options, HomeSt
                     WeatherCodes.Icon(hourCode, Number(hourly, "is_day", i) != 0), (int)(Number(hourly, "precipitation_probability", i) ?? 0)));
             }
         }
-        return new WeatherReport(placeName, now, days, fetched, false, hours, Tips(now, days, hours));
+        return new WeatherReport(placeName, now, days, fetched, false, hours, Tips(now, days, hours), TomorrowTips(days, hours));
     }
 
     /// <summary>Plain advice for the family: coats, umbrellas, sun cream, washing.</summary>
@@ -162,6 +162,26 @@ public sealed class WeatherService(HttpClient http, AgentOptions options, HomeSt
         if (today.WindMax is >= 40) tips.Add("💨 Very windy: secure the bins and garden furniture.");
         var dry = daytime.Count > 0 && daytime.All(h => h.RainChance < 25);
         if (dry && today.Max >= 12 && today.WindMax is >= 8) tips.Add("👕 Good drying day for the washing.");
+        return tips;
+    }
+
+    /// <summary>The evening's advice for tomorrow: what to get ready tonight (umbrellas, de-icing, sun cream).</summary>
+    public static IReadOnlyList<string> TomorrowTips(IReadOnlyList<WeatherDay> days, IReadOnlyList<WeatherHour> hours)
+    {
+        var tips = new List<string>();
+        if (days.Count < 2) return tips;
+        var day = days[1];
+        // Tomorrow's daytime hours that the next-24-hours forecast reaches (7am to 6pm).
+        var daytime = hours.Where(h => h.Time.StartsWith(day.Date, StringComparison.Ordinal) && h.Time.Length >= 13
+            && int.TryParse(h.Time[11..13], CultureInfo.InvariantCulture, out var hour) && hour is >= 7 and <= 18).ToList();
+        var rainFrom = daytime.Where(h => h.RainChance >= 60).Select(h => h.Time).FirstOrDefault();
+        if (rainFrom is { Length: >= 16 }) tips.Add($"☔ Rain likely tomorrow from about {rainFrom[11..16]}: put umbrellas and coats by the door.");
+        else if (day.RainChance >= 50) tips.Add("☔ Showers possible tomorrow: put umbrellas and coats by the door.");
+        if (day.Min <= 1) tips.Add("🧊 Frost tonight: cover the windscreen or leave time to de-ice the car.");
+        else if (day.Max < 8) tips.Add("🧥 Cold tomorrow: get warm coats, hats and gloves out.");
+        if (day.UvMax is >= 6) tips.Add("🧴 High UV tomorrow: pack sun cream and hats.");
+        if (day.WindMax is >= 40) tips.Add("💨 Very windy tomorrow: tie down or bring in anything loose tonight.");
+        if (day.RainChance < 25 && day.Max >= 12 && day.WindMax is >= 8) tips.Add("👕 Good drying day tomorrow: hang the washing out.");
         return tips;
     }
 

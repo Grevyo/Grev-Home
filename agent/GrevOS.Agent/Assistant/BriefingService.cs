@@ -54,9 +54,11 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
         {
             var rain = w.RainChance >= 40 ? $", {w.RainChance}% chance of rain" : "";
             var text = $"{w.Summary}, {Math.Round(w.Max)}° (low {Math.Round(w.Min)}°){rain}";
-            var tip = tomorrow ? null : report.Tips?.FirstOrDefault();
+            var tip = (tomorrow ? report.TomorrowTips : report.Tips)?.FirstOrDefault();
             items.Add(new BriefingItem("weather", w.Icon, tip is null ? text : $"{text}. {tip}", Go: "weather"));
             said.Add($"{(tomorrow ? "Tomorrow" : "Today")} it's {w.Summary.ToLower(En)}, up to {Math.Round(w.Max)} degrees{(w.RainChance >= 40 ? $", with a {w.RainChance} percent chance of rain" : "")}.");
+            // The tip without its picture, said as advice: "Frost tonight: cover the windscreen..." → "Frost tonight, cover the windscreen..."
+            if (tip is not null && tip.IndexOf(' ') is var space and > 0) said.Add(tip[(space + 1)..].Replace(": ", ", "));
         }
 
         // Calendar

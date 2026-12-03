@@ -83,8 +83,12 @@ export function renderLock(root) {
   const loadWeather = async () => {
     try {
       const report = await api.weather();
-      weather.textContent = report ? `${report.now.icon}  ${Math.round(report.now.temperature)}°  ${report.now.summary}` : '';
-    } catch { weather.textContent = ''; }
+      if (!report) { weather.replaceChildren(); return; }
+      // The day's top tip (after 7pm, tomorrow's): umbrellas, frost, sun cream, a drying day.
+      const tips = new Date().getHours() >= 19 ? report.tomorrowTips : report.tips;
+      weather.replaceChildren(`${report.now.icon}  ${Math.round(report.now.temperature)}°  ${report.now.summary}`,
+        tips && tips.length ? h('div', { class: 'weather-tip' }, tips[0]) : '');
+    } catch { weather.replaceChildren(); }
   };
 
   /** @param {any} member */

@@ -789,3 +789,4 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .break-dates { flex-wrap: wrap; align-items: center; }
 .homework-sheet { max-width: 760px; }
 .break-row .medium, .break-row .muted { font-size: 22px; }
+.lock .weather-tip { font-size: 22px; color: var(--muted); margin-top: 6px; }
