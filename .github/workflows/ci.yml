@@ -31,8 +31,9 @@ jobs:
         id: changes
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }} # for a push to main; a pull request's HEAD^1 is main
         run: |
-          since=HEAD^1
+          since="${BEFORE:-HEAD^1}"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then since=$(gh release view --json tagName -q .tagName || true); fi
           files=$(git diff --name-only "$since" HEAD) || files=os/unknown
           if grep -vE '^os/(VERSION|smoke-test\.sh)$|\.md$' <<<"$files"             | grep -E '^(os/|\.github/workflows/|agent/GrevOS\.Agent/(System/|InstallerApi)|grev-home/web/js/views/installer\.js)'; then
