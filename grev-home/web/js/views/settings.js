@@ -353,7 +353,7 @@ export function renderSettings(root) {
           h('p', { class: 'muted' }, 'Grev Home on Grevbian, a GrevOS edition'), kv),
           h('div', { class: 'card', style: { alignItems: 'flex-start' } },
             h('h3', null, '⌨️  Terminal'),
-            h('p', { class: 'muted' }, 'Opens a terminal over Grev Home, for fixing things by hand. Type "su - grev" and the admin password from installing GrevOS for admin rights (sudo). Type "exit" or tap Grev Home at the top to close it.'),
+            h('p', { class: 'muted' }, 'Opens a terminal over Grev Home, for fixing things by hand. Type "su - grev" and the admin password from installing GrevOS for admin rights (sudo). Type "exit" or tap the Grev Home logo at the top to close it.'),
             h('button', { class: 'primary', onClick: async () => {
               const approval = await adminApproval();
               if (!approval) return;

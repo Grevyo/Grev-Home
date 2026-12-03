@@ -111,7 +111,8 @@ function tilePage(root, page, title, standard) {
     const on = shown.filter(tiles.has);
     const off = editing ? tiles.ids().filter((id) => !on.includes(id)) : [];
     grid.classList.toggle('editing', editing);
-    grid.replaceChildren(...[...on, ...off].map((id) => {
+    const scrolled = grid.scrollTop;
+    const draw = (/** @type {string[]} */ ids) => grid.replaceChildren(...ids.map((id) => {
       const el = tiles.get(id);
       const hidden = !on.includes(id);
       el.classList.toggle('tile-hidden', hidden);
@@ -125,6 +126,16 @@ function tilePage(root, page, title, standard) {
       }
       return el;
     }));
+    // While editing, the tiles keep the height they have without the edit bar and the tiles that aren't on the page.
+    grid.style.gridAutoRows = '';
+    editBar.style.display = 'none';
+    draw(on);
+    const height = getComputedStyle(grid).gridTemplateRows.split(' ')[0];
+    editBar.style.display = '';
+    if (!editing) return;
+    if (on.length) grid.style.gridAutoRows = height;
+    draw([...on, ...off]);
+    grid.scrollTop = scrolled;
   }
 
   async function load() {

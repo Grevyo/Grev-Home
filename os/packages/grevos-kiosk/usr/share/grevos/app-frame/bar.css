@@ -1,4 +1,18 @@
-* { font-family: "Noto Sans", "Noto Color Emoji", sans-serif; font-size: 13px; border: none; border-radius: 0; min-height: 0; }
-window#waybar { background: #0d1430; color: #eef3ff; }
-#custom-home, #custom-keyboard { padding: 0 16px; background: #1a2550; }
-#clock, #battery, #network, #pulseaudio { padding: 0 8px; }
+/* Like Grev Home's own top bar (.status-bar in app.css). app-frame adds the colours and the text size, and everything
+   here is measured in em so it fits the screen: 1em is 18 of Grev Home's pixels. */
+* { font-family: "Noto Sans", "Noto Color Emoji", sans-serif; border: none; border-radius: 0; min-height: 0; }
+window#waybar { background-color: @bar; color: @text; }
+#custom-home {
+  min-width: 5.4em; margin-left: 1.3em; background-image: url("/usr/share/grev-home/assets/grev-home-wordmark.png");
+  background-size: contain; background-position: center; background-repeat: no-repeat;
+}
+#custom-back, #custom-forward, #custom-ask, #account, #status, #custom-keyboard {
+  margin: 0.33em 0 0.33em 0.55em; padding: 0 0.9em; border: 1px solid @line; border-radius: 0.67em; background-color: @panel;
+}
+#custom-keyboard { margin-right: 0.9em; }
+#account { padding: 0 0.8em 0 0.33em; border-radius: 1.2em; }
+#custom-avatar { min-width: 1.8em; margin: 0.25em 0.55em 0.25em 0; border-radius: 0.9em; color: #ffffff; font-weight: bold; background-color: @who; }
+#status { padding: 0 0.5em; }
+#custom-bell, #pulseaudio, #network, #battery, #clock { padding: 0 0.4em; }
+#network.wifi { min-width: 1.4em; background-image: url("wifi.svg"); background-size: 1.4em 1.4em; background-position: center; background-repeat: no-repeat; }
+#clock { font-weight: bold; }

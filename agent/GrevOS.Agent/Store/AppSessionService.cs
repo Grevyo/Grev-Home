@@ -6,7 +6,8 @@ namespace GrevOS.Agent.Store;
 /// <summary>What the kiosk's app launcher last reported (/run/grevos-kiosk/apps.json).</summary>
 /// <param name="State">idle (Grev Home is showing), running or failed.</param>
 /// <param name="Request">The id of the last request the launcher handled.</param>
-public sealed record AppSession(string State, string? App, string? Message, string? Request, string? Time);
+/// <param name="Next">What to open in Grev Home (ask, account or notifications), after that button on the app's bar.</param>
+public sealed record AppSession(string State, string? App, string? Message, string? Request, string? Time, string? Next = null);
 
 /// <summary>
 /// Opens and closes GrevStore apps on the screen. The agent (user grevos) can't start programs in the kiosk
@@ -35,6 +36,7 @@ public sealed class AppSessionService
 
     private string RequestFile => Path.Combine(options.SystemPath(options.AppRequestDirectory), "request.json");
     private string StatusFile => Path.Combine(options.SystemPath(options.KioskStatusDirectory), "apps.json");
+    private string NextFile => Path.Combine(options.SystemPath(options.KioskStatusDirectory), "next");
 
     /// <summary>The launcher's last report, or null when no launcher is running (installer stick, development).</summary>
     public AppSession? Status()
@@ -43,7 +45,8 @@ public sealed class AppSessionService
         {
             if (!File.Exists(StatusFile)) return null;
             var session = JsonSerializer.Deserialize<AppSession>(File.ReadAllText(StatusFile), Json);
-            return session is null || string.IsNullOrEmpty(session.State) ? null : session;
+            if (session is null || string.IsNullOrEmpty(session.State)) return null;
+            return session with { Next = File.Exists(NextFile) ? File.ReadAllText(NextFile) : null };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {

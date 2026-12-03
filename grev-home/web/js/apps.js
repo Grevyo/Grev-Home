@@ -4,14 +4,16 @@
 import { api } from './api.js';
 import { stop as stopRadio } from './player.js';
 import { h, toast } from './ui.js';
-import { state } from './main.js';
+import { state, go } from './main.js';
+import { openAssistant } from './assistant.js';
+import { openPanel } from './status-bar.js';
 
 /**
  * @typedef {{ id: string, name: string, kind: 'browser' | 'web' | 'flatpak', icon: string, colour: string,
  *   category: string, size: string | null, summary: string, description: string,
  *   state: 'available' | 'installing' | 'installed' | 'removing' | 'failed', onHome: boolean, builtIn: boolean,
  *   message: string | null, isBrowser: boolean, isDefaultBrowser: boolean }} StoreApp
- * @typedef {{ state: 'idle' | 'running' | 'failed', app: string | null, message: string | null, request: string | null }} AppSession
+ * @typedef {{ state: 'idle' | 'running' | 'failed', app: string | null, message: string | null, request: string | null, next: string | null }} AppSession
  * @typedef {{ apps: StoreApp[], home: string[], defaultBrowser: string, session: AppSession | null }} StoreData
  */
 
@@ -37,6 +39,26 @@ export function defaultBrowser(data) {
 
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 let opening = false;
+let watching = false;
+
+/** The app's bar has Grev Home's buttons too: they close the app, then this opens what they're for. */
+async function watchApp() {
+  if (watching) return;
+  watching = true;
+  for (let i = 0, ran = false; ran || i < 20; i++) {
+    await sleep(700);
+    /** @type {AppSession | null} */
+    const session = await api.appSession().catch(() => null);
+    if (!ran) { ran = !!session && session.state === 'running'; continue; }
+    if (session && session.next && state.screen !== 'lock') {
+      if (session.next === 'ask') openAssistant();
+      if (session.next === 'account') go('account');
+      if (session.next === 'notifications') openPanel();
+    }
+    if (!session || session.next || session.state !== 'running') break;
+  }
+  watching = false;
+}
 
 /**
  * Opens an app full screen, signed in as whoever unlocked: web apps (YouTube, Facebook, Netflix…) and Firefox keep
@@ -52,10 +74,11 @@ export async function openApp(app) {
     appIcon(app, true),
     h('h1', null, `Opening ${app.name}…`),
     app.kind !== 'flatpak' ? h('p', { class: 'app-splash-who' }, state.member ? `Signed in as ${state.member.name}` : 'Family sign-ins') : '',
-    h('div', { class: 'swipe-hint' }, h('span', { class: 'swipe-arrow' }, '↑'), h('span', null, 'To come back, tap Grev Home at the top or swipe up from the bottom edge')));
+    h('div', { class: 'swipe-hint' }, h('span', { class: 'swipe-arrow' }, '↑'), h('span', null, 'To come back, tap the Grev Home logo at the top or swipe up from the bottom edge')));
   document.body.append(splash);
   try {
     const { request } = await api.openApp(app.id, state.member ? state.member.grevId : null);
+    watchApp();
     // The kiosk's launcher answers within a second or two; the window takes a little longer to appear.
     for (let i = 0; i < 40; i++) {
       await sleep(500);

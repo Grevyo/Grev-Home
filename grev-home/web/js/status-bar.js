@@ -61,7 +61,7 @@ export function statusBar() {
   return bar;
 }
 
-function openPanel() {
+export function openPanel() {
   const format = state.status ? state.status.timeFormat : '24h';
   const layer = h('div', { class: 'assistant-layer' });
   layer.addEventListener('click', (e) => { if (e.target === layer) layer.remove(); });
