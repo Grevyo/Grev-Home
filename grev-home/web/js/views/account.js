@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { h, toast, avatar, textField, askPin, choosePin, colours } from '../ui.js';
 import { state, go, refreshStatus, resetIdle } from '../main.js';
 import { birthdaySheet, birthdayText } from './settings.js';
+import { workCard } from './work.js';
 
 const LOCK_TIMES = /** @type {[number, string][]} */ ([[1, '1 minute'], [2, '2 minutes'], [5, '5 minutes'], [10, '10 minutes'], [30, '30 minutes'], [60, '1 hour']]);
 
@@ -79,6 +80,7 @@ export function renderAccount(root) {
         h('div', { class: 'row' },
           h('button', { class: 'primary', onClick: changePin }, me.hasPin ? 'Change' : 'Set a PIN or password'),
           me.hasPin ? h('button', { class: 'danger', onClick: removePin }, 'Remove') : null)),
+      workCard(me, (work) => save(() => api.saveWork(me.grevId, work), work ? 'Work hours saved' : 'Work hours removed')),
       lockCard(me.autoLock, (minutes) => profile({ autoLock: minutes })),
       h('div', { class: 'card' }, h('h2', null, 'Private things'),
         h('p', { class: 'muted' }, 'What you add is shared with the Family account. Mark an event, list, note or your own calendar link as private and only you see it, once you have unlocked.')));

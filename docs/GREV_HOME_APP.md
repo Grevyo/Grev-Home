@@ -19,6 +19,7 @@ The resting screen.
 - Running timers stay visible.
 - Unlock per member (tap your avatar, then PIN if you set one) or open **family mode** for shared things.
 - Everything is shared with the Family account unless a member marks it private (events, lists, notes, their own calendar links). Private items only show after that member unlocks.
+- Each member is an admin, an adult or a child (Settings → Family). Their work pattern (account settings) puts their shifts on the calendar, and the lock screen says who is working.
 - Tap the name at the top right of the home screen for account settings: name, colour, birthday, a 4, 6 or 8 digit PIN or a password, and how long before the screen locks.
 
 ### Front page

@@ -31,7 +31,7 @@ public static partial class AgentHost
             service.GetLocalEvent(id, sessions.Who(http)) is { } ev
                 ? Results.Ok(new
                 {
-                    ev.Id, ev.Title, ev.AllDay, ev.MemberId, ev.Location, ev.Notes, ev.Repeat, Private = ev.PrivateTo is not null,
+                    ev.Id, ev.Title, ev.AllDay, ev.MemberId, ev.Location, ev.Notes, ev.Repeat, ev.Shift, Private = ev.PrivateTo is not null,
                     Start = ev.AllDay ? ev.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : ev.Start.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
                     End = ev.AllDay ? ev.End.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : ev.End.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
                 })
@@ -147,6 +147,7 @@ public static partial class AgentHost
         if (title.Length > 120) return (null, "The event name must be 120 characters or fewer.");
         if (request.MemberId is not null && store.GetMember(request.MemberId) is null) return (null, "That family member was not found.");
         if (request.Repeat is not null && !CalendarService.RepeatOptions.Contains(request.Repeat)) return (null, "Repeat must be daily, weekly, monthly or yearly.");
+        if (request.Shift && (request.MemberId is null || request.AllDay || request.Private || request.Repeat is not null)) return (null, "Choose who is working, and the hours.");
         if (request.Location is { Length: > 200 } || request.Notes is { Length: > 2000 }) return (null, "The place or notes are too long.");
 
         DateTime start, end;
@@ -165,7 +166,7 @@ public static partial class AgentHost
         }
 
         return (new LocalEvent(id, title, request.AllDay, start, end, request.MemberId,
-            EmptyToNull(request.Location?.Trim()), EmptyToNull(request.Notes?.Trim()), request.Repeat, request.Private ? viewer : null), null);
+            EmptyToNull(request.Location?.Trim()), EmptyToNull(request.Notes?.Trim()), request.Repeat, request.Private ? viewer : null, request.Shift), null);
     }
 
     private static DateTime? ParseInstant(string? value) =>
@@ -177,7 +178,7 @@ public static partial class AgentHost
         DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
 }
 
-public sealed record EventRequest(string? Title, bool AllDay, string? Start, string? End, string? MemberId, string? Location, string? Notes, string? Repeat, bool Private = false);
+public sealed record EventRequest(string? Title, bool AllDay, string? Start, string? End, string? MemberId, string? Location, string? Notes, string? Repeat, bool Private = false, bool Shift = false);
 public sealed record AccountRequest(string? MemberId, string? User, string? Password);
 public sealed record PrivateRequest(bool Private);
 public sealed record SourceRequest(string? Name, string? Url, string? MemberId);

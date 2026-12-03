@@ -231,7 +231,7 @@ export function renderRecords(root) {
   function rewardHead() {
     if (kind !== 'reward' || !extras || !state.status) return null;
     const balances = /** @type {{ memberId: string, earned: number, spent: number, balance: number }[]} */ (extras.balances);
-    return h('div', { class: 'points-row' }, ...balances.filter((b) => b.earned > 0 || !memberOf(b.memberId)?.isAdmin).map((b) => {
+    return h('div', { class: 'points-row' }, ...balances.filter((b) => b.earned > 0 || memberOf(b.memberId)?.role === 'child').map((b) => {
       const m = memberOf(b.memberId);
       return m ? h('div', { class: 'points-card' }, avatar(m, true), h('div', { class: 'medium' }, m.name), h('div', { class: 'big' }, String(b.balance)), h('div', { class: 'small' }, 'points to spend')) : null;
     }).filter(Boolean));
@@ -248,7 +248,7 @@ export function renderRecords(root) {
   }
   /** @param {FamilyRecord} reward */
   function spend(reward) {
-    const members = (state.status ? state.status.members : []).filter((m) => !m.isAdmin);
+    const members = (state.status ? state.status.members : []).filter((m) => m.role === 'child');
     const layer = h('div', { class: 'assistant-layer centre' });
     const close = () => layer.remove();
     layer.append(h('div', { class: 'sheet' }, h('h2', null, `${reward.extra.emoji || '🏆'} ${reward.title}`), h('p', { class: 'muted' }, `Costs ${reward.amount} points. Who is spending?`),

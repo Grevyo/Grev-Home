@@ -49,7 +49,7 @@ export function renderSchool(root) {
   let stopped = false;
   const body = h('div', { class: 'school-body' });
   // The children: members who aren't admins. A household of only grown-ups sees everyone.
-  const kids = () => { const k = status.members.filter((m) => !m.isAdmin); return k.length ? k : status.members; };
+  const kids = () => { const k = status.members.filter((m) => m.role === 'child'); return k.length ? k : status.members; };
 
   async function load() {
     try { data = await api.school(); } catch (e) { toast(/** @type {Error} */ (e).message); }

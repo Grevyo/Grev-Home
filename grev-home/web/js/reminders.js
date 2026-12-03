@@ -109,7 +109,7 @@ async function check() {
     const asker = unlocked();
     const events = await loadEvents(today, addDays(today, 1));
     for (const e of events) {
-      if (e.allDay || (e.private && unlocked() !== asker)) continue; // locked, or someone else unlocked, while this was loading
+      if (e.allDay || e.shift || (e.private && unlocked() !== asker)) continue; // locked, or someone else unlocked, while this was loading
       const start = eventStart(e).getTime();
       const key = `event:${e.id}:${e.start}`;
       if (start - now <= EVENT_LEAD_MS && start - now > -60000 && !shown.has(key)) {

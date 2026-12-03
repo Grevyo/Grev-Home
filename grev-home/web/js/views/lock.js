@@ -8,7 +8,7 @@ import { h, avatar, askPin, toast, formatTime, formatDate } from '../ui.js';
 import { state, unlockAs } from '../main.js';
 import { isNightTime } from '../appearance.js';
 import { mediaSrc } from './photos.js';
-import { startOfDay, addDays, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
+import { startOfDay, addDays, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
 
 const NIGHT_BRIGHTNESS = 8;
 
@@ -72,7 +72,9 @@ export function renderLock(root) {
         celebrate();
       }
       const todo = day ? day.items.filter((/** @type {any} */ i) => i.kind === 'birthday' || i.kind === 'bag' || i.kind === 'school' || i.icon === '🧊').slice(0, 4) : [];
-      const next = events.filter((/** @type {any} */ e) => !e.allDay && eventEnd(e).getTime() > now).slice(0, 2);
+      working = events.filter((e) => e.shift && eventStart(e).getTime() <= now && eventEnd(e).getTime() > now);
+      paintMembers();
+      const next = events.filter((/** @type {any} */ e) => !e.allDay && !e.shift && eventEnd(e).getTime() > now).slice(0, 2);
       const allDay = events.filter((/** @type {any} */ e) => e.allDay).slice(0, 1);
       const dinner = meals.find((/** @type {any} */ m) => m.slot === 'dinner');
       upcoming.replaceChildren(
@@ -104,12 +106,16 @@ export function renderLock(root) {
   const membersRow = h('div', { class: 'members' });
   /** @type {any[]} */
   let notes = [];
+  /** @type {import('../cal.js').CalEvent[]} the shifts happening now */
+  let working = [];
   const forMember = (/** @type {string} */ id) => notes.filter((n) => n.extra.to === id && !n.done);
   const paintMembers = () => membersRow.replaceChildren(
     ...status.members.map((m) => {
       const waiting = forMember(m.grevId).length;
+      const shift = working.find((e) => e.memberId === m.grevId);
       return h('button', { class: 'member', onClick: () => tryUnlock(m) },
-        h('span', { class: 'member-pic' }, avatar(m, true), waiting ? h('span', { class: 'member-mail', title: `${waiting} message${waiting === 1 ? '' : 's'}` }, '💌') : ''), m.name);
+        h('span', { class: 'member-pic' }, avatar(m, true), waiting ? h('span', { class: 'member-mail', title: `${waiting} message${waiting === 1 ? '' : 's'}` }, '💌') : ''), m.name,
+        shift ? h('span', { class: 'muted small-text' }, `💼 Working until ${formatTime(eventEnd(shift), status.timeFormat)}`) : '');
     }),
     h('button', { class: 'member', onClick: () => unlockAs(null) },
       h('span', { class: 'avatar big', style: { background: 'linear-gradient(135deg,#2fc7ff,#8b5cf6)' } }, '🏠'), 'Family'));

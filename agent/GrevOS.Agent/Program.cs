@@ -225,7 +225,7 @@ public static partial class AgentHost
 
             store.SetSetting("household.name", request.HouseholdName!.Trim());
             if (request.Location is not null) store.SetLocation(request.Location);
-            var member = store.AddMember(request.MemberName!, request.Colour!, EmptyToNull(request.Pin), isAdmin: true);
+            var member = store.AddMember(request.MemberName!, request.Colour!, EmptyToNull(request.Pin), "admin");
             store.SetSetting("setup.complete", "true");
             return Results.Ok(member);
         });
@@ -242,7 +242,17 @@ public static partial class AgentHost
             {
                 return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
             }
-            return Results.Ok(store.AddMember(request.Name!, request.Colour!, EmptyToNull(request.Pin), request.IsAdmin));
+            var role = request.Role ?? (request.IsAdmin ? "admin" : "child");
+            if (!HomeStore.Roles.Contains(role)) return Problem("Choose admin, adult or child.");
+            return Results.Ok(store.AddMember(request.Name!, request.Colour!, EmptyToNull(request.Pin), role));
+        });
+
+        api.MapPut("/members/{grevId}/role", (string grevId, RoleRequest request, HomeStore store) =>
+        {
+            if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin)) return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            if (request.Role is null || !HomeStore.Roles.Contains(request.Role)) return Problem("Choose admin, adult or child.");
+            if (request.Role != "admin" && store.GetMembers().Where(m => m.IsAdmin).ToList() is [var last] && last.GrevId == grevId) return Problem("Someone has to be an admin. Make someone else one first.");
+            return store.SetRole(grevId, request.Role) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
         });
 
         api.MapPut("/members/{grevId}/birthday", (string grevId, BirthdayRequest request, HomeStore store) =>
@@ -265,6 +275,17 @@ public static partial class AgentHost
             if (error is not null) return Problem(error);
             return store.SetProfile(grevId, request.Name!, request.Colour!, request.AutoLock) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
         });
+
+        api.MapPut("/members/{grevId}/work", (string grevId, WorkPattern request, HttpRequest http, HomeStore store, MemberSessions sessions) =>
+        {
+            if (sessions.Who(http) != grevId) return Problem("Lock the screen and unlock as yourself first.", StatusCodes.Status403Forbidden);
+            if (request.Problem() is { } error) return Problem(error);
+            return store.SetWork(grevId, request) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
+        });
+
+        api.MapDelete("/members/{grevId}/work", (string grevId, HttpRequest http, HomeStore store, MemberSessions sessions) =>
+            sessions.Who(http) != grevId ? Problem("Lock the screen and unlock as yourself first.", StatusCodes.Status403Forbidden)
+            : store.SetWork(grevId, null) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound());
 
         api.MapPut("/members/{grevId}/pin", (string grevId, PinRequest request, HttpRequest http, HomeStore store, MemberSessions sessions) =>
         {
@@ -459,7 +480,8 @@ public static partial class AgentHost
 
 public sealed record SetupRequest(string? HouseholdName, string? MemberName, string? Colour, string? Pin, Place? Location);
 public sealed record BirthdayRequest(string? Birthday);
-public sealed record MemberRequest(string? Name, string? Colour, string? Pin, bool IsAdmin, string? AdminGrevId, string? AdminPin);
+public sealed record MemberRequest(string? Name, string? Colour, string? Pin, bool IsAdmin, string? AdminGrevId, string? AdminPin, string? Role = null);
+public sealed record RoleRequest(string? Role, string? AdminGrevId, string? AdminPin);
 public sealed record AdminApproval(string? AdminGrevId, string? AdminPin);
 public sealed record UnlockRequest(string? Pin);
 public sealed record ProfileRequest(string? Name, string? Colour, int AutoLock);

@@ -19,7 +19,8 @@ public sealed record CalendarEvent(
     string? SourceId,
     string? SourceName,
     bool Editable,
-    bool Private = false);
+    bool Private = false,
+    bool Shift = false);
 
 /// <summary>A calendar link (iCal / ICS address) from Google, Outlook, iCloud or anywhere else.</summary>
 public sealed record CalendarSource(
@@ -35,6 +36,7 @@ public sealed record CalendarSource(
 
 /// <summary>A family event made on the screen. Times: UTC instants, or whole days (end is the day after).</summary>
 /// <param name="PrivateTo">The only member who sees it; null when it's shared.</param>
+/// <param name="Shift">An extra shift at work, on top of the member's work pattern.</param>
 public sealed record LocalEvent(
     string Id,
     string Title,
@@ -45,7 +47,8 @@ public sealed record LocalEvent(
     string? Location,
     string? Notes,
     string? Repeat,
-    string? PrivateTo = null);
+    string? PrivateTo = null,
+    bool Shift = false);
 
 /// <summary>
 /// The family calendar: events made on the screen (stored in SQLite) plus calendar links, which are
@@ -59,13 +62,15 @@ public sealed class CalendarService
 
     private readonly string _connectionString;
     private readonly string _feedDirectory;
+    private readonly Data.HomeStore _store;
     private readonly IHttpClientFactory _http;
     private readonly ILogger<CalendarService> _log;
     private readonly Dictionary<string, (DateTime Written, List<CalendarItem> Items)> _feedCache = [];
     private readonly Lock _cacheLock = new();
 
-    public CalendarService(AgentOptions options, IHttpClientFactory http, ILogger<CalendarService> log)
+    public CalendarService(AgentOptions options, Data.HomeStore store, IHttpClientFactory http, ILogger<CalendarService> log)
     {
+        _store = store;
         _http = http;
         _log = log;
         Directory.CreateDirectory(options.DataDirectory);
@@ -125,6 +130,7 @@ public sealed class CalendarService
             """;
         command.ExecuteNonQuery();
         Data.HomeStore.AddColumn(connection, "calendar_events", "private_to", "TEXT NULL");
+        Data.HomeStore.AddColumn(connection, "calendar_events", "shift", "INTEGER NOT NULL DEFAULT 0");
         Data.HomeStore.AddColumn(connection, "calendar_sources", "private_to", "TEXT NULL");
         Data.HomeStore.AddColumn(connection, "calendar_sources", "account_id", "TEXT NULL");
         Data.HomeStore.AddColumn(connection, "calendar_sources", "remote", "TEXT NULL");
@@ -139,7 +145,7 @@ public sealed class CalendarService
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT id, title, all_day, start_at, end_at, member_id, location, notes, repeat, private_to FROM calendar_events
+            SELECT id, title, all_day, start_at, end_at, member_id, location, notes, repeat, private_to, shift FROM calendar_events
             WHERE private_to IS NULL OR private_to = $viewer
             """;
         command.Parameters.AddWithValue("$viewer", (object?)viewer ?? DBNull.Value);
@@ -154,7 +160,8 @@ public sealed class CalendarService
                 reader.IsDBNull(6) ? null : reader.GetString(6),
                 reader.IsDBNull(7) ? null : reader.GetString(7),
                 reader.IsDBNull(8) ? null : reader.GetString(8),
-                reader.IsDBNull(9) ? null : reader.GetString(9)));
+                reader.IsDBNull(9) ? null : reader.GetString(9),
+                reader.GetBoolean(10)));
         }
         return events;
     }
@@ -168,12 +175,13 @@ public sealed class CalendarService
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO calendar_events(id, title, all_day, start_at, end_at, member_id, location, notes, repeat, private_to, created, updated)
-            VALUES($id, $title, $allDay, $start, $end, $member, $location, $notes, $repeat, $private, $now, $now)
+            INSERT INTO calendar_events(id, title, all_day, start_at, end_at, member_id, location, notes, repeat, private_to, shift, created, updated)
+            VALUES($id, $title, $allDay, $start, $end, $member, $location, $notes, $repeat, $private, $shift, $now, $now)
             ON CONFLICT(id) DO UPDATE SET title = excluded.title, all_day = excluded.all_day, start_at = excluded.start_at,
                 end_at = excluded.end_at, member_id = excluded.member_id, location = excluded.location, notes = excluded.notes,
-                repeat = excluded.repeat, private_to = excluded.private_to, updated = excluded.updated
+                repeat = excluded.repeat, private_to = excluded.private_to, shift = excluded.shift, updated = excluded.updated
             """;
+        command.Parameters.AddWithValue("$shift", saved.Shift ? 1 : 0);
         command.Parameters.AddWithValue("$private", (object?)saved.PrivateTo ?? DBNull.Value);
         command.Parameters.AddWithValue("$id", saved.Id);
         command.Parameters.AddWithValue("$title", saved.Title);
@@ -198,13 +206,13 @@ public sealed class CalendarService
         return command.ExecuteNonQuery() > 0;
     }
 
-    /// <summary>A member was removed: their private events and links go, shared events become family events, shared links stay.</summary>
+    /// <summary>A member was removed: their shifts, private events and private links go, shared events become family events, shared links stay.</summary>
     public void ForgetMember(string memberId)
     {
         foreach (var source in GetSourceRows().Where(s => s.PrivateTo == memberId)) RemoveSource(source.Id);
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM calendar_events WHERE private_to = $id; UPDATE calendar_events SET member_id = NULL WHERE member_id = $id; UPDATE calendar_sources SET member_id = NULL WHERE member_id = $id;";
+        command.CommandText = "DELETE FROM calendar_events WHERE private_to = $id OR (shift = 1 AND member_id = $id); UPDATE calendar_events SET member_id = NULL WHERE member_id = $id; UPDATE calendar_sources SET member_id = NULL WHERE member_id = $id;";
         command.Parameters.AddWithValue("$id", memberId);
         command.ExecuteNonQuery();
     }
@@ -489,11 +497,26 @@ public sealed class CalendarService
     {
         var events = new List<CalendarEvent>();
 
+        var members = _store.GetMembers();
+        CalendarEvent AtWork(CalendarEvent e) => e with { Title = $"{members.FirstOrDefault(m => m.GrevId == e.MemberId)?.Name ?? "Someone"} working", Shift = true };
+        foreach (var member in members.Where(m => m.Work is not null))
+        {
+            // From the day before, for a night shift that is still going.
+            foreach (var (start, end) in member.Work!.Shifts(DateOnly.FromDateTime(fromUtc.ToLocalTime()).AddDays(-1), DateOnly.FromDateTime(toUtc.ToLocalTime())))
+            {
+                var item = new CalendarItem("work:" + member.GrevId, "", new CalTime(start, TimeZoneInfo.Local, false), new CalTime(end, TimeZoneInfo.Local, false), null, null, null, [], null, false);
+                var shift = new Occurrence(item, item.Start, item.End);
+                if (shift.EndUtc > fromUtc && shift.StartUtc < toUtc)
+                    events.Add(AtWork(ToEvent(shift, $"{item.Uid}:{Stamp(shift.Start)}", item.Uid, member.GrevId, null, null, null, editable: false)));
+            }
+        }
+
         var local = GetLocalEvents(viewer).ToDictionary(e => e.Id);
         foreach (var o in Ics.Occurrences(local.Values.Select(ToItem).ToList(), fromUtc, toUtc))
         {
             var ev = local[o.Item.Uid];
-            events.Add(ToEvent(o, $"local:{ev.Id}:{Stamp(o.Start)}", ev.Id, ev.MemberId, ev.Repeat, null, null, editable: true) with { Private = ev.PrivateTo is not null });
+            var shown = ToEvent(o, $"local:{ev.Id}:{Stamp(o.Start)}", ev.Id, ev.MemberId, ev.Repeat, null, null, editable: true) with { Private = ev.PrivateTo is not null };
+            events.Add(ev.Shift ? AtWork(shown) : shown);
         }
 
         foreach (var source in GetSourceRows().Where(s => s.VisibleTo(viewer)))
