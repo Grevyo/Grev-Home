@@ -60,7 +60,10 @@ public static partial class AgentHost
         api.MapGet("/chores", (string? day, OrganiserService o) =>
             ParseDayOrToday(day) is { } d ? Results.Ok(o.GetChoresFor(d)) : Problem("Day must look like 2026-12-02."));
 
-        api.MapPost("/chores", (NewChoreRequest request, OrganiserService o, HomeStore store) => SaveChore(null, request, o, store));
+        // Chores made before, to make again.
+        api.MapGet("/chores/made", (OrganiserService o) => Results.Ok(o.ChoresMade()));
+
+        api.MapPost("/chores", (NewChoreRequest request, OrganiserService o, HomeStore store) => SaveChore("", request, o, store));
 
         // A chore added on the calendar changes there too.
         api.MapPut("/chores/{id}", (string id, NewChoreRequest request, OrganiserService o, HomeStore store, CalendarService calendar) =>
@@ -70,13 +73,20 @@ public static partial class AgentHost
             if (saved is IValueHttpResult { Value: Chore chore } && calendar.GetLocalEvent(id) is { Details: { } details } ev)
             {
                 var start = ev.AllDay ? ev.Start : ev.Start.ToLocalTime();
-                var day = chore.DueDay is not null ? ParseDayOrToday(chore.DueDay)!.Value.DayNumber - DateOnly.FromDateTime(start).DayNumber
-                    : chore.Weekday is { } weekday ? (weekday - (int)start.DayOfWeek + 7) % 7 : 0;
-                DateTime Move(DateTime time) => ev.AllDay ? time.AddDays(day) : time.ToLocalTime().AddDays(day).ToUniversalTime();
+                var days = chore.Days ?? [];
+                var weekdays = days.Order().SequenceEqual([1, 2, 3, 4, 5]);
+                if (chore.Repeat == "anytime" || (days.Count > 1 && !weekdays))
+                {
+                    calendar.DeleteLocalEvent(id); // events can't repeat like that, so it's only on the chores page now
+                    return saved;
+                }
+                var move = chore.DueDay is not null ? ParseDayOrToday(chore.DueDay)!.Value.DayNumber - DateOnly.FromDateTime(start).DayNumber
+                    : days.Select(d => (d - (int)start.DayOfWeek + 7) % 7).DefaultIfEmpty().Min();
+                DateTime Move(DateTime time) => ev.AllDay ? time.AddDays(move) : time.ToLocalTime().AddDays(move).ToUniversalTime();
                 calendar.SaveLocalEvent(ev with
                 {
                     Title = chore.Title, MemberId = chore.MemberId, Start = Move(ev.Start), End = Move(ev.End),
-                    Repeat = chore.Repeat == "once" ? null : chore.Repeat, Details = details with { Points = chore.Points, People = null },
+                    Repeat = chore.Repeat == "once" ? null : weekdays ? "weekdays" : chore.Repeat, Details = details with { Points = chore.Points, People = null },
                 });
             }
             return saved;
@@ -91,21 +101,26 @@ public static partial class AgentHost
 
         api.MapPost("/chores/{id}/toggle", (string id, ChoreToggleRequest request, OrganiserService o, HomeStore store) =>
         {
-            if (!o.ChoreExists(id)) return Results.NotFound();
-            if (MemberProblem(request.MemberId, store) is { } problem) return problem;
-            if (ParseDayOrToday(request.Day) is not { } day) return Problem("Day must look like 2026-12-02.");
-            return Results.Ok(new { done = o.ToggleChore(id, day, request.MemberId) });
-        });
-
-        // Someone picks up a chore that's anyone's, or (with no member) puts it back.
-        api.MapPost("/chores/{id}/pick", (string id, ChoreToggleRequest request, OrganiserService o, HomeStore store) =>
-        {
-            if (MemberProblem(request.MemberId, store) is { } problem) return problem;
             if (ParseDayOrToday(request.Day) is not { } day) return Problem("Day must look like 2026-12-02.");
             if (o.GetChoresFor(day).FirstOrDefault(c => c.Id == id) is not { } chore) return Results.NotFound();
-            if (chore.MemberId is not null && !chore.Picked) return Problem("That chore is already someone's job.");
-            o.PickChore(id, day, request.MemberId);
-            return Results.Ok(new { picked = request.MemberId is not null });
+            var who = request.Members ?? (request.MemberId is { } one ? [one] : []);
+            if (WhoProblem(who, chore.For, store) is { } problem) return problem;
+            if (who.Count > 1 && chore.Share is null) return Problem("Only one person can do that chore.");
+            if (chore.Share == "choose" && request.Points is { } points && (points.Count != who.Count || points.Any(p => p < 0) || points.Sum() > chore.Points))
+                return Problem($"Share out up to {chore.Points} points.");
+            return Results.Ok(new { done = o.ToggleChore(id, day, who, request.Points) });
+        });
+
+        // Someone picks up a chore that's anyone's, or puts it back.
+        api.MapPost("/chores/{id}/pick", (string id, ChoreToggleRequest request, OrganiserService o, HomeStore store) =>
+        {
+            if (ParseDayOrToday(request.Day) is not { } day) return Problem("Day must look like 2026-12-02.");
+            if (o.GetChoresFor(day).FirstOrDefault(c => c.Id == id) is not { } chore) return Results.NotFound();
+            if (request.MemberId is null) return Problem("Choose who's doing it.");
+            if (WhoProblem([request.MemberId], chore.For, store) is { } problem) return problem;
+            if (chore.MemberId is not null) return Problem("That chore is already someone's job.");
+            o.PickChore(chore, day, request.MemberId);
+            return Results.Ok(new { saved = true });
         });
 
         // Points for the day, week (Monday to Sunday), month or year containing the given day, or for all time.
@@ -129,7 +144,7 @@ public static partial class AgentHost
         api.MapGet("/chores/treats", (OrganiserService o) => Results.Ok(o.GetTreats()));
 
         api.MapPost("/chores/{id}/treat", (string id, ChoreToggleRequest request, OrganiserService o) =>
-            ParseDayOrToday(request.Day) is { } day && o.GiveTreat(id, day) ? Results.Ok(new { given = true }) : Results.NotFound());
+            ParseDayOrToday(request.Day) is { } day && request.MemberId is { } who && o.GiveTreat(id, day, who) ? Results.Ok(new { given = true }) : Results.NotFound());
 
         // ---- meals ----
         api.MapGet("/meals", (string? from, int? days, OrganiserService o) =>
@@ -145,22 +160,37 @@ public static partial class AgentHost
         });
     }
 
-    private static IResult SaveChore(string? id, NewChoreRequest request, OrganiserService o, HomeStore store)
+    private static IResult SaveChore(string id, NewChoreRequest request, OrganiserService o, HomeStore store)
     {
         if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 80) return Problem("Give the chore a short name.");
-        if (MemberProblem(request.MemberId, store) is { } problem) return problem;
-        var treat = string.IsNullOrWhiteSpace(request.Treat) ? null : request.Treat.Trim();
-        if (treat is { Length: > 60 }) return Problem("Keep the treat to 60 characters or fewer.");
+        static string? Text(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        var treat = Text(request.Treat);
+        var category = Text(request.Category);
+        if (treat is { Length: > 60 } || category is { Length: > 60 }) return Problem("Keep the treat and the category to 60 characters or fewer.");
         if (request.Points is < 0 or > 100) return Problem("Points must be 100 or fewer.");
         if (request.Points == 0 && treat is null) return Problem("Give the chore some points or a treat.");
-        if (!OrganiserService.ChoreRepeats.Contains(request.Repeat)) return Problem("Repeat must be once, daily or weekly.");
-        if (request.Repeat == "weekly" && request.Weekday is not (>= 0 and <= 6)) return Problem("Choose the day of the week.");
-        var due = ParseDayOrToday(request.Day);
-        if (request.Repeat == "once" && due is null) return Problem("Choose the day.");
+        if (!OrganiserService.ChoreRepeats.Contains(request.Repeat)) return Problem("Choose how often it's done.");
+        var days = request.Days?.Distinct().ToList();
+        if (request.Repeat == "weekly" && (days is not { Count: > 0 } || days.Any(d => d is < 0 or > 6))) return Problem("Choose the days of the week.");
+        if (ParseDayOrToday(request.Day) is not { } due) return Problem("Choose the day.");
+        if (request.For is not (null or "child" or "adult")) return Problem("Choose who it's for.");
+        if (request.Share is not (null or "each" or "split" or "choose")) return Problem("Choose how the points are shared.");
         var rota = request.Rota?.Distinct().ToList();
-        if (rota is { Count: > 0 } && (rota.Count > 12 || rota.Any(m => store.GetMember(m) is null))) return Problem("Choose who takes turns from the family.");
-        return Results.Ok(o.AddChore(request.Title.Trim(), request.MemberId, request.Points, request.Repeat!, request.Weekday,
-            due?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), rota, treat, id));
+        if (rota is { Count: > 12 }) return Problem("Choose who takes turns from the family.");
+        if (WhoProblem([.. rota ?? [], .. request.MemberId is { } one ? new[] { one } : []], request.For, store) is { } problem) return problem;
+        return Results.Ok(o.SaveChore(new Chore(id, request.Title.Trim(), request.Points, request.Repeat!, request.MemberId, days,
+            due.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), rota, treat, category, request.For, request.Share)));
+    }
+
+    /// <summary>Whether these members are in the family, and a chore that's only for children or adults is for them.</summary>
+    private static IResult? WhoProblem(IReadOnlyList<string> who, string? only, HomeStore store)
+    {
+        foreach (var id in who)
+        {
+            if (store.GetMember(id) is not { } member) return Problem("That family member was not found.");
+            if (only is not null && (member.Role == "child") != (only == "child")) return Problem(only == "child" ? "That chore is only for children." : "That chore is only for adults.");
+        }
+        return who.Distinct().Count() == who.Count ? null : Problem("Choose each person once.");
     }
 
     private static IResult? MemberProblem(string? memberId, HomeStore store) =>
@@ -174,6 +204,8 @@ public static partial class AgentHost
 public sealed record NewListRequest(string? Name, string? Icon, bool Private = false);
 public sealed record NewItemRequest(string? Text, string? MemberId);
 public sealed record MemberAction(string? MemberId);
-public sealed record NewChoreRequest(string? Title, string? MemberId, int Points, string? Repeat, int? Weekday, string? Day, List<string>? Rota = null, string? Treat = null);
-public sealed record ChoreToggleRequest(string? Day, string? MemberId);
+public sealed record NewChoreRequest(string? Title, string? MemberId, int Points, string? Repeat, List<int>? Days, string? Day, List<string>? Rota = null, string? Treat = null,
+    string? Category = null, string? For = null, string? Share = null);
+/// <param name="Members">Everyone who did it, when that's more than one.</param>
+public sealed record ChoreToggleRequest(string? Day, string? MemberId, List<string>? Members = null, List<int>? Points = null);
 public sealed record MealRequest(string? Day, string? Slot, string? Text);

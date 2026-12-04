@@ -79,6 +79,25 @@ export function colourPicker(current, pick) {
   return box;
 }
 
+/**
+ * For a form in parts that open when tapped, one at a time.
+ * @param {HTMLElement} form @param {() => void} paint draws the form again
+ */
+export function folds(form, paint) {
+  let open = '';
+  /** One part: its name and what's chosen. @param {string} id @param {string} icon @param {string} name @param {string | Node} chosen @param {(Node | string | null)[]} content */
+  const part = (id, icon, name, chosen, ...content) => h('div', { class: open === id ? 'fold open' : 'fold' },
+    h('button', { class: 'fold-head', 'aria-expanded': String(open === id), onClick: () => {
+      open = open === id ? '' : id;
+      paint();
+      const shown = form.querySelector('.fold.open');
+      if (shown) shown.scrollIntoView({ block: 'nearest' });
+    } }, h('span', null, icon), h('b', null, name), h('span', { class: 'chosen' }, chosen), h('span', null, open === id ? '▴' : '▾')),
+    open === id ? h('div', { class: 'fold-body' }, ...content) : null);
+  part.close = () => { open = ''; };
+  return part;
+}
+
 const overlay = () => /** @type {HTMLElement} */ (document.getElementById('overlay'));
 
 export function closeOverlay() { overlay().replaceChildren(); }

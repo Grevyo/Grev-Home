@@ -22,7 +22,7 @@ from USB to get a new version.
 ## When it runs
 
 - **When someone taps Update now.** Grev Home says when a release is ready, and Settings → Updates has the button too.
-- **Every night** at about 03:30, once **Install updates at night** is switched on in Settings → Updates
+- **Every night** at about 03:30, unless **Install updates at night** is switched off in Settings → Updates
   (`grevos-update.timer`, with up to an hour of random delay so devices don't all update at once). If the device was
   off, it runs at the next start.
 

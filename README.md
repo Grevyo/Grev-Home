@@ -55,8 +55,8 @@ linux-surface kernel.
 
 ### Updates
 
-Both options say when grev.dad has a newer GrevOS release, and install it when you tap Update. **Settings → Updates**
-can install them every night instead. See [docs/UPDATES.md](docs/UPDATES.md).
+Both options install new GrevOS releases from grev.dad every night, unless you switch that off in **Settings → Updates**.
+Grev Home also says when one is ready, so you can install it straight away. See [docs/UPDATES.md](docs/UPDATES.md).
 
 ## Part of the Grev family
 

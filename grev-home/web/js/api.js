@@ -182,11 +182,13 @@ export const api = {
   chores: (day) => request('GET', `/api/chores?day=${day}`),
   /** @param {string} day @param {string} period day, week, month, year or all */
   chorePoints: (day, period) => request('GET', `/api/chores/points?day=${day}&period=${period}`),
+  /** Chores made before, newest first. */
+  choresMade: () => request('GET', '/api/chores/made'),
   /** Treats earned and not had yet. */
   choreTreats: () => request('GET', '/api/chores/treats'),
-  /** @param {string} id @param {string} day */
-  giveTreat: (id, day) => request('POST', `/api/chores/${encodeURIComponent(id)}/treat`, { day }),
-  /** @param {string} id @param {string} day @param {string | null} memberId null puts it back */
+  /** @param {string} id @param {string} day @param {string} memberId */
+  giveTreat: (id, day, memberId) => request('POST', `/api/chores/${encodeURIComponent(id)}/treat`, { day, memberId }),
+  /** @param {string} id @param {string} day @param {string} memberId */
   pickChore: (id, day, memberId) => request('POST', `/api/chores/${encodeURIComponent(id)}/pick`, { day, memberId }),
   /** @param {string} id @param {object} body */
   changeChore: (id, body) => request('PUT', `/api/chores/${encodeURIComponent(id)}`, body),
@@ -194,8 +196,8 @@ export const api = {
   addChore: (body) => request('POST', '/api/chores', body),
   /** @param {string} id */
   removeChore: (id) => request('DELETE', `/api/chores/${encodeURIComponent(id)}`),
-  /** @param {string} id @param {string} day @param {string | null} memberId */
-  toggleChore: (id, day, memberId) => request('POST', `/api/chores/${encodeURIComponent(id)}/toggle`, { day, memberId }),
+  /** @param {string} id @param {string} day @param {string[]} members everyone who did it @param {number[] | null} points what each gets, when they choose */
+  toggleChore: (id, day, members, points) => request('POST', `/api/chores/${encodeURIComponent(id)}/toggle`, { day, members, points }),
   /** @param {string} from @param {number} days */
   meals: (from, days) => request('GET', `/api/meals?from=${from}&days=${days}`),
   /** @param {string} day @param {string} slot @param {string} text */

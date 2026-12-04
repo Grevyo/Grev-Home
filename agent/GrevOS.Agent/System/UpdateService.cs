@@ -34,12 +34,12 @@ public sealed class UpdateService(AgentOptions options, IHttpClientFactory httpC
     private DateTimeOffset? checkedAt;
     private string? checkError;
 
-    /// <summary>While this file exists, grevos-update-nightly.service installs new releases at night.</summary>
-    private readonly string autoFile = Path.Combine(options.DataDirectory, "auto-update");
+    /// <summary>New releases install at night (grevos-update-nightly.service) unless this file exists.</summary>
+    private readonly string manualFile = Path.Combine(options.DataDirectory, "manual-updates");
 
     public UpdateInfo SetAuto(bool on)
     {
-        if (on) File.WriteAllText(autoFile, ""); else File.Delete(autoFile);
+        if (on) File.Delete(manualFile); else File.WriteAllText(manualFile, "");
         return GetInfo();
     }
 
@@ -53,7 +53,7 @@ public sealed class UpdateService(AgentOptions options, IHttpClientFactory httpC
             var current = CurrentVersion;
             return new UpdateInfo(current, latest,
                 latest is not null && DebianVersion.Compare(latest.Version, current) > 0,
-                checkedAt, checkError, updater, updater is not null && BusyStates.Contains(updater.State), File.Exists(autoFile));
+                checkedAt, checkError, updater, updater is not null && BusyStates.Contains(updater.State), !File.Exists(manualFile));
         }
     }
 

@@ -21,7 +21,7 @@ if [ "$1" = "configure" ]; then
     fi
 fi
 systemctl enable grevos-agent.service >/dev/null 2>&1 || true
-# Nightly updates from grev.dad (grevos-update.timer), for those who switch them on in Settings.
+# Nightly updates from grev.dad (grevos-update.timer), unless they're switched off in Settings.
 systemctl enable grevos-update.timer >/dev/null 2>&1 || true
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true

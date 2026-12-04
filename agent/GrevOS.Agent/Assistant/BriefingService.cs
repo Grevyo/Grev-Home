@@ -167,7 +167,7 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
         }
 
         // Chores
-        var chores = organiser.GetChoresFor(day).Where(c => !c.Done && (memberId is null || c.MemberId is null || c.MemberId == memberId)).ToList();
+        var chores = organiser.GetChoresFor(day).Where(c => !c.Done && c.Repeat != "anytime" && (memberId is null || c.MemberId is null || c.MemberId == memberId)).ToList();
         if (chores.Count > 0)
         {
             var mine = memberId is null ? "" : " for you";

@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using GrevOS.Agent.Assistant;
+using GrevOS.Agent.Organiser;
 
 namespace GrevOS.Agent.Tests;
 
@@ -90,8 +91,8 @@ public sealed class ChoreRotaTests : IDisposable
     public void A_rota_chore_takes_turns_and_points_go_to_whoever_had_the_turn()
     {
         var organiser = new GrevOS.Agent.Organiser.OrganiserService(new AgentOptions { DataDirectory = _dir });
-        var dishes = organiser.AddChore("Empty the dishwasher", null, 2, "daily", null, null, ["ava", "leo"]);
-        var bins = organiser.AddChore("Bins out", null, 3, "weekly", 2, null, ["ava", "leo", "sam"]);
+        var dishes = organiser.SaveChore(new Chore("", "Empty the dishwasher", 2, "daily", Rota: ["ava", "leo"]));
+        var bins = organiser.SaveChore(new Chore("", "Bins out", 3, "weekly", Days: [2], Rota: ["ava", "leo", "sam"]));
         var monday = new DateOnly(2026, 12, 7);
 
         var today = organiser.GetChoresFor(monday).Single(c => c.Id == dishes.Id).MemberId;
