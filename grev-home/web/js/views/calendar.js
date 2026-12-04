@@ -69,14 +69,13 @@ export function renderCalendar(root) {
   const before = h('button', { onClick: () => move(-1) });
   const after = h('button', { onClick: () => move(1) });
   const body = h('div', { class: 'calendar-body' });
-  const toolbar = h('div', { class: 'topbar calendar-bar' },
-    h('div', null, h('button', { onClick: find, 'aria-label': 'Find an event' }, '🔍'),
-      h('button', { onClick: openCalendars, 'aria-label': 'Calendars and colours' }, '🎨')),
-    h('div', null, before, h('button', { onClick: () => { anchor = startOfDay(new Date()); refresh(); } }, 'Today'), after),
-    h('div', null, viewButtons, h('button', { class: 'primary', onClick: () => openEditor(null) }, '+ Add')));
-
   // Everyone's names, to show or leave out their events.
-  const names = h('div', { class: 'choices calendar-people' });
+  const names = h('div', { class: 'calendar-people' });
+  const filterButton = h('button', { onClick: () => { filtering = !filtering; paintNames(); } });
+  const toolbar = h('div', { class: 'topbar calendar-bar' },
+    names,
+    h('div', null, before, h('button', { onClick: () => { anchor = startOfDay(new Date()); refresh(); } }, 'Today'), after),
+    h('div', null, viewButtons, h('button', { class: 'primary', onClick: () => openEditor(null) }, '+ Add'), filterButton));
   /** Shows or leaves out something. @param {string} id */
   const toggle = (id) => {
     if (!hidden.delete(id)) hidden.add(id);
@@ -85,18 +84,20 @@ export function renderCalendar(root) {
     refresh();
   };
   let filtering = false;
-  // What the filter button opens, under the names.
+  // What the filter button opens, under the buttons.
   const filters = h('div', { class: 'choices calendar-filters', hidden: true });
   const FILTERS = [['work', '💼 Work'], ['school', '🏫 School times'], ['kind:', '📅 Events'], ...Object.entries(EVENT_KINDS).map(([id, [icon, name]]) => [`kind:${id}`, `${icon} ${name}`])];
   const paintNames = () => {
     paintPeople();
     const off = FILTERS.filter(([id]) => hidden.has(id)).length;
-    names.append(h('button', { class: filtering || off ? 'choice filter on' : 'choice filter', 'aria-expanded': String(filtering), onClick: () => { filtering = !filtering; paintNames(); } },
-      off ? `Filter · ${off} hidden` : 'Filter', filtering ? ' ▴' : ' ▾'));
+    filterButton.className = filtering || off ? 'choice on' : 'choice';
+    filterButton.setAttribute('aria-expanded', String(filtering));
+    filterButton.textContent = `${off ? `Filter · ${off} hidden` : 'Filter'} ${filtering ? '▴' : '▾'}`;
     filters.hidden = !filtering;
     filters.replaceChildren(...FILTERS.map(([id, name]) => h('button', { class: hidden.has(id) ? 'choice off' : 'choice on', 'aria-pressed': String(!hidden.has(id)), onClick: () => toggle(id) }, name)),
       h('button', { class: hidden.has('blend') ? 'choice blend' : 'choice blend on', 'aria-pressed': String(!hidden.has('blend')), onClick: () => toggle('blend') },
-        `${hidden.has('blend') ? '' : '✓ '}Blend work and school`));
+        `${hidden.has('blend') ? '' : '✓ '}Blend work and school`),
+      h('button', { onClick: find }, '🔍 Find an event'), h('button', { onClick: openCalendars }, '🎨 Calendars and colours'));
   };
   const paintPeople = () => names.replaceChildren(...[...members.map((m) => ({ id: m.grevId, name: m.name, colour: m.colour })), { id: 'family', name: 'Whole family', colour: FAMILY_COLOUR }].map((p) =>
     h('button', { class: withoutPeople.has(p.id) ? 'choice off' : 'choice on', 'aria-pressed': String(!withoutPeople.has(p.id)), onClick: () => {
@@ -216,10 +217,7 @@ export function renderCalendar(root) {
     return h('div', { class: 'blend', style: place },
       ...changes.slice(0, -1).map((start, n) => {
         const there = items.filter((i) => i.start <= start && i.end > start).map((i) => i.e);
-        // Each part fades in over the end of the one before.
-        const [before, after] = [n ? 14 : 0, changes[n + 2] ? 14 : 0];
-        return h('i', { style: { top: `calc(${px(start - from)} - ${before}px)`, height: `calc(${px(changes[n + 1] - start)} + ${before + after}px)`,
-          background: stripes([...new Set(there.map(colour))]), maskImage: n ? 'linear-gradient(transparent, #000 28px)' : 'none' } });
+        return h('i', { style: { top: px(start - from), height: px(changes[n + 1] - start), background: stripes([...new Set(there.map(colour))]) } });
       }),
       h('div', { class: 'blend-names', style: { gridTemplateRows: items.map((i, n) => (items[n + 1] ? `minmax(${px(items[n + 1].start - i.start)}, auto)` : '1fr')).join(' ') } },
         ...items.map(({ e }) => h('button', { class: e.missed ? 'missed' : '', style: { background: colour(e) }, onClick: () => openEvent(e) }, h('b', null, e.title), ' ', h('small', null, timeLabel(e, format, day))))));
@@ -817,7 +815,7 @@ export function renderCalendar(root) {
     scrolledTo = '';
   }
 
-  root.append(h('div', { class: 'screen' }, toolbar, names, filters, body));
+  root.append(h('div', { class: 'screen' }, toolbar, filters, body));
   onBack(() => { const open = !!body.querySelector('.editor, .found'); if (open) refresh(); return open; });
   refresh();
 

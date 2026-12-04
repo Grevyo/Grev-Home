@@ -216,6 +216,8 @@ async function watchPowerButton() {
 
 // Block the browser's own long-press menu and pinch zoom on the wall screen.
 window.addEventListener('contextmenu', (e) => e.preventDefault());
+// Holding a picture would drag it, and offer to split the screen.
+window.addEventListener('dragstart', (e) => e.preventDefault());
 
 async function start() {
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));

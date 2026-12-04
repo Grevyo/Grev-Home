@@ -126,7 +126,10 @@ public sealed class InventoryService
     /// <summary>A shopping trip: adds to the stock (making the item if it is new, in the cupboard unless told otherwise).</summary>
     public StockItem Bought(string name, double quantity, string? location, string? memberId)
     {
-        if (Find(name) is { } item)
+        // "Soya milk" isn't more of the "Milk" that's here; "Milk" is more of "Green milk" only when that's the one milk there is.
+        var wanted = Normalise(name);
+        var like = List().Where(i => Normalise(i.Name).Contains(wanted, StringComparison.Ordinal)).ToList();
+        if ((like.FirstOrDefault(i => Normalise(i.Name) == wanted) ?? (like.Count == 1 ? like[0] : null)) is { } item)
         {
             return Adjust(item.Id, quantity, "bought", memberId).Item;
         }
