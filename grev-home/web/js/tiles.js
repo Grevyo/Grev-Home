@@ -3,27 +3,100 @@
 import { api } from './api.js';
 import { h, formatTime, dateText } from './ui.js';
 import { startOfDay, addDays, sameDay, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from './cal.js';
+import { sky } from './sky.js';
 
-/** @param {string} format */
-export function clockTile(format) {
+/** @param {string} tag @param {Record<string, any>} attrs */
+function svg(tag, attrs, /** @type {Node[]} */ ...children) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, String(value));
+  el.append(...children);
+  return el;
+}
+
+/** @param {Date} now */
+function analogueClock(now) {
+  const minute = now.getMinutes() + now.getSeconds() / 60;
+  const hand = (/** @type {number} */ turn, /** @type {number} */ length, /** @type {number} */ width, colour = 'currentColor') =>
+    svg('line', { x1: 50, y1: 50, x2: 50, y2: 50 - length, stroke: colour, 'stroke-width': width, 'stroke-linecap': 'round', transform: `rotate(${turn * 360} 50 50)` });
+  return svg('svg', { viewBox: '0 0 100 100', class: 'analogue' },
+    svg('circle', { cx: 50, cy: 50, r: 48, class: 'dial' }),
+    ...Array.from({ length: 12 }, (_, i) => svg('line', { x1: 50, y1: 6, x2: 50, y2: i % 3 ? 10 : 14, stroke: 'currentColor', 'stroke-width': i % 3 ? 1.5 : 3, transform: `rotate(${i * 30} 50 50)` })),
+    hand((now.getHours() % 12 + minute / 60) / 12, 24, 5), hand(minute / 60, 36, 3.5), hand(now.getSeconds() / 60, 40, 1.2, 'var(--accent)'),
+    svg('circle', { cx: 50, cy: 50, r: 3, fill: 'var(--accent)' }));
+}
+
+/** How a clock tile can look. @type {[string, string, [string, string][]][]} */
+const CLOCK_STYLES = [
+  ['face', 'Clock', [['digital', '🔢 Digital'], ['analogue', '🕒 Analogue']]],
+  ['back', 'Background', [['sky', '🌅 Sky'], ['plain', '⬛ Plain']]],
+  ['sun', 'Sunrise and sunset', [['on', 'Show'], ['off', 'Hide']]],
+];
+/** The time, with the sun or moon crossing the sky behind it. Tap to change how it looks.
+ * @param {string} format @param {string} owner whose clock it is, as each person has their own style */
+export function clockTile(format, owner) {
+  const key = `clock-${owner}`;
+  let style = { face: 'digital', back: 'sky', sun: 'on' };
+  try { style = { ...style, ...JSON.parse(localStorage.getItem(key) || '{}') }; } catch { /* the usual look */ }
+  /** @type {any} */
+  let report = null;
+  const scene = sky();
+  const part = h('div', { class: 'label' });
   const time = h('div', { class: 'big' });
   const date = h('div', { class: 'medium' });
+  const sun = h('div', { class: 'sun-times' });
+  const at = (/** @type {string} */ t) => formatTime(new Date(t), format);
   const tick = () => {
     const now = new Date();
-    time.textContent = formatTime(now, format);
+    const hour = now.getHours();
+    part.textContent = hour < 5 || hour >= 21 ? 'Night' : hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening';
+    time.replaceChildren(style.face === 'analogue' ? analogueClock(now) : formatTime(now, format));
     date.textContent = dateText(now, { weekday: 'long', day: 'numeric', month: 'long' });
   };
-  tick();
-  const timer = setInterval(tick, 1000);
-  return { el: h('div', { class: 'tile wide' }, h('div', { class: 'label' }, 'Now'), time, date), stop: () => clearInterval(timer) };
+  const paint = () => {
+    el.classList.toggle('with-sky', style.back === 'sky');
+    const today = report && report.days[0];
+    const times = style.sun === 'on' && today && today.sunrise && today.sunset;
+    sun.replaceChildren(...(times ? [h('span', null, `🌅 ${at(today.sunrise)}`), h('span', null, `${at(today.sunset)} 🌇`)] : []));
+    scene.paint(report, false);
+    tick();
+  };
+  const load = async () => {
+    report = await api.weather().catch(() => report);
+    paint();
+  };
+  const choose = () => {
+    const layer = h('div', { class: 'assistant-layer centre' });
+    const options = h('div', { class: 'clock-options' });
+    const draw = () => options.replaceChildren(...CLOCK_STYLES.map(([what, name, choices]) => h('div', null, h('p', { class: 'muted' }, name),
+      h('div', { class: 'choices' }, ...choices.map(([value, label]) => h('button', { class: /** @type {any} */ (style)[what] === value ? 'choice on' : 'choice', onClick: () => {
+        style = { ...style, [what]: value };
+        localStorage.setItem(key, JSON.stringify(style));
+        draw();
+        paint();
+      } }, label))))));
+    draw();
+    layer.append(h('div', { class: 'sheet meal-sheet' }, h('h2', null, 'Clock'), options,
+      h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onClick: () => layer.remove() }, 'Done'))));
+    document.body.append(layer);
+  };
+  const el = h('button', { class: 'tile wide clock-tile', onClick: choose }, scene.el, part, time, date, sun);
+  paint();
+  load();
+  const timers = [setInterval(tick, 1000), setInterval(() => scene.paint(report, false), 60 * 1000), setInterval(load, 10 * 60 * 1000)];
+  return { el, stop: () => timers.forEach(clearInterval) };
 }
 
 /** @param {() => void} [open] */
 export function weatherTile(open) {
+  const scene = sky();
   const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', flex: '1' } }, h('div', { class: 'small' }, 'Loading weather…'));
+  /** @type {any} */
+  let latest = null;
   const load = async () => {
     try {
-      const report = await api.weather();
+      const report = latest = await api.weather();
+      el.classList.toggle('with-sky', !!report);
+      if (report) scene.paint(report, true);
       if (!report) {
         body.replaceChildren(h('div', { class: 'medium' }, 'No location set'), h('div', { class: 'small' }, 'Choose your town in Settings → Location.'));
         return;
@@ -40,9 +113,10 @@ export function weatherTile(open) {
       body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message));
     }
   };
+  const el = h(open ? 'button' : 'div', { class: 'tile wide', onClick: open }, scene.el, h('div', { class: 'label' }, 'Weather'), body);
   load();
-  const timer = setInterval(load, 10 * 60 * 1000);
-  return { el: h(open ? 'button' : 'div', { class: 'tile wide', onClick: open }, h('div', { class: 'label' }, 'Weather'), body), stop: () => clearInterval(timer) };
+  const timers = [setInterval(() => latest && scene.paint(latest, true), 60 * 1000), setInterval(load, 10 * 60 * 1000)];
+  return { el, stop: () => timers.forEach(clearInterval) };
 }
 
 /**

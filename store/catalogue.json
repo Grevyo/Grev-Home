@@ -191,7 +191,7 @@
       "id": "gcompris",
       "name": "GCompris",
       "kind": "flatpak",
-      "flatpak": "org.kde.GCompris",
+      "flatpak": "org.kde.gcompris",
       "icon": "🧩",
       "colour": "#F7D046",
       "category": "Kids",

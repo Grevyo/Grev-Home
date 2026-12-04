@@ -316,7 +316,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         var members = store.GetMembers();
         string Who(string? id) => members.FirstOrDefault(m => m.GrevId == id)?.Name ?? "family";
         var events = calendar.GetEvents(DateTime.UtcNow.Date, DateTime.UtcNow.Date.AddDays(2))
-            .Take(20).Select(e => (JsonNode)new JsonObject { ["title"] = e.Title, ["start"] = e.Start, ["allDay"] = e.AllDay, ["who"] = Who(e.MemberId) }).ToArray();
+            .Where(e => !e.Missed).Take(20).Select(e => (JsonNode)new JsonObject { ["title"] = e.Title, ["start"] = e.Start, ["allDay"] = e.AllDay, ["who"] = Who(e.MemberId) }).ToArray();
         var shopping = organiser.GetLists().FirstOrDefault(l => l.Name.Equals("Shopping", StringComparison.OrdinalIgnoreCase)) ?? organiser.GetLists().FirstOrDefault();
         var items = shopping is null ? [] : organiser.GetItems(shopping.Id).Where(i => !i.Done).Take(40).Select(i => (JsonNode)JsonValue.Create(i.Text)!).ToArray();
         var low = inventory.List().Where(i => i.Quantity <= 0 || (i.Min is { } m && i.Quantity <= m)).Take(30).Select(i => (JsonNode)JsonValue.Create(i.Name)!).ToArray();

@@ -9,10 +9,10 @@ import { dateField, numberField, timeField } from '../pickers.js';
 import { timeOn, shiftMinutes, hoursOn, allHours } from './work.js';
 import {
   startOfDay, addDays, startOfWeek, dayKey, parseDay, sameDay, eventStart, eventsOnDay,
-  eventColour, personColour, eventWho, eventEnd, timeLabel, loadEvents, duration, FAMILY_COLOUR, EVENT_KINDS,
+  eventColour, personColour, eventWho, eventEnd, timeLabel, loadEvents, duration, FAMILY_COLOUR, EVENT_KINDS, ABSENCES, eventPeople,
 } from '../cal.js';
 
-/** @typedef {import('../cal.js').CalEvent} CalEvent */
+/** @typedef {import('../cal.js').CalEvent} CalEvent @typedef {import('../cal.js').CalMember} CalMember */
 
 const LENGTHS = [15, 30, 45, 60, 90, 120, 180, 240];
 const REPEATS = [[null, 'Never'], ['daily', 'Every day'], ['weekdays', 'Monday to Friday'], ['weekly', 'Every week'], ['fortnightly', 'Every 2 weeks'], ['monthly', 'Every month'], ['yearly', 'Every year']];
@@ -118,7 +118,7 @@ export function renderCalendar(root) {
 
   /** @param {CalEvent} e @param {Date} day */
   function eventRow(e, day) {
-    return h('button', { class: 'event', style: { borderLeftColor: eventColour(e, members) }, onClick: () => openEvent(e) },
+    return h('button', { class: e.missed ? 'event missed' : 'event', style: { borderLeftColor: eventColour(e, members) }, onClick: () => openEvent(e) },
       h('span', { class: 'when' }, timeLabel(e, format, day)),
       h('span', { class: 'what' }, e.title,
         h('span', { class: 'meta' }, [eventWho(e, members), e.sourceName, e.location, e.repeat ? '↻' : null].filter(Boolean).join(' · '))));
@@ -140,7 +140,7 @@ export function renderCalendar(root) {
 
   /** @param {CalEvent} e @param {Date} day @param {object} [place] */
   function chip(e, day, place) {
-    return h('button', { class: e.tentative ? 'chip-event maybe' : 'chip-event', style: { ...painted(e), ...place }, onClick: () => openEvent(e) },
+    return h('button', { class: `chip-event${e.tentative ? ' maybe' : ''}${e.missed ? ' missed' : ''}`, style: { ...painted(e), ...place }, onClick: () => openEvent(e) },
       h('span', { class: 'about' }, e.allDay ? '' : h('small', null, place ? timeLabel(e, format, day) : formatTime(eventStart(e), format)), e.title,
         place && e.location ? h('small', null, e.location) : ''));
   }
@@ -260,7 +260,7 @@ export function renderCalendar(root) {
       const cls = ['cell', day.getMonth() !== month ? 'other' : '', sameDay(day, new Date()) ? 'today' : ''].join(' ');
       return h('button', { class: cls, onClick: () => { anchor = day; view = 'day'; refresh(); } },
         h('span', { class: 'num' }, String(day.getDate())),
-        ...list.slice(0, list.length > 3 ? 2 : 3).map((e) => h('span', { class: 'mini', style: painted(e) }, e.title)),
+        ...list.slice(0, list.length > 3 ? 2 : 3).map((e) => h('span', { class: e.missed ? 'mini missed' : 'mini', style: painted(e) }, e.title)),
         list.length > 3 ? h('span', { class: 'more' }, `+${list.length - 2} more`) : null);
     });
     return h('div', { class: 'month' }, ...heads, ...cells);
@@ -353,6 +353,20 @@ export function renderCalendar(root) {
     const pattern = dayOff || e.eventId.startsWith('work:');
     const last = e.allDay ? addDays(eventEnd(e), -1) : eventEnd(e);
     const link = e.url ? qrCanvas(e.url, 180) : null;
+    const people = eventPeople(e, members);
+    /** Off sick, didn't go or can't go: for each person, or the whole family. @param {CalMember | null} who */
+    const absence = (who) => {
+      const id = who ? who.grevId : '';
+      const why = (e.absences || []).find((a) => a.memberId === id)?.why;
+      return h('div', { class: 'row absence' }, people.length > 1 && who ? h('b', null, who.name) : '',
+        ...Object.entries(ABSENCES).map(([key, [icon, label]]) => h('button', { class: key === why ? 'choice on' : 'choice', onClick: async () => {
+          try {
+            await api.setAbsence(e.id, e.start, who && who.grevId, key === why ? null : key);
+            closeOverlay();
+            refresh();
+          } catch (err) { toast(/** @type {Error} */ (err).message); }
+        } }, `${icon} ${label}`)));
+    };
     const answers = /** @type {Record<string, string>} */ ({ yes: '✓', no: '✗', maybe: '?' });
     overlay.replaceChildren(h('div', { class: 'sheet' },
       h('div', { class: 'swatch', style: { background: eventColour(e, members) } }),
@@ -368,6 +382,7 @@ export function renderCalendar(root) {
       h('p', { class: 'muted' }, pattern ? `From ${eventWho(e, members)}’s work pattern, in their account settings.`
         : !e.sourceId ? `${eventWho(e, members)}${e.repeat ? ` · Repeats ${e.repeat === 'weekdays' ? 'Monday to Friday' : e.repeat === 'fortnightly' ? 'every 2 weeks' : e.repeat}` : ''}`
           : `From the “${e.sourceName}” calendar (${eventWho(e, members)}).${e.editable ? '' : ' It can’t be changed here.'}`),
+      ...(dayOff ? [] : (people.length ? people : [null]).map(absence)),
       h('div', { class: 'row' },
         pattern ? h('button', { onClick: async () => {
           try {

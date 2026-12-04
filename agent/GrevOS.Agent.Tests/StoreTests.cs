@@ -179,7 +179,7 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
-    public async Task Opening_asks_the_kiosk_launcher_and_a_power_tap_closes_the_app()
+    public async Task Opening_asks_the_kiosk_launcher_and_a_power_tap_minimises_the_app()
     {
         if (File.Exists(LauncherFile)) File.Delete(LauncherFile);
         await Client.PostAsJsonAsync("/api/store/netflix/install", Approval());
@@ -220,7 +220,7 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
         var session = await Client.GetFromJsonAsync<JsonElement>("/api/apps/session");
         Assert.Equal("netflix", session.GetProperty("app").GetString());
         agent.Services.GetRequiredService<PowerButtonService>().Pressed();
-        Assert.Equal("close", LastRequest().GetProperty("action").GetString());
+        Assert.Equal("hide", LastRequest().GetProperty("action").GetString());
     }
 
     [Fact]
@@ -255,16 +255,16 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
-    public async Task A_swipe_closes_an_open_app_but_does_nothing_on_grev_home()
+    public async Task A_swipe_minimises_an_open_app_but_does_nothing_on_grev_home()
     {
         var session = agent.Services.GetRequiredService<AppSessionService>();
         LauncherSays("idle");
         if (File.Exists(RequestFile)) File.Delete(RequestFile);
-        session.CloseIfOpen("test");
+        session.Hide("test");
         Assert.False(File.Exists(RequestFile));
         LauncherSays("running", "youtube");
-        session.CloseIfOpen("test");
-        Assert.Equal("close", LastRequest().GetProperty("action").GetString());
+        session.Hide("test");
+        Assert.Equal("hide", LastRequest().GetProperty("action").GetString());
         await Task.CompletedTask;
     }
 }
@@ -322,7 +322,7 @@ public sealed class EdgeSwipeTests
             detector.Feed(Ms(start + i * step), Syn, 0, 0);
         }
         detector.Feed(Ms(start + heights.Length * step), Abs, Slot, slot);
-        detector.Feed(Ms(start + heights.Length * step), Abs, TrackingId, -1);
+        if (detector.Feed(Ms(start + heights.Length * step), Abs, TrackingId, -1)) seen++;
         return seen;
     }
 
@@ -360,7 +360,8 @@ public sealed class EdgeSwipeTests
         Assert.Equal(0, Swipe(detector, 0, [500, 990]));
         detector.Feed(Ms(1000), Abs, TrackingId, 8); // still at 990, so no height is sent
         detector.Feed(Ms(1000), Syn, 0, 0);
-        Assert.True(detector.Feed(Ms(1050), Abs, MtY, 800));
+        Assert.False(detector.Feed(Ms(1050), Abs, MtY, 800)); // not until it lifts
+        Assert.True(detector.Feed(Ms(1100), Abs, TrackingId, -1));
     }
 
     [Fact]
@@ -408,7 +409,7 @@ public sealed class EdgeSwipeTests
         {
             if (detector.Feed(Ms(t), Abs, AbsY, y)) seen++;
         }
-        detector.Feed(Ms(120), Key, BtnTouch, 0);
+        if (detector.Feed(Ms(120), Key, BtnTouch, 0)) seen++;
         Assert.Equal(1, seen);
     }
 

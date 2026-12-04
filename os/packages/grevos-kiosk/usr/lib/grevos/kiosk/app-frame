@@ -1,12 +1,14 @@
 #!/bin/bash
-# Runs one app in a frame with a bar along the top, like Grev Home's own: the Grev Home logo closes the app, and there
+# Runs one app in a frame with a bar along the top, like Grev Home's own: the Grev Home logo minimises the app, and there
 # are Back and Forward buttons (in web apps) and one for the on-screen keyboard. The keyboard also opens by itself when
 # a text box is tapped.
 #
 #   app-frame <program> [arguments]   runs the app, and ends when it closes. TERM closes the app, then the frame.
+#                                     USR1 minimises it: Grev Home shows again and the app keeps running. USR2 brings it back.
 #
-# From app-launcher: GREVOS_APP_KIND (web: an app without its own Back button), GREVOS_APP_WHO (who unlocked Grev Home)
-# and GREVOS_APP_NEXT (the file that tells Grev Home what to open next).
+# From app-launcher: GREVOS_APP_KIND (web: an app without its own Back button), GREVOS_APP_WHO (who unlocked Grev Home),
+# GREVOS_APP_NEXT (the file that tells Grev Home what to open next) and GREVOS_APP_HIDDEN (a file that is there while the app
+# is minimised; without it the app closes instead).
 #
 # cage, which shows Grev Home, can't put a bar or a keyboard over an app. So the frame is a small window manager
 # (sway) inside cage's newest window, only while an app is open. If it can't start, the app opens without it.
@@ -24,10 +26,10 @@ case "${1:-}" in
         if busctl --user get-property "${osk[@]}" Visible 2>/dev/null | grep -q true; then show=false; fi
         exec busctl --user call "${osk[@]}" SetVisible b "$show"
         ;;
-    --go) # the bar's other buttons close the app, and Grev Home opens what they're for
+    --go) # the bar's other buttons minimise the app, and Grev Home opens what they're for
         [ -n "${GREVOS_APP_NEXT:-}" ] || exit 0 # not in the terminal or a sign-in page
         printf '%s' "${2:-}" > "$GREVOS_APP_NEXT"
-        exec kill -TERM "$GREVOS_FRAME_PID"
+        exec kill -USR1 "$GREVOS_FRAME_PID"
         ;;
 esac
 
@@ -37,6 +39,8 @@ log() { logger -t grevos-apps "$*" 2>/dev/null || true; }
 frame=""   # folder for this frame's files
 app=""     # the app's process
 helpers=() # the window manager, bar and keyboard
+keyboard="" # the keyboard's process, while the app is on the screen
+framed=""  # the frame is ready
 closing=""
 
 # Asks the app to close; one that hasn't after five seconds is stopped.
@@ -49,6 +53,41 @@ close_app() {
     helpers+=("$!")
 }
 trap close_app TERM INT
+
+# Only one keyboard can run at a time, so the app on the screen has it.
+start_keyboard() {
+    # Its settings go in a plain file, so there is no settings service to install.
+    (
+        for _ in $(seq 1 20); do busctl --user status sm.puri.OSK0 >/dev/null 2>&1 || break; sleep 0.1; done # the last app's
+        export GSETTINGS_BACKEND=keyfile
+        gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true
+        gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'gb')]"
+        gsettings set sm.puri.Squeekboard scale-in-vertical-screen-orientation 0.8
+        exec squeekboard
+    ) >/dev/null 2>&1 &
+    keyboard=$!
+}
+
+# The frame's window in cage is a screen to sway: unplugging it closes the window, and the app keeps running without one. It
+# comes back in a new window, as cage 0.2.0 can crash when a hidden window is shown again.
+# shellcheck disable=SC2329 # called by the trap
+minimise() {
+    local screen
+    screen="$(swaymsg -t get_outputs -r 2>/dev/null | jq -r '.[0].name // empty')"
+    if [ -z "$framed" ] || [ -z "${GREVOS_APP_HIDDEN:-}" ] || [ -z "$screen" ] || ! swaymsg "output $screen unplug" >/dev/null 2>&1; then close_app; return; fi
+    kill -KILL "$keyboard" 2>/dev/null
+    : > "$GREVOS_APP_HIDDEN"
+}
+
+# shellcheck disable=SC2329 # called by the trap
+restore() {
+    [ -n "$framed" ] && [ -e "${GREVOS_APP_HIDDEN:-}" ] || return 0
+    swaymsg create_output >/dev/null 2>&1
+    rm -f "$GREVOS_APP_HIDDEN"
+    start_keyboard
+}
+trap minimise USR1
+trap restore USR2
 
 # The bar, with the names, colours and clock Grev Home has.
 make_bar() { # scale
@@ -112,15 +151,8 @@ start_frame() {
     waybar -c "$frame/bar.json" -s "$frame/bar.css" >"$frame/bar.log" 2>&1 &
     helpers+=("$!")
 
-    # The keyboard's settings go in a plain file, so there is no settings service to install.
-    (
-        export GSETTINGS_BACKEND=keyfile
-        gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true
-        gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'gb')]"
-        gsettings set sm.puri.Squeekboard scale-in-vertical-screen-orientation 0.8
-        exec squeekboard
-    ) >/dev/null 2>&1 &
-    helpers+=("$!")
+    start_keyboard
+    framed=1
 }
 
 start_frame || true
@@ -130,6 +162,7 @@ if [ -z "$closing" ]; then
     app=$!
     while kill -0 "$app" 2>/dev/null; do wait "$app" 2>/dev/null; done
 fi
+[ -n "$keyboard" ] && kill -KILL "$keyboard" 2>/dev/null
 for ((i = ${#helpers[@]} - 1; i >= 0; i--)); do kill -TERM "${helpers[i]}" 2>/dev/null; done
 [ -n "$frame" ] && rm -rf "$frame"
 exit 0

@@ -142,6 +142,8 @@ export const api = {
   setDateFormat: (format) => request('PUT', '/api/settings/date-format', { format }),
   /** @param {string} from @param {string} to */
   calendarEvents: (from, to) => request('GET', `/api/calendar/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+  /** @param {string} eventId one day of it @param {string} start @param {string | null} memberId @param {string | null} why */
+  setAbsence: (eventId, start, memberId, why) => request('PUT', '/api/calendar/absences', { eventId, start, memberId, why }),
   /** @param {string} id */
   calendarEvent: (id) => request('GET', `/api/calendar/events/${encodeURIComponent(id)}`),
   /** @param {object} body */
@@ -229,7 +231,8 @@ export const api = {
   setDefaultBrowser: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/default-browser`, approval),
   /** Opens an app with one member's sign-ins (null: the family's shared ones). @param {string} id @param {string | null} memberId */
   openApp: (id, memberId) => request('POST', `/api/apps/${encodeURIComponent(id)}/open`, { memberId }),
-  closeApp: () => request('POST', '/api/apps/close', {}),
+  /** @param {string} id */
+  closeApp: (id) => request('POST', `/api/apps/${id}/close`, {}),
   /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
   openTerminal: (approval) => request('POST', '/api/apps/terminal', approval),
   appSession: () => request('GET', '/api/apps/session'),

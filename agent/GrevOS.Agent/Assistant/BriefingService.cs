@@ -65,6 +65,7 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
         // Calendar
         var from = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local).ToUniversalTime();
         var events = calendar.GetEvents(from, from.AddDays(1), viewer)
+            .Where(e => !e.Missed)
             .Where(e => !tomorrow || e.AllDay || Instant(e.Start) > now.ToUniversalTime())
             .Where(e => !e.AllDay || e.Start == day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) || string.CompareOrdinal(e.End, day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) > 0)
             .Where(e => tomorrow || e.AllDay || Instant(e.End) > now.ToUniversalTime())

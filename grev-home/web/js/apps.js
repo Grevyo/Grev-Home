@@ -1,6 +1,6 @@
 // @ts-check
-// GrevStore apps on the screen. An opened app covers Grev Home full screen; swiping up from the bottom edge (or
-// a tap on the power button) closes it, and Grev Home is there again.
+// GrevStore apps on the screen. An opened app covers Grev Home full screen; the Grev Home logo, swiping up
+// from the bottom edge or a tap on the power button minimises it, and it stays on the side bar until it's closed.
 import { api } from './api.js';
 import { stop as stopRadio } from './player.js';
 import { h, toast } from './ui.js';
@@ -13,13 +13,18 @@ import { openPanel } from './status-bar.js';
  *   category: string, size: string | null, summary: string, description: string,
  *   state: 'available' | 'installing' | 'installed' | 'removing' | 'failed', onHome: boolean, builtIn: boolean,
  *   message: string | null, isBrowser: boolean, isDefaultBrowser: boolean }} StoreApp
- * @typedef {{ state: 'idle' | 'running' | 'failed', app: string | null, message: string | null, request: string | null, next: string | null }} AppSession
+ * @typedef {{ state: 'idle' | 'running' | 'failed', app: string | null, message: string | null, request: string | null, next: string | null,
+ *   open: { app: string, profile: string }[] | null }} AppSession
  * @typedef {{ apps: StoreApp[], home: string[], defaultBrowser: string, session: AppSession | null }} StoreData
  */
 
-/** The app's icon on its colour. @param {{ icon: string, colour: string }} app @param {boolean} [big] */
+/** The app's own icon, or an emoji on its colour if there isn't one. @param {{ id: string, icon: string, colour: string }} app @param {boolean} [big] */
 export function appIcon(app, big) {
-  return h('span', { class: big ? 'app-icon big' : 'app-icon', style: { background: app.colour } }, app.icon);
+  const el = h('span', { class: big ? 'app-icon big' : 'app-icon' }, h('img', { src: `/assets/apps/${app.id}.png`, alt: '', onError: () => {
+    el.style.background = app.colour;
+    el.replaceChildren(app.icon);
+  } }));
+  return el;
 }
 
 /**
@@ -41,7 +46,33 @@ const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms)
 let opening = false;
 let watching = false;
 
-/** The app's bar has Grev Home's buttons too: they close the app, then this opens what they're for. */
+/** The open apps someone may see: their own web apps, and the Flathub apps everyone shares. @param {StoreData} data @param {string} owner a member's id, or "family" */
+export function openApps(data, owner) {
+  const me = owner.toLowerCase();
+  return ((data.session && data.session.open) || [])
+    .map(({ app, profile }) => data.apps.find((a) => a.id === app && (profile === me || a.kind === 'flatpak')))
+    .filter(/** @returns {a is StoreApp} */ (a) => !!a);
+}
+
+/** @type {() => void} */
+let changed = () => {};
+/** For the side bar: called when an app has opened, closed or been minimised. @param {() => void} callback */
+export function onOpenApps(callback) { changed = callback; }
+
+/** @param {StoreApp} app */
+export async function closeApp(app) {
+  try {
+    const { request } = await api.closeApp(app.id);
+    for (let i = 0; i < 20; i++) {
+      await sleep(400);
+      const session = await api.appSession();
+      if (!session || session.request === request) break;
+    }
+  } catch (e) { toast(/** @type {Error} */ (e).message); }
+  changed();
+}
+
+/** The app's bar has Grev Home's buttons too: they minimise the app, then this opens what they're for. */
 async function watchApp() {
   if (watching) return;
   watching = true;
@@ -58,6 +89,7 @@ async function watchApp() {
     if (!session || session.next || session.state !== 'running') break;
   }
   watching = false;
+  changed();
 }
 
 /**

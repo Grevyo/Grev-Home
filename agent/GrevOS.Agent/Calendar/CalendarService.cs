@@ -29,7 +29,17 @@ public sealed record CalendarEvent(
     IReadOnlyList<int>? Alerts = null,
     bool Tentative = false,
     string? Kind = null,
-    IReadOnlyList<string>? People = null);
+    IReadOnlyList<string>? People = null,
+    IReadOnlyList<Absence>? Absences = null)
+{
+    /// <summary>Nobody it's for is going.</summary>
+    public bool Missed => Absences is { Count: > 0 } && (People is { Count: > 0 } ? People : [MemberId ?? ""]).All(p => Absences.Any(a => a.MemberId == p));
+}
+
+/// <summary>Someone who isn't at one day of an event, a shift or school.</summary>
+/// <param name="MemberId">Empty for an event that's for the whole family.</param>
+/// <param name="Why">sick, missed (didn't attend) or cant (can't attend).</param>
+public sealed record Absence(string MemberId, string Why);
 
 /// <summary>A calendar link (iCal / ICS address) from Google, Outlook, iCloud or anywhere else.</summary>
 public sealed record CalendarSource(
@@ -156,6 +166,12 @@ public sealed class CalendarService
                 user   TEXT NOT NULL,
                 secret TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS calendar_absences (
+                event     TEXT NOT NULL,
+                member_id TEXT NOT NULL,
+                why       TEXT NOT NULL,
+                PRIMARY KEY (event, member_id)
+            );
             """;
         command.ExecuteNonQuery();
         Data.HomeStore.AddColumn(connection, "calendar_events", "private_to", "TEXT NULL");
@@ -237,9 +253,36 @@ public sealed class CalendarService
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM calendar_events WHERE id = $id";
+        command.CommandText = "DELETE FROM calendar_absences WHERE event LIKE 'local:' || $id || ':%'; DELETE FROM calendar_events WHERE id = $id";
         command.Parameters.AddWithValue("$id", id);
         return command.ExecuteNonQuery() > 0;
+    }
+
+    public static readonly string[] AbsenceReasons = ["sick", "missed", "cant"];
+
+    /// <summary>Marks someone as not at one day of an event (its <see cref="CalendarEvent.Id"/>), or as there after all.</summary>
+    public void SetAbsence(string eventId, string memberId, string? why)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = why is null
+            ? "DELETE FROM calendar_absences WHERE event = $event AND member_id = $member"
+            : "INSERT INTO calendar_absences(event, member_id, why) VALUES($event, $member, $why) ON CONFLICT(event, member_id) DO UPDATE SET why = excluded.why";
+        command.Parameters.AddWithValue("$event", eventId);
+        command.Parameters.AddWithValue("$member", memberId);
+        command.Parameters.AddWithValue("$why", (object?)why ?? DBNull.Value);
+        command.ExecuteNonQuery();
+    }
+
+    private ILookup<string, Absence> Absences()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT event, member_id, why FROM calendar_absences";
+        using var reader = command.ExecuteReader();
+        var all = new List<(string Event, Absence Absence)>();
+        while (reader.Read()) all.Add((reader.GetString(0), new Absence(reader.GetString(1), reader.GetString(2))));
+        return all.ToLookup(a => a.Event, a => a.Absence);
     }
 
     /// <summary>A member was removed: their shifts, private events and private links go, shared events become family events, shared links stay.</summary>
@@ -248,7 +291,7 @@ public sealed class CalendarService
         foreach (var source in GetSourceRows().Where(s => s.PrivateTo == memberId)) RemoveSource(source.Id);
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM calendar_events WHERE private_to = $id OR (shift = 1 AND member_id = $id); UPDATE calendar_events SET member_id = NULL WHERE member_id = $id; UPDATE calendar_sources SET member_id = NULL WHERE member_id = $id;";
+        command.CommandText = "DELETE FROM calendar_absences WHERE member_id = $id; DELETE FROM calendar_events WHERE private_to = $id OR (shift = 1 AND member_id = $id); UPDATE calendar_events SET member_id = NULL WHERE member_id = $id; UPDATE calendar_sources SET member_id = NULL WHERE member_id = $id;";
         command.Parameters.AddWithValue("$id", memberId);
         command.ExecuteNonQuery();
     }
@@ -623,7 +666,9 @@ public sealed class CalendarService
             }
         }
 
+        var absences = Absences();
         return events
+            .Select(e => absences.Contains(e.Id) ? e with { Absences = [.. absences[e.Id]] } : e)
             .OrderBy(e => e.AllDay
                 ? CalTime.Day(DateTime.ParseExact(e.Start, "yyyy-MM-dd", CultureInfo.InvariantCulture)).ToUtc()
                 : DateTime.Parse(e.Start, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal))

@@ -5,7 +5,7 @@ import { api } from './api.js';
 import { h, toast } from './ui.js';
 import { state, go, lock } from './main.js';
 import { FEATURES, arrange } from './features.js';
-import { homeApps, openApp } from './apps.js';
+import { appIcon, closeApp, homeApps, onOpenApps, openApp, openApps } from './apps.js';
 
 /**
  * The categories, and the tiles on each one's page until someone changes it (views/home.js). GrevStore apps go in "apps".
@@ -20,9 +20,13 @@ export const CATEGORIES = [
 ];
 const STANDARD = ['calendar', ...CATEGORIES.map((c) => `page:${c.id}`)];
 
-/** @typedef {{ icon: string, name: string, open: () => void }} Item */
+/** @typedef {{ icon: string, name: string, open: () => void, app?: import('./apps.js').StoreApp }} Item */
+/** @param {Item} item */
+const iconOf = (item) => (item.app ? appIcon(item.app) : item.icon);
 /** GrevStore apps, once their list has loaded. @type {Record<string, Item>} */
 let apps = {};
+/** Open apps, at the bottom like a taskbar. @type {import('./apps.js').StoreApp[]} */
+let open = [];
 let shown = STANDARD;
 /** Whose side bar this is. */
 let owner = '';
@@ -37,17 +41,22 @@ const items = () => ({
 
 function paint() {
   /** @param {string} id @param {Item} item */
-  const button = (id, { icon, name, open }) => h('button', { class: id === state.side ? 'active' : '', 'aria-current': id === state.side ? 'page' : null, onClick: () => {
-    open();
+  const button = (id, item) => h('button', { class: id === state.side ? 'active' : '', 'aria-current': id === state.side ? 'page' : null, onClick: () => {
+    item.open();
     if (id !== 'browser' && !id.startsWith('app:')) { state.side = id; paint(); } // apps open over the screen that's there
-  } }, h('span', { class: 'icon' }, icon), h('span', { class: 'name' }, name));
+  } }, h('span', { class: 'icon' }, iconOf(item)), h('span', { class: 'name' }, item.name));
   const all = items();
-  panel.replaceChildren(
+  const scrolled = panel.firstElementChild?.scrollTop || 0;
+  panel.replaceChildren(h('div', { class: 'side-list' },
     button('home', { icon: '🏡', name: 'Home', open: () => go('home') }),
-    ...shown.filter((id) => Object.hasOwn(all, id)).map((id) => button(id, all[id])),
+    ...shown.filter((id) => Object.hasOwn(all, id)).map((id) => button(id, all[id]))),
+    ...(open.length ? [h('hr'), h('div', { class: 'side-list open-apps' }, ...open.map((app) => h('div', { class: 'open-app' },
+      h('button', { 'aria-label': app.name, onClick: () => openApp(app) }, appIcon(app)),
+      h('button', { class: 'close-app', 'aria-label': `Close ${app.name}`, onClick: () => { open = open.filter((a) => a !== app); paint(); closeApp(app); } }, '✕'))))] : []),
     h('span', { class: 'spacer' }),
     button('settings', { icon: '⚙️', name: 'Settings', open: () => go('settings') }),
     button('lock', { icon: '🔒', name: 'Lock', open: lock }));
+  /** @type {Element} */ (panel.firstElementChild).scrollTop = scrolled;
 }
 
 async function load() {
@@ -57,13 +66,16 @@ async function load() {
   shown = arrange(layout, STANDARD);
   paint();
   const data = await api.store();
-  apps = Object.fromEntries(homeApps(data).map((app) => [`app:${app.id}`, { icon: app.icon, name: app.name, open: () => openApp(app) }]));
+  if (whose !== owner) return;
+  open = openApps(data, whose); // not whoever is unlocked: this also runs just after locking
+  apps = Object.fromEntries(homeApps(data).map((app) => [`app:${app.id}`, { app, icon: app.icon, name: app.name, open: () => openApp(app) }]));
   paint();
 }
 
 export function sidePanel() {
   const now = state.member ? state.member.grevId : 'family';
-  if (owner !== now) { owner = now; shown = STANDARD; load().catch(() => {}); }
+  onOpenApps(() => { load().catch(() => {}); });
+  if (owner !== now) { owner = now; shown = STANDARD; open = []; load().catch(() => {}); }
   paint();
   return panel;
 }
@@ -81,12 +93,12 @@ export async function editSidePanel() {
     /** @param {number} from @param {number} to */
     const move = (from, to) => () => { on.splice(to, 0, ...on.splice(from, 1)); draw(); };
     list.replaceChildren(
-      h('div', null, ...on.map((id, i) => h('div', { class: 'list-item' }, h('span', null, all[id].icon), h('span', { style: { flex: '1' } }, all[id].name),
+      h('div', null, ...on.map((id, i) => h('div', { class: 'list-item' }, h('span', null, iconOf(all[id])), h('span', { style: { flex: '1' } }, all[id].name),
         h('button', { class: 'round', disabled: i === 0, 'aria-label': `${all[id].name} up`, onClick: move(i, i - 1) }, '↑'),
         h('button', { class: 'round', disabled: i === on.length - 1, 'aria-label': `${all[id].name} down`, onClick: move(i, i + 1) }, '↓'),
         h('button', { class: 'round', 'aria-label': `Remove ${all[id].name}`, onClick: () => { on = on.filter((x) => x !== id); draw(); } }, '✕')))),
       h('div', { class: 'choices' }, ...Object.keys(all).filter((id) => !on.includes(id)).map((id) =>
-        h('button', { class: 'choice', onClick: () => { on.push(id); draw(); } }, `＋ ${all[id].icon} ${all[id].name}`))));
+        h('button', { class: 'choice', onClick: () => { on.push(id); draw(); } }, '＋', h('span', null, iconOf(all[id])), all[id].name))));
   };
   draw();
   /** @param {() => Promise<any>} change */

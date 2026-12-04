@@ -53,6 +53,16 @@ public static partial class AgentHost
             return Results.Ok(new { removed = true });
         });
 
+        // Someone is off sick, didn't go or can't go, on one day of an event, a shift or school. No reason: they're going after all.
+        calendar.MapPut("/absences", (AbsenceRequest request, HttpRequest http, CalendarService service, HomeStore store, MemberSessions sessions) =>
+        {
+            if (request.Why is not null && !CalendarService.AbsenceReasons.Contains(request.Why)) return Problem("Choose sick, didn't attend or can't attend.");
+            if (request.MemberId is not null && store.GetMember(request.MemberId) is null) return Problem("That family member was not found.");
+            if (ParseInstant(request.Start) is not { } start || service.GetEvents(start.AddDays(-1), start.AddDays(1), sessions.Who(http)).All(e => e.Id != request.EventId)) return Results.NotFound();
+            service.SetAbsence(request.EventId!, request.MemberId ?? "", request.Why);
+            return Results.Ok(new { request.Why });
+        });
+
         // ---- calendar links ----
 
         calendar.MapGet("/sources", (HttpRequest http, CalendarService service, MemberSessions sessions) => Results.Ok(service.GetSources(sessions.Who(http))));
@@ -240,6 +250,9 @@ public static partial class AgentHost
     private static bool TryParseDay(string? value, out DateTime day) =>
         DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
 }
+
+/// <param name="EventId">One day of it (CalendarEvent.Id), which starts at <paramref name="Start"/>.</param>
+public sealed record AbsenceRequest(string? EventId, string? Start, string? MemberId, string? Why);
 
 public sealed record EventRequest(string? Title, bool AllDay, string? Start, string? End, string? MemberId, string? Location, string? Notes, string? Repeat, bool Private = false, bool Shift = false,
     string? Colour = null, EventDetails? Details = null);
