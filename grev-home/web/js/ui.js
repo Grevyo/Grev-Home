@@ -27,6 +27,24 @@ export function h(tag, attrs, ...children) {
   return el;
 }
 
+// Scrolling never taps. The touchscreen can lose a finger for a moment at the end of a scroll, and what's left of the
+// touch would open whatever is under it: so a touch that moved, or that starts just after a scroll, taps nothing.
+const touch = { x: 0, y: 0, dragging: false, dragged: -1000, taps: true };
+window.addEventListener('pointerdown', (e) => {
+  if (!e.isPrimary) return;
+  Object.assign(touch, { x: e.clientX, y: e.clientY, dragging: false, taps: e.pointerType === 'mouse' || performance.now() - touch.dragged > 300 });
+}, { capture: true, passive: true });
+window.addEventListener('touchmove', (e) => {
+  const moved = Math.hypot(e.touches[0].clientX - touch.x, e.touches[0].clientY - touch.y);
+  if (moved > 25) touch.taps = false;
+  if (moved > 40) touch.dragging = true;
+}, { capture: true, passive: true });
+for (const end of ['touchend', 'touchcancel']) window.addEventListener(end, () => { if (touch.dragging) touch.dragged = performance.now(); }, { capture: true, passive: true });
+window.addEventListener('scroll', () => { if (performance.now() - touch.dragged < 150) touch.dragged = performance.now(); }, { capture: true, passive: true }); // still rolling
+window.addEventListener('click', (e) => { if (!touch.taps && e.detail) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+/** For something that was held: letting go of it doesn't tap what's there. */
+export function dontTap() { touch.taps = false; }
+
 // Touch feedback: whatever is pressed lights up straight away and stays lit long enough to see, even on a quick
 // tap (the browser's own :active state is too brief on a touchscreen).
 const PRESS_MIN_MS = 140;

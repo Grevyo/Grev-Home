@@ -1,5 +1,5 @@
 // @ts-check
-// How a tile looks: chosen by tapping it while the page is being edited, and kept with the page's layout.
+// How a tile looks: chosen by holding it, and kept with the page's layout.
 import { h, colourPicker } from './ui.js';
 
 /** @typedef {[string, string, [string, string][]]} Choice what it changes, its name, and the values to choose from. The first is standard. */
@@ -26,14 +26,24 @@ export function dress(el, look) {
 }
 
 /**
- * Opens a tile's choices, beside the tile so it can be seen changing.
+ * Opens a tile's choices, with the tile beside them so it can be seen changing.
  * @param {HTMLElement} el @param {{ name: string, look: Record<string, string>, size: string, own: Choice[] }} tile own: the tile's own choices
- * @param {(look: Record<string, string>, size: string) => void} change
+ * @param {(look: Record<string, string>, size: string) => void} change @param {() => void} closed
  */
-export function chooseLook(el, { name, look, size, own }, change) {
-  const box = el.getBoundingClientRect();
-  const layer = h('div', { class: 'assistant-layer look-layer', onClick: (/** @type {Event} */ e) => { if (e.target === layer) layer.remove(); } });
-  if (box.left + box.width / 2 > innerWidth / 2) layer.classList.add('on-left');
+export function chooseLook(el, { name, look, size, own }, change, closed) {
+  const close = () => { layer.remove(); closed(); };
+  const layer = h('div', { class: 'assistant-layer look-layer', onClick: (/** @type {Event} */ e) => { if (e.target === layer) close(); } });
+  const preview = h('div', { class: 'look-preview' });
+  /** Shows the tile as it is now, made to fit. */
+  const show = () => {
+    const copy = /** @type {HTMLElement} */ (el.cloneNode(true));
+    copy.querySelectorAll('.tile-edit, .tile-size').forEach((x) => x.remove());
+    Object.assign(copy.style, { width: `${el.offsetWidth}px`, height: `${el.offsetHeight}px` });
+    const frame = h('div', null, copy);
+    preview.replaceChildren(frame);
+    const [room, size] = [preview.getBoundingClientRect(), copy.getBoundingClientRect()];
+    frame.style.transform = `translate(-50%, -50%) scale(${Math.min(1, room.width / size.width, room.height / size.height)})`;
+  };
   const options = h('div', { class: 'look-options' });
   /** @param {Record<string, string>} next @param {string} [nextSize] */
   const set = (next, nextSize = size) => {
@@ -41,6 +51,7 @@ export function chooseLook(el, { name, look, size, own }, change) {
     size = nextSize;
     change(look, size);
     draw();
+    show();
   };
   /** @param {string} title @param {[string, string][]} values @param {string} on @param {(v: string) => void} pick */
   const row = (title, values, on, pick) => h('div', null, h('p', { class: 'muted' }, title),
@@ -59,8 +70,12 @@ export function chooseLook(el, { name, look, size, own }, change) {
     options.scrollTop = top;
   };
   draw();
-  layer.append(h('div', { class: 'sheet look-sheet' }, h('h2', null, name), options,
+  layer.append(h('div', { class: 'sheet look-sheet' }, h('h2', null, name), h('div', { class: 'look-body' }, preview, options),
     h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: () => set({}) }, '↺ Reset'), h('span', { class: 'spacer' }),
-      h('button', { class: 'primary', onClick: () => layer.remove() }, 'Done'))));
+      h('button', { class: 'primary', onClick: close }, 'Done'))));
   document.body.append(layer);
+  show();
+  // What the tile shows can load later.
+  const changes = new MutationObserver(() => { if (layer.isConnected) show(); else changes.disconnect(); });
+  changes.observe(el, { childList: true, characterData: true, subtree: true });
 }
