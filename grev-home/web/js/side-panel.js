@@ -50,10 +50,15 @@ export function sideButtons(opening) {
 }
 
 /** A button on an app's side bar was tapped. @param {string} id */
-export function openSide(id) {
+export async function openSide(id) {
   if (id === 'lock') { lock(); return; }
-  const app = id.startsWith('open:') ? open.find((a) => `open:${a.id}` === id) : null;
-  if (app) { openApp(app); return; }
+  if (id.startsWith('open:')) {
+    // Not from the open apps here, which may not have the one that was just opened yet
+    const data = await api.store().catch(() => null);
+    const app = data && data.apps.find((/** @type {import('./apps.js').StoreApp} */ a) => `open:${a.id}` === id);
+    if (app && state.screen !== 'lock') openApp(app);
+    return;
+  }
   const item = id === 'home' || id === 'settings' ? { open: () => go(id) } : items()[id];
   if (!item) return;
   item.open();
