@@ -3,13 +3,14 @@
 // cleaning, medicine, pet food). The areas are down the left, with what's in the open one beside them. Low
 // stock goes on the shopping list by itself, and use-by dates are watched.
 import { api } from '../api.js';
-import { h, toast, textField, openKeyboard, dateText, folds } from '../ui.js';
-import { dateField, numberField } from '../pickers.js';
+import { h, avatar, toast, textField, openKeyboard, dateText, folds } from '../ui.js';
+import { dateField, numberField, openKeypad } from '../pickers.js';
 import { state, onBack } from '../main.js';
 
 /**
  * @typedef {{ id: string, name: string, location: string, quantity: number, unit: string, min: number | null,
- *   expires: string | null, expiryKind: string | null, frozenOn: string | null, barcode: string | null, notes: string | null }} StockItem
+ *   expires: string | null, expiryKind: string | null, frozenOn: string | null, barcode: string | null, notes: string | null,
+ *   packSize: number | null, pack: string | null, people: string[] | null }} StockItem quantity and min count what's in the packs, when they have a size
  * @typedef {{ items: number, low: number, expiringSoon: number, expired: number, wastedThisMonth: number, frequentlyUsed: string[] }} StockSummary
  */
 
@@ -33,7 +34,10 @@ const KINDS = {
   Milk: ['Blue milk', 'Green milk', 'Red milk', 'Soya milk', 'Oat milk', 'Almond milk'], Bread: ['White bread', 'Brown bread', 'Seeded bread', 'Rolls', 'Wraps'],
   Cheese: ['Cheddar', 'Mozzarella', 'Cheese slices', 'Cream cheese'], Pasta: ['Spaghetti', 'Penne', 'Fusilli', 'Lasagne sheets'], Squash: ['Orange squash', 'Blackcurrant squash', 'Summer fruits squash'],
 };
-const UNITS = ['packs', 'bottles', 'tins', 'bags', 'pints', 'litres', 'kg', 'g'];
+const UNITS = ['packs', 'boxes', 'bottles', 'tins', 'bags', 'pints', 'litres', 'kg', 'g'];
+/** What's in a pack. */
+const INSIDE = ['tablets', 'rolls', 'ml', 'g'];
+const measured = (/** @type {string} */ unit) => unit === 'ml' || unit === 'g';
 /** How much there is. @type {[string, string, string, (i: StockItem) => boolean][]} */
 const LEVELS = [
   ['out', '🚫', 'Run out', (i) => i.quantity <= 0],
@@ -43,10 +47,18 @@ const LEVELS = [
 const placeName = (/** @type {string} */ p) => `${area(p).icon} ${area(p).name}`;
 const today = () => new Date().toISOString().slice(0, 10);
 const daysUntil = (/** @type {string} */ day) => Math.round((Date.parse(day) - Date.parse(today())) / 86400000);
-const amount = (/** @type {StockItem} */ i) => `${Number(i.quantity.toFixed(2))}${i.unit ? ` ${i.unit}` : ''}`;
+const count = (/** @type {number} */ n, /** @type {string} */ unit) => `${Number(n.toFixed(2))}${unit ? ` ${n === 1 ? one(unit) : unit}` : ''}`;
+const one = (/** @type {string} */ unit) => (unit === 'boxes' ? 'box' : unit.length > 2 ? unit.replace(/s$/, '') : unit);
+/** "2 packs", "1 pack + 7 tablets" or "7 tablets". @param {StockItem} i @param {number} [n] */
+function amount(i, n = i.quantity) {
+  if (!i.packSize) return count(n, i.unit);
+  const packs = Math.floor(n / i.packSize + 1e-9);
+  const loose = Math.max(0, n - packs * i.packSize);
+  return [packs ? count(packs, i.pack || 'packs') : '', loose > 1e-6 || !packs ? count(loose, i.unit || (packs ? '' : 'left')) : ''].filter(Boolean).join(' + ');
+}
 const isLow = (/** @type {StockItem} */ i) => i.quantity <= 0 || (i.min !== null && i.quantity <= i.min);
 /** Enough to last: four or more (1 kg or litre of things kept by weight), and well above when to buy more. */
-const isLoads = (/** @type {StockItem} */ i) => i.quantity >= (['g', 'ml'].includes(i.unit) ? 1000 : 4) && i.quantity >= 3 * (i.min || 0);
+const isLoads = (/** @type {StockItem} */ i) => i.quantity >= (i.packSize ? 4 * i.packSize : measured(i.unit) ? 1000 : 4) && i.quantity >= 3 * (i.min || 0);
 const useSoon = (/** @type {StockItem} */ i) => !!i.expires && i.quantity > 0 && daysUntil(i.expires) <= 3;
 const me = () => (state.member ? state.member.grevId : null);
 
@@ -145,19 +157,40 @@ export function renderStock(root) {
     const adjust = async (/** @type {number} */ change, /** @type {string} */ reason) => {
       try {
         const r = await api.adjustStock(item.id, change, reason, me());
-        if (r.addedToShopping) toast(`${item.name} is on the shopping list`);
+        if (r.addedToShopping) toast(`${item.name}: ${r.item.quantity > 0 ? `only ${amount(r.item)} left` : 'run out'}. It’s on the shopping list.`);
         await load();
       } catch (e) { toast(/** @type {Error} */ (e).message); }
     };
+    const step = item.packSize && measured(item.unit) ? Math.max(1, Math.round(item.packSize / 10)) : 1; // a tenth of a bottle
     const short = { day: /** @type {const} */ ('numeric'), month: /** @type {const} */ ('short') };
-    const about = [item.min !== null ? `Buy more at ${item.min}` : '', runsOut && item.quantity > 0 ? `Lasts until about ${dateText(new Date(runsOut), short)}` : '',
+    const about = [item.min !== null ? `Buy more at ${amount(item, item.min)}` : '', runsOut && item.quantity > 0 ? `Lasts until about ${dateText(new Date(runsOut), short)}` : '',
       item.frozenOn ? `Frozen ${dateText(new Date(item.frozenOn), short)}` : ''].filter(Boolean);
     return h('div', { class: item.quantity <= 0 ? 'supply out' : isLow(item) ? 'supply low' : 'supply' },
-      h('button', { class: 'supply-name', onClick: () => paintForm(item) }, h('b', null, item.name), about.length ? h('small', null, about.join(' · ')) : '', dateChip(item)),
+      h('button', { class: 'supply-name', onClick: () => paintForm(item) }, h('b', null, item.name, ...people(item).map((m) => avatar(m))), about.length ? h('small', null, about.join(' · ')) : '', dateChip(item)),
       h('div', { class: 'supply-count' },
-        h('button', { class: 'round', 'aria-label': `One less ${item.name}`, onClick: () => adjust(-1, 'used'), disabled: item.quantity <= 0 }, '−'),
-        h('span', null, item.quantity <= 0 ? 'None' : amount(item)),
-        h('button', { class: 'round', 'aria-label': `One more ${item.name}`, onClick: () => adjust(1, 'bought') }, '+')));
+        h('button', { class: 'round', 'aria-label': `One less ${item.name}`, onClick: () => adjust(-Math.min(step, item.quantity || step), 'used'), disabled: item.quantity <= 0 }, '−'),
+        item.packSize ? h('button', { class: 'supply-amount', onClick: () => usePack(item, adjust) }, item.quantity <= 0 ? 'None' : amount(item)) : h('span', null, item.quantity <= 0 ? 'None' : amount(item)),
+        h('button', { class: 'round', 'aria-label': `One more ${item.name}`, onClick: () => adjust(step, item.packSize ? 'added' : 'bought') }, '+')));
+  }
+
+  const people = (/** @type {StockItem} */ item) => (state.status?.members || []).filter((m) => (item.people || []).includes(m.grevId));
+
+  /** Some of a pack was used, or more were bought. @param {StockItem} item @param {(change: number, reason: string) => void} adjust */
+  function usePack(item, adjust) {
+    const size = item.packSize || 1;
+    const open = item.quantity % size || Math.min(size, item.quantity);
+    const unit = item.unit || '';
+    const some = (measured(unit) ? [size / 20, size / 10, size / 4, size / 2] : [1, 2, 3, 4, 6, 8]).map((n) => Math.round(n)).filter((n, i, all) => n > 0 && n < item.quantity && all.indexOf(n) === i);
+    const layer = h('div', { class: 'assistant-layer centre', onClick: (/** @type {Event} */ e) => { if (e.target === layer) layer.remove(); } });
+    /** @param {string} label @param {number} change @param {string} reason */
+    const pick = (label, change, reason) => h('button', { class: 'choice', onClick: () => { layer.remove(); adjust(change, reason); } }, label);
+    layer.append(h('div', { class: 'sheet use-pack' }, h('h2', null, item.name), h('p', { class: 'muted' }, item.quantity > 0 ? `${amount(item)} left` : 'None left'),
+      ...(item.quantity > 0 ? [h('label', null, 'Used'), h('div', { class: 'choices' }, ...some.map((n) => pick(count(n, unit), -n, 'used')),
+        pick(open < item.quantity ? 'The rest of the open one' : 'All of it', -open, 'used'),
+        h('button', { class: 'choice', onClick: () => { layer.remove(); openKeypad({ title: `How ${measured(unit) ? 'much' : 'many'} used?`, point: true, shown: (t) => `${t || '–'} ${unit}`, read: (t) => (Number(t) > 0 ? t : null), done: (v) => adjust(-Number(v), 'used') }); } }, '✏️ Other'))] : []),
+      h('label', null, 'Bought'), h('div', { class: 'choices' }, ...[1, 2, 3].map((n) => pick(count(n, item.pack || 'packs'), n * size, 'bought'))),
+      h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Close'))));
+    document.body.append(layer);
   }
 
   function history() {
@@ -186,12 +219,20 @@ export function renderStock(root) {
 
   /** @param {StockItem | null} item the one to change @param {string} [start] what to add, which can be made into the one you have */
   function paintForm(item, start = '') {
+    const size = item ? item.packSize : null;
+    const inPacks = !!size && !!item && (!item.min || item.min % size === 0);
     const fresh = () => ({
       name: item ? item.name : start, location: item ? item.location : locations.includes(view) ? view : 'fridge',
-      quantity: item ? item.quantity : 1, unit: item ? item.unit : '', min: item ? item.min : null,
+      // With a size, how many whole ones there are, and what's left of the open one.
+      size, whole: size && item ? Math.floor(item.quantity / size + 1e-9) : item ? item.quantity : 1, open: size && item ? Math.round((item.quantity % size) * 100) / 100 : 0,
+      pack: item ? (size ? item.pack || 'packs' : item.unit) : '', unit: size && item ? item.unit : '',
+      // When to buy more, in whole ones or in what's in them.
+      min: item && item.min !== null && inPacks && size ? item.min / size : item ? item.min : null, minInside: !!size && !inPacks,
+      people: item && item.people ? item.people : /** @type {string[]} */ ([]),
       expires: item ? item.expires : null, expiryKind: item ? item.expiryKind : 'use-by', frozenOn: item ? item.frozenOn : null, notes: item ? item.notes : null,
     });
     let data = fresh();
+    const members = state.status?.members || [];
     const form = h('div', { class: 'editor event-form' });
     const part = folds(form, () => draw(), item ? 'many' : 'what');
     /** @param {string} label @param {boolean} on @param {() => void} pick */
@@ -210,14 +251,32 @@ export function renderStock(root) {
           ...(area(data.location).common.length ? [h('label', null, 'Usual things there'), choices(...area(data.location).common.map((name) => choice(name, start === name, () => { start = name; data.name = name; })))] : []),
           ...(start ? [h('label', null, `Which ${start.toLowerCase()}?`), choices(...kinds.map((name) => choice(name, data.name === name, () => { data.name = name; })),
             h('button', { class: 'choice', onClick: own }, '✏️ Another kind'))] : [])),
-        part('many', '🔢', 'How many', `${data.quantity}${data.unit ? ` ${data.unit}` : ''}`,
-          numberField({ title: 'How many', value: data.quantity, steps: [-1, -0.5, 0.5, 1], decimals: true, onChange: (n) => { data.quantity = n || 0; draw(); } }),
-          choices(...[...new Set(['', ...UNITS, data.unit])].map((u) => choice(u || 'Just a number', data.unit === u, () => { data.unit = u; })),
-            h('button', { class: 'choice', onClick: () => openKeyboard({ title: 'Measured in', value: data.unit, maxLength: 15, onDone: (v) => { data.unit = v.trim(); draw(); } }) }, '✏️ Other'))),
+        part('many', '🔢', 'How many', `${count(data.whole, data.pack)}${data.size ? ` of ${count(data.size, data.unit)}` : ''}${data.size && data.open ? `, and ${count(data.open, data.unit || 'left')}` : ''}`,
+          numberField({ title: 'How many', value: data.whole, steps: data.size ? [-1, 1] : [-1, -0.5, 0.5, 1], decimals: !data.size, onChange: (n) => { data.whole = n || 0; draw(); } }),
+          choices(...[...new Set(['', ...UNITS, data.pack])].map((u) => choice(u || 'Just a number', data.pack === u, () => { data.pack = u; })),
+            h('button', { class: 'choice', onClick: () => openKeyboard({ title: 'Comes in', value: data.pack, maxLength: 15, onDone: (v) => { data.pack = v.trim(); draw(); } }) }, '✏️ Other')),
+          h('label', null, `How many in each ${one(data.pack) || 'one'}?`),
+          numberField({ title: 'How many in each?', value: data.size, none: 'Not counted', min: 1, steps: measured(data.unit) ? [-100, -10, 10, 100] : [-1, 1], decimals: true, onChange: (n) => {
+            data.size = n;
+            if (!n) { data.open = 0; data.minInside = false; }
+            if (n && data.open >= n) data.open = 0;
+            draw();
+          } }),
+          ...(data.size ? [
+            choices(...[...new Set(['', ...INSIDE, data.unit])].map((u) => choice(u || 'Just a number', data.unit === u, () => { data.unit = u; })),
+              h('button', { class: 'choice', onClick: () => openKeyboard({ title: 'What’s in it? e.g. sachets', value: data.unit, maxLength: 15, onDone: (v) => { data.unit = v.trim(); draw(); } }) }, '✏️ Other')),
+            h('label', null, 'Left in one that’s already open'),
+            numberField({ title: 'Left in the open one', value: data.open, max: data.size, steps: measured(data.unit) ? [-100, -10, 10, 100] : [-1, 1], decimals: true, onChange: (n) => { data.open = n || 0; draw(); } }),
+          ] : [])),
+        part('who', '👪', 'Who it’s for', members.filter((m) => data.people.includes(m.grevId)).map((m) => m.name).join(', ') || 'The house',
+          choices(choice('🏠 The house', !data.people.length, () => { data.people = []; }),
+            ...members.map((m) => choice(m.name, data.people.includes(m.grevId), () => { data.people = data.people.includes(m.grevId) ? data.people.filter((p) => p !== m.grevId) : [...data.people, m.grevId]; })))),
         item ? part('where', '📍', 'Where', area(data.location).name, places()) : '',
-        part('buy', '🛍️', 'Buy more', data.min === null ? 'When it runs out' : `When down to ${data.min}`,
+        part('buy', '🛍️', 'Buy more', data.min === null ? 'When it runs out' : `When ${count(data.min, data.minInside ? data.unit : data.pack)} left`,
           h('p', { class: 'muted' }, 'It goes on the shopping list when it runs out. It can go on sooner:'),
-          numberField({ title: 'Down to', value: data.min, none: 'Off', decimals: true, onChange: (n) => { data.min = n; draw(); } })),
+          numberField({ title: 'When this many are left', value: data.min, none: 'When it runs out', decimals: true, steps: data.minInside && measured(data.unit) ? [-100, -10, 10, 100] : [-1, 1], onChange: (n) => { data.min = n; draw(); } }),
+          ...(data.size ? [choices(choice(data.pack || 'Whole ones', !data.minInside, () => { if (data.minInside) data.min = null; data.minInside = false; }),
+            choice(data.unit ? `${data.unit} left` : `Left in the last ${one(data.pack) || 'one'}`, data.minInside, () => { if (!data.minInside) data.min = null; data.minInside = true; }))] : [])),
         part('date', '📅', 'Date on the pack', data.expires ? `${data.expiryKind === 'best-before' ? 'Best before' : 'Use by'} ${dateText(new Date(data.expires), { day: 'numeric', month: 'short' })}` : 'None',
           choices(choice('Use by', data.expiryKind !== 'best-before', () => { data.expiryKind = 'use-by'; }), choice('Best before', data.expiryKind === 'best-before', () => { data.expiryKind = 'best-before'; })),
           dateField({ title: 'Date', value: data.expires, optional: true, onChange: (v) => { data.expires = v; draw(); } }).el,
@@ -240,13 +299,19 @@ export function renderStock(root) {
     /** @param {boolean} another whether to stay here for the next one */
     async function save(another) {
       if (!data.name) { toast('Choose or type what it is.'); return; }
-      const have = item ? null : rows.map((r) => r.item).find((i) => i.location === data.location && i.name.toLowerCase() === data.name.toLowerCase() && (!data.unit || i.unit === data.unit));
-      const sent = { ...data, frozenOn: data.frozenOn || (!item && data.location === 'freezer' ? today() : null), memberId: me() };
+      const { whole, open, size: each, pack, minInside, ...rest } = data;
+      if (each && open > each) { toast('There’s more in the open one than fits.'); return; }
+      const made = { ...rest, packSize: each, pack: each ? pack || 'packs' : null, unit: each ? data.unit : pack, quantity: each ? whole * each + open : whole,
+        min: data.min !== null && each && !minInside ? data.min * each : data.min };
+      const have = item ? null : rows.map((r) => r.item).find((i) => i.location === data.location && i.name.toLowerCase() === data.name.toLowerCase() 
+        && (each ? i.packSize === each && i.unit === made.unit : !pack || pack === (i.packSize ? i.pack : i.unit)));
+      const more = have && have.packSize && !each ? whole * have.packSize : made.quantity;
+      const sent = { ...made, frozenOn: data.frozenOn || (!item && data.location === 'freezer' ? today() : null), memberId: me() };
       try {
         if (item) await api.saveStock(item.id, sent);
         else if (have) {
-          await api.adjustStock(have.id, data.quantity, 'bought', me());
-          if (data.expires) await api.saveStock(have.id, { ...have, quantity: have.quantity + data.quantity, expires: data.expires, expiryKind: data.expiryKind, memberId: me() });
+          await api.adjustStock(have.id, more, 'bought', me());
+          if (data.expires) await api.saveStock(have.id, { ...have, quantity: have.quantity + more, expires: data.expires, expiryKind: data.expiryKind, memberId: me() });
         } else await api.addStock(sent);
         toast(item ? 'Saved' : `${data.name} added`);
         if (!another) { await load(); return; }

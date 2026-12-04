@@ -62,17 +62,20 @@ public static partial class AgentHost
         if (r.Quantity is < 0 or > 100000) return (null, "The amount isn't right.");
         if (r.Min is < 0 or > 100000) return (null, "The minimum isn't right.");
         if ((r.Unit ?? "").Length > 15) return (null, "The unit is too long.");
+        if (r.PackSize is <= 0 or > 100000) return (null, "Choose how many are in each one.");
+        if ((r.Pack ?? "").Length > 15) return (null, "What it comes in is too long.");
+        if (r.People is { Length: > 30 } || (r.People ?? []).Any(p => p is null or "" || p.Length > 40 || p.Contains(','))) return (null, "Choose who it's for.");
         static bool Day(string? s) => s is null or "" || DateOnly.TryParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
         if (!Day(r.Expires) || !Day(r.FrozenOn)) return (null, "A date isn't right.");
         if (r.ExpiryKind is not (null or "" or "use-by" or "best-before")) return (null, "Choose use-by or best-before.");
         static string? Empty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
         return (new StockItem(id, r.Name.Trim(), r.Location.Trim().ToLowerInvariant(), r.Quantity, (r.Unit ?? "").Trim(), r.Min, Empty(r.Expires),
             Empty(r.ExpiryKind), Empty(r.FrozenOn), Empty(r.Barcode)?[..Math.Min(40, Empty(r.Barcode)!.Length)], Empty(r.Notes)?[..Math.Min(200, Empty(r.Notes)!.Length)],
-            DateTimeOffset.UtcNow), null);
+            DateTimeOffset.UtcNow, r.PackSize, Empty(r.Pack), r.People is { Length: > 0 } ? r.People : null), null);
     }
 }
 
 public sealed record StockRequest(string? Name, string? Location, double Quantity, string? Unit, double? Min, string? Expires, string? ExpiryKind,
-    string? FrozenOn, string? Barcode, string? Notes, string? MemberId);
+    string? FrozenOn, string? Barcode, string? Notes, string? MemberId, double? PackSize = null, string? Pack = null, string[]? People = null);
 public sealed record StockAdjustRequest(double Change, string? Reason, string? MemberId);
 public sealed record CommandRequest(string? Text, string? MemberId);

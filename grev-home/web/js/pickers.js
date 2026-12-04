@@ -12,7 +12,7 @@ const two = (/** @type {number} */ n) => String(n).padStart(2, '0');
  *   extra?: [string, (typed: string) => string | null][], point?: boolean, beside?: (finish: (value: string) => void) => HTMLElement }} options
  *   full: how many digits it finishes by itself at, unless it waits for another key. extra: more keys that finish it.
  */
-function openKeypad({ title, shown, read, done, full, waits, tidy = (t) => t, extra = [], point, beside }) {
+export function openKeypad({ title, shown, read, done, full, waits, tidy = (t) => t, extra = [], point, beside }) {
   let typed = '';
   const value = h('div', { class: 'keypad-value' });
   const error = h('div', { class: 'error' });

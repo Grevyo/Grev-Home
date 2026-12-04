@@ -36,6 +36,21 @@ public sealed class MealShoppingTests(AgentFixture agent) : IClassFixture<AgentF
     }
 
     [Fact]
+    public async Task Packs_are_counted_by_what_is_in_them()
+    {
+        var item = await (await Client.PostAsJsonAsync("/api/inventory", new { name = "Plasters", location = "medicine", quantity = 24, packSize = 12, pack = "packs", min = 7, people = new[] { "GH-1", "GH-2" } }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+        var id = item.GetProperty("id").GetString();
+        async Task<JsonElement> Change(double change, string reason) =>
+            await (await Client.PostAsJsonAsync($"/api/inventory/{id}/adjust", new { change, reason })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False((await Change(-16, "used")).GetProperty("addedToShopping").GetBoolean());
+        Assert.True((await Change(-1, "used")).GetProperty("addedToShopping").GetBoolean()); // 7 left
+        await Client.PostAsJsonAsync("/api/inventory/several", new { text = "Plasters" }); // another pack
+        var now = (await Client.GetFromJsonAsync<JsonElement>("/api/inventory")).GetProperty("items").EnumerateArray().Select(i => i.GetProperty("item")).Single(i => i.GetProperty("id").GetString() == id);
+        Assert.Equal((19, 12, 2), (now.GetProperty("quantity").GetDouble(), now.GetProperty("packSize").GetDouble(), now.GetProperty("people").GetArrayLength()));
+    }
+
+    [Fact]
     public async Task Making_a_recipe_takes_what_it_used_and_shops_for_what_ran_out()
     {
         var added = await (await Client.PostAsJsonAsync("/api/inventory/several", new { text = "6 free range eggs, Streaky bacon\n3 tins of sweetcorn" })).Content.ReadFromJsonAsync<JsonElement>();

@@ -1,17 +1,30 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using GrevOS.Agent.Data;
 using GrevOS.Agent.Organiser;
 using Microsoft.Data.Sqlite;
 
 namespace GrevOS.Agent.Kitchen;
 
 /// <summary>Something the household keeps: in the fridge, freezer, cupboard or any other place.</summary>
+/// <param name="Quantity">How many there are. With a pack size it counts what's in the packs: 2 packs of 16 tablets are 32.</param>
 /// <param name="Min">When the quantity falls to this or below, the item goes on the shopping list.</param>
 /// <param name="Expires">Use-by or best-before date (yyyy-MM-dd).</param>
 /// <param name="FrozenOn">For the freezer: the day it went in (yyyy-MM-dd).</param>
+/// <param name="PackSize">How many (or how much) each pack has, to count them as they're used.</param>
+/// <param name="Pack">What it comes in: packs, bottles, tins.</param>
+/// <param name="People">Who it's for, or null for the whole house.</param>
 public sealed record StockItem(
     string Id, string Name, string Location, double Quantity, string Unit, double? Min, string? Expires,
-    string? ExpiryKind, string? FrozenOn, string? Barcode, string? Notes, DateTimeOffset Updated);
+    string? ExpiryKind, string? FrozenOn, string? Barcode, string? Notes, DateTimeOffset Updated,
+    double? PackSize = null, string? Pack = null, IReadOnlyList<string>? People = null)
+{
+    /// <summary>What buying this many adds: packs of it, unless it's already what's in them ("12 eggs", kept in sixes).</summary>
+    public double WhenBought(double n) => PackSize is not { } size || (n >= size && n % size == 0) ? n : n * size;
+
+    /// <summary>What "we used 2" takes away: what's in the packs, or whole ones of things that are measured.</summary>
+    public double WhenUsed(double n) => PackSize is { } size && Unit is ("ml" or "g") ? n * size : n;
+}
 
 /// <summary>One change to the stock: used, added, wasted, ran out, counted.</summary>
 public sealed record StockChange(string Id, string ItemId, string Name, double Change, double After, string Reason, string? MemberId, DateTimeOffset At);
@@ -47,6 +60,10 @@ public sealed class InventoryService
                 reason TEXT NOT NULL, member_id TEXT NULL, at TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS inventory_log_at ON inventory_log(at);
             """);
+        using var connection = Open();
+        HomeStore.AddColumn(connection, "inventory", "pack_size", "REAL NULL");
+        HomeStore.AddColumn(connection, "inventory", "pack", "TEXT NULL");
+        HomeStore.AddColumn(connection, "inventory", "people", "TEXT NULL"); // ids with commas between
     }
 
     public IReadOnlyList<StockItem> List(string? location = null) => location is null
@@ -76,14 +93,16 @@ public sealed class InventoryService
         var existing = string.IsNullOrEmpty(item.Id) ? null : Get(item.Id);
         var saved = item with { Id = existing?.Id ?? NewId(), Updated = DateTimeOffset.UtcNow };
         Execute("""
-            INSERT INTO inventory(id, name, location, quantity, unit, min_quantity, expires, expiry_kind, frozen_on, barcode, notes, created, updated)
-            VALUES($id, $name, $loc, $q, $unit, $min, $exp, $kind, $frozen, $barcode, $notes, $now, $now)
+            INSERT INTO inventory(id, name, location, quantity, unit, min_quantity, expires, expiry_kind, frozen_on, barcode, notes, created, updated, pack_size, pack, people)
+            VALUES($id, $name, $loc, $q, $unit, $min, $exp, $kind, $frozen, $barcode, $notes, $now, $now, $size, $pack, $people)
             ON CONFLICT(id) DO UPDATE SET name = excluded.name, location = excluded.location, quantity = excluded.quantity,
                 unit = excluded.unit, min_quantity = excluded.min_quantity, expires = excluded.expires, expiry_kind = excluded.expiry_kind,
-                frozen_on = excluded.frozen_on, barcode = excluded.barcode, notes = excluded.notes, updated = excluded.updated
+                frozen_on = excluded.frozen_on, barcode = excluded.barcode, notes = excluded.notes, updated = excluded.updated,
+                pack_size = excluded.pack_size, pack = excluded.pack, people = excluded.people
             """, ("$id", saved.Id), ("$name", saved.Name), ("$loc", saved.Location), ("$q", saved.Quantity), ("$unit", saved.Unit),
             ("$min", saved.Min), ("$exp", saved.Expires), ("$kind", saved.ExpiryKind), ("$frozen", saved.FrozenOn), ("$barcode", saved.Barcode),
-            ("$notes", saved.Notes), ("$now", saved.Updated.ToString("O")));
+            ("$notes", saved.Notes), ("$now", saved.Updated.ToString("O")),
+            ("$size", saved.PackSize), ("$pack", saved.Pack), ("$people", saved.People is { Count: > 0 } people ? string.Join(',', people) : null));
         var change = saved.Quantity - (existing?.Quantity ?? 0);
         if (existing is null || Math.Abs(change) > 1e-9) Log(saved, change, existing is null ? "added" : "counted", memberId);
         return saved;
@@ -131,7 +150,7 @@ public sealed class InventoryService
         var like = List().Where(i => Normalise(i.Name).Contains(wanted, StringComparison.Ordinal)).ToList();
         if ((like.FirstOrDefault(i => Normalise(i.Name) == wanted) ?? (like.Count == 1 ? like[0] : null)) is { } item)
         {
-            return Adjust(item.Id, quantity, "bought", memberId).Item;
+            return Adjust(item.Id, item.WhenBought(quantity), "bought", memberId).Item;
         }
         return Save(new StockItem("", Capitalise(name.Trim()), location ?? GuessLocation(name), quantity, "", null, null, null,
             location == "freezer" ? DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null, null, null, DateTimeOffset.UtcNow), memberId);
@@ -177,7 +196,11 @@ public sealed class InventoryService
         return perDay <= 0 ? null : today.AddDays((int)Math.Ceiling(item.Quantity / perDay));
     }
 
-    public void ForgetMember(string memberId) => Execute("UPDATE inventory_log SET member_id = NULL WHERE member_id = $id", ("$id", memberId));
+    public void ForgetMember(string memberId)
+    {
+        Execute("UPDATE inventory_log SET member_id = NULL WHERE member_id = $id", ("$id", memberId));
+        Execute("UPDATE inventory SET people = NULLIF(trim(replace(',' || people || ',', ',' || $id || ',', ','), ','), '') WHERE people IS NOT NULL", ("$id", memberId));
+    }
 
     /// <summary>Where a new item probably lives, by its name.</summary>
     public static string GuessLocation(string name)
@@ -233,7 +256,9 @@ public sealed class InventoryService
         Nullable(r, "min_quantity") is { } min ? Convert.ToDouble(min, CultureInfo.InvariantCulture) : null,
         Nullable(r, "expires") as string, Nullable(r, "expiry_kind") as string, Nullable(r, "frozen_on") as string,
         Nullable(r, "barcode") as string, Nullable(r, "notes") as string,
-        DateTimeOffset.Parse(r.GetString(r.GetOrdinal("updated")), CultureInfo.InvariantCulture));
+        DateTimeOffset.Parse(r.GetString(r.GetOrdinal("updated")), CultureInfo.InvariantCulture),
+        Nullable(r, "pack_size") is { } size ? Convert.ToDouble(size, CultureInfo.InvariantCulture) : null,
+        Nullable(r, "pack") as string, (Nullable(r, "people") as string)?.Split(','));
 
     private static StockChange MapChange(SqliteDataReader r) => new(
         r.GetString(r.GetOrdinal("id")), r.GetString(r.GetOrdinal("item_id")), r.GetString(r.GetOrdinal("name")),
