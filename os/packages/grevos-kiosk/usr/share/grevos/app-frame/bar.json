@@ -1,10 +1,12 @@
 {
+  "name": "main",
   "layer": "bottom",
   "position": "top",
   "height": 108,
-  "modules-left": ["custom/home", "custom/back", "custom/forward"],
+  "modules-left": ["custom/home", "custom/back", "custom/forward", "custom/drawn"],
   "modules-right": ["custom/ask", "group/account", "group/status", "custom/keyboard"],
   "custom/home": { "format": " ", "tooltip": false, "on-click-release": "kill -USR1 \"$GREVOS_FRAME_PID\"" },
+  "custom/drawn": { "format": "", "tooltip": false, "interval": "once", "exec": ": > \"$GREVOS_FRAME/drawn\"" },
   "custom/back": { "format": "←", "tooltip": false, "on-click-release": "wtype -M alt -k Left -m alt" },
   "custom/forward": { "format": "→", "tooltip": false, "on-click-release": "wtype -M alt -k Right -m alt" },
   "custom/ask": { "format": "✨", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --go ask" },

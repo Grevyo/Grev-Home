@@ -27,12 +27,23 @@ let view = 'week';
 /** Whose events are left out, by member; "family" is the ones for everyone. @type {Set<string>} */
 const withoutPeople = new Set();
 
-/** Calendars left out of this screen: a source's id, "screen" (events made here) or "shifts". @returns {Set<string>} */
+/** What's left out of this page: a calendar ("screen" is events made here), "work", "school" or "kind:" and a kind of event.
+ * "blend" keeps work and school side by side. @returns {Set<string>} */
 function hiddenCalendars() {
   try { return new Set(JSON.parse(localStorage.getItem('calendar-hidden') || '[]')); } catch { return new Set(); }
 }
+/** "work" or "school", for the times that come from routines. @param {CalEvent} e */
+const routineOf = (e) => (e.eventId.startsWith('school:') ? 'school' : e.shift || e.eventId.startsWith('off:') ? 'work' : null);
 const sameName = (/** @type {string} */ a, /** @type {string} */ b) => a.trim().toLowerCase() === b.trim().toLowerCase();
-const calendarOf = (/** @type {CalEvent} */ e) => e.sourceId || (e.shift || e.eventId.startsWith('off:') ? 'shifts' : 'screen');
+const calendarOf = (/** @type {CalEvent} */ e) => routineOf(e) || e.sourceId || 'screen';
+
+/** Squares of each colour, or one plain colour. @param {string[]} colours */
+function checks(colours) {
+  const n = colours.length;
+  if (n === 1) return colours[0];
+  const squares = colours.flatMap((_, y) => colours.map((c, x) => `<rect x="${(x + y) % n}" y="${y}" width="1.02" height="1.02" fill="${c}"/>`)).join('');
+  return `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" width="${n * 26}" height="${n * 26}">${squares}</svg>`)}")`;
+}
 
 /** @param {string | null} repeat */
 const repeatText = (repeat) => { const days = repeatDays(repeat); return days ? daysText(days) : String((REPEATS.find(([id]) => id === repeat) || REPEATS[0])[1]); };
@@ -58,18 +69,35 @@ export function renderCalendar(root) {
   const after = h('button', { onClick: () => move(1) });
   const body = h('div', { class: 'calendar-body' });
   const toolbar = h('div', { class: 'topbar calendar-bar' },
-    viewButtons,
-    h('span', { class: 'spacer' }),
-    before,
-    h('button', { onClick: () => { anchor = startOfDay(new Date()); refresh(); } }, 'Today'),
-    after,
-    h('button', { onClick: find, 'aria-label': 'Find an event' }, '🔍'),
-    h('button', { onClick: openCalendars, 'aria-label': 'Calendars and colours' }, '🎨'),
-    h('button', { class: 'primary', onClick: () => openEditor(null) }, '+ Add'));
+    h('div', null, h('button', { onClick: find, 'aria-label': 'Find an event' }, '🔍'),
+      h('button', { onClick: openCalendars, 'aria-label': 'Calendars and colours' }, '🎨')),
+    h('div', null, before, h('button', { onClick: () => { anchor = startOfDay(new Date()); refresh(); } }, 'Today'), after),
+    h('div', null, viewButtons, h('button', { class: 'primary', onClick: () => openEditor(null) }, '+ Add')));
 
   // Everyone's names, to show or leave out their events.
   const names = h('div', { class: 'choices calendar-people' });
-  const paintNames = () => names.replaceChildren(...[...members.map((m) => ({ id: m.grevId, name: m.name, colour: m.colour })), { id: 'family', name: 'Whole family', colour: FAMILY_COLOUR }].map((p) =>
+  /** Shows or leaves out something. @param {string} id */
+  const toggle = (id) => {
+    if (!hidden.delete(id)) hidden.add(id);
+    localStorage.setItem('calendar-hidden', JSON.stringify([...hidden]));
+    paintNames();
+    refresh();
+  };
+  let filtering = false;
+  // What the filter button opens, under the names.
+  const filters = h('div', { class: 'choices calendar-filters', hidden: true });
+  const FILTERS = [['work', '💼 Work'], ['school', '🏫 School times'], ['kind:', '📅 Events'], ...Object.entries(EVENT_KINDS).map(([id, [icon, name]]) => [`kind:${id}`, `${icon} ${name}`])];
+  const paintNames = () => {
+    paintPeople();
+    const off = FILTERS.filter(([id]) => hidden.has(id)).length;
+    names.append(h('button', { class: filtering || off ? 'choice filter on' : 'choice filter', 'aria-expanded': String(filtering), onClick: () => { filtering = !filtering; paintNames(); } },
+      off ? `Filter · ${off} hidden` : 'Filter', filtering ? ' ▴' : ' ▾'));
+    filters.hidden = !filtering;
+    filters.replaceChildren(...FILTERS.map(([id, name]) => h('button', { class: hidden.has(id) ? 'choice off' : 'choice on', 'aria-pressed': String(!hidden.has(id)), onClick: () => toggle(id) }, name)),
+      h('button', { class: hidden.has('blend') ? 'choice blend' : 'choice blend on', 'aria-pressed': String(!hidden.has('blend')), onClick: () => toggle('blend') },
+        `${hidden.has('blend') ? '' : '✓ '}Blend work and school`));
+  };
+  const paintPeople = () => names.replaceChildren(...[...members.map((m) => ({ id: m.grevId, name: m.name, colour: m.colour })), { id: 'family', name: 'Whole family', colour: FAMILY_COLOUR }].map((p) =>
     h('button', { class: withoutPeople.has(p.id) ? 'choice off' : 'choice on', 'aria-pressed': String(!withoutPeople.has(p.id)), onClick: () => {
       if (!withoutPeople.delete(p.id)) withoutPeople.add(p.id);
       paintNames();
@@ -79,7 +107,7 @@ export function renderCalendar(root) {
   /** @param {CalEvent} e */
   const wanted = (e) => {
     const people = eventPeople(e, members);
-    return !hidden.has(calendarOf(e)) && (people.length ? people.some((m) => !withoutPeople.has(m.grevId)) : !withoutPeople.has('family'));
+    return !hidden.has(calendarOf(e)) && (!!routineOf(e) || !hidden.has(`kind:${e.kind || ''}`)) && (people.length ? people.some((m) => !withoutPeople.has(m.grevId)) : !withoutPeople.has('family'));
   };
 
   /** @param {number} direction */
@@ -177,16 +205,47 @@ export function renderCalendar(root) {
         place && e.location ? h('small', null, e.location) : ''));
   }
 
+  /** Work and school at the same time, as one block: the top is whoever starts first, and the hours they share are checked in everyone's colours.
+   * @param {{ e: CalEvent, start: number, end: number }[]} items in the order they start @param {Date} day @param {object} place */
+  function blend(items, day, place) {
+    const from = items[0].start;
+    const colour = (/** @type {CalEvent} */ e) => eventColour(e, members);
+    const px = (/** @type {number} */ minutes) => `${minutes * HOUR / 60}px`;
+    const changes = [...new Set(items.flatMap((i) => [i.start, i.end]))].sort((a, b) => a - b);
+    return h('div', { class: 'blend', style: place },
+      ...changes.slice(0, -1).map((start, n) => {
+        const there = items.filter((i) => i.start <= start && i.end > start).map((i) => i.e);
+        return h('i', { style: { top: px(start - from), height: px(changes[n + 1] - start), background: checks([...new Set(there.map(colour))]) } });
+      }),
+      h('div', { class: 'blend-names', style: { gridTemplateRows: items.map((i, n) => (items[n + 1] ? `minmax(${px(items[n + 1].start - i.start)}, auto)` : '1fr')).join(' ') } },
+        ...items.map(({ e }) => h('button', { class: e.missed ? 'missed' : '', style: { background: colour(e) }, onClick: () => openEvent(e) }, h('b', null, e.title), ' ', h('small', null, timeLabel(e, format, day))))));
+  }
+
   /** One day's events: the ones that last all day, and the rest placed by time. @param {Date} day */
   function planDay(day) {
     const list = eventsOnDay(events, day);
     const [from, to] = [day.getTime(), addDays(day, 1).getTime()];
     const whole = list.filter((e) => e.allDay || (eventStart(e).getTime() <= from && eventEnd(e).getTime() >= to));
     const minutes = (/** @type {Date} */ t) => (t.getTime() <= from ? 0 : t.getTime() >= to ? 1440 : t.getHours() * 60 + t.getMinutes());
-    const timed = list.filter((e) => !whole.includes(e)).map((e) => {
+    const placed = list.filter((e) => !whole.includes(e)).map((e) => {
       const start = Math.min(1400, minutes(eventStart(e)));
-      return { e, start, end: Math.max(start + 40, minutes(eventEnd(e))), column: 0, group: { columns: 1 } };
+      return { e, start, end: Math.max(start + 40, minutes(eventEnd(e))) };
     }).sort((a, b) => a.start - b.start || b.end - a.end);
+    /** @type {{ items: typeof placed, start: number, end: number, column: number, group: { columns: number } }[]} */
+    const timed = [];
+    /** The work and school block being added to. @type {typeof timed[0] | null} */
+    let routine = null;
+    for (const item of placed) {
+      const blends = !!routineOf(item.e) && !hidden.has('blend');
+      if (blends && routine && item.start < routine.end) {
+        routine.items.push(item);
+        routine.end = Math.max(routine.end, item.end);
+        continue;
+      }
+      const block = { items: [item], start: item.start, end: item.end, column: 0, group: { columns: 1 } };
+      timed.push(block);
+      if (blends) routine = block;
+    }
     // Events at the same time go side by side.
     /** @type {number[]} when each column is free again */
     let columns = [];
@@ -222,9 +281,10 @@ export function renderCalendar(root) {
             const box = column.getBoundingClientRect();
             if (e.target === column) openEditor(null, day, Math.min(23, Math.floor((e.clientY - box.top) / box.height * 24)));
           },
-        }, ...timed.map(({ e, start, end, column, group: g }) => chip(e, day, {
-          top: `${start * HOUR / 60}px`, height: `${(end - start) * HOUR / 60 - 3}px`, left: `${column * 100 / g.columns}%`, width: `calc(${100 / g.columns}% - 4px)`,
-        }))))),
+        }, ...timed.map(({ items, start, end, column, group: g }) => {
+          const place = { top: `${start * HOUR / 60}px`, height: `${(end - start) * HOUR / 60 - 3}px`, left: `${column * 100 / g.columns}%`, width: `calc(${100 / g.columns}% - 4px)` };
+          return items.length > 1 ? blend(items, day, place) : chip(items[0].e, day, place);
+        })))),
         today < 0 ? '' : h('div', { class: 'now' }, h('b'))));
   }
 
@@ -243,7 +303,7 @@ export function renderCalendar(root) {
     const days = new Map();
     const { from, to } = range();
     for (const e of events) {
-      if (calendarOf(e) === 'shifts') continue;
+      if (routineOf(e)) continue;
       const end = eventEnd(e);
       let day = startOfDay(eventStart(e));
       if (day < from) day = from;
@@ -326,7 +386,7 @@ export function renderCalendar(root) {
       try { all = await loadEvents(addDays(today, -60), addDays(today, 335)); } catch (e) { toast(/** @type {Error} */ (e).message); return; }
       const found = all.filter((e) => {
         const about = [e.title, e.location, e.notes, e.sourceName, e.organiser, eventWho(e, members), ...(e.categories || []), ...(e.guests || []).map((g) => g.name)].join(' ').toLowerCase();
-        return calendarOf(e) !== 'shifts' && words.every((w) => about.includes(w));
+        return !routineOf(e) && words.every((w) => about.includes(w));
       });
       const soonest = [...found.filter((e) => eventEnd(e) >= today), ...found.filter((e) => eventEnd(e) < today).reverse()].slice(0, 100);
       body.replaceChildren(
@@ -350,14 +410,11 @@ export function renderCalendar(root) {
     /** @param {string} id @param {string} name @param {HTMLElement | string} dot @param {HTMLElement | string} more */
     const row = (id, name, dot, more) => h('div', null, h('div', { class: 'list-item' }, dot, h('span', { class: 'spacer-text' }, name),
       h('button', { class: hidden.has(id) ? 'choice' : 'choice on', onClick: () => {
-        if (hidden.has(id)) hidden.delete(id); else hidden.add(id);
-        localStorage.setItem('calendar-hidden', JSON.stringify([...hidden]));
+        toggle(id);
         paint();
-        refresh();
       } }, hidden.has(id) ? 'Hidden' : '✓ Shown')), more);
     const paint = () => list.replaceChildren(
       row('screen', 'Added on this screen', '', ''),
-      row('shifts', 'Work and school', '', ''),
       ...sources.map((s) => {
         /** @param {string | null} colour */
         const pick = async (colour) => {
@@ -756,7 +813,7 @@ export function renderCalendar(root) {
     scrolledTo = '';
   }
 
-  root.append(h('div', { class: 'screen' }, toolbar, names, body));
+  root.append(h('div', { class: 'screen' }, toolbar, names, filters, body));
   onBack(() => { const open = !!body.querySelector('.editor, .found'); if (open) refresh(); return open; });
   refresh();
 

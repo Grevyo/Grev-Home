@@ -46,8 +46,8 @@ case "${1:-}" in
         rm -f "$GREVOS_FRAME/pressed"
         if [[ "${2:-}" == side:open:* ]] && [ "$(($(date +%s%3N) - pressed))" -ge 1500 ]; then
             agent POST "apps/${2#side:open:}/close" '{}'
-            jq --arg id "${2#side:}" '(.items[] | select(.id == $id) | .module) as $gone | ."modules-left" -= [$gone]' "$GREVOS_FRAME/side.json" > "$GREVOS_FRAME/side.tmp" &&
-                mv "$GREVOS_FRAME/side.tmp" "$GREVOS_FRAME/side.json" && pkill -USR2 -f "waybar -c $GREVOS_FRAME/side.json"
+            : > "$GREVOS_FRAME/closed-${2#side:open:}"
+            pkill -RTMIN+1 -f "waybar -c $GREVOS_FRAME/bars.json"
             exit 0
         fi
         printf '%s' "${2:-}" > "$GREVOS_APP_NEXT"
@@ -102,9 +102,11 @@ frame=""   # folder for this frame's files
 app=""     # the app's process
 helpers=() # the window manager, bar and keyboard
 keyboard="" # the keyboard's process, while the app is on the screen
-side=""    # the side bar's process, while the app is on the screen
+bars=""    # the top and side bars' process
 scale=1    # how big everything in the frame is
-height=0   # the screen's, in Grev Home's pixels
+width=0    # the screen's, in Grev Home's pixels
+height=0
+outside="${WAYLAND_DISPLAY:-}" # where Grev Home is
 framed=""  # the frame is ready
 closing=""
 
@@ -135,46 +137,64 @@ start_keyboard() {
     keyboard=$!
 }
 
-# Grev Home's side bar, as it was when the app was opened or brought back, when it only starts again if it changed. Home, Settings, Lock and the open apps come first
+# Grev Home's side bar, as it was when the app was opened or brought back. Home, Settings, Lock and the open apps come first
 # if there isn't room for everything.
-start_side() {
+make_side() {
+    echo null > "$frame/side.json"
+    : > "$frame/side.css"
     [ -n "${GREVOS_APP_NEXT:-}" ] && [ -s "${GREVOS_APP_SIDE:-}" ] || return 0
     local icons=/usr/share/grev-home/assets/apps
-    jq --argjson scale "$scale" --argjson room "$(((height - 40) / 84))" --arg pictures "$(cd "$icons" 2>/dev/null && ls)" '
+    jq --argjson scale "$scale" --argjson room "$(((height - 40) / 92))" --arg pictures "$(cd "$icons" 2>/dev/null && ls)" '
         def plain: @html | gsub("[{]"; "{{") | gsub("[}]"; "}}");
         def ends: .id == "settings" or .id == "lock";
         def open: .id | startswith("open:");
-        ($pictures | split("\n")) as $pictures
+        ($pictures | split("
+")) as $pictures
         | [.[] | select(.id | test("^[a-z0-9:-]+$"))] as $all
         | ([$all[] | select(open)][:3]) as $open
         | ([$all[] | select(ends)]) as $ends
         | ([$all[] | select((ends or open) | not)][:([$room - ($open | length) - ($ends | length), 1] | max)]) as $rest
         | [($rest + $open + $ends) | to_entries[] | .value + {module: "custom/side\(.key)", picture: ((.value.id | split(":")[-1]) + ".png" | if IN($pictures[]) then . else null end)}] as $items
-        | {layer: "top", position: "left", width: (124 / $scale), spacing: 0,
-           "modules-left": [$items[] | select(ends | not) | .module], "modules-right": [$items[] | select(ends) | .module],
+        | {name: "side", layer: "top", position: "left", width: (124 / $scale), spacing: 0,
+           "modules-left": ([$items[] | select((ends or open) | not) | .module] + (if $open == [] then [] else ["custom/line"] end) + [$items[] | select(open) | .module]),
+           "custom/line": {format: " ", tooltip: false}, "modules-right": [$items[] | select(ends) | .module],
            items: $items}
-        + ([$items[] | {key: .module, value: {tooltip: false, justify: "center", "on-click-release": "/usr/lib/grevos/kiosk/app-frame --go side:\(.id)",
-            "on-click": (if open then "/usr/lib/grevos/kiosk/app-frame --press" else "" end),
+        + ([$items[] | {key: .module, value: ({tooltip: false, justify: "center", "on-click-release": "/usr/lib/grevos/kiosk/app-frame --go side:\(.id)",
             format: ("<span size=\"170%\">" + (if .picture then " " else .icon | plain end) + "</span>"
-                + (if open then "" else "\n" + (.name | if length > 11 then sub(" "; "\n") else . end | split("\n") | map(if length > 11 then .[:10] + "…" else . end) | join("\n") | plain) end))}}] | from_entries)' \
-        "$GREVOS_APP_SIDE" > "$frame/side.new" 2>/dev/null || return 0
-    if [ -n "$side" ] && cmp -s "$frame/side.new" "$frame/side.json"; then return 0; fi
-    stop_side
+                + (if open then "" else "
+" + (.name | if length > 11 then sub(" "; "
+") else . end | split("
+") | map(if length > 11 then .[:10] + "…" else . end) | join("
+") | plain) end))}
+            + if open then {"on-click": "/usr/lib/grevos/kiosk/app-frame --press", interval: "once", signal: 1,
+                exec: "test -e \"$GREVOS_FRAME/closed-\(.id | sub("open:"; ""))\" || echo open"} else {} end)}] | from_entries)'         "$GREVOS_APP_SIDE" > "$frame/side.new" 2>/dev/null || return 0
     mv "$frame/side.new" "$frame/side.json"
     {
-        sed -n '/^@define-color/p; /^[*] { font-size/p' "$frame/bar.css"
         cat "$share/side.css"
         jq -r --arg icons "$icons" '.items[] | (.module | sub("/"; "-")) as $id
-            | (if .picture then "#\($id) { background-image: url(\"\($icons)/\(.picture)\"); \(if .id | startswith("open:") then "background-position: center;" else "" end) }" else empty end),
+            | (if .picture then "#\($id) { background-image: url(\"\($icons)/\(.picture)\"); \(if .id | startswith("open:") then "background-position: center; min-height: 3.5em;" else "" end) }" else empty end),
               (if .active then "#\($id) { color: @text; border-color: #2fc7ff; background-color: rgba(47, 199, 255, 0.14); }" else empty end)' "$frame/side.json"
     } > "$frame/side.css"
-    waybar -c "$frame/side.json" -s "$frame/side.css" >"$frame/side.log" 2>&1 &
-    side=$!
 }
 
-stop_side() {
-    [ -z "$side" ] || kill -KILL "$side" 2>/dev/null
-    side=""
+# The top bar and the side bar are one program, so they come and go together. They start again only if they changed.
+start_bars() {
+    make_side
+    jq -s 'map(values)' "$frame/side.json" "$frame/bar.json" > "$frame/bars.new"
+    # They're as big as the screen needs from the start, as the window is smaller until it shows.
+    local across=$((width / scale))
+    [ "$(jq length "$frame/bars.new")" = 1 ] || across=$((across - 124 / scale))
+    {
+        cat "$frame/bar.css" "$frame/side.css"
+        echo "window#waybar.main > box { min-width: ${across}px; } window#waybar.side > box { min-height: $((height / scale))px; }"
+    } > "$frame/css.new"
+    if [ -n "$bars" ] && cmp -s "$frame/bars.new" "$frame/bars.json" && cmp -s "$frame/css.new" "$frame/bars.css"; then return; fi
+    [ -z "$bars" ] || kill -KILL "$bars" 2>/dev/null
+    rm -f "$frame"/closed-*
+    mv "$frame/bars.new" "$frame/bars.json"
+    mv "$frame/css.new" "$frame/bars.css"
+    waybar -c "$frame/bars.json" -s "$frame/bars.css" >"$frame/bars.log" 2>&1 &
+    bars=$!
 }
 
 # The frame's window in cage is a screen to sway: unplugging it closes the window, and the app keeps running without one. It
@@ -192,17 +212,30 @@ minimise() {
 # shellcheck disable=SC2329 # called by the trap
 restore() {
     [ -n "$framed" ] && [ -e "${GREVOS_APP_HIDDEN:-}" ] || return 0
-    start_side
+    read_screen # its resolution can have changed
+    start_bars
     show_frame
     rm -f "$GREVOS_APP_HIDDEN"
     start_keyboard
 }
 trap minimise USR1
 
-# The frame's window opens once its bars are ready to go in it, so Grev Home stays until then.
+read_screen() {
+    read -r width height < <(WAYLAND_DISPLAY="$outside" wlr-randr 2>/dev/null | awk '/current/ { split($1, size, "x"); print size[1], size[2]; exit }')
+    [ -n "$width" ] || width=1280 height=800
+}
+
+# The frame's window opens dark, which cage doesn't show, so Grev Home stays until both bars are in place.
 show_frame() {
-    sleep 0.5
-    swaymsg create_output >/dev/null 2>&1
+    local i
+    rm -f "$frame/drawn" # the top bar, the last to be made, puts it back
+    swaymsg "output * mode --custom ${width}x${height} power off; create_output" >/dev/null 2>&1
+    for ((i = 0; i < 30; i++)); do
+        [ -e "$frame/drawn" ] && break
+        sleep 0.1
+    done
+    sleep 0.25
+    swaymsg 'output * power on' >/dev/null 2>&1
 }
 trap restore USR2
 
@@ -216,7 +249,7 @@ make_bar() { # scale
         def plain: @html | gsub("[{]"; "{{") | gsub("[}]"; "}}");
         [$home.members[]? | select((.grevId | ascii_downcase) == $who)][0] as $me
         | .height = 108 / $scale
-        | if $kind == "web" then . else ."modules-left" = ["custom/home"] end
+        | if $kind == "web" then . else ."modules-left" = ["custom/home", "custom/drawn"] end
         | if $who == "" then ."modules-right" = ["group/status", "custom/keyboard"] else . end
         | ."custom/ask".format = "✨ " + ($home.aiButton // "" | plain)
         | if $me then ."custom/name".format = ($me.name | plain) | ."custom/avatar".format = ($me.name[:1] | ascii_upcase | plain) else . end
@@ -242,9 +275,8 @@ start_frame() {
     export GREVOS_FRAME="$frame" GREVOS_FRAME_PID="$$"
 
     # Everything is twice the size on a very sharp screen (a Surface), or it is too small to read and tap.
-    local width
-    read -r width height < <(wlr-randr 2>/dev/null | awk '/current/ { split($1, size, "x"); print size[1], size[2]; exit }')
-    if [ "${width:-0}" -ge 2400 ] 2>/dev/null; then scale=2; fi
+    read_screen
+    if [ "$width" -ge 2400 ]; then scale=2; fi
     { cat "$share/sway.conf"; echo "output * scale $scale"; } > "$frame/sway.conf" || return 1
     echo "$scale" > "$frame/scale"
 
@@ -265,11 +297,8 @@ start_frame() {
     . "$frame/env"
 
     make_bar "$scale"
-    waybar -c "$frame/bar.json" -s "$frame/bar.css" >"$frame/bar.log" 2>&1 &
-    helpers+=("$!")
-
-    start_side
-    show_frame || return 1
+    start_bars
+    show_frame
     start_keyboard
     framed=1
 }
@@ -282,7 +311,8 @@ if [ -z "$closing" ]; then
     while kill -0 "$app" 2>/dev/null; do wait "$app" 2>/dev/null; done
 fi
 [ -n "$keyboard" ] && kill -KILL "$keyboard" 2>/dev/null
-stop_side
+[ -n "$framed" ] && swaymsg 'output * power off' >/dev/null 2>&1
+[ -n "$bars" ] && kill -KILL "$bars" 2>/dev/null
 for ((i = ${#helpers[@]} - 1; i >= 0; i--)); do kill -TERM "${helpers[i]}" 2>/dev/null; done
 [ -n "$frame" ] && { close_panel; rm -rf "$frame"; }
 exit 0
