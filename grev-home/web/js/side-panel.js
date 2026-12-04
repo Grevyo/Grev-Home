@@ -67,7 +67,7 @@ async function load() {
   paint();
   const data = await api.store();
   if (whose !== owner) return;
-  open = openApps(data);
+  open = openApps(data, whose); // not whoever is unlocked: this also runs just after locking
   apps = Object.fromEntries(homeApps(data).map((app) => [`app:${app.id}`, { app, icon: app.icon, name: app.name, open: () => openApp(app) }]));
   paint();
 }

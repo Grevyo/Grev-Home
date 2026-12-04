@@ -46,9 +46,9 @@ const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms)
 let opening = false;
 let watching = false;
 
-/** The open apps whoever unlocked may see: their own web apps, and the Flathub apps everyone shares. @param {StoreData} data */
-export function openApps(data) {
-  const me = state.member ? state.member.grevId.toLowerCase() : 'family';
+/** The open apps someone may see: their own web apps, and the Flathub apps everyone shares. @param {StoreData} data @param {string} owner a member's id, or "family" */
+export function openApps(data, owner) {
+  const me = owner.toLowerCase();
   return ((data.session && data.session.open) || [])
     .map(({ app, profile }) => data.apps.find((a) => a.id === app && (profile === me || a.kind === 'flatpak')))
     .filter(/** @returns {a is StoreApp} */ (a) => !!a);
