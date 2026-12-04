@@ -13,13 +13,14 @@ public static partial class AgentHost
         var calendar = api.MapGroup("/calendar");
 
         // Occurrences between two instants (ISO 8601). Defaults: from yesterday, for two weeks.
-        calendar.MapGet("/events", (string? from, string? to, HttpRequest http, CalendarService service, MemberSessions sessions) =>
+        calendar.MapGet("/events", (string? from, string? to, HttpRequest http, CalendarService service, HomeDates dates, MemberSessions sessions) =>
         {
             var fromUtc = ParseInstant(from) ?? DateTime.UtcNow.Date.AddDays(-1);
             var toUtc = ParseInstant(to) ?? fromUtc.AddDays(15);
             if (toUtc <= fromUtc) return Problem("The end of the range must be after its start.");
             if ((toUtc - fromUtc).TotalDays > MaxRangeDays) return Problem($"Ask for {MaxRangeDays} days or fewer at a time.");
-            return Results.Ok(service.GetEvents(fromUtc, toUtc, sessions.Who(http)));
+            var events = service.GetEvents(fromUtc, toUtc, sessions.Who(http));
+            return Results.Ok(CalendarService.InOrder(events.Concat(dates.Between(DateOnly.FromDateTime(fromUtc.ToLocalTime()), DateOnly.FromDateTime(toUtc.ToLocalTime().AddTicks(-1)), events))));
         });
 
         calendar.MapPost("/events", (EventRequest request, HttpRequest http, CalendarService service, OrganiserService organiser, HomeStore store, MemberSessions sessions) =>

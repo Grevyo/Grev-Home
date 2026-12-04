@@ -50,7 +50,7 @@ public static partial class Ingredients
     /// <summary>Words that say how it comes, not what it is.</summary>
     private static readonly HashSet<string> HowItComes = ["tinned", "tin", "can", "canned", "jar", "pack", "chopped", "diced", "sliced", "grated", "fresh", "dried", "frozen", "large", "small", "medium", "big", "organic", "free", "range", "free-range", "ripe", "whole", "good", "quality", "raw", "cooked", "unsalted", "salted", "and"];
     /// <summary>Words that make it something else: coconut milk isn't milk, and chicken stock isn't chicken.</summary>
-    private static readonly HashSet<string> SomethingElse = ["coconut", "almond", "soya", "soy", "oat", "peanut", "condensed", "evaporated", "stock", "gravy", "sauce", "powder", "powdered", "paste", "puree", "purée", "ketchup", "vinegar", "oil", "juice", "zest", "cube", "seed",
+    public static readonly HashSet<string> SomethingElse = ["coconut", "almond", "soya", "soy", "oat", "peanut", "condensed", "evaporated", "stock", "gravy", "sauce", "powder", "powdered", "paste", "puree", "purée", "ketchup", "vinegar", "oil", "juice", "zest", "cube", "seed",
         "bean", "noodle", "soup", "nugget", "finger", "pie", "cake", "pizza", "crumble", "curry", "bread", "crisp", "waffle", "ice", "spring", "sweet", "cottage", "cream", "butter", "biscuit", "flake", "syrup", "wrap", "cereal", "essence", "extract", "spray"];
 
     private static List<string> Words(string name) => InventoryService.Normalise(name).Split([' ', ','], StringSplitOptions.RemoveEmptyEntries)

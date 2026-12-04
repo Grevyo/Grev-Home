@@ -3,7 +3,8 @@
 // timers alongside so they can be set and watched without leaving the video.
 import { api } from '../api.js';
 import { h, toast, openKeyboard } from '../ui.js';
-import { go, onBack } from '../main.js';
+import { state, go, onBack } from '../main.js';
+import { stop as stopRadio } from '../player.js';
 import { startTimer, stopTimer, timerSummaries } from './kitchen.js';
 
 /** @typedef {{ id: string, kind: 'video' | 'playlist', youtubeId: string, title: string, channel: string | null, thumbnail: string }} Video */
@@ -26,7 +27,7 @@ function embedUrl(v) {
 export function renderVideos(root) {
   const body = h('div', { class: 'videos-body' });
   const title = h('span', { class: 'title' }, 'YouTube Kitchen');
-  onBack(() => { const was = playing; if (was) showList(); return was; });
+  onBack(() => { const was = playing && !state.part; if (was) showList(); return was; });
   let panelTimer = 0;
 
   const addVideo = () => openKeyboard({
@@ -39,7 +40,8 @@ export function renderVideos(root) {
     },
   });
 
-  async function showList() {
+  /** @param {string} [open] the one to play straight away */
+  async function showList(open) {
     playing = false;
     clearInterval(panelTimer);
     title.textContent = 'YouTube Kitchen';
@@ -47,6 +49,8 @@ export function renderVideos(root) {
     /** @type {Video[]} */
     let videos;
     try { videos = await api.videos(); } catch (e) { body.replaceChildren(h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); return; }
+    const asked = open && videos.find((v) => v.id === open);
+    if (asked) { play(asked); return; }
     const grid = h('div', { class: 'video-grid' },
       h('button', { class: 'video-card add', onClick: addVideo }, h('div', { class: 'video-thumb' }, '＋'), h('div', { class: 'video-title' }, 'Add a video')),
       ...videos.map((v) => {
@@ -74,6 +78,7 @@ export function renderVideos(root) {
   /** @param {Video} v */
   function play(v) {
     playing = true;
+    stopRadio();
     title.textContent = v.title;
     const frame = h('iframe', {
       class: 'video-frame', src: embedUrl(v), title: v.title, allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen',
@@ -98,6 +103,6 @@ export function renderVideos(root) {
   }
 
   root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, title), body));
-  showList();
+  showList(state.part);
   return () => { playing = false; clearInterval(panelTimer); };
 }

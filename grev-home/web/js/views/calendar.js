@@ -4,7 +4,7 @@
 import { api } from '../api.js';
 import { h, avatar, dontTap, toast, textField, formatTime, closeOverlay, dateText, openKeyboard, colourPicker, folds } from '../ui.js';
 import { qrCanvas } from '../qr.js';
-import { state, onBack } from '../main.js';
+import { state, go, onBack } from '../main.js';
 import { dateField, numberField, timeField } from '../pickers.js';
 import { timeOn, shiftMinutes, hoursOn, allHours } from './work.js';
 import {
@@ -31,6 +31,13 @@ const withoutPeople = new Set();
 function hiddenCalendars() {
   try { return new Set(JSON.parse(localStorage.getItem('calendar-hidden') || '[]')); } catch { return new Set(); }
 }
+/** Dates kept in another app (HomeDates.cs), and where to change them. @type {Record<string, [string, string, () => void]>} */
+const KEPT_IN = {
+  birthday: ['Settings', 'Settings → Family', () => go('settings')],
+  break: ['School', 'School', () => go('school')],
+  countdown: ['Countdowns', 'Countdowns', () => go('records', 'countdown')],
+  reminder: ['Reminders', 'Reminders', () => go('records', 'reminder')],
+};
 /** "work" or "school", for the times that come from routines. @param {CalEvent} e */
 const routineOf = (e) => (e.eventId.startsWith('school:') ? 'school' : e.shift || e.eventId.startsWith('off:') ? 'work' : null);
 const sameName = (/** @type {string} */ a, /** @type {string} */ b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -492,6 +499,7 @@ export function renderCalendar(root) {
     const overlay = /** @type {HTMLElement} */ (document.getElementById('overlay'));
     const day = eventStart(e);
     const dayOff = e.eventId.startsWith('off:');
+    const kept = e.eventId.startsWith('home:') ? KEPT_IN[e.eventId.split(':')[1]] : null;
     const school = e.eventId.startsWith('school:');
     const pattern = dayOff || e.eventId.startsWith('work:');
     const last = e.allDay ? addDays(eventEnd(e), -1) : eventEnd(e);
@@ -549,10 +557,10 @@ export function renderCalendar(root) {
       e.categories && e.categories.length ? h('p', { class: 'muted' }, `🏷️ ${e.categories.join(', ')}`) : null,
       e.alerts && e.alerts.some((m) => m >= 0) ? h('p', { class: 'muted' }, `🔔 ${e.alerts.map((m) => (m ? `${duration(m)} before` : 'When it starts')).join(', ')}`) : null,
       link ? h('div', { class: 'row' }, h('div', { class: 'guest-qr' }, link), h('span', { class: 'muted' }, 'Scan to open its link on a phone.')) : null,
-      h('p', { class: 'muted' }, pattern || school ? `From ${eventWho(e, members)}’s routines, in account settings.`
+      h('p', { class: 'muted' }, kept ? `From ${kept[1]}.` : pattern || school ? `From ${eventWho(e, members)}’s routines, in account settings.`
         : !e.sourceId ? `${eventWho(e, members)}${e.repeat ? ` · 🔁 ${repeatText(e.repeat)}` : ''}`
           : `From the “${e.sourceName}” calendar (${eventWho(e, members)}).${e.editable ? '' : ' It can’t be changed here.'}`),
-      dayOff ? null : absences,
+      dayOff || kept ? null : absences,
       h('div', { class: 'row' },
         pattern ? h('button', { onClick: async () => {
           try {
@@ -561,6 +569,7 @@ export function renderCalendar(root) {
             refresh();
           } catch (err) { toast(/** @type {Error} */ (err).message); }
         } }, dayOff ? 'Working after all' : 'Take this shift off') : '',
+        kept ? h('button', { onClick: () => { closeOverlay(); kept[2](); } }, `Open ${kept[0]}`) : '',
         e.editable ? h('button', { onClick: () => { closeOverlay(); openEditor(e); } }, '✏️ Change') : '',
         h('span', { class: 'spacer' }),
         h('button', { class: 'primary', onClick: closeOverlay }, 'Close'))));

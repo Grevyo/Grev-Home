@@ -60,9 +60,9 @@ export function renderToday(root) {
 
   /** @param {BriefingItem} item */
   function open(item) {
-    if (item.kind === 'dinner') go('meals');
-    else if (item.kind === 'chores') organiserScreen('chores');
-    else if (item.go) go(/** @type {any} */ (item.go));
+    if (item.kind === 'chores') { organiserScreen('chores'); return; }
+    const [screen, part] = (item.go || '').split('/');
+    if (screen) go(/** @type {any} */ (screen), part);
   }
 
   /** @param {BriefingItem} item */

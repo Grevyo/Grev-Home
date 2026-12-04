@@ -14,7 +14,7 @@ public sealed record CommandResult(bool Handled, string Reply, IReadOnlyList<str
 /// "we bought 6 yoghurts for the fridge". The same actions are the tools the AI agent can use.
 /// </summary>
 public sealed partial class HouseholdCommands(InventoryService inventory, OrganiserService organiser, GrevOS.Agent.Family.RecordsService records,
-    GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.SchoolService school, GrevOS.Agent.Data.HomeStore store)
+    GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.SchoolService school, GrevOS.Agent.Data.HomeStore store, MealShopping meals)
 {
     /// <param name="viewer">Who is unlocked, for adding to their private lists.</param>
     public CommandResult Run(string text, string? memberId, string? viewer = null)
@@ -23,6 +23,8 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         if (said.Length == 0) return new CommandResult(false, "", []);
 
         if (BinsPattern().IsMatch(said)) return Bins(DateOnly.FromDateTime(DateTime.Now));
+        if (MealPattern().Match(said) is { Success: true } meal) return Meal(meal.Groups["meal"].Value, meal.Groups["tomorrow"].Success);
+        if (CookPattern().IsMatch(said) && Cook() is { } ideas) return ideas;
         if (TurnPattern().Match(said) is { Success: true } turn) return WhoseTurn(turn.Groups["chore"].Value, DateOnly.FromDateTime(DateTime.Now));
         if (MoneyPattern().Match(said) is { Success: true } cash) return Money(cash.Groups["name"].Value, memberId);
         if (WifiPattern().IsMatch(said)) return GuestWifi();
@@ -64,6 +66,26 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
             _ => $"on {next.Day.ToString("dddd d MMMM", CultureInfo.InvariantCulture)}",
         };
         return new CommandResult(true, $"{names} {(next.Bins.Count == 1 ? "is" : "are")} collected {when}.", []);
+    }
+
+    /// <summary>"What's for tea?" / "What are we having for lunch tomorrow?"</summary>
+    private CommandResult Meal(string asked, bool tomorrow)
+    {
+        var slot = asked is "breakfast" or "lunch" ? asked : "dinner";
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var when = tomorrow ? "tomorrow" : slot == "dinner" ? "tonight" : "today";
+        if (meals.Plan(today.AddDays(tomorrow ? 1 : 0), 1, today).FirstOrDefault(m => m.Slot == slot) is not { } planned)
+            return new CommandResult(true, $"Nothing's planned for {asked} {when} yet. Choose something on the Meals page.", []);
+        var missing = planned.Needs.Where(n => n.State is "out" or "short").Select(n => Lower(n.Name)).Distinct().ToList();
+        return new CommandResult(true, $"It's {planned.Text} for {asked} {when}.{(missing.Count > 0 ? $" You still need {Join(missing)}." : "")}", []);
+    }
+
+    /// <summary>"What can I cook?": the family's own meals, by how much of them is in the house. Null without any.</summary>
+    private CommandResult? Cook()
+    {
+        var ideas = meals.Ideas(DateOnly.FromDateTime(DateTime.Now)).Where(i => i.Have > 0).Take(3).ToList();
+        return ideas.Count == 0 ? null : new CommandResult(true, string.Join(" ", ideas.Select(i => i.Missing.Count == 0 ? $"{i.Title}: you have everything."
+            : $"{i.Title}: you need {Join(i.Missing.Take(3).Select(Lower))}{(i.Missing.Count > 3 ? " and more" : "")}.")), []);
     }
 
     /// <summary>"Whose turn is it to empty the dishwasher?"</summary>
@@ -265,6 +287,12 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
 
     [GeneratedRegex(@"^(?:the|some|more|a|an|any)\s+")]
     private static partial Regex ArticlePattern();
+
+    [GeneratedRegex(@"^(?:what(?:'s| is|s)|what are we having) for (?<meal>breakfast|lunch|dinner|tea|supper)(?: today| tonight|(?<tomorrow> tomorrow(?: night)?))?$")]
+    private static partial Regex MealPattern();
+
+    [GeneratedRegex(@"^what (?:can|could) (?:i|we) (?:cook|make)(?: for (?:dinner|tea|lunch|supper))?(?: tonight| today)?(?: with what (?:we|i)(?: have|'ve got| have got))?$")]
+    private static partial Regex CookPattern();
 
     [GeneratedRegex(@"^whose\s+(?:turn|job)\s+is\s+it\s+(?:to\s+)?(?:do\s+)?(?:the\s+)?(?<chore>.+)$|^who(?:'s|\s+is)\s+(?:doing|on)\s+(?:the\s+)?(?<chore>.+?)(?:\s+today)?$")]
     private static partial Regex TurnPattern();

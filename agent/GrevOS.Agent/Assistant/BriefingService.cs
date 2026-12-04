@@ -87,7 +87,7 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
         foreach (var r in records.List("reminder").Where(r => !r.Done && RecordsService.DueOn(r, day) == day))
         {
             var time = r.Extra.GetValueOrDefault("time");
-            items.Add(new BriefingItem("reminder", r.Extra.GetValueOrDefault("emoji") ?? "⏰", r.Title, time, r.MemberId, "hub"));
+            items.Add(new BriefingItem("reminder", r.Extra.GetValueOrDefault("emoji") ?? "⏰", r.Title, time, r.MemberId, "records/reminder"));
             said.Add($"Reminder{(time is null ? "" : $" at {time}")}: {r.Title}.");
         }
 
@@ -98,17 +98,17 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
             var isIs = bins.Bins.Count == 1 ? "is" : "are";
             if (bins.Day == day && tomorrow)
             {
-                items.Add(new BriefingItem("bins", "🗑️", $"{names} collected tomorrow: put out tonight", Go: "hub"));
+                items.Add(new BriefingItem("bins", "🗑️", $"{names} collected tomorrow: put out tonight", Go: "records/bin"));
                 said.Add($"{names} {isIs} collected tomorrow, so put {(bins.Bins.Count == 1 ? "it" : "them")} out tonight.");
             }
             else if (bins.Day == day)
             {
-                items.Add(new BriefingItem("bins", "🗑️", $"{names} collected today", Go: "hub"));
+                items.Add(new BriefingItem("bins", "🗑️", $"{names} collected today", Go: "records/bin"));
                 said.Add($"{names} {isIs} collected today.");
             }
             else
             {
-                items.Add(new BriefingItem("bins", "🗑️", $"{names} collected tomorrow: put out tonight", Go: "hub"));
+                items.Add(new BriefingItem("bins", "🗑️", $"{names} collected tomorrow: put out tonight", Go: "records/bin"));
                 said.Add($"{names} {isIs} collected tomorrow, so {(bins.Bins.Count == 1 ? "it goes" : "they go")} out tonight.");
             }
         }
@@ -120,7 +120,8 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
             items.Add(new BriefingItem("school", "🏖️", $"No school {dayWord}: {holiday.Title}", Go: "school"));
             said.Add($"There's no school {dayWord}, it's {holiday.Title}.");
         }
-        var packed = school.PackedLunchesOn(day).Select(id => members.FirstOrDefault(m => m.GrevId == id)?.Name).OfType<string>().ToList();
+        var offSchool = calendar.OffSchool(day);
+        var packed = school.PackedLunchesOn(day).Except(offSchool).Select(id => members.FirstOrDefault(m => m.GrevId == id)?.Name).OfType<string>().ToList();
         if (packed.Count > 0)
         {
             var whose = Join(packed);
@@ -140,13 +141,13 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
         }
 
         // School bags: what to pack (the evening before) or take (on the day); not in the holidays
-        var bag = holiday is null ? records.BagFor(day) : [];
+        var bag = holiday is null ? records.BagFor(day).Where(b => b.MemberId is null || !offSchool.Contains(b.MemberId)).ToList() : [];
         foreach (var group in bag.GroupBy(b => b.MemberId))
         {
             var who = group.Key is null ? null : members.FirstOrDefault(m => m.GrevId == group.Key)?.Name;
             var things = Join(group.Select(b => b.Title));
             var lead = tomorrow ? "Pack for tomorrow" : "Take today";
-            items.Add(new BriefingItem("bag", group.First().Extra.GetValueOrDefault("emoji") ?? "🎒", $"{lead}: {things}", MemberId: group.Key, Go: "hub"));
+            items.Add(new BriefingItem("bag", group.First().Extra.GetValueOrDefault("emoji") ?? "🎒", $"{lead}: {things}", MemberId: group.Key, Go: "records/bag"));
             said.Add(tomorrow ? $"{(who is null ? "Pack" : $"{who} needs")} {things} {(who is null ? "for tomorrow" : "tomorrow")}." : $"{(who is null ? "Remember" : $"{who} needs")} {things} today.");
         }
 
@@ -167,7 +168,7 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
             if (frozen.Count > 0)
             {
                 var what = Join(frozen.Select(i => i.Name.ToLower(En)));
-                items.Add(new BriefingItem("dinner", "🧊", $"Take out of the freezer {(tomorrow ? "tonight" : "now")}: {Join(frozen.Select(i => i.Name))}", Go: "stock"));
+                items.Add(new BriefingItem("dinner", "🧊", $"Take out of the freezer {(tomorrow ? "tonight" : "now")}: {Join(frozen.Select(i => i.Name))}", Go: "meals"));
                 said.Add($"Take the {what} out of the freezer {(tomorrow ? "tonight" : "this morning")}.");
             }
         }
@@ -193,13 +194,13 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
             if (away == 0)
             {
                 birthdaysToday.Add(member.Name);
-                items.Add(new BriefingItem("birthday", "🎂", age is { } a0 ? $"{member.Name} is {a0} {dayWord}! Happy birthday!" : $"It's {member.Name}'s birthday {dayWord}! Happy birthday!", MemberId: member.GrevId));
+                items.Add(new BriefingItem("birthday", "🎂", age is { } a0 ? $"{member.Name} is {a0} {dayWord}! Happy birthday!" : $"It's {member.Name}'s birthday {dayWord}! Happy birthday!", MemberId: member.GrevId, Go: "calendar"));
                 said.Add(age is { } a1 ? $"It's {member.Name}'s birthday {dayWord}, turning {a1}!" : $"It's {member.Name}'s birthday {dayWord}!");
             }
             else
             {
                 var whenText = away == 1 ? (tomorrow ? "the day after" : "tomorrow") : $"in {away} days";
-                items.Add(new BriefingItem("coming", "🎂", $"{member.Name}'s birthday {whenText}{turns}", MemberId: member.GrevId));
+                items.Add(new BriefingItem("coming", "🎂", $"{member.Name}'s birthday {whenText}{turns}", MemberId: member.GrevId, Go: "calendar"));
                 if (away == 1) said.Add($"{member.Name}'s birthday is {whenText}.");
             }
         }
@@ -212,14 +213,14 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
             {
                 case "countdown":
                     var when = away == 0 ? dayWord : away == 1 ? (tomorrow ? "the day after" : "tomorrow") : $"in {away} days";
-                    items.Add(new BriefingItem("coming", record.Extra.GetValueOrDefault("emoji") ?? "🎉", $"{record.Title} {when}", MemberId: record.MemberId, Go: "hub"));
+                    items.Add(new BriefingItem("coming", record.Extra.GetValueOrDefault("emoji") ?? "🎉", $"{record.Title} {when}", MemberId: record.MemberId, Go: "records/countdown"));
                     if (away <= 1) said.Add($"{record.Title} is {when}!");
                     break;
                 case "plant" when away <= 0:
-                    items.Add(new BriefingItem("coming", "🪴", $"Water the {record.Title}", Go: "hub"));
+                    items.Add(new BriefingItem("coming", "🪴", $"Water the {record.Title}", Go: "records/plant"));
                     break;
                 case "parcel" when away == 0:
-                    items.Add(new BriefingItem("coming", "📦", $"Parcel due: {record.Title}", Go: "hub"));
+                    items.Add(new BriefingItem("coming", "📦", $"Parcel due: {record.Title}", Go: "records/parcel"));
                     said.Add($"A parcel is due {dayWord}: {record.Title}.");
                     break;
             }

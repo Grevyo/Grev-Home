@@ -784,15 +784,23 @@ public sealed class CalendarService
             var guests = e.SourceId is null ? (e.Guests ?? []).Select(g => "guest:" + g.Name) : [];
             return e with { Absences = away, Missed = away.Any(a => a.MemberId == "") || family.Concat(guests).All(p => away.Any(a => a.MemberId == p)) };
         }
-        return events
-            .Select(e => absences.Contains(e.Id) ? WithAbsences(e) : e)
-            .OrderBy(e => e.AllDay
+        return InOrder(events.Select(e => absences.Contains(e.Id) ? WithAbsences(e) : e));
+    }
+
+    /// <summary>Who has school that day but isn't going: off sick, or can't attend.</summary>
+    public HashSet<string> OffSchool(DateOnly day)
+    {
+        var from = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local).ToUniversalTime();
+        return GetEvents(from, from.AddDays(1)).Where(e => e.Missed && e.EventId.StartsWith("school:", StringComparison.Ordinal)).Select(e => e.MemberId!).ToHashSet();
+    }
+
+    public static IReadOnlyList<CalendarEvent> InOrder(IEnumerable<CalendarEvent> events) =>
+        events.OrderBy(e => e.AllDay
                 ? CalTime.Day(DateTime.ParseExact(e.Start, "yyyy-MM-dd", CultureInfo.InvariantCulture)).ToUtc()
                 : DateTime.Parse(e.Start, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal))
             .ThenBy(e => e.AllDay ? 0 : 1)
             .ThenBy(e => e.Title, StringComparer.OrdinalIgnoreCase)
             .ToList();
-    }
 
     private static CalendarEvent ToEvent(Occurrence o, string id, string eventId, string? memberId, string? repeat,
         string? sourceId, string? sourceName, bool editable) => new(
