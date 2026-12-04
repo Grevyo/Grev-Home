@@ -97,7 +97,7 @@ public sealed class FilesService(AgentOptions options, HomeStore store)
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
     }
 
-    private static long? Free(string path)
+    public static long? Free(string path)
     {
         try { return new DriveInfo(System.IO.Path.GetFullPath(path)).AvailableFreeSpace; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
@@ -285,7 +285,8 @@ public sealed class FilesService(AgentOptions options, HomeStore store)
         if (CheckName(name) is not { } n || Resolve(Family, toFolder) is not { } dir) return null;
         Directory.CreateDirectory(dir);
         var target = Unique(System.IO.Path.Combine(dir, n));
-        await using (var file = File.Create(target)) await content.CopyToAsync(file, ct);
+        try { await using var file = File.Create(target); await content.CopyToAsync(file, ct); }
+        catch { File.Delete(target); throw; } // half a file is no use
         return System.IO.Path.GetRelativePath(System.IO.Path.GetFullPath(FamilyDirectory), target).Replace('\\', '/');
     }
 

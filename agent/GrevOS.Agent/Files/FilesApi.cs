@@ -2,6 +2,7 @@ using GrevOS.Agent.Data;
 using GrevOS.Agent.Family;
 using GrevOS.Agent.Files;
 using GrevOS.Agent.Photos;
+using GrevOS.Agent.Servers;
 
 public static partial class AgentHost
 {
@@ -13,21 +14,27 @@ public static partial class AgentHost
         // ---- family files: admins only (unlocked with an admin's PIN, as for bills) ------------------------
         static bool Unlocked(HttpRequest http, RecordsService records) =>
             records.IsUnlocked(http.Headers[UnlockHeader].ToString() is { Length: > 0 } h ? h : http.Query["u"].ToString());
+        static bool OnServer(string? root) => root?.StartsWith(ZimaService.RootPrefix, StringComparison.Ordinal) == true;
         static IResult Locked() => Problem("An admin needs to unlock Files with their PIN.", StatusCodes.Status403Forbidden);
 
-        api.MapGet("/files/roots", (HttpRequest http, RecordsService records, FilesService files) =>
-            Unlocked(http, records) ? Results.Ok(files.Roots()) : Locked());
+        api.MapGet("/files/roots", async (HttpRequest http, RecordsService records, FilesService files, ZimaService zima, CancellationToken ct) =>
+            Unlocked(http, records) ? Results.Ok(files.Roots().Concat(await zima.RootsAsync(ct))) : Locked());
 
-        api.MapGet("/files/list", (string? root, string? path, HttpRequest http, RecordsService records, FilesService files) =>
+        api.MapGet("/files/list", async (string? root, string? path, HttpRequest http, RecordsService records, FilesService files, ZimaService zima, CancellationToken ct) =>
         {
             if (!Unlocked(http, records)) return Locked();
-            var (entries, error) = files.List(root ?? FilesService.Family, path);
+            var (entries, error) = OnServer(root) ? await zima.ListAsync(root!, path, ct) : files.List(root ?? FilesService.Family, path);
             return entries is null ? Problem(error!, StatusCodes.Status404NotFound) : Results.Ok(new { root = root ?? FilesService.Family, path = path ?? "", entries });
         });
 
-        api.MapGet("/files/raw", (string? root, string? path, HttpRequest http, RecordsService records, FilesService files) =>
+        api.MapGet("/files/raw", async (string? root, string? path, bool? small, HttpContext context, RecordsService records, FilesService files, ZimaService zima, CancellationToken ct) =>
         {
-            if (!Unlocked(http, records)) return Locked();
+            if (!Unlocked(context.Request, records)) return Locked();
+            if (OnServer(root))
+            {
+                await PassOn(await zima.OpenAsync(root!, path, small == true, context.Request.Headers.Range.ToString(), ct), FilesService.ContentType(path ?? ""), context, ct);
+                return Results.Empty;
+            }
             return files.Resolve(root ?? FilesService.Family, path) is { } full && File.Exists(full)
                 ? Results.File(full, FilesService.ContentType(full), enableRangeProcessing: true)
                 : Results.NotFound();
@@ -41,10 +48,10 @@ public static partial class AgentHost
             !Unlocked(http, records) ? Locked() : Done(files.Delete(request.Path ?? "")));
         api.MapPost("/files/move", (FileChange request, HttpRequest http, RecordsService records, FilesService files) =>
             !Unlocked(http, records) ? Locked() : Done(files.Move(request.Path ?? "", request.To ?? "")));
-        api.MapPost("/files/copy", (FileChange request, HttpRequest http, RecordsService records, FilesService files) =>
+        api.MapPost("/files/copy", async (FileChange request, HttpRequest http, RecordsService records, FilesService files, ZimaService zima, CancellationToken ct) =>
         {
             if (!Unlocked(http, records)) return Locked();
-            var (copied, error) = files.CopyIn(request.Root ?? FilesService.Family, request.Path ?? "", request.To ?? "");
+            var (copied, error) = OnServer(request.Root) ? await zima.CopyInAsync(request.Root!, request.Path ?? "", request.To ?? "", ct) : files.CopyIn(request.Root ?? FilesService.Family, request.Path ?? "", request.To ?? "");
             return error is null ? Results.Ok(new { copied }) : Problem(error);
         });
 
@@ -133,16 +140,8 @@ public static partial class AgentHost
 
         api.MapGet("/photos/{id}/video", async (string id, HttpContext http, PhotoService photos, CancellationToken ct) =>
         {
-            using var response = await photos.VideoAsync(id, http.Request.Headers.Range.ToString(), ct);
-            if (response is null) { http.Response.StatusCode = StatusCodes.Status404NotFound; return; }
-            http.Response.StatusCode = (int)response.StatusCode;
-            http.Response.ContentType = response.Content.Headers.ContentType?.ToString() ?? "video/mp4";
-            if (response.Content.Headers.ContentLength is { } length) http.Response.ContentLength = length;
-            if (response.Content.Headers.ContentRange is { } contentRange) http.Response.Headers.ContentRange = contentRange.ToString();
-            http.Response.Headers.AcceptRanges = "bytes";
-            await using var stream = await response.Content.ReadAsStreamAsync(ct);
-            try { await stream.CopyToAsync(http.Response.Body, ct); }
-            catch (Exception ex) when (ex is OperationCanceledException or IOException) { /* the screen moved on */ }
+            var response = await photos.VideoAsync(id, http.Request.Headers.Range.ToString(), ct);
+            await PassOn(response, response?.Content.Headers.ContentType?.ToString() ?? "video/mp4", http, ct);
         });
     }
 

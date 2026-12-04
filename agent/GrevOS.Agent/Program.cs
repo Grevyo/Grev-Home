@@ -109,6 +109,12 @@ public static partial class AgentHost
         });
         builder.Services.AddSingleton<GrevOS.Agent.SmartHome.SmartHomeService>();
         builder.Services.AddSingleton<GrevOS.Agent.SmartHome.ListSync>();
+        builder.Services.AddHttpClient(GrevOS.Agent.Servers.ZimaService.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
+        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5) });
+        builder.Services.AddSingleton<GrevOS.Agent.Servers.ZimaService>();
         builder.Services.AddHostedService<GrevOS.Agent.SmartHome.ListSyncWorker>();
         builder.Services.AddHttpClient(GrevOS.Agent.Photos.PhotoService.HttpClientName, client =>
         {
@@ -482,6 +488,7 @@ public static partial class AgentHost
         MapGuestApi(api);
         MapSchoolApi(api);
         MapSmartHomeApi(api);
+        MapServerApi(api);
         MapAppearanceApi(api);
         MapPhotoApi(api);
         MapHomeLayoutApi(api);

@@ -3,6 +3,7 @@
 import { api } from '../api.js';
 import { h, toast, textField } from '../ui.js';
 import { adminApproval } from '../admin.js';
+import { onServer } from './connections.js';
 import { applyAppearance, DEFAULT_APPEARANCE } from '../appearance.js';
 import { state, refreshStatus } from '../main.js';
 
@@ -44,7 +45,7 @@ export async function photoSettings(card) {
   /** @type {{ connected: boolean, url: string | null, album: string | null, hasKey: boolean }} */
   let saved = { connected: false, url: null, album: null, hasKey: false };
   try { saved = await api.photoSettings(); } catch (e) { toast(/** @type {Error} */ (e).message); }
-  let url = saved.url || '';
+  let url = saved.url || onServer.photos || '';
   /** @type {string | null} */
   let key = null;
   let album = saved.album;

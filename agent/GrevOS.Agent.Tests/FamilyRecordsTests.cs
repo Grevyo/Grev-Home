@@ -114,6 +114,17 @@ public sealed class FamilyRecordsTests(AgentFixture agent) : IClassFixture<Agent
         Assert.Equal(HttpStatusCode.BadRequest, broke.StatusCode);
         Assert.Contains("You have 1", await broke.Content.ReadAsStringAsync());
 
+        // It's owed until it's given, and stacks up with the same one earned from a chore. It comes from whoever was chosen.
+        var treat = await Post("/api/chores", new { title = "Wash the car", memberId = kidId, points = 0, treat = "🎬 pick the film", repeat = "daily" });
+        await Post($"/api/chores/{treat.GetProperty("id").GetString()}/toggle", new { memberId = kidId });
+        (await Client.PutAsJsonAsync("/api/rewards/from", new { memberId = kidId, reward = "🎬 Pick the film", fromId = adminId })).EnsureSuccessStatusCode();
+        async Task<JsonElement[]> Owed() => [.. (await Client.GetFromJsonAsync<JsonElement>("/api/rewards/owed")).EnumerateArray()];
+        Assert.Equal((2, adminId), (Assert.Single(await Owed()).GetProperty("count").GetInt32(), (await Owed())[0].GetProperty("fromId").GetString()));
+        await Post("/api/rewards/given", new { memberId = kidId, reward = "🎬 Pick the film" });
+        Assert.Equal(1, Assert.Single(await Owed()).GetProperty("count").GetInt32());
+        await Post("/api/rewards/given", new { memberId = kidId, reward = "🎬 Pick the film" });
+        Assert.Empty(await Owed());
+
         var rewards = await Client.GetFromJsonAsync<JsonElement>("/api/records/reward");
         var balance = rewards.GetProperty("balances").EnumerateArray().First(b => b.GetProperty("memberId").GetString() == kidId);
         Assert.Equal(1, balance.GetProperty("balance").GetInt32());

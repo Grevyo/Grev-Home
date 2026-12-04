@@ -53,8 +53,8 @@ export function choresPart(body, showing) {
     const key = dayKey(day);
     /** @type {Chore[]} */
     let chores;
-    let treats, board;
-    try { [chores, treats, board] = await Promise.all([api.chores(key), api.choreTreats(), leaderboard(period, day, openEarned)]); } catch (e) { fail(e); return; }
+    let owed, board;
+    try { [chores, owed, board] = await Promise.all([api.chores(key), api.owedRewards(), leaderboard(period, day, openEarned)]); } catch (e) { fail(e); return; }
     if (!showing()) return;
     const categories = [...new Set(chores.map((c) => c.category || ''))].filter(Boolean).sort();
     if (!categories.includes(category)) category = '';
@@ -78,6 +78,7 @@ export function choresPart(body, showing) {
         h('button', { class: 'ghost', 'aria-label': `Change ${c.title}`, onClick: () => (c.routine ? editRoutine(c.id) : paintForm(c, c)) }, '✏️'));
     };
 
+    const left = owed.reduce((/** @type {number} */ n, /** @type {{ count: number }} */ o) => n + o.count, 0);
     const today = startOfDay(new Date());
     const dayLabel = sameDay(day, today) ? 'Today' : sameDay(day, addDays(today, -1)) ? 'Yesterday' : sameDay(day, addDays(today, 1)) ? 'Tomorrow'
       : dateText(day, { weekday: 'long', day: 'numeric', month: 'long' });
@@ -113,10 +114,7 @@ export function choresPart(body, showing) {
               paint();
             } }).el]) : [])) : '',
           board,
-          h('button', { class: 'ghost', onClick: () => openRecords('reward') }, 'Spend points on rewards')),
-        treats.length ? h('div', { class: 'card' }, h('h2', null, '🎁 Treats to give'), ...treats.map((/** @type {any} */ t) => h('div', { class: 'list-item' },
-          h('span', { class: 'text' }, t.treat, h('small', null, `${nameOf(t.memberId)} · ${t.title}`)),
-          h('button', { onClick: async () => { try { await api.giveTreat(t.choreId, t.day, t.memberId); paint(); } catch (e) { fail(e); } } }, '✓ Given')))) : '')));
+          h('button', { onClick: () => openRecords('reward') }, left ? `🎁 Rewards · ${left} to give` : '🎁 Rewards')))));
   }
 
   /** What someone's points are for, to take off any that are wrong. @param {string} memberId */

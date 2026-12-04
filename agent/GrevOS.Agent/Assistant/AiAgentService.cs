@@ -88,9 +88,10 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
 
     /// <summary>
     /// Looks for AI apps on a home server, given the address its own page opens with. They answer on the home network,
-    /// each on its own port, and say what they are. Null when the address isn't one.
+    /// each on its own port, and say what they are. Null when the address isn't one. On the family's ZimaOS server, its
+    /// AI apps are asked too, whatever port they're on.
     /// </summary>
-    public async Task<IReadOnlyList<AiFound>?> FindAsync(string address, string? key, CancellationToken ct)
+    public async Task<IReadOnlyList<AiFound>?> FindAsync(string address, string? key, CancellationToken ct, IReadOnlyList<Servers.ServerApp>? apps = null)
     {
         if (!Uri.TryCreate(address.Contains("://", StringComparison.Ordinal) ? address.Trim() : "http://" + address.Trim(), UriKind.Absolute, out var server)
             || server.Scheme is not ("http" or "https") || server.Host.Length == 0) return null;
@@ -99,7 +100,9 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         var secure = server.Scheme == "https";
         var own = secure || !server.IsDefaultPort ? new[] { IdentifyAsync(server.GetLeftPart(UriPartial.Authority), key, ct) } : [];
         var others = ServerPorts.Where(p => p != server.Port).Select(port => IdentifyAsync($"http://{server.Host}:{port}", secure ? null : key, ct));
-        var found = await Task.WhenAll(own.Concat(others));
+        var known = (apps ?? []).Where(a => a.Use == "ai" && Uri.TryCreate(a.Url, UriKind.Absolute, out var at) && at.Host == server.Host && at.Port != server.Port && !ServerPorts.Contains(at.Port));
+        var named = known.Select(async a => await IdentifyAsync(a.Url, secure && !a.Url.StartsWith("https:", StringComparison.Ordinal) ? null : key, ct) is { } ai ? ai with { App = a.Name } : null);
+        var found = await Task.WhenAll(named.Concat(own).Concat(others));
         return found.OfType<AiFound>().ToList();
     }
 

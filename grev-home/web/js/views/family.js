@@ -50,7 +50,7 @@ export const KINDS = {
     empty: 'Write down things everyone needs to know: bin days, the guest Wi-Fi, where the stopcock is.',
   },
   reward: {
-    name: 'Rewards', icon: '🏆', blurb: 'Spend chore points', add: '+ Reward', titleLabel: 'Reward, e.g. Pick the film', amount: 'Cost in points',
+    name: 'Rewards', icon: '🎁', blurb: 'Rewards to give, and points to spend', add: '+ Reward', titleLabel: 'Reward, e.g. Pick the film', amount: 'Cost in points',
     extra: [{ key: 'emoji', label: 'Picture', kind: 'choice', options: ['🎬', '🍦', '🎮', '📱', '🛝', '🍕', '💷', '🧸', '🌙', '🎁'] }],
     empty: 'Add rewards the children can spend their chore points on.',
   },
@@ -144,6 +144,8 @@ export function renderRecords(root) {
   let rows = [];
   /** @type {any} */
   let extras = null;
+  /** Rewards still to be given. @type {{ memberId: string, reward: string, count: number, fromId: string | null, for: string[] }[]} */
+  let owed = [];
   const body = h('div', { class: 'organiser-body records-body' });
   const lockButton = h('span');
 
@@ -157,6 +159,7 @@ export function renderRecords(root) {
     }
     try {
       const data = await api.records(kind);
+      if (kind === 'reward') owed = await api.owedRewards();
       rows = data.records; extras = data;
     } catch (e) {
       if (/** @type {any} */ (e).status === 403) { load(); return; }
@@ -169,12 +172,12 @@ export function renderRecords(root) {
   function paint() {
     /** @param {(HTMLElement | null)[]} parts */
     const show = (...parts) => body.replaceChildren(.../** @type {HTMLElement[]} */ (parts.filter(Boolean)));
-    if (!rows.length) { show(rewardHead(), h('p', { class: 'muted empty' }, info.empty)); return; }
+    if (!rows.length) { show(rewardsOwed(), rewardHead(), h('p', { class: 'muted empty' }, info.empty), rewardHistory()); return; }
     if (kind === 'note') {
       show(h('div', { class: 'notes-board' }, ...rows.map(({ record }) => noteCard(record))));
       return;
     }
-    show(rewardHead(), h('div', { class: 'record-list' }, ...rows.map(({ record, due }) => recordRow(record, due))), rewardHistory());
+    show(rewardsOwed(), rewardHead(), h('div', { class: 'record-list' }, ...rows.map(({ record, due }) => recordRow(record, due))), rewardHistory());
   }
 
   /** @param {FamilyRecord} r */
@@ -221,7 +224,38 @@ export function renderRecords(root) {
       })() : null);
   }
 
-  // ---- rewards: points balances, spending and history ----
+  // ---- rewards: those still to be given, points balances, spending and history ----
+  function rewardsOwed() {
+    if (kind !== 'reward') return null;
+    return h('div', { class: 'rewards-owed' }, h('h2', null, '🎁 To give'),
+      owed.length ? h('div', { class: 'record-list' }, ...owed.map((o) => {
+        const who = memberOf(o.memberId);
+        const from = o.fromId ? memberOf(o.fromId) : null;
+        return h('div', { class: 'record-row' }, who ? avatar(who) : null,
+          h('div', { class: 'record-main' }, h('div', { class: 'medium' }, o.reward, o.count > 1 ? h('b', { class: 'stack' }, `×${o.count}`) : null),
+            h('div', { class: 'small' }, `${who ? who.name : 'Someone'} · ${o.for.join(', ')}`)),
+          h('button', { onClick: () => chooseGiver(o) }, ...(from ? ['From ', avatar(from), from.name] : ['Who’s it from?'])),
+          h('button', { class: 'primary', onClick: async () => {
+            try { await api.gaveReward(o.memberId, o.reward); toast(`${who ? who.name : 'They'} had ${o.reward}`); } catch (e) { toast(/** @type {Error} */ (e).message); }
+            load();
+          } }, o.count > 1 ? '✓ Gave one' : '✓ Given'));
+      })) : h('p', { class: 'muted' }, 'Nothing to give. Rewards show here when they’re earned or bought with points.'));
+  }
+  /** @param {{ memberId: string, reward: string, fromId: string | null }} o */
+  function chooseGiver(o) {
+    const layer = h('div', { class: 'assistant-layer centre' });
+    const choose = (/** @type {string | null} */ id) => async () => {
+      layer.remove();
+      try { await api.rewardFrom(o.memberId, o.reward, id); } catch (e) { toast(/** @type {Error} */ (e).message); }
+      load();
+    };
+    layer.append(h('div', { class: 'sheet' }, h('h2', null, o.reward), h('p', { class: 'muted' }, 'Who’s it from?'),
+      h('div', { class: 'choices' }, ...(state.status ? state.status.members : []).filter((m) => m.grevId !== o.memberId)
+        .map((m) => h('button', { class: m.grevId === o.fromId ? 'choice on' : 'choice', onClick: choose(m.grevId) }, avatar(m), m.name)),
+        h('button', { class: o.fromId ? 'choice' : 'choice on', onClick: choose(null) }, 'Anyone')),
+      h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Cancel'))));
+    document.body.append(layer);
+  }
   function rewardHead() {
     if (kind !== 'reward' || !extras || !state.status) return null;
     const balances = /** @type {{ memberId: string, earned: number, spent: number, balance: number }[]} */ (extras.balances);

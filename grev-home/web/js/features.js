@@ -28,6 +28,7 @@ export const FEATURES = {
   videos: feature('▶️', 'YouTube Kitchen', 'Cooking videos, with timers', () => go('videos')),
   notes: feature('📝', 'Notes', 'The message board', () => openRecords('note')),
   chores: feature('🧹', 'Chores', 'Who does what', () => organiserScreen('chores')),
+  rewards: feature('🎁', 'Rewards', 'Rewards to give, and points to spend', () => openRecords('reward')),
   week: feature('⏳', 'Countdowns', 'Days until something', () => openRecords('countdown')),
   routines: feature('🌅', 'Routines', 'Set up everyone’s mornings, bedtimes and more', () => go('routines')),
   money: feature('🐷', 'Pocket money', 'Pocket money and saving up', () => go('money')),
