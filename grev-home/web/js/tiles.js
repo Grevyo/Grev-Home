@@ -5,6 +5,10 @@ import { h, formatTime, dateText } from './ui.js';
 import { startOfDay, addDays, sameDay, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from './cal.js';
 import { sky } from './sky.js';
 import { state } from './main.js';
+import { SCENERY_CHOICE } from './scenery.js';
+import { EVERY_CHOICE, ORDER_CHOICE, PHOTOS_CHOICE, slides } from './slides.js';
+import { LIVE, page } from './live.js';
+import { openViewer } from './views/photos.js';
 import { PERIODS, earns, leaderboard, nameOfChore, ownersOf, peopleFor, tickChore } from './chores.js';
 
 /** @param {string} tag @param {Record<string, any>} attrs */
@@ -52,14 +56,36 @@ function ownLook(draw) {
   return own;
 }
 
-/** @type {Choice[]} */
-const CLOCK_SHOWN = [
+/** How the time and date can look. @type {Choice[]} */
+export const CLOCK_FACES = [
   ['face', 'Clock', [['', 'Digital'], ['cards', 'Cards'], ['analogue', 'Hands'], ['words', 'Words']]],
   ['seconds', 'Seconds', [['', 'Hide'], ['on', 'Show']]],
   ['date', 'Date', [['', 'Friday 4 December'], ['short', 'Fri 4 Dec'], ['off', 'Hide']]],
+];
+/** Writes the time and date, if they've changed. @param {HTMLElement} time @param {HTMLElement} date @param {Record<string, string>} look @param {string} format */
+export function writeClock(time, date, look, format) {
+  const now = new Date();
+  const seconds = !!look.seconds;
+  const text = formatTime(now, format).replace(/:\d\d/, (m) => (seconds ? `${m}:${String(now.getSeconds()).padStart(2, '0')}` : m));
+  const key = `${look.face} ${text}`;
+  if (time.dataset.now !== key) {
+    time.dataset.now = key;
+    time.replaceChildren(...(look.face === 'analogue' ? [analogueClock(now, seconds)] : look.face === 'words' ? [inWords(now)]
+      : look.face === 'cards' ? [...text].map((c) => (/\d/.test(c) ? h('span', { class: 'card-digit' }, c) : c)) : [text]));
+    // How wide the time is, so it fills the tile.
+    time.style.setProperty('--letters', String(look.face === 'words' ? 12 : text.length * (look.face === 'cards' ? 1.35 : 1)));
+  }
+  const day = look.date === 'off' ? '' : dateText(now, look.date === 'short' ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'long', day: 'numeric', month: 'long' });
+  if (date.textContent !== day) date.textContent = day;
+}
+
+/** @type {Choice[]} */
+const CLOCK_SHOWN = [
+  ...CLOCK_FACES,
   ['part', 'Time of day', [['', 'Show'], ['off', 'Hide']]],
   ['sun', 'Sunrise and sunset', [['', 'Show'], ['off', 'Hide']]],
   ['sky', 'Sky', [['', 'Show'], ['off', 'Hide']]],
+  SCENERY_CHOICE,
 ];
 /** The time, with the sun or moon crossing the sky behind it. @param {string} format */
 export function clockTile(format) {
@@ -71,16 +97,10 @@ export function clockTile(format) {
   const date = h('div', { class: 'medium' });
   const sun = h('div', { class: 'sun-times' });
   const tick = () => {
-    const now = new Date();
-    const hour = now.getHours();
-    part.textContent = own.look.part ? '' : hour < 5 || hour >= 21 ? 'Night' : hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening';
-    const seconds = !!own.look.seconds;
-    const text = formatTime(now, format).replace(/:\d\d/, (m) => (seconds ? `${m}:${String(now.getSeconds()).padStart(2, '0')}` : m));
-    time.replaceChildren(...(own.look.face === 'analogue' ? [analogueClock(now, seconds)] : own.look.face === 'words' ? [inWords(now)]
-      : own.look.face === 'cards' ? [...text].map((c) => (/\d/.test(c) ? h('span', { class: 'card-digit' }, c) : c)) : [text]));
-    // How wide the time is, so it fills the tile.
-    time.style.setProperty('--letters', String(own.look.face === 'words' ? 12 : text.length * (own.look.face === 'cards' ? 1.35 : 1)));
-    date.textContent = own.look.date === 'off' ? '' : dateText(now, own.look.date === 'short' ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'long', day: 'numeric', month: 'long' });
+    const hour = new Date().getHours();
+    const name = own.look.part ? '' : hour < 5 || hour >= 21 ? 'Night' : hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening';
+    if (part.textContent !== name) part.textContent = name;
+    writeClock(time, date, own.look, format);
   };
   const paint = () => {
     el.classList.toggle('with-sky', !own.look.sky);
@@ -88,7 +108,7 @@ export function clockTile(format) {
     const ends = own.look.sun ? null : scene.ends(report);
     sun.replaceChildren(...(ends ? ends.map(([name, at]) => h('span', null, name, h('b', null, formatTime(new Date(at), format)))) : []));
     scene.path(!!ends);
-    scene.paint(report, false);
+    scene.paint(report, false, own.look.scene);
     tick();
   };
   const load = async () => {
@@ -106,8 +126,23 @@ export function clockTile(format) {
 /** @type {Choice[]} */
 const WEATHER_SHOWN = [
   ['show', 'Show', [['', 'Everything'], ['now', 'Just now'], ['days', 'Just the days ahead']]],
+  ['line', 'The next 12 hours', [['', 'Show'], ['off', 'Hide']]],
   ['sky', 'Sky', [['', 'Show'], ['off', 'Hide']]],
+  SCENERY_CHOICE,
 ];
+/** The temperature over the next 12 hours, with any rain under it. @param {any[]} hours */
+function hoursAhead(hours) {
+  const next = hours.slice(0, 13);
+  if (next.length < 4) return '';
+  const temps = next.map((x) => x.temperature);
+  const [low, high] = [Math.min(...temps), Math.max(...temps)];
+  const points = next.map((x, i) => `${(i / (next.length - 1)) * 100} ${78 - ((x.temperature - low) / Math.max(2, high - low)) * 60}`);
+  return h('div', { class: 'hours-ahead' },
+    svg('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none' },
+      ...next.slice(0, -1).map((x, i) => svg('rect', { x: (i / (next.length - 1)) * 100 + 0.8, width: 100 / (next.length - 1) - 1.6, y: 100 - x.rainChance * 0.7, height: x.rainChance * 0.7, class: 'rain-chance' })),
+      svg('path', { d: `M${points.join('L')}L100 100L0 100z`, class: 'under' }), svg('path', { d: `M${points.join('L')}`, class: 'line' })),
+    h('div', null, ...next.filter((_, i) => i % 3 === 0).map((x, i) => h('span', null, i ? x.time.slice(11, 16) : 'Now', h('b', null, `${Math.round(x.temperature)}°`)))));
+}
 /** @param {() => void} [open] */
 export function weatherTile(open) {
   const scene = sky();
@@ -121,13 +156,14 @@ export function weatherTile(open) {
       body.replaceChildren(h('div', { class: 'medium' }, 'No location set'), h('div', { class: 'small' }, 'Choose your town in Settings → Location.'));
       return;
     }
-    scene.paint(report, true);
+    scene.paint(report, true, own.look.scene);
     body.replaceChildren(
       own.look.show === 'days' ? '' : h('div', { class: 'row', style: { gap: '14px' } },
         h('span', { class: 'icon' }, report.now.icon),
         h('span', { class: 'big' }, `${Math.round(report.now.temperature)}°`),
         h('div', null, h('div', { class: 'medium' }, report.now.summary),
           h('div', { class: 'small' }, `Feels ${Math.round(report.now.feelsLike)}° · ${report.place.split(',')[0]}${report.stale ? ' · offline' : ''}`))),
+      own.look.line || own.look.show === 'days' ? '' : hoursAhead(report.hours || []),
       own.look.show === 'now' ? '' : h('div', { class: 'forecast' }, ...report.days.slice(0, 4).map((/** @type {any} */ d) =>
         h('div', null, new Date(d.date).toLocaleDateString('en-GB', { weekday: 'short' }), h('b', null, d.icon), `${Math.round(d.max)}° / ${Math.round(d.min)}°`))));
   };
@@ -142,12 +178,26 @@ export function weatherTile(open) {
   };
   const el = h(open ? 'button' : 'div', { class: 'tile wide', onClick: open }, scene.el, h('div', { class: 'label' }, 'Weather'), body);
   load();
-  const timers = [setInterval(() => latest && scene.paint(latest, true), 60 * 1000), setInterval(load, 10 * 60 * 1000)];
+  const timers = [setInterval(() => latest && scene.paint(latest, true, own.look.scene), 60 * 1000), setInterval(load, 10 * 60 * 1000)];
   return { el, stop: () => timers.forEach(clearInterval), choices: WEATHER_SHOWN, restyle: own.restyle };
 }
 
 /** @type {Choice[]} */
-const AGENDA_SHOWN = [['days', 'Show', [['', 'Today and tomorrow'], ['1', 'Just today'], ['3', 'Three days'], ['7', 'A week']]]];
+const AGENDA_SHOWN = [
+  ['days', 'Show', [['', 'Today and tomorrow'], ['1', 'Just today'], ['3', 'Three days'], ['7', 'A week']]],
+  ['line', 'The day as a line', [['', 'Show'], ['off', 'Hide']]],
+];
+/** The day from 6 in the morning to midnight, with what's on and where it's up to. @param {import('./cal.js').CalEvent[]} events @param {import('./cal.js').CalMember[]} members */
+function dayLine(events, members) {
+  const from = startOfDay(new Date()).getTime() + 6 * 3600000;
+  const at = (/** @type {number} */ time) => Math.min(100, Math.max(0, ((time - from) / (18 * 3600000)) * 100));
+  const today = events.filter((e) => !e.allDay && at(eventEnd(e).getTime()) > 0 && at(eventStart(e).getTime()) < 100);
+  if (!today.length) return '';
+  return h('div', { class: 'day-line' }, ...today.map((e) => {
+    const left = at(eventStart(e).getTime());
+    return h('i', { class: e.shift ? 'shift' : '', style: { left: `${left}%`, width: `${Math.max(1.5, at(eventEnd(e).getTime()) - left)}%`, background: eventColour(e, members) } });
+  }), h('b', { style: { left: `${at(Date.now())}%` } }));
+}
 /**
  * "Coming up": what is left today and what is on tomorrow. Tap to open the calendar.
  * @param {import('./cal.js').CalMember[]} members @param {string} format @param {() => void} open
@@ -159,7 +209,8 @@ export function agendaTile(members, format, open) {
     const days = Number(own.look.days || 2);
     try {
       const now = Date.now();
-      const events = (await loadEvents(today, addDays(today, days))).filter((e) => eventEnd(e).getTime() > now || e.allDay);
+      const all = await loadEvents(today, addDays(today, days));
+      const events = all.filter((e) => eventEnd(e).getTime() > now || e.allDay);
       /** @param {Date} day @param {string} label */
       const group = (day, label) => {
         const list = events.filter((e) => sameDay(eventStart(e), day) || (eventStart(e) < day && eventEnd(e) > day)).slice(0, 4);
@@ -169,7 +220,7 @@ export function agendaTile(members, format, open) {
       };
       const lines = Array.from({ length: days }, (_, i) => addDays(today, i)).flatMap((day, i) =>
         group(day, ['Today', 'Tomorrow'][i] || day.toLocaleDateString('en-GB', { weekday: 'long' })));
-      body.replaceChildren(...(lines.length ? lines : [h('div', { class: 'medium' }, 'Nothing coming up'), h('div', { class: 'small' }, 'Tap to add something to the family calendar.')]));
+      body.replaceChildren(own.look.line ? '' : dayLine(all, members), ...(lines.length ? lines : [h('div', { class: 'medium' }, 'Nothing coming up'), h('div', { class: 'small' }, 'Tap to add something to the family calendar.')]));
     } catch (e) {
       body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message));
     }
@@ -183,6 +234,7 @@ export function agendaTile(members, format, open) {
 /** How the chores tile can show them. @type {Choice[]} */
 const CHORES_SHOWN = [
   ['show', 'Show', [['', 'Who has what left'], ['list', 'A list to tick off'], ['mine', 'A list of mine'], ['leaders', 'Leaderboard'], ['both', 'List and leaderboard']]],
+  ['ring', 'Ring of what’s done', [['', 'Show'], ['off', 'Hide']]],
   ['period', 'Leaderboard for', [['', 'This week'], ['day', 'Today'], ['month', 'This month'], ['year', 'This year'], ['all', 'All time']]],
 ];
 /**
@@ -199,6 +251,12 @@ export function choresTile(members, open) {
     onClick: async (/** @type {Event} */ e) => { e.stopPropagation(); if (await tickChore(c, day)) load(); } },
     h('span', { class: 'tick' }, c.done ? '✓' : ''), h('span', { class: 'what' }, nameOfChore(c)),
     ...ownersOf(c).map((id) => h('span', { class: 'dot', style: { background: (people.find((p) => p.id === id) || people[people.length - 1]).colour } })), h('span', { class: 'points' }, earns(c)))));
+  /** A ring that fills as chores are done, in the colours of who they were for. @param {import('./chores.js').Chore[]} done @param {number} left */
+  const doneRing = (done, left) => {
+    const each = 100 / (done.length + left || 1);
+    const parts = done.map((c, i) => `${(people.find((p) => p.id === ownersOf(c)[0]) || people[people.length - 1]).colour} ${i * each}% ${(i + 1) * each}%`);
+    return h('span', { class: 'done-ring', style: { background: `conic-gradient(${[...parts, `rgba(130, 150, 210, 0.25) ${done.length * each}% 100%`].join(', ')})` } }, h('b', null, `${done.length}/${done.length + left}`));
+  };
   const load = async () => {
     const turn = ++asked;
     const day = dayKey(new Date());
@@ -215,7 +273,8 @@ export function choresTile(members, open) {
       label.textContent = show === 'leaders' ? `🏆 ${(PERIODS.find(([id]) => id === period) || PERIODS[1])[1]}` : 'Chores';
       const none = withList && !chores.length;
       body.replaceChildren(...[
-        none ? h('div', { class: 'medium' }, 'No chores today') : withList ? h('div', { class: 'medium' }, left.length ? `${left.length} left to do` : 'All done! 🎉') : '',
+        none ? h('div', { class: 'medium' }, 'No chores today') : withList ? h('div', { class: 'ring-row' }, own.look.ring ? '' : doneRing(chores.filter((c) => c.done), left.length),
+          h('div', { class: 'medium' }, left.length ? `${left.length} left to do` : 'All done! 🎉')) : '',
         none ? h('div', { class: 'small' }, 'Tap to set some up.') : show && withList ? list(chores, day) : '',
         ...(show ? [] : people.map((p) => ({ p, n: left.filter((c) => ownersOf(c).includes(p.id)).length })).filter((x) => x.n)
           .map(({ p, n }) => h('div', { class: 'agenda-line' }, h('span', { class: 'dot', style: { background: p.colour } }), h('span', { class: 'what' }, `${p.name}: ${n}`)))),
@@ -232,7 +291,16 @@ export function choresTile(members, open) {
 }
 
 /** @type {Choice[]} */
-const DINNER_SHOWN = [['show', 'Show', [['', 'Tonight'], ['day', 'All of today’s meals'], ['days', 'The next few dinners']]]];
+const DINNER_SHOWN = [
+  ['show', 'Show', [['', 'Tonight'], ['day', 'All of today’s meals'], ['days', 'The next few dinners']]],
+  ['plate', 'Plate', [['', 'Show'], ['off', 'Hide']]],
+];
+/** What goes on the plate. @type {[RegExp, string][]} */
+const DISHES = [[/pizza/, '🍕'], [/burger/, '🍔'], [/fish|salmon|cod|tuna|prawn/, '🐟'], [/spag|pasta|lasagne|bolog|macaroni|carbonara/, '🍝'], [/curry|korma|masala|dhal|dal/, '🍛'],
+  [/taco|fajita|burrito|wrap/, '🌮'], [/noodle|ramen|stir/, '🍜'], [/sushi/, '🍣'], [/soup|stew|casserole|chilli|hotpot/, '🍲'], [/salad/, '🥗'], [/hot ?dog|sausage|bangers/, '🌭'], [/egg|omelette|fry.?up/, '🍳'],
+  [/pie|quiche/, '🥧'], [/roast|chicken|turkey|nugget/, '🍗'], [/steak|beef|lamb|pork|gammon|chop/, '🥩'], [/rice|risotto|paella/, '🍚'], [/chips|takeaway/, '🍟'], [/sandwich|toastie|toast/, '🥪'], [/potato|mash/, '🥔'], [/pancake|waffle/, '🥞']];
+/** Dinner on a plate, steaming when it's nearly time. @param {string} dish */
+const plate = (dish) => h('span', { class: new Date().getHours() >= 16 && new Date().getHours() < 20 ? 'plate hot' : 'plate' }, (DISHES.find(([name]) => name.test(dish.toLowerCase())) || ['', '🍽️'])[1]);
 /** Tonight's dinner from the meal plan. @param {() => void} open */
 export function dinnerTile(open) {
   const body = h('div', { class: 'agenda-tile' });
@@ -247,8 +315,8 @@ export function dinnerTile(open) {
         return;
       }
       const dinner = meals.find((/** @type {any} */ m) => m.slot === 'dinner');
-      body.replaceChildren(h('div', { class: 'medium' }, dinner ? dinner.text : 'Not planned'),
-        h('div', { class: 'small' }, dinner ? 'Dinner tonight' : 'Tap to plan the week'));
+      body.replaceChildren(h('div', { class: 'ring-row' }, dinner && !own.look.plate ? plate(dinner.text) : '', h('div', null,
+        h('div', { class: 'medium' }, dinner ? dinner.text : 'Not planned'), h('div', { class: 'small' }, dinner ? 'Dinner tonight' : 'Tap to plan the week'))));
     } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
   };
   const own = ownLook(load);
@@ -257,19 +325,78 @@ export function dinnerTile(open) {
   return { el: h('button', { class: 'tile', onClick: open }, h('div', { class: 'label' }, 'Dinner'), body), stop: () => clearInterval(timer), choices: DINNER_SHOWN, restyle: own.restyle };
 }
 
+/** What tiles that only open something can show. @type {Choice} */
+const OPENER_SHOWN = ['show', 'Show', [['', 'Everything'], ['name', 'Icon and name'], ['icon', 'Just the icon']]];
+/** @type {Choice} */
+const LIVE_SHOWN = ['live', 'What’s going on', [['', 'Show'], ['off', 'Hide']]];
 /**
- * @param {string} icon @param {string} title @param {string} subtitle
- * @param {(() => void) | null} open - null for apps that are not built yet
+ * A tile that opens something.
+ * @param {string} id @param {string} icon @param {string} title @param {string} subtitle @param {() => void} open
  */
-export function launchTile(icon, title, subtitle, open) {
-  return {
-    el: h('button', { class: open ? 'tile launch' : 'tile launch soon', onClick: open || undefined, disabled: !open },
-      h('span', { class: 'icon' }, icon), h('div', { class: 'medium' }, title), h('div', { class: 'small' }, subtitle)),
+export function launchTile(id, icon, title, subtitle, open) {
+  const picture = h('span', { class: 'icon' }, icon);
+  const about = h('div', { class: 'small' }, subtitle);
+  const el = h('button', { class: 'tile launch', onClick: open }, picture, h('div', { class: 'medium' }, title), about);
+  const [every, look] = Object.hasOwn(LIVE, id) ? LIVE[id] : [0, null];
+  let shown = '';
+  const draw = async () => {
+    el.dataset.show = own.look.show || '';
+    /** @type {import('./live.js').Live} */
+    let now = {};
+    if (look && !own.look.live) try { now = await look(); } catch { /* as it usually is */ }
+    const key = JSON.stringify([now.icon instanceof HTMLElement ? now.icon.outerHTML : now.icon, now.text]);
+    if (key === shown) return;
+    shown = key;
+    picture.replaceChildren(now.icon || icon);
+    about.textContent = now.text || subtitle;
+    el.classList.toggle('live', !!now.on);
   };
+  const own = ownLook(() => { draw(); });
+  draw();
+  const timer = look ? setInterval(draw, every * 1000) : 0;
+  return { el, stop: () => clearInterval(timer), choices: look ? [OPENER_SHOWN, LIVE_SHOWN] : [OPENER_SHOWN], restyle: own.restyle };
 }
 
 /** @type {Choice[]} */
-const NOTES_SHOWN = [['count', 'How many notes', [['', 'Three'], ['1', 'Just the newest'], ['6', 'Six']]]];
+const FRAME_SHOWN = [
+  PHOTOS_CHOICE, EVERY_CHOICE, ORDER_CHOICE,
+  ['fit', 'Fit', [['', 'Fill the tile'], ['whole', 'The whole photo']]],
+  ['over', 'Over the photo', [['', 'Nothing'], ['time', 'Time'], ['date', 'Time and date'], ['weather', 'Time, date and weather']]],
+  ['sun', 'Sun and moon', [['', 'Hide'], ['on', 'Show']]],
+];
+/** The family's photos, one after another. Tap to see them full screen. @param {string} format */
+export function frameTile(format) {
+  /** @type {any} */
+  let report = null;
+  const photos = slides((showing) => el.classList.toggle('showing', showing));
+  const scene = sky();
+  const time = h('div', { class: 'big' });
+  const date = h('div', { class: 'medium' });
+  const weather = h('div', { class: 'medium' });
+  const tick = () => writeClock(time, date, { date: own.look.over === 'time' ? 'off' : '' }, format);
+  const draw = () => {
+    const { over } = own.look;
+    photos.play(own.look, false);
+    el.dataset.fit = own.look.fit || '';
+    el.classList.toggle('with-time', !!over);
+    el.classList.toggle('with-sun', !!own.look.sun);
+    scene.path(true);
+    scene.paint(report, false);
+    weather.textContent = over === 'weather' && report ? `${report.now.icon} ${Math.round(report.now.temperature)}°` : '';
+    tick();
+  };
+  const load = async () => { report = await api.weather().catch(() => report); draw(); };
+  const own = ownLook(draw);
+  const el = h('button', { class: 'tile photo-tile', onClick: () => { const [items, at] = photos.now(); if (items.length) openViewer(items, at); } },
+    photos.el, scene.el, h('div', { class: 'no-photos' }, h('span', { class: 'icon' }, '🖼️'), h('div', { class: 'medium' }, 'Photo frame'), h('div', { class: 'small' }, 'Hold to choose photos')),
+    h('div', { class: 'photo-words' }, time, date, weather));
+  load();
+  const timers = [setInterval(tick, 1000), setInterval(draw, 60 * 1000), setInterval(load, 10 * 60 * 1000)];
+  return { el, stop: () => { timers.forEach(clearInterval); photos.stop(); }, choices: FRAME_SHOWN, restyle: own.restyle };
+}
+
+/** @type {Choice[]} */
+const NOTES_SHOWN = [['count', 'How many notes', [['', 'Three'], ['1', 'Just the newest'], ['6', 'Six']]], ['paper', 'Notes', [['', 'Pinned up'], ['plain', 'Plain']]]];
 /** The newest notes on the message board. @param {() => void} open */
 export function notesTile(open) {
   const body = h('div', { class: 'agenda-tile' });
@@ -279,7 +406,8 @@ export function notesTile(open) {
       const today = dayKey(new Date());
       const notes = records.map((/** @type {any} */ x) => x.record).filter((/** @type {any} */ n) => !n.date || n.date >= today).slice(0, Number(own.look.count || 3));
       body.replaceChildren(...(notes.length
-        ? notes.map((/** @type {any} */ n) => h('div', { class: 'mini-note', style: { borderColor: n.extra.colour || '#F7D046' } }, `${n.pinned ? '📌 ' : ''}${n.title}`))
+        ? own.look.paper ? notes.map((/** @type {any} */ n) => h('div', { class: 'mini-note', style: { borderColor: n.extra.colour || '#F7D046' } }, `${n.pinned ? '📌 ' : ''}${n.title}`))
+          : [h('div', { class: 'pinned-notes' }, ...notes.map((/** @type {any} */ n) => h('div', { class: 'pinned-note', style: { background: n.extra.colour || '#F7D046' } }, n.title)))]
         : [h('div', { class: 'medium' }, 'No notes'), h('div', { class: 'small' }, 'Tap to leave one for the family.')]));
     } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
   };
@@ -290,7 +418,7 @@ export function notesTile(open) {
 }
 
 /** @type {Choice[]} */
-const WEEK_SHOWN = [['count', 'How many', [['', 'Four'], ['2', 'Two'], ['8', 'Eight']]]];
+const WEEK_SHOWN = [['count', 'How many', [['', 'Four'], ['2', 'Two'], ['8', 'Eight']]], ['page', 'Days to go', [['', 'Show'], ['off', 'Hide']]]];
 /** Birthdays and countdowns, plants to water and parcels due this week. @param {() => void} open */
 export function weekTile(open) {
   const body = h('div', { class: 'agenda-tile' });
@@ -304,7 +432,9 @@ export function weekTile(open) {
         const what = r.kind === 'plant' ? `💧 Water the ${r.title.toLowerCase()}` : r.kind === 'parcel' ? `📦 ${r.title}` : r.kind === 'bill' ? `💷 ${r.title}` : `${r.extra.emoji || '🎉'} ${r.title}`;
         return h('div', { class: 'agenda-line' }, h('span', { class: 'when' }, when), h('span', { class: 'what' }, what));
       };
-      body.replaceChildren(...(items.length ? items.slice(0, Number(own.look.count || 4)).map(line)
+      const first = items.find((/** @type {any} */ x) => x.days > 0);
+      const lines = items.slice(0, Number(own.look.count || 4)).map(line);
+      body.replaceChildren(...(items.length ? [h('div', { class: 'ring-row' }, first && !own.look.page ? page(first.days === 1 ? 'day' : 'days', first.days) : '', h('div', { class: 'agenda-tile' }, ...lines))]
         : [h('div', { class: 'medium' }, 'Nothing due'), h('div', { class: 'small' }, 'Birthdays, plants and parcels show here.')]));
     } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
   };

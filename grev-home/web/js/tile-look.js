@@ -2,7 +2,7 @@
 // How a tile looks: chosen by holding it, and kept with the page's layout.
 import { h, colourPicker } from './ui.js';
 
-/** @typedef {[string, string, [string, string][]]} Choice what it changes, its name, and the values to choose from. The first is standard. */
+/** @typedef {[string, string, [string, string][] | (() => Promise<string | null>)]} Choice what it changes, its name, and the values to choose from (the first is standard), or something that asks */
 /** @type {Choice[]} */
 const LOOKS = [
   ['text', 'Text size', [['', 'Standard'], ['small', 'Small'], ['large', 'Large'], ['huge', 'Very large']]],
@@ -27,10 +27,12 @@ export function dress(el, look) {
 
 /**
  * Opens a tile's choices, with the tile beside them so it can be seen changing.
- * @param {HTMLElement} el @param {{ name: string, look: Record<string, string>, size: string, own: Choice[] }} tile own: the tile's own choices
+ * @param {HTMLElement} el @param {{ name: string, look: Record<string, string>, size: string, own: Choice[] | ((look: Record<string, string>) => Choice[]), only?: string[] }} tile
+ *   size: '' when it can't change; own: the tile's own choices; only: which of the standard ones it has
  * @param {(look: Record<string, string>, size: string) => void} change @param {() => void} closed
  */
-export function chooseLook(el, { name, look, size, own }, change, closed) {
+export function chooseLook(el, { name, look, size, own, only }, change, closed) {
+  const looks = LOOKS.filter(([what]) => !only || only.includes(what));
   const close = () => { layer.remove(); closed(); };
   const layer = h('div', { class: 'assistant-layer look-layer', onClick: (/** @type {Event} */ e) => { if (e.target === layer) close(); } });
   const preview = h('div', { class: 'look-preview' });
@@ -38,6 +40,7 @@ export function chooseLook(el, { name, look, size, own }, change, closed) {
   const show = () => {
     const copy = /** @type {HTMLElement} */ (el.cloneNode(true));
     copy.querySelectorAll('.tile-edit, .tile-size').forEach((x) => x.remove());
+    copy.classList.remove('pressed', 'dragging'); // or it changes size
     Object.assign(copy.style, { width: `${el.offsetWidth}px`, height: `${el.offsetHeight}px` });
     const frame = h('div', null, copy);
     preview.replaceChildren(frame);
@@ -57,14 +60,19 @@ export function chooseLook(el, { name, look, size, own }, change, closed) {
   const row = (title, values, on, pick) => h('div', null, h('p', { class: 'muted' }, title),
     h('div', { class: 'choices' }, ...values.map(([v, label]) => h('button', { class: v === on ? 'choice on' : 'choice', onClick: () => pick(v) }, label))));
   /** @param {Choice} choice */
-  const choiceRow = ([what, title, values]) => row(title, values, look[what] || '', (v) => set({ ...look, [what]: v }));
+  const choiceRow = ([what, title, values]) => (typeof values === 'function'
+    ? h('div', null, h('p', { class: 'muted' }, title), h('div', { class: 'choices' }, h('button', { class: 'choice', onClick: async () => {
+      const v = await values();
+      if (v !== null) set({ ...look, [what]: v });
+    } }, look[what] ? '✓ Chosen. Change…' : 'Choose…')))
+    : row(title, values, look[what] || values[0][0], (v) => set({ ...look, [what]: v })));
   /** @param {string} what @param {string} title */
   const colour = (what, title) => h('div', null, h('p', { class: 'muted' }, title),
     look[what] ? h('button', { class: 'choice', onClick: () => set({ ...look, [what]: '' }) }, '↺ Standard') : '', colourPicker(look[what] || null, (c) => set({ ...look, [what]: c })));
   const draw = () => {
     const top = options.scrollTop;
-    options.replaceChildren(...own.map(choiceRow),
-      row('Size', SIZES, size, (v) => set(look, v)), ...LOOKS.map(choiceRow),
+    options.replaceChildren(...(typeof own === 'function' ? own(look) : own).map(choiceRow),
+      size ? row('Size', SIZES, size, (v) => set(look, v)) : '', ...looks.map(choiceRow),
       ['colour', 'fade'].includes(look.back) ? colour('paper', 'Background colour') : '',
       ['thin', 'thick', 'dashed', 'glow'].includes(look.edge) ? colour('line', 'Outline colour') : '', colour('ink', 'Text colour'));
     options.scrollTop = top;

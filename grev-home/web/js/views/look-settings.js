@@ -1,9 +1,10 @@
 // @ts-check
-// Settings → Display → Appearance, and Settings → Photos (the lock screen's photo frame from Immich).
+// Settings → Display → Appearance, and Settings → Photos (the family's photos in Immich).
 import { api } from '../api.js';
 import { h, toast, textField } from '../ui.js';
 import { adminApproval } from '../admin.js';
 import { onServer } from './connections.js';
+import { editLockScreen } from '../lock-scene.js';
 import { applyAppearance, DEFAULT_APPEARANCE } from '../appearance.js';
 import { state, refreshStatus } from '../main.js';
 
@@ -33,9 +34,7 @@ export function appearanceCard() {
     h('label', null, 'Movement'),
     choices([['off', 'Animations on'], ['on', 'Reduce movement']], () => (look.reduceMotion ? 'on' : 'off'), (v) => { look.reduceMotion = v === 'on'; }),
     h('label', null, 'Night (the lock screen dims and the screen turns down)'),
-    choices(NIGHTS.map(([a, b]) => [`${a}-${b}`, a === b ? 'Never' : `${a} to ${b}`]), () => `${look.nightStart}-${look.nightEnd}`, (v) => { [look.nightStart, look.nightEnd] = v.split('-'); }),
-    h('label', null, 'Photo frame on the lock screen'),
-    choices([['on', 'Show photos'], ['off', 'Just the clock']], () => (look.photoFrame ? 'on' : 'off'), (v) => { look.photoFrame = v === 'on'; }));
+    choices(NIGHTS.map(([a, b]) => [`${a}-${b}`, a === b ? 'Never' : `${a} to ${b}`]), () => `${look.nightStart}-${look.nightEnd}`, (v) => { [look.nightStart, look.nightEnd] = v.split('-'); }));
   paint();
   return card;
 }
@@ -54,7 +53,7 @@ export async function photoSettings(card) {
   const result = h('div', { class: 'small-text' });
   const paint = () => card.replaceChildren(
     h('h2', null, 'Photos'),
-    h('p', { class: 'muted' }, 'Show the family\'s photos on the lock screen from your Immich photo library (an app on ZimaOS and most home servers). In Immich, open Account settings → API keys → New API key, and paste it here. Choose an album to show only those photos, or leave it to show a random mix.'),
+    h('p', { class: 'muted' }, 'Show the family\'s photos on tiles and the lock screen from your Immich photo library (an app on ZimaOS and most home servers). In Immich, open Account settings → API keys → New API key, and paste it here. The album here is used where nothing else has been chosen.'),
     h('label', null, 'Immich address'),
     textField({ value: url, placeholder: 'e.g. http://zimaos.local:2283', maxLength: 200, onChange: (v) => { url = v.trim(); } }).el,
     h('div', { class: 'choices' }, ...['http://zimaos.local:2283', 'http://immich.local:2283'].map((ex) => h('button', { class: 'choice', onClick: () => { url = ex; paint(); } }, ex))),
@@ -95,39 +94,7 @@ export async function photoSettings(card) {
   paint();
 }
 
-/**
- * Standby: which photos and videos the lock screen shows, and for how long.
- * @param {HTMLElement} card
- */
-export async function standbySettings(card) {
-  /** @type {{ local: boolean, immich: boolean, videos: boolean, seconds: number, shuffle: boolean }} */
-  let s;
-  let counts = { local: 0, immich: 0 };
-  try {
-    s = await api.mediaSettings();
-    const library = await api.mediaLibrary();
-    counts.local = library.length;
-  } catch (e) { card.replaceChildren(h('p', { class: 'error-text' }, /** @type {Error} */ (e).message)); return; }
-  const save = async () => {
-    const approval = await adminApproval();
-    if (!approval) { paint(); return; }
-    try { s = await api.saveMediaSettings(s, approval); toast('Standby saved'); } catch (e) { toast(/** @type {Error} */ (e).message); }
-    paint();
-  };
-  const toggle = (/** @type {'local' | 'immich' | 'videos' | 'shuffle'} */ key, /** @type {string} */ label) =>
-    h('button', { class: s[key] ? 'choice on' : 'choice', onClick: () => { s[key] = !s[key]; save(); } }, `${s[key] ? '✓ ' : ''}${label}`);
-  const paint = () => card.replaceChildren(
-    h('h2', null, 'Standby'),
-    h('p', { class: 'muted' }, 'When nobody is using the screen, the lock screen shows photos and videos behind the clock (not at night). Turn it off altogether in Settings → Display.'),
-    h('label', null, 'Show'),
-    h('div', { class: 'choices' },
-      toggle('local', `Photos and videos on this screen (${counts.local})`),
-      toggle('immich', 'From Immich'),
-      toggle('videos', 'Play videos (muted)'),
-      toggle('shuffle', 'Shuffle')),
-    h('label', null, 'Each photo stays up for'),
-    h('div', { class: 'choices' }, ...[10, 20, 30, 60, 120, 300].map((n) =>
-      h('button', { class: s.seconds === n ? 'choice on' : 'choice', onClick: () => { s.seconds = n; save(); } }, n < 60 ? `${n} seconds` : n === 60 ? '1 minute' : `${n / 60} minutes`))),
-    h('p', { class: 'muted small-text' }, 'To add photos and videos to this screen, copy them from a USB stick into Photos or Videos in Files, or save them from an Immich album in the Photos app.'));
-  paint();
-}
+/** Opens the lock screen's own choices. */
+export const lockScreenCard = () => h('div', { class: 'card' }, h('h2', null, 'Lock screen'),
+  h('p', { class: 'muted' }, 'Choose its photos or scenery, the clock, and what’s over them.'),
+  h('div', { class: 'row' }, h('button', { class: 'primary', onClick: editLockScreen }, '🔒 Change the lock screen')));

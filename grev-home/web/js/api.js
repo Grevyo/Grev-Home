@@ -350,8 +350,17 @@ export const api = {
   photoAlbums: () => request('GET', '/api/photos/albums'),
   /** @param {string | null} id null: a random selection */
   photoAlbum: (id) => request('GET', `/api/photos/album${id ? `?id=${encodeURIComponent(id)}` : ''}`),
-  // ---- standby: photos and videos on the lock screen ----
-  standby: () => request('GET', '/api/media/standby'),
+  // ---- photos on the photo tile and the lock screen ----
+  /** @param {string} id what was chosen, or 'all' */
+  pictures: (id) => request('GET', `/api/media/pictures/${id}`),
+  /** @param {{ from: 'local' | 'immich' | 'server', root: string | null, album: string | null, photo: string | null }} choice */
+  choosePictures: (choice) => request('POST', '/api/media/pictures', choice, unlockHeader()),
+  /** A chosen photo on the family's server. @param {string} id what was chosen, and its path */
+  serverMediaSrc: (id) => `/api/media/pictures/${id.slice(0, id.indexOf('/'))}/file?path=${encodeURIComponent(id.slice(id.indexOf('/') + 1))}&t=${token}`,
+  /** How the lock screen looks. */
+  lockScreen: () => request('GET', '/api/lock-screen'),
+  /** @param {Record<string, string>} look */
+  saveLockScreen: (look) => request('PUT', '/api/lock-screen', look),
   nextBins: () => request('GET', '/api/bins/next'),
   polls: () => request('GET', '/api/polls'),
   /** @param {{ question: string, emoji: string, options: string[], memberId: string | null }} poll */
@@ -399,9 +408,6 @@ export const api = {
   /** @param {string} query */
   briefing: (query) => request('GET', `/api/briefing${query ? `?${query}` : ''}`),
   mediaLibrary: () => request('GET', '/api/media/library'),
-  mediaSettings: () => request('GET', '/api/media/settings'),
-  /** @param {{ local: boolean, immich: boolean, videos: boolean, seconds: number, shuffle: boolean }} settings @param {{ adminGrevId: string, adminPin: string | null }} approval */
-  saveMediaSettings: (settings, approval) => request('PUT', '/api/media/settings', { ...settings, ...approval }),
   /** A photo or video in the family's Photos or Videos folder. @param {string} path */
   localMediaSrc: (path) => `/api/media/local?path=${encodeURIComponent(path)}&t=${token}`,
   // ---- family files (admins: unlocked with unlockRecords) ----

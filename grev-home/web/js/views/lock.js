@@ -1,13 +1,13 @@
 // @ts-check
 // Lock screen: big clock, date, weather, what is coming up, and the family members to unlock as.
 // During the night hours (Settings → Display) it dims itself and turns the backlight down, and puts it back when
-// unlocked. By day the family's photos and videos (Settings → Photos) fade behind the clock.
+// unlocked. What's behind the clock, and how it looks, is in lock-scene.js.
 import { api } from '../api.js';
 import { celebrate } from './routines.js';
-import { h, avatar, askPin, toast, formatTime, formatDate } from '../ui.js';
+import { h, avatar, askPin, toast, formatTime } from '../ui.js';
 import { state, unlockAs, recentSession } from '../main.js';
 import { isNightTime } from '../appearance.js';
-import { mediaSrc } from './photos.js';
+import { lockLook, lockScene } from '../lock-scene.js';
 import { ABSENCES, startOfDay, addDays, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
 
 const NIGHT_BRIGHTNESS = 8;
@@ -30,18 +30,16 @@ function binChip(next) {
 /** @param {HTMLElement} root */
 export function renderLock(root) {
   const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
-  const time = h('div', { class: 'time' });
-  const date = h('div', { class: 'date' });
   const weather = h('div', { class: 'weather-line' });
   const upcoming = h('div', { class: 'lock-upcoming' });
   const screen = h('div', { class: 'screen lock center' });
+  const scene = lockScene(screen, weather);
   /** @type {number | null} brightness before night dimming, to restore */
   let dayBrightness = null;
 
   const tick = () => {
     const now = new Date();
-    time.textContent = formatTime(now, status.timeFormat);
-    date.textContent = formatDate(now);
+    scene.tick();
     const night = isNightTime(now, status.appearance);
     if (night !== screen.classList.contains('night')) setNight(night);
   };
@@ -49,6 +47,7 @@ export function renderLock(root) {
   /** @param {boolean} night */
   const setNight = async (night) => {
     screen.classList.toggle('night', night);
+    scene.night(night);
     try {
       if (night) {
         const b = await api.brightness();
@@ -92,6 +91,7 @@ export function renderLock(root) {
   const loadWeather = async () => {
     try {
       const report = await api.weather();
+      scene.weather(report);
       if (!report) { weather.replaceChildren(); return; }
       // The day's top tip (after 7pm, tomorrow's): umbrellas, frost, sun cream, a drying day.
       const tips = new Date().getHours() >= 19 ? report.tomorrowTips : report.tips;
@@ -175,51 +175,7 @@ export function renderLock(root) {
     if (await askPin(member, `Hi ${member.name}`, check)) enter(member, session);
   };
 
-  // Standby: the family's photos and videos behind the clock, by day only. From Photos and Videos on this screen
-  // and from Immich (Settings → Photos). Photos stay up for the chosen time; videos play to the end, muted.
-  const frame = h('div', { class: 'photo-frame' });
-  /** @type {import('./photos.js').MediaItem[]} */
-  let media = [];
-  let mediaIndex = 0;
-  let seconds = 30;
-  let frameTimer = 0;
-  const nextMedia = () => {
-    clearTimeout(frameTimer);
-    if (!media.length || screen.classList.contains('night')) {
-      frame.replaceChildren(); screen.classList.remove('photos');
-      frameTimer = setTimeout(nextMedia, 60 * 1000);
-      return;
-    }
-    const item = media[mediaIndex++ % media.length];
-    const show = (/** @type {HTMLElement} */ el) => {
-      frame.append(el);
-      requestAnimationFrame(() => el.classList.add('show'));
-      screen.classList.add('photos');
-      const old = [...frame.children].slice(0, -1);
-      setTimeout(() => old.forEach((o) => o.remove()), 2000);
-    };
-    if (item.kind === 'video') {
-      const video = /** @type {HTMLVideoElement} */ (h('video', { src: mediaSrc(item), muted: true, autoplay: true, playsinline: true }));
-      video.muted = true;
-      video.addEventListener('playing', () => show(video), { once: true });
-      video.addEventListener('ended', nextMedia, { once: true });
-      video.addEventListener('error', nextMedia, { once: true });
-      frameTimer = setTimeout(nextMedia, 3 * 60 * 1000); // a very long video: move on after three minutes
-    } else {
-      const img = /** @type {HTMLImageElement} */ (h('img', { src: mediaSrc(item), alt: '' }));
-      img.addEventListener('load', () => show(img), { once: true });
-      frameTimer = setTimeout(nextMedia, seconds * 1000);
-    }
-  };
-  if (!status.appearance || status.appearance.photoFrame) {
-    api.standby().then((/** @type {{ items: import('./photos.js').MediaItem[], settings: { seconds: number, shuffle: boolean } }} */ s) => {
-      media = s.items || [];
-      seconds = s.settings.seconds || 30;
-      if (s.settings.shuffle) media.sort(() => Math.random() - 0.5);
-      nextMedia();
-    }).catch(() => {});
-  }
-
+  lockLook().then(scene.restyle).catch(() => scene.restyle({}));
   tick();
   loadWeather();
   loadUpcoming();
@@ -230,16 +186,14 @@ export function renderLock(root) {
 
   screen.append(
     h('div', { class: 'muted', style: { fontSize: '24px' } }, status.household || 'Grev Home'),
-    h('div', null, time, date, h('div', { style: { height: '18px' } }), weather, upcoming, notesRow),
+    h('div', { class: 'lock-middle' }, scene.clock, upcoming, notesRow),
     h('div', { style: { display: 'flex', flexDirection: 'column', gap: '20px', alignItems: 'center' } },
       membersRow,
       h('div', { class: 'hint' }, 'Tap your picture to unlock')));
   root.append(screen);
-  screen.append(frame);
 
   return () => {
-    clearTimeout(frameTimer);
-    frame.replaceChildren();
+    scene.stop();
     clearInterval(clock);
     clearInterval(weatherTimer);
     if (dayBrightness !== null) api.setBrightness(dayBrightness).catch(() => {});

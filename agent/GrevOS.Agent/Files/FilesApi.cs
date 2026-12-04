@@ -7,7 +7,7 @@ using GrevOS.Agent.Servers;
 public static partial class AgentHost
 {
     /// <summary>Video and photo elements can't send headers, so these GET paths also take the tokens in the query (t=, u=).</summary>
-    internal static readonly string[] QueryTokenPaths = ["/api/media/local", "/api/files/raw", "/api/photos"];
+    internal static readonly string[] QueryTokenPaths = ["/api/media/local", "/api/media/pictures", "/api/files/raw", "/api/photos"];
 
     private static void MapFilesApi(RouteGroupBuilder api)
     {
@@ -75,44 +75,7 @@ public static partial class AgentHost
             return Results.Ok(new { saved });
         });
 
-        // ---- standby: the lock screen's photos and videos ------------------------------------------------
-
-        api.MapGet("/media/settings", (FilesService files) => Results.Ok(files.Settings()));
-        api.MapPut("/media/settings", (StandbySaveRequest request, HomeStore store, FilesService files) =>
-        {
-            if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin)) return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
-            files.SaveSettings(new StandbySettings(request.Local, request.Immich, request.Videos, request.Seconds, request.Shuffle));
-            return Results.Ok(files.Settings());
-        });
-
-        // What to show: photos and videos in Photos and Videos on this device, and from Immich when it is connected.
-        api.MapGet("/media/standby", async (FilesService files, PhotoService photos, CancellationToken ct) =>
-        {
-            var settings = files.Settings();
-            var items = new List<object>();
-            if (settings.Local)
-            {
-                foreach (var f in files.StandbyMedia())
-                {
-                    if (f.Kind == "video" && !settings.Videos) continue;
-                    items.Add(new { kind = f.Kind, source = "local", id = f.Path, name = f.Name });
-                }
-            }
-            string? error = null;
-            if (settings.Immich && photos.Connected)
-            {
-                var (assets, e) = await photos.ListMediaAsync(ct);
-                error = e;
-                foreach (var a in assets)
-                {
-                    if (a.Type == "video" && !settings.Videos) continue;
-                    items.Add(new { kind = a.Type, source = "immich", id = a.Id, name = a.Name });
-                }
-            }
-            return Results.Ok(new { settings, items, error });
-        });
-
-        // Everything in Photos and Videos, for the Photos app (whatever standby is set to show).
+        // Everything in Photos and Videos, for the Photos app.
         api.MapGet("/media/library", (FilesService files) =>
             Results.Ok(files.StandbyMedia().Select(f => new { kind = f.Kind, source = "local", id = f.Path, name = f.Name, taken = f.Modified })));
 
@@ -150,4 +113,3 @@ public static partial class AgentHost
 
 public sealed record FileChange(string? Root, string? Path, string? Name, string? To);
 public sealed record ImmichCopy(List<string>? Ids, string? To);
-public sealed record StandbySaveRequest(bool Local, bool Immich, bool Videos, int Seconds, bool Shuffle, string? AdminGrevId, string? AdminPin);

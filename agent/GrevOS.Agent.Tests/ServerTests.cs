@@ -64,6 +64,18 @@ public sealed class ServerTests(AgentFixture agent) : IClassFixture<AgentFixture
 
         Assert.Equal(HttpStatusCode.OK, (await Files(HttpMethod.Get, "list?path=Documents%2FTrip%2FEmpty")).StatusCode);
 
+        // A folder of photos can be chosen by an admin, for everyone to see. Nothing else in it can be opened.
+        Answer("/v2_1/files/file?path=%2Fmedia%2FZimaOS-HD%2FPics&index=1&size=10000&sort=name&direction=asc", """{"content":[{"name":"cat.jpg","size":5,"is_dir":false},{"name":"plan.txt","size":5,"is_dir":false}]}""");
+        Answer("/v3/file?token=one&files=%5B\"%2Fmedia%2FZimaOS-HD%2FPics%2Fcat.jpg\"%5D&action=download", "cat");
+        var choose = new HttpRequestMessage(HttpMethod.Post, "/api/media/pictures") { Content = JsonContent.Create(new { from = "server", root = "server:/media/ZimaOS-HD", album = "Pics" }) };
+        choose.Headers.Add("X-GrevOS-Unlock", unlock.GetProperty("token").GetString());
+        var chosen = (await (await Client.SendAsync(choose)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+        var pictures = await Client.GetFromJsonAsync<JsonElement>($"/api/media/pictures/{chosen}");
+        Assert.Equal($"{chosen}/Pics/cat.jpg", Assert.Single(pictures.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
+        Assert.Equal("cat", await Client.GetStringAsync($"/api/media/pictures/{chosen}/file?path=Pics/cat.jpg"));
+        foreach (var other in new[] { "Pics/plan.txt", "Trip/map.txt", "Pics/../Trip/cat.jpg" })
+            Assert.Equal(HttpStatusCode.NotFound, (await Client.GetAsync($"/api/media/pictures/{chosen}/file?path={Uri.EscapeDataString(other)}")).StatusCode);
+
         // When the token runs out it's renewed, and the new one to renew with is kept. Then ZimaOS signs it out.
         Answer("/v2/app_management/web/appgrid", "", HttpStatusCode.Unauthorized);
         Answer("/v1/users/refresh", """{"success":200,"data":{"access_token":"two","refresh_token":"next"}}""");
