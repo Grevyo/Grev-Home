@@ -59,9 +59,25 @@ export function avatar(member, big) {
     (member.name || '?').trim().charAt(0).toUpperCase());
 }
 
-export const colours = ['#2FC7FF', '#8B5CF6', '#FF5C7A', '#FF9F1C', '#3EE08F', '#F7D046', '#4C6FFF', '#E055C8'];
-/** For calendars and events. */
-export const moreColours = [...colours, '#D92D3A', '#F4713D', '#B7791F', '#A3C636', '#1F9D55', '#14B8A6', '#0E7490', '#2355C4', '#5B34B5', '#9D174D', '#8D6E63', '#64748B'];
+/** Across like a rainbow, red to pink, and down from light to dark. Browns and greys are last. */
+const COLOURS = [
+  '#FF8A84', '#FFA873', '#FFC266', '#FBE38A', '#C9E87E', '#8CEDBB', '#7BE3D8', '#8ADFFF', '#8FA5FF', '#B79BFA', '#EE9ADF', '#FF9DB0',
+  '#F0443E', '#F4713D', '#FF9F1C', '#F7D046', '#A3C636', '#3EE08F', '#14B8A6', '#2FC7FF', '#4C6FFF', '#8B5CF6', '#E055C8', '#FF5C7A',
+  '#D92D3A', '#E0591B', '#B7791F', '#D4A914', '#7FA91F', '#1F9D55', '#14998C', '#0E8FC4', '#2355C4', '#6A3BD6', '#BC35A4', '#DB3557',
+  '#961C26', '#9E3D10', '#855510', '#8A6D0B', '#55731A', '#14693A', '#0C665E', '#0E7490', '#1A3C8C', '#5B34B5', '#7F2270', '#9D174D',
+  '#E0C9B4', '#C7A283', '#A67C5B', '#8D6E63', '#6D4C41', '#4A3429', '#CBD5E1', '#A3AEBD', '#7E8A9C', '#64748B', '#475569', '#2F3A4A',
+];
+
+/** Every colour to choose from, for people, calendars and events. @param {string | null} current @param {(colour: string) => void} pick */
+export function colourPicker(current, pick) {
+  const chosen = (current || '').toUpperCase();
+  const box = h('div', { class: 'colours' });
+  const paint = (/** @type {string} */ on) => box.replaceChildren(...COLOURS.map((c) => h('button', {
+    class: c === on ? 'selected' : '', style: { background: c }, 'aria-label': c, onClick: () => { paint(c); pick(c); },
+  })));
+  paint(chosen);
+  return box;
+}
 
 const overlay = () => /** @type {HTMLElement} */ (document.getElementById('overlay'));
 

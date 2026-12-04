@@ -2,7 +2,7 @@
 // Account settings, from the name in the top bar: your name, colour, birthday, PIN or password,
 // and how long before the screen locks. The Family account has no PIN, so it only has the lock time.
 import { api } from '../api.js';
-import { h, toast, avatar, textField, askPin, choosePin, colours } from '../ui.js';
+import { h, toast, avatar, textField, askPin, choosePin, colourPicker } from '../ui.js';
 import { state, refreshStatus, resetIdle } from '../main.js';
 import { birthdaySheet, birthdayText } from './settings.js';
 import { workCard } from './work.js';
@@ -78,9 +78,7 @@ export function renderAccount(root) {
     body.replaceChildren(
       h('div', { class: 'card' }, h('h2', null, 'Profile'),
         h('div', { class: 'row' }, avatar(me, true), h('div', { style: { flex: '1' } }, name.el)),
-        h('div', { class: 'colours' }, ...colours.map((c) => h('button', {
-          class: c === me.colour ? 'selected' : '', style: { background: c }, 'aria-label': c, onClick: () => save(() => profile({ colour: c }), 'Colour saved'),
-        }))),
+        colourPicker(me.colour, (c) => save(() => profile({ colour: c }), 'Colour saved')),
         h('div', { class: 'row' },
           h('button', { onClick: () => birthdaySheet(me, () => save(async () => {}, 'Saved')) }, me.birthday ? `🎂 ${birthdayText(me.birthday)}` : '🎂 Add birthday'))),
       h('div', { class: 'card' }, h('h2', null, 'PIN or password'),

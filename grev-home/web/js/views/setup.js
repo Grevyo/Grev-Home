@@ -1,13 +1,13 @@
 // @ts-check
 // First-run setup: welcome, Wi-Fi, household, first member (admin), location.
 import { api } from '../api.js';
-import { h, toast, textField, choosePin, colours, avatar } from '../ui.js';
+import { h, toast, textField, choosePin, colourPicker, avatar } from '../ui.js';
 import { refreshStatus, go } from '../main.js';
 import { wifiCard } from './wifi.js';
 
 /** @param {HTMLElement} root */
 export function renderSetup(root) {
-  const data = { household: '', name: '', colour: colours[0], pin: /** @type {string | null} */ (null), location: /** @type {any} */ (null) };
+  const data = { household: '', name: '', colour: '#2FC7FF', pin: /** @type {string | null} */ (null), location: /** @type {any} */ (null) };
   const steps = ['welcome', 'wifi', 'household', 'member', 'location'];
   let index = 0;
   /** @type {(() => void) | null} */
@@ -61,16 +61,13 @@ export function renderSetup(root) {
         const preview = h('div');
         const paint = () => preview.replaceChildren(avatar({ name: data.name || '?', colour: data.colour }, true));
         const field = textField({ value: data.name, placeholder: 'Your name', maxLength: 40, onChange: (v) => { data.name = v; paint(); } });
-        const swatches = h('div', { class: 'colours' });
-        const paintSwatches = () => swatches.replaceChildren(...colours.map((c) =>
-          h('button', { class: c === data.colour ? 'selected' : '', style: { background: c }, 'aria-label': c, onClick: () => { data.colour = c; paint(); paintSwatches(); } })));
         const pinLabel = h('span', { class: 'muted' }, data.pin ? 'PIN set' : 'No PIN');
-        paint(); paintSwatches();
+        paint();
         return h('div', { class: 'card' },
           h('h2', null, "Who's setting this up?"),
           h('p', { class: 'muted' }, 'You will be the admin. Family members can be added afterwards in Settings.'),
           h('div', { class: 'row' }, preview, h('div', { style: { flex: '1' } }, field.el)),
-          swatches,
+          colourPicker(data.colour, (c) => { data.colour = c; paint(); }),
           h('div', { class: 'row' },
             h('button', { onClick: async () => {
               const pin = await choosePin();

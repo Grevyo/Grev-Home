@@ -7,7 +7,7 @@ import { formatTime } from './ui.js';
  * @typedef {{ id: string, eventId: string, title: string, start: string, end: string, allDay: boolean,
  *   memberId: string | null, location: string | null, notes: string | null, repeat: string | null,
  *   sourceId: string | null, sourceName: string | null, editable: boolean, private: boolean, shift: boolean,
- *   colour: string | null, url: string | null, organiser: string | null, guests: { name: string, answer: string | null }[] | null,
+ *   colour: string | null, url: string | null, organiser: string | null, guests: { name: string, answer: string | null, colour: string | null }[] | null,
  *   categories: string[] | null, alerts: number[] | null, tentative: boolean, kind: string | null, people: string[] | null,
  *   absences: { memberId: string, why: string }[] | null, missed: boolean }} CalEvent
  * @typedef {{ grevId: string, name: string, colour: string }} CalMember
@@ -20,6 +20,9 @@ export const EVENT_KINDS = {
   appointment: ['🩺', 'Appointment'], birthday: ['🎂', 'Birthday'], party: ['🎉', 'Party'], visitors: ['👋', 'Visitors'], out: ['🎬', 'Going out'],
   school: ['🏫', 'School'], sport: ['⚽', 'Sport or club'], trip: ['✈️', 'Trip'], chore: ['🧹', 'Chore'],
 };
+
+/** Where people who aren't on this screen are from. @type {Record<string, string>} */
+export const PEOPLE_GROUPS = { family: 'Family', friends: 'Friends', work: 'Work', school: 'School', other: 'Other people' };
 
 /** Why someone isn't at an event. @type {Record<string, [string, string]>} */
 export const ABSENCES = { sick: ['🤒', 'Sick'], missed: ['❌', 'Didn’t attend'], cant: ['🚫', 'Can’t attend'] };
@@ -62,7 +65,7 @@ export function eventsOnDay(events, day) {
 }
 
 /** Its own or its calendar's colour, or else the colour of whoever it's for.
- * @param {{ colour: string | null, memberId: string | null }} e @param {CalMember[]} members */
+ * @param {{ colour: string | null, memberId: string | null, guests?: CalEvent['guests'] }} e @param {CalMember[]} members */
 export function eventColour(e, members) {
   return e.colour || personColour(e, members);
 }
@@ -73,10 +76,15 @@ export function eventPeople(e, members) {
   return members.filter((m) => ids.includes(m.grevId));
 }
 
-/** @param {{ memberId: string | null, people?: string[] | null }} e @param {CalMember[]} members */
+/** The colour of the first person from outside the household. @param {{ guests?: CalEvent['guests'] }} e */
+export function guestColour(e) {
+  return (e.guests || []).map((g) => g.colour).find(Boolean) || null;
+}
+
+/** @param {{ memberId: string | null, people?: string[] | null, guests?: CalEvent['guests'] }} e @param {CalMember[]} members */
 export function personColour(e, members) {
   const [first] = eventPeople(e, members);
-  return first ? first.colour : FAMILY_COLOUR;
+  return first ? first.colour : guestColour(e) || FAMILY_COLOUR;
 }
 
 /** "10 minutes", "2 hours" or "1 day". @param {number} minutes */

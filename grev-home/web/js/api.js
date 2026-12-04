@@ -142,6 +142,11 @@ export const api = {
   setDateFormat: (format) => request('PUT', '/api/settings/date-format', { format }),
   /** @param {string} from @param {string} to */
   calendarEvents: (from, to) => request('GET', `/api/calendar/events?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+  calendarPeople: () => request('GET', '/api/calendar/people'),
+  /** @param {{ name: string, colour: string, group: string }} person @param {string | null} was the name of the person to change */
+  savePerson: (person, was) => request('PUT', '/api/calendar/people', { ...person, was }),
+  /** @param {string} name */
+  removePerson: (name) => request('DELETE', `/api/calendar/people?name=${encodeURIComponent(name)}`),
   /** @param {string} eventId one day of it @param {string} start @param {string | null} memberId @param {string | null} why */
   setAbsence: (eventId, start, memberId, why) => request('PUT', '/api/calendar/absences', { eventId, start, memberId, why }),
   /** @param {string} id */

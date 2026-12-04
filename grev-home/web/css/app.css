@@ -232,9 +232,9 @@ input[type=range] { width: 100%; height: 60px; accent-color: var(--accent); }
 .steps { display: flex; gap: 8px; justify-content: center; }
 .steps i { width: 44px; height: 6px; border-radius: 3px; background: var(--line); }
 .steps i.on { background: var(--accent); }
-.colours { display: flex; gap: 14px; flex-wrap: wrap; }
-.colours button { width: 64px; height: 64px; border-radius: 50%; padding: 0; border: 3px solid transparent; }
-.colours button.selected { border-color: #fff; }
+.colours { display: grid; grid-template-columns: repeat(12, minmax(0, 60px)); gap: 8px; }
+.colours button { min-width: 0; min-height: 0; aspect-ratio: 1; border-radius: 14px; padding: 0; border: none; }
+.colours button.selected { outline: 4px solid var(--text); outline-offset: 1px; }
 
 /* ---- overlays: keyboard and PIN pad ---- */
 #overlay:empty { display: none; }
@@ -324,11 +324,20 @@ input[type=range] { width: 100%; height: 60px; accent-color: var(--accent); }
 .year-days .today { outline: 2px solid var(--accent); }
 .calendar-list { max-height: 56vh; overflow-y: auto; }
 .calendar-list .round { width: 48px; height: 48px; min-height: 0; }
-.swatches .choice.wide { width: auto; padding: 0 20px; }
 .more-hours { border-top: 1px solid var(--line); padding-top: 14px; }
 .more-hours h3 { margin: 0; }
 .editor-card { max-width: 1100px; width: 100%; margin: 0 auto; }
 .editor { display: flex; flex-direction: column; gap: 12px; }
+.event-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.event-form > :not(.fold), .fold.open { grid-column: 1 / -1; }
+.fold { border: 1px solid var(--line); border-radius: 18px; }
+.fold.open { border-color: var(--accent); }
+.fold-head { width: 100%; display: flex; align-items: center; gap: 14px; border: none; background: none; text-align: left; }
+.fold-head .chosen { flex: 1; min-width: 0; text-align: right; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fold-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 18px 18px; }
+.person-sheet { max-height: 92vh; overflow-y: auto; }
+.calendar-colour { flex-basis: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.calendar-colour .colours { width: 100%; }
 .editor label, .card label { font-size: 18px; color: var(--muted); text-transform: uppercase; letter-spacing: 1.5px; margin-top: 6px; }
 .choices { display: flex; flex-wrap: wrap; gap: 10px; }
 .choice { display: inline-flex; align-items: center; gap: 10px; padding: 0 20px; }

@@ -73,6 +73,10 @@ public sealed record LocalEvent(
     string? Colour = null,
     EventDetails? Details = null);
 
+/// <summary>Someone who isn't on this screen but comes to events, kept to choose again.</summary>
+/// <param name="Group">One of CalendarService.PeopleGroups.</param>
+public sealed record SavedPerson(string Name, string Colour, string Group);
+
 /// <summary>The rest of a family event.</summary>
 /// <param name="Kind">One of CalendarService.EventKinds; null for an ordinary event. Chores are on the chores page too.</param>
 /// <param name="People">Everyone it's for, when that's more than one member (MemberId is then null).</param>
@@ -183,6 +187,21 @@ public sealed class CalendarService
         Data.HomeStore.AddColumn(connection, "calendar_sources", "account_id", "TEXT NULL");
         Data.HomeStore.AddColumn(connection, "calendar_sources", "remote", "TEXT NULL");
         Data.HomeStore.AddColumn(connection, "calendar_sources", "can_edit", "INTEGER NOT NULL DEFAULT 0");
+
+        command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE name = 'calendar_people'";
+        if (Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) > 0) return;
+        // The first time, it starts with everyone who is already a guest at a shared event, in the family's colour.
+        command.CommandText = """
+            CREATE TABLE calendar_people (
+                name   TEXT PRIMARY KEY COLLATE NOCASE,
+                colour TEXT NOT NULL,
+                kind   TEXT NOT NULL
+            );
+            INSERT OR IGNORE INTO calendar_people(name, colour, kind)
+            SELECT trim(guest.value), '#7B8BC4', 'other' FROM calendar_events, json_each(calendar_events.details, '$.Guests') AS guest
+            WHERE private_to IS NULL AND guest.value IS NOT NULL;
+            """;
+        command.ExecuteNonQuery();
     }
 
     // ---- events on the screen -------------------------------------------------------------------
@@ -258,6 +277,65 @@ public sealed class CalendarService
         return command.ExecuteNonQuery() > 0;
     }
 
+    public static readonly string[] PeopleGroups = ["family", "friends", "work", "school", "other"];
+
+    public IReadOnlyList<SavedPerson> GetPeople()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT name, colour, kind FROM calendar_people ORDER BY name";
+        using var reader = command.ExecuteReader();
+        var people = new List<SavedPerson>();
+        while (reader.Read()) people.Add(new SavedPerson(reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+        return people;
+    }
+
+    /// <summary>Adds someone, or changes the person called <paramref name="was"/>, whose events get the new name too. False when someone else has that name.</summary>
+    public bool SavePerson(SavedPerson person, string? was)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = was is null
+            ? "INSERT OR IGNORE INTO calendar_people(name, colour, kind) VALUES($name, $colour, $kind)"
+            : "UPDATE OR IGNORE calendar_people SET name = $name, colour = $colour, kind = $kind WHERE name = $was";
+        command.Parameters.AddWithValue("$name", person.Name);
+        command.Parameters.AddWithValue("$colour", person.Colour);
+        command.Parameters.AddWithValue("$kind", person.Group);
+        command.Parameters.AddWithValue("$was", (object?)was ?? DBNull.Value);
+        if (command.ExecuteNonQuery() == 0) return false;
+
+        if (was is not null && was != person.Name)
+        {
+            var events = new List<(string Id, EventDetails Details)>();
+            command.CommandText = "SELECT id, details FROM calendar_events WHERE details IS NOT NULL";
+            using (var reader = command.ExecuteReader())
+                while (reader.Read()) events.Add((reader.GetString(0), System.Text.Json.JsonSerializer.Deserialize<EventDetails>(reader.GetString(1))!));
+            bool Is(string guest) => guest.Trim().Equals(was, StringComparison.OrdinalIgnoreCase);
+            command.CommandText = "UPDATE calendar_events SET details = $details WHERE id = $id";
+            var (id, details) = (command.Parameters.Add("$id", SqliteType.Text), command.Parameters.Add("$details", SqliteType.Text));
+            foreach (var ev in events.Where(e => e.Details.Guests?.Any(Is) == true))
+            {
+                id.Value = ev.Id;
+                details.Value = System.Text.Json.JsonSerializer.Serialize(ev.Details with { Guests = [.. ev.Details.Guests!.Select(g => Is(g) ? person.Name : g)] });
+                command.ExecuteNonQuery();
+            }
+        }
+        transaction.Commit();
+        return true;
+    }
+
+    /// <summary>They can't be chosen any more. Events they're at keep their name.</summary>
+    public bool RemovePerson(string name)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM calendar_people WHERE name = $name";
+        command.Parameters.AddWithValue("$name", name);
+        return command.ExecuteNonQuery() > 0;
+    }
+
     public static readonly string[] AbsenceReasons = ["sick", "missed", "cant"];
 
     /// <summary>Marks someone as not at one day of an event (its <see cref="CalendarEvent.Id"/>), or as there after all.</summary>
@@ -323,7 +401,6 @@ public sealed class CalendarService
         return new CalendarItem(ev.Id, ev.Title, start, end, ev.Location, ev.Notes, rule, [], null, false)
         {
             Colour = ev.Colour,
-            Guests = [.. (ev.Details?.Guests ?? []).Select(name => new EventGuest(name, null))],
             Alerts = ev.Details?.Alerts ?? [],
         };
     }
@@ -643,6 +720,8 @@ public sealed class CalendarService
             }
         }
 
+        // SQLite only ignores the case of plain letters, so Zoë and ZOË can both be saved.
+        var colours = GetPeople().DistinctBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(p => p.Name, p => p.Colour, StringComparer.OrdinalIgnoreCase);
         var local = GetLocalEvents(viewer).ToDictionary(e => e.Id);
         foreach (var o in Ics.Occurrences(local.Values.Select(ToItem).ToList(), fromUtc, toUtc))
         {
@@ -652,6 +731,7 @@ public sealed class CalendarService
                 Private = ev.PrivateTo is not null,
                 Kind = ev.Details?.Kind,
                 People = ev.Details?.People?.Where(p => members.Any(m => m.GrevId == p)).ToList(),
+                Guests = [.. (ev.Details?.Guests ?? []).Select(name => new EventGuest(name, null, colours.GetValueOrDefault(name.Trim())))],
             };
             events.Add(ev.Shift ? AtWork(shown) : shown);
         }

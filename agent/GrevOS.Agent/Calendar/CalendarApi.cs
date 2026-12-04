@@ -53,6 +53,21 @@ public static partial class AgentHost
             return Results.Ok(new { removed = true });
         });
 
+        // People who aren't on this screen, to choose for events.
+        calendar.MapGet("/people", (CalendarService service) => Results.Ok(service.GetPeople()));
+
+        calendar.MapPut("/people", (PersonRequest request, CalendarService service) =>
+        {
+            if ((ValidateName(request.Name, "Name") ?? ValidateColour(request.Colour)) is { } error) return Problem(error);
+            if (!CalendarService.PeopleGroups.Contains(request.Group)) return Problem("Choose family, friends, work, school or other.");
+            if (request.Was is not null && !service.GetPeople().Any(p => p.Name.Equals(request.Was, StringComparison.OrdinalIgnoreCase))) return Results.NotFound();
+            var person = new SavedPerson(request.Name!.Trim(), request.Colour!, request.Group!);
+            return service.SavePerson(person, request.Was) ? Results.Ok(person) : Problem($"{person.Name} is already on the list.");
+        });
+
+        calendar.MapDelete("/people", (string name, CalendarService service) =>
+            service.RemovePerson(name) ? Results.Ok(new { removed = true }) : Results.NotFound());
+
         // Someone is off sick, didn't go or can't go, on one day of an event, a shift or school. No reason: they're going after all.
         calendar.MapPut("/absences", (AbsenceRequest request, HttpRequest http, CalendarService service, HomeStore store, MemberSessions sessions) =>
         {
@@ -256,6 +271,8 @@ public sealed record AbsenceRequest(string? EventId, string? Start, string? Memb
 
 public sealed record EventRequest(string? Title, bool AllDay, string? Start, string? End, string? MemberId, string? Location, string? Notes, string? Repeat, bool Private = false, bool Shift = false,
     string? Colour = null, EventDetails? Details = null);
+/// <param name="Was">The name of the person to change; null to add someone.</param>
+public sealed record PersonRequest(string? Name, string? Colour, string? Group, string? Was = null);
 public sealed record ColourRequest(string? Colour);
 public sealed record CalendarFileRequest(string? Root, string? Path, string? MemberId);
 public sealed record AccountRequest(string? MemberId, string? User, string? Password);

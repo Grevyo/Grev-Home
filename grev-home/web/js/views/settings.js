@@ -1,7 +1,7 @@
 // @ts-check
 // Settings: display, Wi-Fi, family members, location and about. Admin-only changes ask for an admin PIN.
 import { api, setMemberSession } from '../api.js';
-import { h, toast, avatar, textField, choosePin, colours, dateText, formatTime } from '../ui.js';
+import { h, toast, avatar, textField, choosePin, colourPicker, dateText, formatTime } from '../ui.js';
 import { dateField } from '../pickers.js';
 import { state, go, refreshStatus } from '../main.js';
 import { wifiCard } from './wifi.js';
@@ -37,7 +37,7 @@ function memberSheet(member, done) {
     } catch (e) { toast(/** @type {Error} */ (e).message); }
   };
   const paint = () => sheet.replaceChildren(h('h2', null, member.name), name.el,
-    h('div', { class: 'colours' }, ...colours.map((c) => h('button', { class: c === draft.colour ? 'selected' : '', style: { background: c }, 'aria-label': c, onClick: () => { draft.colour = c; paint(); } }))),
+    colourPicker(draft.colour, (c) => { draft.colour = c; }),
     h('div', { class: 'choices' }, ...ROLES.map(([role, label]) => h('button', { class: draft.role === role ? 'choice on' : 'choice', onClick: () => { draft.role = role; paint(); } }, label))),
     h('p', { class: 'muted' }, 'Admins approve changes with their PIN. Children get pocket money, school and points.'),
     h('div', { class: 'row' },
@@ -146,16 +146,13 @@ export function renderSettings(root) {
               catch (e) { toast(/** @type {Error} */ (e).message); }
             } }, 'Remove'))));
 
-        const data = { name: '', colour: colours[1], pin: /** @type {string | null} */ (null), role: 'child' };
+        const data = { name: '', colour: '#8B5CF6', pin: /** @type {string | null} */ (null), role: 'child' };
         const name = textField({ placeholder: 'Name', maxLength: 40, onChange: (v) => { data.name = v; } });
-        const swatches = h('div', { class: 'colours' });
-        const paint = () => swatches.replaceChildren(...colours.map((c) => h('button', { class: c === data.colour ? 'selected' : '', style: { background: c }, onClick: () => { data.colour = c; paint(); } })));
-        paint();
         const pinLabel = h('span', { class: 'muted' }, 'No PIN');
         const roles = h('div', { class: 'choices' });
         const paintRoles = () => roles.replaceChildren(...ROLES.map(([role, label]) => h('button', { class: data.role === role ? 'choice on' : 'choice', onClick: () => { data.role = role; paintRoles(); } }, label)));
         paintRoles();
-        const addCard = h('div', { class: 'card' }, h('h2', null, 'Add a family member'), name.el, swatches, roles,
+        const addCard = h('div', { class: 'card' }, h('h2', null, 'Add a family member'), name.el, colourPicker(data.colour, (c) => { data.colour = c; }), roles,
           h('div', { class: 'row' },
             h('button', { onClick: async () => { const pin = await choosePin(); if (pin) { data.pin = pin; pinLabel.textContent = 'PIN set'; } } }, 'Set a PIN'),
             pinLabel, h('span', { class: 'spacer' }),
