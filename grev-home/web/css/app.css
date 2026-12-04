@@ -464,14 +464,30 @@ input[type=range] { width: 100%; height: 60px; accent-color: var(--accent); }
 .tick { width: 60px; height: 60px; min-height: 60px; padding: 0; border-radius: 16px; font-size: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--line); }
 .item.done .tick, .chore.done .tick, .tile-chore.done .tick { background: var(--ok); color: #04121c; border-color: var(--ok); }
 button.small { min-height: 48px; padding: 0 16px; font-size: 20px; }
-.chores-layout { display: grid; grid-template-columns: 1fr minmax(340px, 26%); gap: 22px; align-items: start; }
-.chores-main { display: flex; flex-direction: column; gap: 16px; }
-.chore-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 16px; }
-.chore-group { border-top: 6px solid var(--accent); gap: 10px; }
-.chores-main .list-item .text { flex: 1; }
-.chores-main .list-item small { display: block; color: var(--muted); font-size: 17px; }
-.chore-row { display: flex; gap: 8px; align-items: stretch; }
-.chore-row > button:not(.chore) { flex: none; padding: 0 14px; font-size: 18px; }
+.chores-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 17em); gap: 1em; align-items: start; font-size: clamp(22px, 1.15vw, 34px); }
+.chores-page button { font-size: 0.92em; min-height: 2.7em; }
+.chores-page h2 { font-size: 1.3em; }
+.chores-page .avatar { width: 1.9em; height: 1.9em; font-size: 1em; }
+.chores-top { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; }
+.chores-top h2 { min-width: 5em; text-align: center; }
+.chores-side { display: flex; flex-direction: column; gap: 1em; }
+.chores-side .list-item { font-size: 1em; }
+.chores-side .list-item .text { flex: 1; }
+.chores-side .list-item small { display: block; color: var(--muted); font-size: 0.78em; }
+.chore-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22em, 100%), 1fr)); gap: 1em; align-items: start; }
+.chore-group { border-top: 6px solid var(--accent); gap: 0.5em; }
+.chore-row { display: flex; gap: 0.4em; align-items: stretch; }
+.chore-row > button:not(.chore) { flex: none; padding: 0 0.7em; font-size: 0.8em; }
+.chore { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.7em; text-align: left; padding: 0.5em 0.7em; height: auto; }
+.chore .tick { width: 2.3em; height: 2.3em; min-height: 0; font-size: 1.1em; }
+.chore .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1em; line-height: 1.25; }
+.chore .text b { font-size: 1.1em; font-weight: 600; }
+.chore .text small { color: var(--muted); font-size: 0.78em; }
+.chore.done .text b { color: var(--muted); text-decoration: line-through; }
+.chore .points { color: var(--accent); font-size: 0.85em; font-weight: 600; }
+.who-did { display: flex; flex-direction: column; gap: 12px; font-size: 22px; }
+@media (min-width: 2000px) { .chore-form, .chores-side .leaderboard, .sheet:has(.who-choices) { zoom: 1.5; } }
+.who-choices .member.on { border-color: var(--accent); background: rgba(47, 199, 255, 0.16); }
 .who-choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; padding: 10px; }
 .who-choices .member { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px; height: auto; }
 .leaderboard { display: flex; flex-direction: column; gap: 12px; }
@@ -487,11 +503,6 @@ button.small { min-height: 48px; padding: 0 16px; font-size: 20px; }
 .tile-chore .what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile-chore .points { color: var(--accent); font-size: 17px; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile-chore.done .what { color: var(--muted); text-decoration: line-through; }
-.chore { flex: 1; min-width: 0; display: flex; align-items: center; gap: 16px; text-align: left; min-height: 80px; padding: 8px 16px; }
-.chore .text { flex: 1; display: flex; flex-direction: column; font-size: 24px; }
-.chore .text small { color: var(--muted); font-size: 17px; }
-.chore.done .text { color: var(--muted); text-decoration: line-through; }
-.chore .points { color: var(--accent); font-size: 20px; font-weight: 600; }
 .points-card .rank { font-size: 28px; width: 40px; text-align: center; }
 .meal-grid { display: grid; grid-template-columns: 150px repeat(3, 1fr); gap: 10px; }
 .meal-head { color: var(--muted); font-size: 18px; text-transform: uppercase; letter-spacing: 1.5px; text-align: center; }
@@ -501,7 +512,7 @@ button.small { min-height: 48px; padding: 0 16px; font-size: 20px; }
 .meal { min-height: 76px; font-size: 22px; text-align: left; padding: 8px 18px; }
 .meal.empty-meal { color: var(--muted); text-align: center; border-style: dashed; background: transparent; }
 @media (max-width: 1100px) {
-  .lists, .chores-layout { grid-template-columns: 1fr; }
+  .lists, .chores-page { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ---- kitchen timers ---- */

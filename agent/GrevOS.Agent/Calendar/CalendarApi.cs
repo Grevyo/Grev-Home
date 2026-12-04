@@ -206,7 +206,7 @@ public static partial class AgentHost
         if (saved is { Details.Kind: "chore", PrivateTo: null })
         {
             var day = DateOnly.FromDateTime(saved.AllDay ? saved.Start : saved.Start.ToLocalTime());
-            organiser.KeepChore(saved.Id, saved.Title, saved.MemberId, saved.Details.Points ?? 1, saved.Repeat ?? "once", day);
+            organiser.KeepChore(saved.Id, saved.Title, saved.MemberId, saved.Details.Points ?? 1, saved.Repeat, day);
         }
         else organiser.RemoveChore(saved.Id);
         return saved;
@@ -220,7 +220,7 @@ public static partial class AgentHost
         if (details.Alerts is { } alerts && (alerts.Count > 10 || alerts.Any(a => a is < -1 or > 1440))) return "Reminders can be up to a day before.";
         if (details.Until is not null && !TryParseDay(details.Until, out _)) return "Choose the last day it repeats.";
         if (details.Points is < 0 or > 100) return "Points must be 100 or fewer.";
-        if (details.Kind == "chore" && (request.Repeat is not (null or "daily" or "weekly") || details.Until is not null)) return "A chore can be once, every day or every week.";
+        if (details.Kind == "chore" && details.Until is not null) return "A chore repeats until it's removed.";
         if (details.Kind == "chore" && request.Title!.Trim().Length > 80) return "Give the chore a short name.";
         return null;
     }

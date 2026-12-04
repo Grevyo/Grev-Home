@@ -102,7 +102,8 @@ check "place search works through Grev Home" 't=$(curl -s http://127.0.0.1:8470/
     curl -fs -m 30 -H "X-GrevOS-Token: $t" "http://127.0.0.1:8470/api/places?q=London" | grep -q latitude'
 check "power button: tap locks, hold turns off" 'grep -q "^HandlePowerKey=ignore" /usr/lib/systemd/logind.conf.d/90-grevos.conf'
 check "GrevOS Agent can read the power button" 'id -nG grevos | grep -qw input'
-check "nightly updates wait until they're switched on" "systemctl is-enabled --quiet grevos-update.timer && echo '$password' | sudo -S -p '' systemctl start grevos-update-nightly.service
+check "nightly updates are on, and can be switched off" "systemctl is-enabled --quiet grevos-update.timer || exit 1
+    echo '$password' | sudo -S -p '' sh -c 'touch /var/lib/grevos/manual-updates; systemctl start grevos-update-nightly.service; rm /var/lib/grevos/manual-updates'
     test \"\$(systemctl show -P ConditionResult grevos-update-nightly.service)\" = no"
 # GrevStore: the launcher in the kiosk, PipeWire, the root installer's allow-list, and a real app opening over
 # Grev Home (Firefox, built in) and closing again.

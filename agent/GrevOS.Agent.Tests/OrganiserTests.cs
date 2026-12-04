@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using GrevOS.Agent.Organiser;
 
 namespace GrevOS.Agent.Tests;
 
@@ -64,7 +65,7 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
         var member = await MemberIdAsync();
         // 2027-01-04 is a Monday.
         await PostAsync("/api/chores", new { title = "Feed the cat", memberId = member, points = 1, repeat = "daily" });
-        await PostAsync("/api/chores", new { title = "Bins out", points = 3, repeat = "weekly", weekday = 3 }); // Wednesday
+        await PostAsync("/api/chores", new { title = "Bins out", points = 3, repeat = "weekly", days = new[] { 3 } }); // Wednesday
         await PostAsync("/api/chores", new { title = "Tidy garage", points = 5, repeat = "once", day = "2027-01-06" });
         Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/chores", new { title = "X", points = 1, repeat = "weekly" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/chores", new { title = "X", points = 0, repeat = "daily" })).StatusCode);
@@ -101,10 +102,10 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
         var id = (await PostAsync("/api/chores", new { title = "Wash up", points = 0, treat = "Pick the film", repeat = "once", day })).GetProperty("id").GetString()!;
 
         await PostAsync($"/api/chores/{id}/pick", new { day, memberId = member });
-        Assert.True((await Chore(id)).GetProperty("picked").GetBoolean());
+        Assert.Equal(member, (await Chore(id)).GetProperty("pickers")[0].GetString());
         (await Client.PutAsJsonAsync($"/api/chores/{id}", new { title = "Wash and dry", points = 30, treat = "Pick the film", repeat = "once", day })).EnsureSuccessStatusCode();
         await PostAsync($"/api/chores/{id}/toggle", new { day });
-        Assert.Equal((member, "Wash and dry"), ((await Chore(id)).GetProperty("doneBy").GetString(), (await Chore(id)).GetProperty("title").GetString()));
+        Assert.Equal((member, "Wash and dry"), ((await Chore(id)).GetProperty("doneBy")[0].GetString(), (await Chore(id)).GetProperty("title").GetString()));
 
         (await Client.DeleteAsync($"/api/chores/{id}")).EnsureSuccessStatusCode();
         Assert.Equal((30, 0), (await Points("day", day), await Points("day", "2031-03-06")));
@@ -112,11 +113,61 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
         Assert.Equal((30, 0), (await Points("year", "2031-12-31"), await Points("year", "2032-01-01")));
 
         Assert.Equal("Pick the film", (await Get("/api/chores/treats")).EnumerateArray().Single().GetProperty("treat").GetString());
-        await PostAsync($"/api/chores/{id}/treat", new { day });
+        await PostAsync($"/api/chores/{id}/treat", new { day, memberId = member });
         Assert.Empty((await Get("/api/chores/treats")).EnumerateArray());
 
         var mine = (await PostAsync("/api/chores", new { title = "Homework", memberId = member, points = 1, repeat = "once", day })).GetProperty("id").GetString();
         Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync($"/api/chores/{mine}/pick", new { day, memberId = member })).StatusCode);
+    }
+
+    [Fact]
+    public void Chores_repeat_wait_until_done_and_share_their_points()
+    {
+        var data = Directory.CreateTempSubdirectory("grevos-chores").FullName;
+        try
+        {
+            // A chore done or picked up before several people could do one stays that way.
+            using (var old = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(data, "grevos.db")};Pooling=False"))
+            {
+                old.Open();
+                using var command = old.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE chores (id TEXT PRIMARY KEY, title TEXT NOT NULL, member_id TEXT NULL, points INTEGER NOT NULL, repeat TEXT NOT NULL, weekday INTEGER NULL, due_day TEXT NULL, created TEXT NOT NULL);
+                    CREATE TABLE chore_done (chore_id TEXT NOT NULL REFERENCES chores(id) ON DELETE CASCADE, day TEXT NOT NULL, member_id TEXT NULL, points INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (chore_id, day));
+                    INSERT INTO chores VALUES ('bins', 'Bins', NULL, 4, 'weekly', 3, NULL, '2026-01-01');
+                    INSERT INTO chore_done VALUES ('bins', '2026-12-02', 'ava', 4, '2026-12-02');
+                    CREATE TABLE chore_picked (chore_id TEXT NOT NULL REFERENCES chores(id) ON DELETE CASCADE, day TEXT NOT NULL, member_id TEXT NOT NULL, PRIMARY KEY (chore_id, day));
+                    INSERT INTO chore_picked VALUES ('bins', '2026-12-09', 'leo');
+                    """;
+                command.ExecuteNonQuery();
+            }
+            var organiser = new OrganiserService(new AgentOptions { DataDirectory = data });
+            DateOnly Day(string day) => DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture);
+            List<string> On(string day) => organiser.GetChoresFor(Day(day)).Select(c => c.Title).ToList();
+            Assert.Equal(("ava", 4), organiser.GetPoints(Day("2026-12-01"), Day("2026-12-31")).Select(p => (p.MemberId, p.Points)).Single());
+            Assert.Equal(["Bins"], On("2026-12-09")); // a Wednesday
+            Assert.Equal(["leo"], organiser.GetChoresFor(Day("2026-12-09")).Single().Pickers);
+
+            organiser.SaveChore(new Chore("", "Filters", 1, "monthly", DueDay: "2027-01-31"));
+            organiser.SaveChore(new Chore("", "Sheets", 1, "fortnightly", DueDay: "2027-01-01"));
+            var shed = organiser.SaveChore(new Chore("", "Shed", 5, "anytime", Share: "split"));
+            Assert.Equal(["Filters", "Shed"], On("2027-02-28"));
+            Assert.Equal(["Sheets", "Shed"], On("2027-01-15"));
+            Assert.Equal(["Shed"], On("2027-01-08"));
+
+            // Changing it to one person's job means picking it up again.
+            foreach (var who in new[] { "ava", "leo" }) organiser.PickChore(organiser.GetChoresFor(Day("2027-01-08")).Single(), Day("2027-01-08"), who);
+            Assert.Equal(2, organiser.GetChoresFor(Day("2027-01-08")).Single().Pickers.Count);
+            organiser.SaveChore(shed with { Share = null });
+            Assert.Empty(organiser.GetChoresFor(Day("2027-01-08")).Single().Pickers);
+            organiser.SaveChore(shed);
+
+            Assert.True(organiser.ToggleChore(shed.Id, Day("2027-01-08"), ["ava", "leo"]));
+            Assert.Empty(On("2027-01-09"));
+            Assert.Equal([3, 2], organiser.GetPoints(Day("2027-01-08"), Day("2027-01-08")).Select(p => p.Points));
+            Assert.Contains(organiser.ChoresMade(), c => c.Title == "Shed");
+        }
+        finally { Directory.Delete(data, true); }
     }
 
     [Fact]

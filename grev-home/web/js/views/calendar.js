@@ -2,7 +2,7 @@
 // Calendar app: day, week, month, year and list views, search, and a touch editor for events made on the screen.
 // Events from connected accounts can be changed here too; ones from calendar links are read-only.
 import { api } from '../api.js';
-import { h, toast, textField, formatTime, closeOverlay, dateText, openKeyboard, colourPicker } from '../ui.js';
+import { h, toast, textField, formatTime, closeOverlay, dateText, openKeyboard, colourPicker, folds } from '../ui.js';
 import { qrCanvas } from '../qr.js';
 import { state, onBack } from '../main.js';
 import { dateField, numberField, timeField } from '../pickers.js';
@@ -18,7 +18,6 @@ const LENGTHS = [15, 30, 45, 60, 90, 120, 180, 240];
 const REPEATS = [[null, 'Never'], ['daily', 'Every day'], ['weekdays', 'Monday to Friday'], ['weekly', 'Every week'], ['fortnightly', 'Every 2 weeks'], ['monthly', 'Every month'], ['yearly', 'Every year']];
 
 const VIEWS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year'], ['agenda', 'List']];
-const CHORE_REPEATS = ['daily', 'weekly'];
 const ALERTS = [0, 10, 30, 60, 120, 1440]; // minutes before
 /** What new people start with, until they're all used. */
 const PERSON_COLOURS = ['#14B8A6', '#F4713D', '#E055C8', '#A3C636', '#0E8FC4', '#F7D046', '#6A3BD6', '#D92D3A'];
@@ -537,7 +536,7 @@ export function renderCalendar(root) {
           Object.assign(draft, { kind: id, shift: false });
           if (id === 'birthday' || id === 'trip') { draft.allDay = true; draft.start = startOfDay(draft.start); }
           if (id === 'birthday') draft.repeat = 'yearly';
-          if (id === 'chore') { draft.until = null; if (draft.repeat && !CHORE_REPEATS.includes(draft.repeat)) draft.repeat = null; }
+          if (id === 'chore') { draft.until = null; }
         }))),
         !existing && workers.length ? choice('💼 Work shift', draft.shift, () => startShift(workers.find((m) => m.grevId === draft.people[0]) || workers[0])) : ''));
     };
@@ -568,18 +567,7 @@ export function renderCalendar(root) {
       h('span', { class: 'spacer' }),
       h('button', { class: 'primary', onClick: save }, existing ? 'Save' : add));
 
-    /** Which part of the form is open. */
-    let open = '';
-    /** One part of the form: its name and what's chosen, which opens when tapped.
-     * @param {string} id @param {string} icon @param {string} name @param {string | Node} chosen @param {(Node | string | null)[]} content */
-    const part = (id, icon, name, chosen, ...content) => h('div', { class: open === id ? 'fold open' : 'fold' },
-      h('button', { class: 'fold-head', 'aria-expanded': String(open === id), onClick: () => {
-        open = open === id ? '' : id;
-        paint();
-        const shown = form.querySelector('.fold.open');
-        if (shown) shown.scrollIntoView({ block: 'nearest' });
-      } }, h('span', null, icon), h('b', null, name), h('span', { class: 'chosen' }, chosen), h('span', null, open === id ? '▴' : '▾')),
-      open === id ? h('div', { class: 'fold-body' }, ...content) : null);
+    const part = folds(form, () => paint());
 
     const when = () => {
       const end = draft.allDay ? addDays(draft.start, draft.days - 1) : new Date(draft.start.getTime() + draft.minutes * 60000);
@@ -654,7 +642,7 @@ export function renderCalendar(root) {
     const paint = () => {
       if (draft.shift) { paintShift(); return; }
       const chore = draft.kind === 'chore';
-      const repeats = REPEATS.filter(([id]) => !id || (chore ? CHORE_REPEATS.includes(id) : !draft.source || !['weekdays', 'fortnightly'].includes(id)));
+      const repeats = REPEATS.filter(([id]) => !id || !draft.source || !['weekdays', 'fortnightly'].includes(id));
       const source = sources.find((s) => s.id === draft.source);
       const family = draft.people.length ? members.filter((m) => draft.people.includes(m.grevId)).map((m) => m.name) : [chore ? 'Anyone' : 'Everyone'];
       const alert = (/** @type {number} */ m) => (m ? `${duration(m)} before` : 'When it starts');

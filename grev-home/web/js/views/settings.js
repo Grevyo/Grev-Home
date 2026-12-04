@@ -338,7 +338,7 @@ export function renderSettings(root) {
               h('div', { class: 'segmented' }, ...[true, false].map((on) => h('button', { class: info.auto === on ? 'active' : '', onClick: async () => {
                 try { paint(await api.setAutoUpdate(on)); } catch (e) { toast(/** @type {Error} */ (e).message); }
               } }, on ? 'On' : 'Off')))),
-            info.auto ? '' : h('p', { class: 'muted small-text' }, 'Grev Home tells you when an update is ready.'),
+            h('p', { class: 'muted small-text' }, 'Grev Home tells you when an update is ready.'),
             h('div', { class: 'row' }, checkButton, h('span', { class: 'spacer' }), installButton));
           if (busy) poll(2000);
         };
