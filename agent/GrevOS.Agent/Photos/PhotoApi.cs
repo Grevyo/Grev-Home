@@ -31,12 +31,6 @@ public static partial class AgentHost
             return Results.Ok(new { ok = error is null, error, albums = albums.Select(a => new { id = a.Id, name = a.Name, count = a.Count }) });
         });
 
-        api.MapGet("/photos", async (PhotoService photos, CancellationToken ct) =>
-        {
-            var (ids, error) = await photos.ListAsync(ct);
-            return Results.Ok(new { ids, error });
-        });
-
         api.MapGet("/photos/on-this-day", async (PhotoService photos, CancellationToken ct) =>
         {
             var (memories, error) = await photos.OnThisDayAsync(ct);

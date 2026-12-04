@@ -26,6 +26,7 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
     public string? Save(string? url, string? key, string? album)
     {
         _cache = null;
+        _memories = null;
         if (url is null)
         {
             foreach (var k in new[] { "photos.url", "photos.key", "photos.album" }) store.SetSetting(k, null);
@@ -59,13 +60,6 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
         {
             return ([], $"Couldn't reach Immich at {url} ({ex.Message}).");
         }
-    }
-
-    /// <summary>Photo ids to show, from the album or at random. Kept for half an hour.</summary>
-    public async Task<(IReadOnlyList<string> Ids, string? Error)> ListAsync(CancellationToken ct)
-    {
-        var (assets, error) = await ListMediaAsync(ct);
-        return (assets.Where(a => a.Type == "image").Select(a => a.Id).ToList(), error);
     }
 
     /// <summary>Photos and videos for standby, from the album or at random. Kept for half an hour.</summary>

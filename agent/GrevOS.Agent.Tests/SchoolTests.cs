@@ -50,6 +50,11 @@ public sealed class SchoolTests : IDisposable
         school.SetHomeworkDone(late.Id, true);
         Assert.Equal(["Spellings"], school.DueBy(new DateOnly(2026, 10, 15)).Select(h => h.Title));
         Assert.True(school.ListHomework("ava").Single(h => h.Id == late.Id).Done); // done homework stays for a week, so the tick can be undone
+
+        var veryLate = school.AddHomework("ava", "Maths", "Fractions", new DateOnly(2026, 8, 1));
+        school.SetHomeworkDone(veryLate.Id, true);
+        school.AddHomework("ava", "Maths", "Decimals", new DateOnly(2026, 10, 21)); // tidies old homework away
+        Assert.True(school.ListHomework("ava").Single(h => h.Id == veryLate.Id).Done);
     }
 }
 

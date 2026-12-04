@@ -37,6 +37,8 @@ public sealed class SchoolService
             CREATE TABLE IF NOT EXISTS school_breaks (id TEXT PRIMARY KEY, title TEXT NOT NULL, from_day TEXT NOT NULL, to_day TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS school_lunches (member_id TEXT NOT NULL, day INTEGER NOT NULL, lunch TEXT NOT NULL, PRIMARY KEY (member_id, day));
             """);
+        using var connection = Open();
+        Data.HomeStore.AddColumn(connection, "homework", "done_on", "TEXT NULL");
     }
 
     private DateOnly Today => DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
@@ -48,7 +50,7 @@ public sealed class SchoolService
     public IReadOnlyList<Homework> ListHomework(string? memberId = null) => Query(
         """
         SELECT id, member_id, subject, title, due, done, created FROM homework
-        WHERE ($member IS NULL OR member_id = $member) AND (done = 0 OR due >= $since)
+        WHERE ($member IS NULL OR member_id = $member) AND (done = 0 OR due >= $since OR done_on >= $since)
         ORDER BY done, due, created
         """,
         r => new Homework(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5) == 1,
@@ -61,13 +63,13 @@ public sealed class SchoolService
         Execute("INSERT INTO homework(id, member_id, subject, title, due, created) VALUES ($id, $m, $s, $t, $d, $at)",
             ("$id", id), ("$m", memberId), ("$s", subject), ("$t", title), ("$d", Key(due)), ("$at", _time.GetUtcNow().ToString("O")));
         // Done homework more than a month old is tidied away.
-        Execute("DELETE FROM homework WHERE done = 1 AND due < $old", ("$old", Key(Today.AddDays(-30))));
+        Execute("DELETE FROM homework WHERE done = 1 AND due < $old AND COALESCE(done_on, due) < $old", ("$old", Key(Today.AddDays(-30))));
         return ListHomework().First(h => h.Id == id);
     }
 
     public Homework? SetHomeworkDone(string id, bool done)
     {
-        Execute("UPDATE homework SET done = $d WHERE id = $id", ("$d", done ? 1 : 0), ("$id", id));
+        Execute("UPDATE homework SET done = $d, done_on = $on WHERE id = $id", ("$d", done ? 1 : 0), ("$on", done ? Key(Today) : null), ("$id", id));
         return Query("SELECT id, member_id, subject, title, due, done, created FROM homework WHERE id = $id",
             r => new Homework(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt32(5) == 1,
                 DateTimeOffset.Parse(r.GetString(6), CultureInfo.InvariantCulture)), ("$id", id)).FirstOrDefault();

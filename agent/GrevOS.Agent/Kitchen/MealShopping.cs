@@ -243,9 +243,6 @@ public static partial class AgentHost
             if (request.Location is { Length: > 30 }) return Problem("Choose where it is kept.");
             return Results.Ok(new { added = meals.AddSeveral(things, EmptyToNull(request.Location?.Trim().ToLowerInvariant()), request.MemberId) });
         });
-
-        api.MapGet("/meals/recipe", (string? meal, MealShopping meals) =>
-            meal is not null && meals.RecipeFor(meal) is { } recipe ? Results.Ok(recipe) : Results.NoContent());
     }
 }
 
