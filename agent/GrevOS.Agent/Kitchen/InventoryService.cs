@@ -83,9 +83,15 @@ public sealed class InventoryService
         var wanted = Normalise(name);
         if (wanted.Length == 0) return null;
         var all = List();
-        return all.FirstOrDefault(i => Normalise(i.Name) == wanted)
-               ?? all.FirstOrDefault(i => Normalise(i.Name).Contains(wanted, StringComparison.Ordinal))
-               ?? all.FirstOrDefault(i => wanted.Contains(Normalise(i.Name), StringComparison.Ordinal) && Normalise(i.Name).Length >= 3);
+        return all.FirstOrDefault(i => Normalise(i.Name) == wanted) ?? all.FirstOrDefault(i => IsKindOf(i.Name, name)) ?? all.FirstOrDefault(i => IsKindOf(name, i.Name));
+    }
+
+    /// <summary>"Olive oil" is a kind of "oil". "Toilet roll" isn't, and nor is "peanut butter" a kind of "butter".</summary>
+    private static bool IsKindOf(string name, string of)
+    {
+        static HashSet<string> Words(string text) => Normalise(text).Split([' ', '-'], StringSplitOptions.RemoveEmptyEntries).Select(Normalise).ToHashSet();
+        var (words, wanted) = (Words(name), Words(of));
+        return wanted.Count > 0 && wanted.IsSubsetOf(words) && !words.Except(wanted).Any(Ingredients.SomethingElse.Contains);
     }
 
     public StockItem Save(StockItem item, string? memberId)
@@ -147,7 +153,7 @@ public sealed class InventoryService
     {
         // "Soya milk" isn't more of the "Milk" that's here; "Milk" is more of "Green milk" only when that's the one milk there is.
         var wanted = Normalise(name);
-        var like = List().Where(i => Normalise(i.Name).Contains(wanted, StringComparison.Ordinal)).ToList();
+        var like = List().Where(i => Normalise(i.Name) == wanted || IsKindOf(i.Name, name)).ToList();
         if ((like.FirstOrDefault(i => Normalise(i.Name) == wanted) ?? (like.Count == 1 ? like[0] : null)) is { } item)
         {
             return Adjust(item.Id, item.WhenBought(quantity), "bought", memberId).Item;

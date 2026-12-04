@@ -56,7 +56,7 @@ namespace GrevOS.Agent.Kitchen
                 var amount = item.Unit.Length > 0 || item.Quantity > 1 ? Ingredients.Amount(line, item.Unit) : 0;
                 var left = item.Quantity - used.GetValueOrDefault(item.Id);
                 used[item.Id] = used.GetValueOrDefault(item.Id) + amount;
-                var state = item.Quantity <= 0 ? "out" : amount > left + 1e-6 ? "short" : item.Min is { } min && item.Quantity <= min ? "low" : "have";
+                var state = item.Quantity <= 0 ? "out" : left <= 1e-6 || amount > left + 1e-6 ? "short" : item.Min is { } min && item.Quantity <= min ? "low" : "have";
                 needs.Add(new MealNeed(line, name, state, Math.Max(0, Math.Round(left, 2)), item.Unit, listed || shopping.Contains(InventoryService.Normalise(item.Name))));
             }
             return needs;
@@ -232,11 +232,14 @@ public static partial class AgentHost
 {
     private static void MapMealShoppingApi(RouteGroupBuilder api)
     {
-        api.MapGet("/meals/plan", (string? from, int? days, MealShopping meals) =>
+        api.MapGet("/meals/plan", (string? from, int? days, MealShopping meals, GrevOS.Agent.Family.SchoolService school, GrevOS.Agent.Calendar.CalendarService calendar) =>
         {
             if (ParseDayOrToday(from) is not { } day) return Problem("Day must look like 2026-12-02.");
             var today = DateOnly.FromDateTime(DateTime.Now);
-            return Results.Ok(new { meals = meals.Plan(day, Math.Clamp(days ?? 7, 1, 31), today), useUp = meals.UseUp(today) });
+            var count = Math.Clamp(days ?? 7, 1, 31);
+            var packed = Enumerable.Range(0, count).Select(day.AddDays).Select(d => (Day: d, Who: school.PackedLunchesOn(d))).Where(p => p.Who.Count > 0)
+                .Select(p => new { day = p.Day, who = p.Who.Except(calendar.OffSchool(p.Day)) }).ToList();
+            return Results.Ok(new { meals = meals.Plan(day, count, today), useUp = meals.UseUp(today), packed });
         });
 
         // What there is of some ingredients, for a recipe that isn't planned.

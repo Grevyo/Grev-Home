@@ -74,7 +74,7 @@ export function renderLock(root) {
       working = events.filter((e) => e.shift && eventStart(e).getTime() <= now && eventEnd(e).getTime() > now);
       paintMembers();
       const next = events.filter((/** @type {any} */ e) => !e.allDay && !e.shift && eventEnd(e).getTime() > now).slice(0, 2);
-      const allDay = events.filter((/** @type {any} */ e) => e.allDay).slice(0, 1);
+      const allDay = events.filter((/** @type {any} */ e) => e.allDay && !/^home:(birthday|break):/.test(e.eventId)).slice(0, 1);
       const dinner = meals.find((/** @type {any} */ m) => m.slot === 'dinner');
       upcoming.replaceChildren(
         ...[...allDay, ...next].map((e) => h('span', { class: 'lock-chip' },

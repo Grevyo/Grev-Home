@@ -312,7 +312,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         return messages;
     }
 
-    /// <summary>What the agent may know: the date, the family's first names, today's and tomorrow's events, the shopping list and low stock.</summary>
+    /// <summary>What the agent may know: the date, the family's first names, today's and tomorrow's events and meals, the shopping list and low stock.</summary>
     public JsonObject HouseholdContext()
     {
         var now = DateTime.Now;
@@ -324,12 +324,14 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         var items = shopping is null ? [] : organiser.GetItems(shopping.Id).Where(i => !i.Done).Take(40).Select(i => (JsonNode)JsonValue.Create(i.Text)!).ToArray();
         var low = inventory.List().Where(i => i.Quantity <= 0 || (i.Min is { } m && i.Quantity <= m)).Take(30).Select(i => (JsonNode)JsonValue.Create(i.Name)!).ToArray();
         var expiring = inventory.Expiring(3, DateOnly.FromDateTime(now)).Take(20).Select(i => (JsonNode)new JsonObject { ["name"] = i.Name, ["date"] = i.Expires }).ToArray();
+        var meals = organiser.GetMeals(DateOnly.FromDateTime(now), 2).Select(m => (JsonNode)new JsonObject { ["day"] = m.Day, ["meal"] = m.Slot, ["what"] = m.Text }).ToArray();
         return new JsonObject
         {
             ["now"] = now.ToString("dddd d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture),
             ["household"] = store.HouseholdName,
             ["family"] = new JsonArray(members.Select(m => (JsonNode)JsonValue.Create(m.Name)!).ToArray()),
             ["calendarTodayAndTomorrow"] = new JsonArray(events),
+            ["mealsTodayAndTomorrow"] = new JsonArray(meals),
             ["shoppingList"] = new JsonArray(items),
             ["lowStock"] = new JsonArray(low),
             ["expiringSoon"] = new JsonArray(expiring),

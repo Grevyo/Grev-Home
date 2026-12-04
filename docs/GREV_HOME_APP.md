@@ -114,17 +114,17 @@ Each one is a tile on its category's page, and can be added to Home (Edit on the
 | App | What it does |
 |---|---|
 | Today | The day at a glance from everything below; after 7pm, tomorrow. Read aloud; the assistant answers "good morning" |
-| Calendar | Family calendar, events made on the screen, [connected accounts](CALENDARS.md) (iCloud, Google, Outlook) and iCal links |
+| Calendar | Family calendar, events made on the screen, [connected accounts](CALENDARS.md) (iCloud, Google, Outlook) and iCal links. Birthdays, countdowns, reminders and days off school show on it too |
 | Internet | The default browser (Firefox at first; another from GrevStore can be made the default) |
 | GrevStore apps | Web apps (YouTube, Netflix, Facebook…) and Firefox open signed in as whoever unlocked: each member keeps their own sign-ins, "Family" has shared ones. Flathub apps share one set. Removing a member deletes theirs |
 | Lists | Shopping by aisle with one-tap "the usual" from what the family adds most, to-dos |
-| Meals | A week planner that checks each meal against Home supplies and says what needs doing, building meals, recipes from other websites, step-by-step cooking with timers |
+| Meals | A week planner that checks each meal against Home supplies and says what needs doing, building meals, recipes from other websites, step-by-step cooking with timers, packed lunches, and a saved YouTube Kitchen video of the meal |
 | Chores | Chores with points, rewards bought with points (a grown-up approves) |
 | Home supplies | Fridge, freezer, cupboards, toiletries, baby, cleaning, medicine and more: what's low, what to use soon |
 | Timers | Named cooking and family timers, and a stopwatch; the assistant sets, checks and stops them ("pasta timer for 8 minutes", "how long is left?") |
 | Routines | Set up mornings, bedtimes and anything else that repeats; everyone gets their own in their chores, with points and streak rewards |
 | Pocket money | Weekly pocket money, money in and out (a grown-up approves) and savings goals |
-| Family votes | A question, everyone taps an answer; a tea vote's winner can go on tonight's dinner |
+| Family votes | A question, everyone taps an answer; a tea vote offers the family's own meals, and its winner can go on tonight's dinner |
 | Guests | Guest Wi-Fi with a code phones scan to join, notes for babysitters, who to call, tonight's dinner and routines |
 | School | Each child's homework (tick it off), packed lunch or school dinner each weekday, holidays and INSET days; shows in Today, on the lock screen and in the assistant |
 | Family hub | Notes (pinned ones on the lock screen; a note for one person shows 💌 on their picture and opens when they unlock), reminders, countdowns, bin days, school bags, contacts, recipes, plants, parcels, bills and medicines (PIN) |

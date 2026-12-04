@@ -73,6 +73,7 @@ export function renderVotes(root) {
             toast(winners.length === 1 ? `${winners[0]} wins! 🎉` : `It's a tie: ${winners.join(' and ')}`);
             celebrate();
             if (winners.length === 1 && poll.emoji === '🍽️') offerDinner(winners[0]);
+            if (winners.length === 1 && poll.emoji === '🥡') offerDinner(`${winners[0]} takeaway`);
           } catch (e) { toast(/** @type {Error} */ (e).message); }
           await load();
         } }, 'Finish the vote') : null,
@@ -93,7 +94,7 @@ export function renderVotes(root) {
     ].filter((x) => x !== null));
   }
 
-  /** A tea vote's winner can go straight onto tonight's dinner in the meal plan. @param {string} meal */
+  /** A tea or takeaway vote's winner can go straight onto tonight's dinner in the meal plan. @param {string} meal */
   function offerDinner(meal) {
     const layer = h('div', { class: 'assistant-layer centre' });
     const d = new Date();
@@ -105,7 +106,9 @@ export function renderVotes(root) {
     document.body.append(layer);
   }
 
-  function newPoll() {
+  async function newPoll() {
+    // For tea, the family's own meals: what's in the house for them first.
+    const ours = (await api.mealIdeas().catch(() => [])).slice(0, 4).map((/** @type {any} */ m) => m.title.slice(0, 60));
     let question = '';
     let emoji = '🗳️';
     /** @type {string[]} */
@@ -117,7 +120,7 @@ export function renderVotes(root) {
       sheet.replaceChildren(
         h('h2', null, '🗳️ Start a vote'),
         h('div', { class: 'chips' }, ...STARTERS.map(([q, e, opts]) => h('button', { class: question === q ? 'chip active' : 'chip', onClick: () => {
-          question = q; emoji = e; options = opts.length ? [...opts] : ['', ''];
+          question = q; emoji = e; options = e === '🍽️' && ours.length > 1 ? [...ours] : opts.length ? [...opts] : ['', ''];
           paintSheet();
         } }, `${e} ${q}`))),
         textField({ value: question, placeholder: 'The question, e.g. What\'s for tea?', maxLength: 100, onChange: (v) => { question = v; } }).el,

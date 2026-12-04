@@ -2,7 +2,7 @@
 // Meals: the next week's plan and what needs doing for it, the family's own meals, recipes from other websites, and cooking.
 import { api } from '../api.js';
 import { h, toast, openKeyboard, textField, dateText, folds } from '../ui.js';
-import { state, onBack } from '../main.js';
+import { state, go, onBack } from '../main.js';
 import { startOfDay, addDays, dayKey } from '../cal.js';
 import { numberField } from '../pickers.js';
 import { dishIcon } from '../tiles.js';
@@ -134,9 +134,14 @@ export function renderMeals(root) {
   async function paintPlan() {
     const got = await load(() => Promise.all([api.mealPlan(dayKey(start), 7), loadOurs()]));
     if (!got) return;
-    /** @type {{ meals: Meal[], useUp: { name: string, expires: string, recipe: string | null }[] }} */
-    const { meals, useUp } = got[0];
+    /** @type {{ meals: Meal[], useUp: { name: string, expires: string, recipe: string | null }[], packed: { day: string, who: string[] }[] }} */
+    const { meals, useUp, packed } = got[0];
     const days = Array.from({ length: 7 }, (_, i) => dayKey(addDays(start, i)));
+    /** Who takes a packed lunch. @param {string} day */
+    const boxes = (day) => {
+      const who = packed.find((p) => p.day === day)?.who || [];
+      return who.length ? h('span', { class: 'meal-note muted' }, `🥪 ${who.map((id) => state.status?.members.find((m) => m.grevId === id)?.name).filter(Boolean).join(', ')}`) : '';
+    };
     /** @param {Meal} m */
     const note = (m) => {
       if (m.made) return h('span', { class: 'meal-note ok-text' }, '✅ Made');
@@ -159,7 +164,7 @@ export function renderMeals(root) {
             else { place = { day, slot }; show('ours'); }
           };
           return h('button', { class: meal ? 'meal-card' : 'meal-card free', onClick: tap }, h('small', null, label),
-            ...(meal ? [slot === 'dinner' ? picture({ ...meal, title: meal.text }) : '', h('span', { class: 'meal-name' }, meal.text), note(meal)] : [h('span', { class: 'plus' }, '+')]));
+            ...(meal ? [slot === 'dinner' ? picture({ ...meal, title: meal.text }) : '', h('span', { class: 'meal-name' }, meal.text), note(meal)] : [h('span', { class: 'plus' }, '+')]), slot === 'lunch' ? boxes(day) : '');
         }));
     }));
 
@@ -298,9 +303,13 @@ export function renderMeals(root) {
   async function openRecipe(recipe, meal) {
     const at = meal && { day: meal.day, slot: meal.slot };
     const planned = place;
+    const words = recipe.title.toLowerCase().split(/\W+/).filter(Boolean);
+    /** One saved in YouTube Kitchen. @type {{ id: string } | undefined} */
+    let video;
     opening('Checking what you have…', () => paint());
     /** @type {Need[] | null} */
     const needs = await load(async () => {
+      video = (await api.videos().catch(() => [])).find((/** @type {any} */ v) => words.length && words.every((w) => v.title.toLowerCase().split(/\W+/).includes(w)));
       // What's planned before it uses some too.
       const now = at && !meal.made && at.day >= today() && /** @type {Meal[]} */ ((await api.mealPlan(at.day, 1)).meals).find((m) => m.slot === at.slot);
       return now ? now.needs : api.checkMeal(recipe.ingredients);
@@ -324,8 +333,9 @@ export function renderMeals(root) {
         h('p', { class: 'muted' }, [at ? `For ${placeName(at)}` : '', recipe.serves ? `Serves ${recipe.serves}` : '', recipe.time, recipe.site ? `From ${recipe.site}` : ''].filter(Boolean).join(' · ')),
         planned ? h('button', { class: 'primary', onClick: act(async () => put((await keep(recipe)).title, planned)) }, `Have it for ${placeName(planned)}`) : '',
         h('button', { class: planned ? '' : 'primary', onClick: () => cook(recipe, meal) }, '👩‍🍳 Start cooking'),
+        video ? h('button', { onClick: () => { state.part = recipe.id ? ['recipe', recipe.id, ...(at ? [at.day, at.slot] : [])].join(':') : tab; go('videos', video?.id); } }, '▶️ Watch the video') : '',
         planned || at ? '' : h('button', { onClick: act(async () => { holding = await keep(recipe); show('plan'); }) }, '📅 Put it in the plan'),
-        recipe.id ? h('button', { onClick: () => form(recipe) }, '✏️ Edit') : h('button', { onClick: act(async () => { const saved = await keep(recipe); toast('Saved to Our meals'); openRecipe(saved); }) }, '💾 Save to Our meals'),
+        recipe.id ? h('button', { onClick: () => form(recipe, null, '', meal) }, '✏️ Edit') : h('button', { onClick: act(async () => { const saved = await keep(recipe); toast('Saved to Our meals'); openRecipe(saved); }) }, '💾 Save to Our meals'),
         recipe.id && !(meal && meal.made) ? h('button', { onClick: () => openMade(/** @type {any} */ (recipe), at, () => paint()) }, '✅ Made it') : '',
         ...(at ? [h('button', { onClick: () => { place = at; show('ours'); } }, '🔄 Have something else'), h('button', { class: 'danger', onClick: clear(at) }, 'Take it off')] : []),
         h('button', { class: 'ghost', onClick: () => paint() }, 'Close')),
@@ -365,9 +375,9 @@ export function renderMeals(root) {
 
   // ---- building a meal --------------------------------------------------------------------------
 
-  /** @param {Recipe | null} recipe the one to change @param {Place | null} [at] where a new one goes @param {string} [title] */
-  async function form(recipe, at = place, title = '') {
-    const cancel = () => { if (recipe) openRecipe(recipe); else paint(); };
+  /** @param {Recipe | null} recipe the one to change @param {Place | null} [at] where a new one goes @param {string} [title] @param {Meal} [meal] the planned one it's for */
+  async function form(recipe, at = place, title = '', meal) {
+    const cancel = () => { if (recipe) openRecipe(recipe, meal); else paint(); };
     opening('Opening…', cancel);
     const stock = await load(() => api.inventory());
     if (!stock) return;
@@ -412,7 +422,7 @@ export function renderMeals(root) {
           if (same && same.id !== data.id) { toast('You have a meal called that already.'); return; }
           const saved = await keep(data);
           toast('Saved');
-          if (at && !recipe) put(saved.title, at); else openRecipe(saved);
+          if (at && !recipe) put(saved.title, at); else openRecipe(saved, meal);
         }) }, 'Save')));
     };
     draw();
@@ -428,7 +438,17 @@ export function renderMeals(root) {
     show('plan');
     return true;
   });
-  paint();
+  // Back from a recipe's video.
+  const [opened, id, day, slot] = tab.split(':');
+  if (opened !== 'recipe') { paint(); return; }
+  tab = day ? 'plan' : 'ours';
+  load(async () => {
+    await loadOurs();
+    const meal = day && (await api.mealPlan(day, 1)).meals.find((/** @type {Meal} */ m) => m.slot === slot);
+    const r = ours.find((x) => x.id === id);
+    if (r) openRecipe(r, meal || undefined); else paint();
+    return true;
+  });
 }
 
 /** True while something's being cooked, so the screen doesn't lock in the middle of it. */
