@@ -514,6 +514,7 @@ button.small { min-height: 48px; padding: 0 16px; font-size: 20px; }
 .who-choices .member { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px; height: auto; }
 .leaderboard { display: flex; flex-direction: column; gap: 12px; }
 .leader { display: flex; align-items: center; gap: 12px; font-size: 22px; }
+.forget { align-self: stretch; display: grid; place-items: center; min-width: 2.4em; margin: -0.5em -0.8em -0.5em 0.4em; border-left: 1px solid var(--line); color: var(--muted); }
 button.leader { width: 100%; height: auto; padding: 8px 4px; border: none; background: none; text-align: left; }
 .earned { max-height: 36vh; overflow-y: auto; }
 .earned .list-item { display: flex; align-items: center; gap: 16px; padding: 8px 0; }

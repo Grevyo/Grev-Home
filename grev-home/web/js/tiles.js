@@ -5,7 +5,7 @@ import { h, formatTime, dateText } from './ui.js';
 import { startOfDay, addDays, sameDay, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from './cal.js';
 import { sky } from './sky.js';
 import { state } from './main.js';
-import { PERIODS, earns, leaderboard, ownerOf, peopleFor, tickChore } from './chores.js';
+import { PERIODS, earns, leaderboard, ownersOf, peopleFor, tickChore } from './chores.js';
 
 /** @param {string} tag @param {Record<string, any>} attrs */
 function svg(tag, attrs, /** @type {Node[]} */ ...children) {
@@ -198,7 +198,7 @@ export function choresTile(members, open) {
   const list = (chores, day) => h('div', { class: 'tile-chores' }, ...[...chores].sort((a, b) => Number(a.done) - Number(b.done)).map((c) => h('div', { class: c.done ? 'tile-chore done' : 'tile-chore',
     onClick: async (/** @type {Event} */ e) => { e.stopPropagation(); if (await tickChore(c, day)) load(); } },
     h('span', { class: 'tick' }, c.done ? '✓' : ''), h('span', { class: 'what' }, c.title),
-    h('span', { class: 'dot', style: { background: (people.find((p) => p.id === ownerOf(c)) || people[people.length - 1]).colour } }), h('span', { class: 'points' }, earns(c)))));
+    ...ownersOf(c).map((id) => h('span', { class: 'dot', style: { background: (people.find((p) => p.id === id) || people[people.length - 1]).colour } })), h('span', { class: 'points' }, earns(c)))));
   const load = async () => {
     const turn = ++asked;
     const day = dayKey(new Date());
@@ -210,14 +210,14 @@ export function choresTile(members, open) {
       const [all, board] = await Promise.all([withList ? api.chores(day) : [], show === 'leaders' || show === 'both' ? leaderboard(period, new Date()) : '']);
       if (turn !== asked) return;
       const me = state.member;
-      const chores = show === 'mine' && me ? all.filter((c) => ownerOf(c) === me.grevId || (!ownerOf(c) && peopleFor(c.for).some((m) => m.grevId === me.grevId))) : all;
+      const chores = show === 'mine' && me ? all.filter((c) => ownersOf(c).includes(me.grevId) || (ownersOf(c).includes(null) && peopleFor(c.for).some((m) => m.grevId === me.grevId))) : all;
       const left = chores.filter((c) => !c.done && !c.anytime);
       label.textContent = show === 'leaders' ? `🏆 ${(PERIODS.find(([id]) => id === period) || PERIODS[1])[1]}` : 'Chores';
       const none = withList && !chores.length;
       body.replaceChildren(...[
         none ? h('div', { class: 'medium' }, 'No chores today') : withList ? h('div', { class: 'medium' }, left.length ? `${left.length} left to do` : 'All done! 🎉') : '',
         none ? h('div', { class: 'small' }, 'Tap to set some up.') : show && withList ? list(chores, day) : '',
-        ...(show ? [] : people.map((p) => ({ p, n: left.filter((c) => ownerOf(c) === p.id).length })).filter((x) => x.n)
+        ...(show ? [] : people.map((p) => ({ p, n: left.filter((c) => ownersOf(c).includes(p.id)).length })).filter((x) => x.n)
           .map(({ p, n }) => h('div', { class: 'agenda-line' }, h('span', { class: 'dot', style: { background: p.colour } }), h('span', { class: 'what' }, `${p.name}: ${n}`)))),
         board]);
     } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }

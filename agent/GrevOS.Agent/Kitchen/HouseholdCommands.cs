@@ -75,7 +75,8 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
             .Where(x => x.Score > 0).OrderByDescending(x => x.Score).Select(x => x.Chore).FirstOrDefault();
         if (match is null) return new CommandResult(true, $"I can't find that chore today. Today's chores: {(chores.Count == 0 ? "none" : Join(chores.Select(c => c.Title)))}.", []);
         var who = match.MemberId is null ? null : store.GetMember(match.MemberId)?.Name;
-        var reply = who is null ? $"{match.Title} is anyone's job today." : $"It's {who}'s turn to {Lower(match.Title)} today.";
+        var reply = match.People is { } people ? $"{match.Title} is for {Join(people.Select(p => store.GetMember(p)?.Name ?? "someone"))} today."
+            : who is null ? $"{match.Title} is anyone's job today." : $"It's {who}'s turn to {Lower(match.Title)} today.";
         if (match.Done) reply += " It's already done! ✅";
         return new CommandResult(true, reply, []);
     }

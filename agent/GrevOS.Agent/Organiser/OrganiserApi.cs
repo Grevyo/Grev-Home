@@ -63,6 +63,8 @@ public static partial class AgentHost
         // Chores made before, to make again.
         api.MapGet("/chores/made", (OrganiserService o) => Results.Ok(o.ChoresMade()));
 
+        api.MapDelete("/chores/made/{id}", (string id, OrganiserService o) => o.ForgetMade(id) ? Results.Ok(new { removed = true }) : Results.NotFound());
+
         api.MapPost("/chores", (NewChoreRequest request, OrganiserService o, HomeStore store) => SaveChore("", request, o, store));
 
         // A chore added on the calendar changes there too.
@@ -85,7 +87,7 @@ public static partial class AgentHost
                 calendar.SaveLocalEvent(ev with
                 {
                     Title = chore.Title, MemberId = chore.MemberId, Start = Move(ev.Start), End = Move(ev.End),
-                    Repeat = chore.Repeat == "once" ? null : days.Count > 1 ? "days:" + string.Join(',', days) : chore.Repeat, Details = details with { Points = chore.Points, People = null },
+                    Repeat = chore.Repeat == "once" ? null : days.Count > 1 ? "days:" + string.Join(',', days) : chore.Repeat, Details = details with { Points = chore.Points, People = chore.People?.ToList() },
                 });
             }
             return saved;
@@ -117,7 +119,7 @@ public static partial class AgentHost
             if (o.GetChoresFor(day).FirstOrDefault(c => c.Id == id) is not { } chore) return Results.NotFound();
             if (request.MemberId is null) return Problem("Choose who's doing it.");
             if (WhoProblem([request.MemberId], chore.For, store) is { } problem) return problem;
-            if (chore.MemberId is not null) return Problem("That chore is already someone's job.");
+            if (chore.MemberId is not null || chore.People is not null) return Problem("That chore is already someone's job.");
             o.PickChore(chore, day, request.MemberId);
             return Results.Ok(new { saved = true });
         });
@@ -182,9 +184,12 @@ public static partial class AgentHost
         if (request.Share is not (null or "each" or "split" or "choose")) return Problem("Choose how the points are shared.");
         var rota = request.Rota?.Distinct().ToList();
         if (rota is { Count: > 12 }) return Problem("Choose who takes turns from the family.");
+        var people = request.People?.Distinct().ToList();
+        if (people is { Count: > 12 }) return Problem("Choose whose job it is from the family.");
+        if (WhoProblem(people ?? [], request.For, store) is { } wrong) return wrong;
         if (WhoProblem([.. rota ?? [], .. request.MemberId is { } one ? new[] { one } : []], request.For, store) is { } problem) return problem;
         return Results.Ok(o.SaveChore(new Chore(id, request.Title.Trim(), request.Points, request.Repeat!, request.MemberId, days,
-            due.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), rota, treat, category, request.For, request.Share, request.Times)));
+            due.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), rota, treat, category, request.For, request.Share, request.Times, people)));
     }
 
     /// <summary>Whether these members are in the family, and a chore that's only for children or adults is for them.</summary>
@@ -210,7 +215,7 @@ public sealed record NewListRequest(string? Name, string? Icon, bool Private = f
 public sealed record NewItemRequest(string? Text, string? MemberId);
 public sealed record MemberAction(string? MemberId);
 public sealed record NewChoreRequest(string? Title, string? MemberId, int Points, string? Repeat, List<int>? Days, string? Day, List<string>? Rota = null, string? Treat = null,
-    string? Category = null, string? For = null, string? Share = null, int? Times = null);
+    string? Category = null, string? For = null, string? Share = null, int? Times = null, List<string>? People = null);
 /// <param name="Members">Everyone who did it, when that's more than one.</param>
 public sealed record ChoreToggleRequest(string? Day, string? MemberId, List<string>? Members = null, List<int>? Points = null);
 public sealed record MealRequest(string? Day, string? Slot, string? Text);

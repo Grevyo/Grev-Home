@@ -188,6 +188,8 @@ export const api = {
   removeEarned: (id, day, memberId) => request('DELETE', `/api/chores/${encodeURIComponent(id)}/points?day=${day}&memberId=${encodeURIComponent(memberId)}`),
   /** Chores made before, newest first. */
   choresMade: () => request('GET', '/api/chores/made'),
+  /** Stops offering one. @param {string} id */
+  forgetMade: (id) => request('DELETE', `/api/chores/made/${encodeURIComponent(id)}`),
   /** Treats earned and not had yet. */
   choreTreats: () => request('GET', '/api/chores/treats'),
   /** @param {string} id @param {string} day @param {string} memberId */

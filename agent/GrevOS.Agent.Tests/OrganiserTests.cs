@@ -193,6 +193,19 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
             Assert.True(Hoover("2027-03-04")!.Done);
             Assert.Null(Hoover("2027-03-07"));
             Assert.Equal(0, Hoover("2027-03-08")!.DoneBefore);
+
+            // Two people's job: it's credited to both, and becomes one's when the other leaves.
+            var car = organiser.SaveChore(new Chore("", "Wash the car", 4, "once", DueDay: "2027-04-01", People: ["ava", "leo"]));
+            ChoreToday Car() => organiser.GetChoresFor(Day("2027-04-01")).Single(c => c.Id == car.Id);
+            Assert.True(organiser.ToggleChore(car.Id, Day("2027-04-01")));
+            Assert.Equal(["ava", "leo"], Car().DoneBy.Order());
+            organiser.ForgetMember("ava");
+            Assert.Equal(("leo", null), (Car().MemberId, Car().People));
+
+            // One that's forgotten isn't offered again, and stays where it is.
+            Assert.True(organiser.ForgetMade(car.Id));
+            Assert.DoesNotContain(organiser.ChoresMade(), c => c.Title == "Wash the car");
+            Assert.Equal("Wash the car", Car().Title);
         }
         finally { Directory.Delete(data, true); }
     }

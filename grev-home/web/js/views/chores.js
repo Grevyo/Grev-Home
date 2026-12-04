@@ -5,7 +5,7 @@ import { h, toast, avatar, textField, dateText, folds } from '../ui.js';
 import { state } from '../main.js';
 import { startOfDay, addDays, dayKey, sameDay, FAMILY_COLOUR, WEEK, daysText, shortDay } from '../cal.js';
 import { dateField, numberField } from '../pickers.js';
-import { PERIODS, earns, leaderboard, ownerOf, peopleFor, pickUpChore, tickChore } from '../chores.js';
+import { PERIODS, earns, leaderboard, ownersOf, peopleFor, pickUpChore, tickChore } from '../chores.js';
 import { openRecords } from './family.js';
 
 /** @typedef {import('../chores.js').Chore} Chore @typedef {import('../chores.js').MadeChore} MadeChore */
@@ -54,19 +54,19 @@ export function choresPart(body, showing) {
     if (!categories.includes(category)) category = '';
     const listed = chores.filter((c) => !category || c.category === category);
     const groups = [...members.map((m) => /** @type {string | null} */ (m.grevId)), null]
-      .map((id) => ({ id, list: listed.filter((c) => ownerOf(c) === id) })).filter((g) => g.list.length);
+      .map((id) => ({ id, list: listed.filter((c) => ownersOf(c).includes(id)) })).filter((g) => g.list.length);
     const repaint = (/** @type {boolean} */ changed) => { if (changed) paint(); };
 
     /** @param {Chore} c */
     const row = (c) => {
       const mine = !!state.member && c.pickers.includes(state.member.grevId);
       const details = [howOften(c), c.times && c.times > 1 ? `${c.doneBefore + (c.done ? 1 : 0)} of ${c.times} done` : '', c.rota ? '🔄 Taking turns' : '', c.for ? (c.for === 'child' ? 'Children only' : 'Adults only') : '', c.category,
-        c.done && c.doneBy.length ? `Done by ${c.doneBy.map(nameOf).join(', ')}` : c.share && c.pickers.length ? `🙋 ${c.pickers.map(nameOf).join(', ')}` : ''];
+        c.done && c.doneBy.length ? `Done by ${c.doneBy.map(nameOf).join(', ')}` : c.share && c.pickers.length ? `${c.people ? '👥' : '🙋'} ${c.pickers.map(nameOf).join(', ')}` : ''];
       return h('div', { class: 'chore-row' },
         h('button', { class: c.done ? 'chore done' : 'chore', onClick: () => tickChore(c, key).then(repaint) },
           h('span', { class: 'tick' }, c.done ? '✓' : ''),
           h('span', { class: 'text' }, h('b', null, c.title), h('span', { class: 'points' }, earns(c)), h('small', null, details.filter(Boolean).join(' · ')))),
-        !c.done && !c.memberId ? h('button', { onClick: () => pickUpChore(c, key).then(repaint) },
+        !c.done && !c.memberId && !c.people ? h('button', { onClick: () => pickUpChore(c, key).then(repaint) },
           mine || (!c.share && c.pickers.length) ? 'Put back' : c.share ? '🙋 I’ll help' : '🙋 I’ll do it') : '',
         c.done && ['once', 'anytime'].includes(c.repeat) ? h('button', { onClick: () => paintForm(null, c) }, '🔁 Again') : '',
         h('button', { class: 'ghost', 'aria-label': `Change ${c.title}`, onClick: () => paintForm(c, c) }, '✏️'));
@@ -137,12 +137,12 @@ export function choresPart(body, showing) {
   async function paintForm(old, from) {
     /** @param {MadeChore | null} c */
     const filled = (c) => ({
-      title: c ? c.title : '', memberId: c && !c.rota ? c.memberId : null, rota: c ? c.rota : null, points: c ? c.points : 1, treat: (c && c.treat) || '', category: (c && c.category) || '',
+      title: c ? c.title : '', people: (c && !c.rota && (c.people || (c.memberId && [c.memberId]))) || /** @type {string[]} */ ([]), rota: c ? c.rota : null, points: c ? c.points : 1, treat: (c && c.treat) || '', category: (c && c.category) || '',
       repeat: c ? c.repeat : 'once', days: c && c.days && c.days.length ? c.days : [day.getDay()], day: (old && old.dueDay) || dayKey(day), for: c ? c.for : null, share: c ? c.share : null, times: c ? c.times : null,
     });
     let draft = filled(from);
     /** @type {MadeChore[]} */
-    const made = old ? [] : await api.choresMade().catch(() => []);
+    let made = old ? [] : await api.choresMade().catch(() => []);
     if (!showing()) return;
     const form = h('div', { class: 'editor event-form' });
     const part = folds(form, () => draw(), made.length && !from ? 'again' : 'who');
@@ -156,26 +156,35 @@ export function choresPart(body, showing) {
     const draw = () => {
       const people = peopleFor(draft.for);
       const fits = (/** @type {string} */ id) => people.some((m) => m.grevId === id);
-      if (draft.memberId && !fits(draft.memberId)) draft.memberId = null;
+      draft.people = draft.people.filter(fits);
       if (draft.rota) draft.rota = draft.repeat === 'anytime' ? null : draft.rota.filter(fits);
       const anyDays = ANY_DAYS[draft.repeat];
       if (!anyDays) draft.times = null;
       else if (draft.times) draft.times = Math.min(draft.times, anyDays[1]);
-      const anyone = !draft.memberId && !draft.rota;
-      const who = draft.rota ? `Taking turns: ${draft.rota.map(nameOf).join(', ')}` : draft.memberId ? nameOf(draft.memberId)
+      const anyone = !draft.people.length && !draft.rota;
+      const several = draft.people.length > 1;
+      if (several) draft.share = draft.share || 'each';
+      const who = draft.rota ? `Taking turns: ${draft.rota.map(nameOf).join(', ')}` : draft.people.length ? draft.people.map(nameOf).join(', ')
         : `${draft.for === 'child' ? 'Any child' : draft.for === 'adult' ? 'Any adult' : 'Anyone'}${draft.share ? ', several people' : ''}`;
       const turn = draft.repeat === 'weekly' ? 'a week' : draft.repeat === 'fortnightly' ? '2 weeks' : draft.repeat === 'monthly' ? 'a month' : draft.repeat === 'yearly' ? 'a year' : 'a day';
       part.show(textField({ value: draft.title, placeholder: 'Chore, e.g. Feed the cat', maxLength: 80, onChange: (v) => { draft.title = v; } }).el, [
         made.length ? part('again', '🔁', 'Use one you’ve made before', '', ...[...new Set(made.map((c) => c.category || ''))].sort().flatMap((group) => [
           h('label', null, group || 'No category'),
           choices(...made.filter((c) => (c.category || '') === group).map((c) => h('button', { class: 'choice', onClick: () => { draft = filled(c); part.open('who'); draw(); } },
-            c.title, h('small', { class: 'muted' }, earns(c)))))])) : '',
+            c.title, h('small', { class: 'muted' }, earns(c)),
+            h('span', { class: 'forget', role: 'button', 'aria-label': `Remove ${c.title} from here`, onClick: async (/** @type {Event} */ e) => {
+              e.stopPropagation();
+              try { await api.forgetMade(c.id); made = made.filter((x) => x !== c); draw(); } catch (x) { fail(x); }
+            } }, '✕'))))])) : '',
         part('who', '👥', 'Who', who,
           h('label', null, 'Who it’s for'), choices(...ONLY.map(([id, label]) => choice(label, draft.for === id, () => { draft.for = /** @type {any} */ (id); }))),
-          h('label', null, 'Whose job'),
-          choices(choice('Anyone can pick it up', anyone, () => { draft.memberId = null; draft.rota = null; }, FAMILY_COLOUR),
-            ...people.map((m) => choice(m.name, !draft.rota && draft.memberId === m.grevId, () => { draft.memberId = m.grevId; draft.rota = null; }, m.colour)),
-            people.length > 1 && draft.repeat !== 'anytime' ? choice('🔄 Take turns', !!draft.rota, () => { draft.rota = draft.rota || people.map((m) => m.grevId); draft.memberId = null; }) : null),
+          h('label', null, 'Whose job (choose as many as you like)'),
+          choices(choice('Anyone can pick it up', anyone, () => { draft.people = []; draft.rota = null; }, FAMILY_COLOUR),
+            ...people.map((m) => choice(m.name, draft.people.includes(m.grevId), () => {
+              draft.people = draft.people.includes(m.grevId) ? draft.people.filter((x) => x !== m.grevId) : [...draft.people, m.grevId];
+              draft.rota = null;
+            }, m.colour)),
+            people.length > 1 && draft.repeat !== 'anytime' ? choice('🔄 Take turns', !!draft.rota, () => { draft.rota = draft.rota || people.map((m) => m.grevId); draft.people = []; }) : null),
           draft.rota ? h('label', null, `Who takes turns (${turn} each)`) : null,
           draft.rota ? choices(...people.map((m) => choice(m.name, (draft.rota || []).includes(m.grevId), () => {
             const rota = draft.rota || [];
@@ -183,9 +192,9 @@ export function choresPart(body, showing) {
           }, m.colour))) : null,
           ...(anyone ? [h('label', null, 'How many can do it'),
             choices(choice('One person', !draft.share, () => { draft.share = null; }), choice('Several people', !!draft.share, () => { draft.share = draft.share || 'each'; }))] : []),
-          ...(anyone && draft.share ? [h('label', null, 'How they get the points'),
+          ...((anyone && draft.share) || several ? [h('label', null, 'How they get the points'),
             choices(...SHARES.map(([id, label]) => choice(label, draft.share === id, () => { draft.share = /** @type {any} */ (id); })))] : [])),
-        part('earns', '⭐', 'Points and treat', earns({ points: draft.points, treat: draft.treat, share: anyone ? draft.share : null }),
+        part('earns', '⭐', 'Points and treat', earns({ points: draft.points, treat: draft.treat, share: anyone || several ? draft.share : null }),
           h('label', null, 'Points'), numberField({ title: 'Points', value: draft.points, min: 0, max: 100, steps: [-5, -1, 1, 5], onChange: (n) => { draft.points = n || 0; draw(); } }),
           h('label', null, 'Treat'), choices(choice('None', !draft.treat, () => { draft.treat = ''; }), ...TREATS.map((t) => choice(t, draft.treat === t, () => { draft.treat = t; }))),
           own('treat', 'Another treat')),
@@ -217,7 +226,8 @@ export function choresPart(body, showing) {
       if (draft.rota && draft.rota.length < 2) { toast('Choose at least two people to take turns.'); return; }
       if (draft.repeat === 'weekly' && !draft.times && !draft.days.length) { toast('Choose the days of the week.'); return; }
       try {
-        await (old ? api.changeChore(old.id, draft) : api.addChore(draft));
+        const body = { ...draft, memberId: draft.people.length === 1 ? draft.people[0] : null };
+        await (old ? api.changeChore(old.id, body) : api.addChore(body));
         toast(old ? 'Saved' : 'Chore added');
         paint();
       } catch (e) { fail(e); }
