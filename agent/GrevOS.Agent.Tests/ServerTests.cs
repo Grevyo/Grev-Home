@@ -49,7 +49,8 @@ public sealed class ServerTests(AgentFixture agent) : IClassFixture<AgentFixture
         var drive = (await (await Files(HttpMethod.Get, "roots")).Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().Last();
         Assert.Equal(("server:/media/ZimaOS-HD", 600), (drive.GetProperty("id").GetString(), drive.GetProperty("freeBytes").GetInt32()));
         Answer("/v2_1/files/file?path=%2Fmedia%2FZimaOS-HD&index=1&size=10000&sort=name&direction=asc", """{"content":[{"name":"notes.txt","size":5,"is_dir":false,"modified":"2031-03-05T10:00:00Z"},{"name":"Trip","is_dir":true,"modified":1930000000}],"total":2}""");
-        Answer("/v2_1/files/file?path=%2Fmedia%2FZimaOS-HD%2FTrip&index=1&size=10000&sort=name&direction=asc", """{"content":[{"name":"map.txt","size":5,"is_dir":false}]}""");
+        Answer("/v2_1/files/file?path=%2Fmedia%2FZimaOS-HD%2FTrip&index=1&size=10000&sort=name&direction=asc", """{"content":[{"name":"map.txt","size":5,"is_dir":false},{"name":"Empty","is_dir":true}]}""");
+        Answer("/v2_1/files/file?path=%2Fmedia%2FZimaOS-HD%2FTrip%2FEmpty&index=1&size=10000&sort=name&direction=asc", """{"content":[]}""");
         var root = Uri.EscapeDataString("server:/media/ZimaOS-HD");
         var list = await (await Files(HttpMethod.Get, $"list?root={root}&path=")).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(["Trip folder", "notes.txt document"], list.GetProperty("entries").EnumerateArray().Select(e => $"{e.GetProperty("name")} {e.GetProperty("kind")}"));
@@ -60,6 +61,8 @@ public sealed class ServerTests(AgentFixture agent) : IClassFixture<AgentFixture
         var copied = await (await Files(HttpMethod.Post, "copy", new { root = "server:/media/ZimaOS-HD", path = "Trip", to = "Documents" })).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(1, copied.GetProperty("copied").GetInt32());
         Assert.Equal("hello", await (await Files(HttpMethod.Get, "raw?path=Documents%2FTrip%2Fmap.txt")).Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.OK, (await Files(HttpMethod.Get, "list?path=Documents%2FTrip%2FEmpty")).StatusCode);
 
         // When the token runs out it's renewed, and the new one to renew with is kept. Then ZimaOS signs it out.
         Answer("/v2/app_management/web/appgrid", "", HttpStatusCode.Unauthorized);
