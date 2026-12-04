@@ -66,7 +66,14 @@ export function parseDuration(text) {
       continue;
     }
     i++;
-    seconds += n * size + fraction(true) * size;
+    seconds += n * size;
+    // "An hour and a half", but not "an hour and half an hour": that's a length of its own, read next.
+    const mark = i;
+    const part = fraction(true);
+    const end = i;
+    skip('of');
+    skip('a', 'an');
+    if (part && !unit(words[i])) { seconds += part * size; i = end; } else i = mark;
     // "An hour twenty", "10 minutes and 30".
     const after = i;
     skip('and');
