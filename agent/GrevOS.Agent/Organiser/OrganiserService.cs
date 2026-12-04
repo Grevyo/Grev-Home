@@ -169,6 +169,7 @@ public sealed class OrganiserService
                 DROP TABLE chore_done_old;
                 COMMIT;
                 """);
+        using (var connection = Open()) Data.HomeStore.AddColumn(connection, "chore_done", "extra", "INTEGER NOT NULL DEFAULT 0"); // how many of the points a streak earned
         if (Query("SELECT COUNT(*) FROM lists", r => r.GetInt32(0))[0] == 0)
         {
             AddList("Shopping", "🛒");
@@ -379,12 +380,40 @@ public sealed class OrganiserService
         if (GetChoresFor(day).FirstOrDefault(c => c.Id == id && c.Routine is not null && c.MemberId == memberId) is not { } routine) return null;
         if (RemoveEarned(id, day, memberId)) return new RoutineTick(false);
         var streak = routine.Streak + 1;
-        var reached = (routine.Routine!.Streaks ?? []).Where(s => streak % s.Times == 0).ToList();
-        var extra = reached.Sum(s => s.Points);
+        var (extra, treat) = StreakEarns(routine, streak);
+        Execute("INSERT INTO chore_done(chore_id, day, member_id, points, at, treat, extra) VALUES($id, $day, $member, $points, $now, $treat, $extra)",
+            ("$id", id), ("$day", DayKey(day)), ("$member", memberId), ("$points", routine.Points + extra), ("$now", Now()), ("$treat", treat), ("$extra", extra));
+        CorrectStreak(routine, day, memberId, done: true);
+        return new RoutineTick(true, streak, extra, treat);
+    }
+
+    /// <summary>What doing a routine this many times in a row earns on top.</summary>
+    private static (int Extra, string? Treat) StreakEarns(Chore routine, int streak)
+    {
+        var reached = streak == 0 ? [] : (routine.Routine!.Streaks ?? []).Where(s => streak % s.Times == 0).ToList();
         var treat = string.Join(", ", reached.Select(s => s.Treat).OfType<string>());
-        Execute("INSERT INTO chore_done(chore_id, day, member_id, points, at, treat) VALUES($id, $day, $member, $points, $now, $treat)",
-            ("$id", id), ("$day", DayKey(day)), ("$member", memberId), ("$points", routine.Points + extra), ("$now", Now()), ("$treat", treat.Length > 0 ? treat : null));
-        return new RoutineTick(true, streak, extra, treat.Length > 0 ? treat : null);
+        return (reached.Sum(s => s.Points), treat.Length > 0 ? treat : null);
+    }
+
+    /// <summary>A day was ticked off or taken back, so the days after it in that streak may earn something else.</summary>
+    private void CorrectStreak(Chore routine, DateOnly day, string memberId, bool done)
+    {
+        var days = Query("SELECT day FROM chore_done WHERE chore_id = $id AND member_id = $member", r => DateOnly.ParseExact(r.GetString(0), "yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ("$id", routine.Id), ("$member", memberId)).ToHashSet();
+        if (days.Count == 0 || !IsDue(routine, day)) return;
+        var with = StreakBefore(routine, day, days) + 1;
+        var (was, now) = done ? (0, with) : (with, 0);
+        var last = days.Max();
+        for (var d = day.AddDays(1); d <= last; d = d.AddDays(1))
+        {
+            if (!IsDue(routine, d)) continue;
+            if (!days.Contains(d)) break;
+            var (before, after) = (StreakEarns(routine, ++was), StreakEarns(routine, ++now));
+            if (before == after) continue;
+            // A treat they've had already stays had when nothing about it changed.
+            Execute("UPDATE chore_done SET points = points - extra + $extra, extra = $extra, treat = CASE WHEN $same THEN treat ELSE $treat END WHERE chore_id = $id AND day = $day AND member_id = $member",
+                ("$extra", after.Extra), ("$same", before.Treat == after.Treat), ("$treat", after.Treat), ("$id", routine.Id), ("$day", DayKey(d)), ("$member", memberId));
+        }
     }
 
     /// <summary>Chores made before, removed ones too, newest first: to make one again without typing it all.</summary>
@@ -507,9 +536,13 @@ public sealed class OrganiserService
         ("$member", memberId), ("$from", DayKey(from)), ("$to", DayKey(to)));
 
     /// <summary>Takes back what someone earned for a chore on a day, as if they hadn't done it.</summary>
-    public bool RemoveEarned(string choreId, DateOnly day, string memberId) => Execute(
-        "DELETE FROM chore_done WHERE chore_id = $id AND day = $day AND member_id = $member",
-        ("$id", choreId), ("$day", DayKey(day)), ("$member", memberId)) > 0;
+    public bool RemoveEarned(string choreId, DateOnly day, string memberId)
+    {
+        if (Execute("DELETE FROM chore_done WHERE chore_id = $id AND day = $day AND member_id = $member",
+            ("$id", choreId), ("$day", DayKey(day)), ("$member", memberId)) == 0) return false;
+        if (ReadChores("id = $id AND routine IS NOT NULL", ("$id", choreId)).FirstOrDefault() is { } routine) CorrectStreak(routine, day, memberId, done: false);
+        return true;
+    }
 
     /// <summary>Treats earned and not had yet, oldest first.</summary>
     public IReadOnlyList<OwedTreat> GetTreats() => Query("""

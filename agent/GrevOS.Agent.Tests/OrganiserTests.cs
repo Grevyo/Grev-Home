@@ -80,6 +80,13 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
         Assert.True((await On("2029-01-08"))!.Value.GetProperty("done").GetBoolean());
         Assert.Equal(7, (await Client.GetFromJsonAsync<JsonElement>("/api/chores/points?day=2029-01-08&period=day")).EnumerateArray().Single().GetProperty("points").GetInt32());
 
+        // Changing a day changes what the days after it earned.
+        async Task<int> Points(string day) => (await Client.GetFromJsonAsync<JsonElement>($"/api/chores/points?day={day}&period=day")).EnumerateArray().Single().GetProperty("points").GetInt32();
+        await Tick("2029-01-09");
+        Assert.Equal((2, 7), (await Points("2029-01-09"), await Points("2029-01-10"))); // 2, 3 and 4 in a row
+        await Tick("2029-01-03");
+        Assert.Equal((2, 7, 2), (await Points("2029-01-08"), await Points("2029-01-09"), await Points("2029-01-10")));
+
         // Deleting its event only takes it off the calendar.
         Assert.Equal("07:30", DateTime.Parse((await Client.GetFromJsonAsync<JsonElement>($"/api/calendar/events/{id}")).GetProperty("start").GetString()!, System.Globalization.CultureInfo.InvariantCulture).ToString("HH:mm"));
         (await Client.DeleteAsync($"/api/calendar/events/{id}")).EnsureSuccessStatusCode();
