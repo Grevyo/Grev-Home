@@ -23,15 +23,15 @@ once the earlier ones are in use.
 | Stage | Status |
 |---|---|
 | 0 - Groundwork | Done |
-| 1 - Prepare the Surface Pro 7 | GrevOS 0.2.1 installer image built and tested in a virtual machine (installs with no extra questions, boots into Grev Home); download from https://grev.dad/projects/grevos, guide in [DEVICE_SETUP.md](DEVICE_SETUP.md); waiting for the device |
-| 2 - GrevOS kiosk | Built: Debian packages, kiosk session, boot screen. Tested in CI on Debian 13; needs a test on the Surface |
-| 3 - GrevOS Agent and Grev Home app | Built: agent, first-run setup, lock screen, front page tiles, settings. Tested in CI and in a browser; needs a test on the Surface |
+| 1 - Prepare the Surface Pro 7 | Done: Grevbian runs on the Surface Pro 7. See [DEVICE_SETUP.md](DEVICE_SETUP.md) |
+| 2 - GrevOS kiosk | Done, in use on the Surface. Apps open over Grev Home and can be minimised |
+| 3 - GrevOS Agent and Grev Home app | Done, in use on the Surface |
 | 4 - grev.dad link | Done: GrevOS project page and downloads on grev.dad/projects, and updates through grev.dad (nightly and from Settings, see [UPDATES.md](UPDATES.md)). Screen linking built: Settings → grev.dad shows a code, a member approves it at grev.dad/link, and anyone in the family can send YouTube videos to the screen from grev.dad/grevos. Linking each member's profile to their own grev.dad account still to do |
 | 5 - Smart calendar | Built: family calendar (agenda, week, month), touch editor with repeats, Google/Outlook/iCloud calendar links (iCal, read-only, every 15 minutes, kept offline), "Coming up" tile, and [two-way iCloud, Google and Outlook accounts](CALENDARS.md) |
-| 6 - Grev Store | Not started |
+| 6 - Grev Store | Built: web apps and Flathub apps, see [GREV_STORE.md](GREV_STORE.md) |
 | 7 - Family organising | Built: shared lists (shopping quick-add, tick, clear), chores with points and a weekly leaderboard, weekly meal plan; front page Chores, Dinner and Lists tiles |
 | 8 - Lock, idle and kitchen | Started: kitchen timers (several at once, alarm, keep the screen awake while running). lock screen shows the next events and tonight's dinner; night mode (22:00-06:30) dims the lock screen and backlight; YouTube Kitchen (saved cooking videos in the official embed, with a timers panel beside the video; the screen stays awake while a video plays); running timers show on every screen. Photo slideshow still to do |
-| 9 - Smart home | Not started |
+| 9 - Smart home | Built: [Home Assistant](HOME_ASSISTANT.md) and [local AI](LOCAL_AI.md). Not tried with a real Home Assistant yet |
 | 10 - One-press installer and updates | Built: touch installer on the USB stick (works by touch, no keyboard or internet, one "Erase and install" check; from 0.2.2, see [INSTALLER.md](INSTALLER.md)) and updates through grev.dad. Secure Boot and rollback of a failed update still to do |
 | 11 onwards | Not started |
 

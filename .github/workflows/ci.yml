@@ -63,7 +63,7 @@ jobs:
 
       - name: Check repo layout
         run: |
-          for path in README.md docs/PLAN.md docs/ARCHITECTURE.md docs/GREVOS.md docs/GREVOS_FOUNDATIONS.md docs/DEVICE_SETUP.md docs/INSTALLER.md docs/GREV_HOME_APP.md docs/GREV_STORE.md docs/GREV_DAD.md os agent grev-home apps store; do
+          for path in README.md docs/PLAN.md docs/ARCHITECTURE.md docs/GREVOS.md docs/GREVOS_FOUNDATIONS.md docs/DEVICE_SETUP.md docs/INSTALLER.md docs/GREV_HOME_APP.md docs/GREV_STORE.md docs/GREV_DAD.md os agent grev-home store; do
             test -e "$path" || { echo "Missing: $path"; exit 1; }
           done
 

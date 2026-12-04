@@ -54,8 +54,8 @@ public sealed class AppearancePhotoTests(AgentFixture agent) : IClassFixture<Age
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         Assert.DoesNotContain("immich-key", await Client.GetStringAsync("/api/photos/settings"));
 
-        var list = await Client.GetFromJsonAsync<JsonElement>("/api/photos");
-        Assert.Equal([Photo], list.GetProperty("ids").EnumerateArray().Select(i => i.GetString()).ToArray());
+        var list = await Client.GetFromJsonAsync<JsonElement>("/api/media/standby");
+        Assert.Equal([Photo], list.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("kind").GetString() == "image" && i.GetProperty("source").GetString() == "immich").Select(i => i.GetProperty("id").GetString()!).ToArray());
         var image = await Client.GetAsync($"/api/photos/{Photo}");
         Assert.Equal("jpeg-bytes", await image.Content.ReadAsStringAsync());
         Assert.Contains(agent.Feeds.Seen, s => s.Url.EndsWith("thumbnail?size=preview"));
@@ -84,6 +84,11 @@ public sealed class AppearancePhotoTests(AgentFixture agent) : IClassFixture<Age
         Assert.Equal("11111111-1111-4111-8111-111111111111", memories[0].GetProperty("assets")[0].GetProperty("id").GetString());
         Assert.Equal("video", memories[1].GetProperty("assets")[0].GetProperty("type").GetString());
         Assert.Contains(agent.Feeds.Seen, s => s.Url.EndsWith("/api/search/metadata") && s.Body.Contains("takenAfter"));
+
+        // Saving the settings again forgets them.
+        agent.Feeds.Responses[$"{Immich}/api/search/metadata"] = (HttpStatusCode.OK, """{"assets":{"items":[]}}""");
+        (await Client.PutAsJsonAsync("/api/photos/settings", new { url = Immich, key = "immich-key", adminGrevId = adminId, adminPin = "1234" })).EnsureSuccessStatusCode();
+        Assert.Empty((await Client.GetFromJsonAsync<JsonElement>("/api/photos/on-this-day")).GetProperty("memories").EnumerateArray());
     }
 }
 

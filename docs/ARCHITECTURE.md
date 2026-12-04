@@ -73,7 +73,6 @@ permissions in their manifest. Built-in apps use the same format as store apps.
 os/        GrevOS setup scripts, Plymouth theme, systemd units, image build config
 agent/     GrevOS Agent (C# / .NET) and its tests
 grev-home/ Grev Home app (JavaScript modules) and its tests
-apps/      Built-in apps, each in its own folder with a manifest
 store/     Store catalogue tooling, bundle signing
 docs/      Plans and design documents
 .github/   CI: build and test everything, build bundles and the OS image, publish releases

@@ -4,40 +4,84 @@
 // screen, so these are handled here rather than by the agent.
 
 const NUMBERS = /** @type {Record<string, number>} */ ({
-  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
   eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
-  twenty: 20, thirty: 30, forty: 40, 'forty-five': 45, fifty: 50, sixty: 60, ninety: 90, couple: 2, few: 3,
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, couple: 2, few: 3,
 });
+/** Seconds in each unit. @param {string | undefined} word */
+const unit = (word) => (/^(hours?|hrs?|h)$/.test(word || '') ? 3600 : /^(minutes?|mins?|m)$/.test(word || '') ? 60 : /^(seconds?|secs?|s)$/.test(word || '') ? 1 : 0);
 
-/** "25", "twenty five", "twenty-five", "2.5", "a". @param {string} words */
-function number(words) {
-  const w = words.trim().replace(/^a\s+(couple|few)(\s+of)?$/, '$1');
-  if (/^\d+(\.\d+)?$/.test(w)) return Number(w);
-  const parts = w.split(/[\s-]+/).filter((p) => p && p !== 'and' && p !== 'of');
-  if (!parts.length || parts.some((p) => !(p in NUMBERS))) return null;
-  return parts.reduce((sum, p) => sum + NUMBERS[p], 0);
-}
-
-const UNIT = String.raw`(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)`;
-const NUM = String.raw`(\d+(?:\.\d+)?|(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|ninety|couple|few)(?:[\s-]+(?:one|two|three|four|five|six|seven|eight|nine|of))*)`;
-
-/** Minutes in a spoken length of time, or null. @param {string} text */
+/** Minutes in a spoken length of time, or null if there isn't one or part of it isn't clear. @param {string} text */
 export function parseDuration(text) {
-  let s = ` ${text.toLowerCase()} `;
-  let minutes = 0;
-  let found = false;
-  if (/\bhalf an hour\b/.test(s)) { minutes += 30; found = true; s = s.replace(/\bhalf an hour\b/, ' '); }
-  if (/\bquarter of an hour\b/.test(s)) { minutes += 15; found = true; s = s.replace(/\bquarter of an hour\b/, ' '); }
-  const re = new RegExp(String.raw`\b${NUM}\s*${UNIT}\b(\s+and\s+a\s+half)?`, 'g');
-  for (const m of s.matchAll(re)) {
-    const n = number(m[1]);
-    if (n === null) continue;
-    const unit = m[2][0];
-    const value = n + (m[3] ? 0.5 : 0);
-    minutes += unit === 'h' ? value * 60 : unit === 's' ? value / 60 : value;
-    found = true;
+  const words = text.toLowerCase().replace(/½/g, ' 1/2').replace(/¼/g, ' 1/4').replace(/¾/g, ' 3/4')
+    .replace(/(?:(\d+)\s+)?(\d+)\/([1-9]\d*)/g, (_, whole, a, b) => String(Number(whole || 0) + a / b))
+    .match(/\d+(?:\.\d+)?|[a-z]+/g) || [];
+  let i = 0;
+  const skip = (/** @type {string[]} */ ...any) => { if (any.includes(words[i])) i++; };
+  /** "25", "twenty five", "a hundred and twenty", "a couple of". */
+  const number = () => {
+    const start = i;
+    let n = 0;
+    let found = false;
+    if (/^\d/.test(words[i] || '')) return Number(words[i++]);
+    if ((words[i] === 'a' || words[i] === 'an') && (unit(words[i + 1]) || ['hundred', 'couple', 'few'].includes(words[i + 1]))) { i++; n = 1; found = true; }
+    if (words[i] in NUMBERS) { n = NUMBERS[words[i++]]; found = true; }
+    if (n >= 20 && NUMBERS[words[i]] < 10) n += NUMBERS[words[i++]];
+    if (words[i] === 'hundred') {
+      i++;
+      n = (n || 1) * 100;
+      found = true;
+      const before = i;
+      skip('and');
+      if (words[i] in NUMBERS) { n += NUMBERS[words[i++]]; if (n % 100 >= 20 && NUMBERS[words[i]] < 10) n += NUMBERS[words[i++]]; } else i = before;
+    }
+    if (found) { if (words[i] === 'of') i++; return n; }
+    i = start;
+    return null;
+  };
+  /** "half", "a quarter", "three quarters", with "and" before it when it follows a number. @param {boolean} and */
+  const fraction = (and) => {
+    const start = i;
+    if (and && words[i++] !== 'and') { i = start; return 0; }
+    skip('a');
+    if (words[i] === 'half') { i++; return 0.5; }
+    if (words[i] === 'quarter') { i++; return 0.25; }
+    if ((words[i] === 'three' || words[i] === '3') && words[i + 1] === 'quarters') { i += 2; return 0.75; }
+    i = start;
+    return 0;
+  };
+  let seconds = 0;
+  while (i < words.length) {
+    const start = i;
+    let n = fraction(false); // "half an hour", "three quarters of an hour"
+    if (n) { skip('of'); skip('a', 'an'); } else {
+      const whole = number();
+      if (whole === null) { i = start + 1; continue; }
+      n = whole + fraction(true);
+    }
+    const size = unit(words[i]);
+    if (!size) {
+      if (/^\d/.test(words[start]) && /^\d/.test(words[i] || '')) return null; // "1:30 minutes"
+      i = Math.max(i, start + 1);
+      continue;
+    }
+    i++;
+    seconds += n * size;
+    // "An hour and a half", but not "an hour and half an hour": that's a length of its own, read next.
+    const mark = i;
+    const part = fraction(true);
+    const end = i;
+    skip('of');
+    skip('a', 'an');
+    if (part && !unit(words[i])) { seconds += part * size; i = end; } else i = mark;
+    // "An hour twenty", "10 minutes and 30".
+    const after = i;
+    skip('and');
+    const more = words[i] === 'a' || words[i] === 'an' ? null : number();
+    if (more !== null && size > 1 && (!words[i] || /^(timers?|please|for|to|on)$/.test(words[i]))) seconds += more * size / 60;
+    else i = after;
   }
-  return found && minutes > 0 ? Math.round(minutes * 60) / 60 : null;
+  return seconds >= 1 ? Math.round(seconds) / 60 : null;
 }
 
 /** "10 minutes", "1 hour 30 minutes", "45 seconds". @param {number} minutes */
@@ -51,7 +95,7 @@ export function durationWords(minutes) {
 /**
  * What a timer request asks for, or null if it isn't one.
  * @param {string} text
- * @returns {{ action: 'start', minutes: number, label: string | null } | { action: 'cancel' } | { action: 'left' } | { action: 'ask' } | null}
+ * @returns {{ action: 'start', minutes: number, label: string | null } | { action: 'cancel', name: string } | { action: 'left' } | { action: 'ask' } | null}
  */
 export function parseTimerCommand(text) {
   const s = text.toLowerCase().replace(/^(hey |ok |okay )?grev[,!]?\s*/, '').replace(/[?.!]+$/, '').replace(/’/g, "'").trim();
@@ -61,7 +105,9 @@ export function parseTimerCommand(text) {
     const minutes = remind ? parseDuration(remind[1]) : null;
     return minutes ? { action: 'start', minutes, label: remind && remind[2] ? capital(remind[2]) : null } : null;
   }
-  if (/\b(cancel|stop|clear|delete|turn off|end)\b/.test(s)) return { action: 'cancel' };
+  const cancel = s.match(/\b(?:cancel|stop|clear|delete|turn off|end)\b(.*?)\btimers?\b(?:\s+for\b(.*))?/);
+  if (cancel) return { action: 'cancel', name: `${cancel[1]} ${cancel[2] || ''}`.replace(/\b(all|both|every|of|the|my|our|this|that|a|an|please|now|running|kitchen)\b/g, ' ').replace(/\s+/g, ' ').trim() };
+  if (/\b(cancel|stop|clear|delete|turn off|end)\b/.test(s)) return { action: 'cancel', name: '' };
   if (/\bhow (long|much time)\b|\btime left\b|\bleft on\b/.test(s)) return { action: 'left' };
   const minutes = parseDuration(s);
   if (!minutes) return /\b(set|start)\b.*\btimer\b|^timer$/.test(s) ? { action: 'ask' } : null;
@@ -71,9 +117,17 @@ export function parseTimerCommand(text) {
   const after = s.match(/\btimer\s+for\s+(?:the\s+|my\s+)?([a-z][a-z ]*?)(?:\s+(?:for|in)\s+.*)?$/);
   for (const m of [after, before]) {
     const words = m ? m[1].trim().replace(/^(a|an|the|my|me a|set a|start a)\s+/, '') : '';
-    if (words && !/\b(hours?|minutes?|mins?|seconds?|secs?|half|quarter)\b/.test(words) && !/^(set|start|a|an|the|me)$/.test(words) && !/\d/.test(words)) { label = capital(words); break; }
+    if (words && !/\b(hours?|minutes?|mins?|seconds?|secs?|half|quarter)\b/.test(words) && !/^(set|start|a|an|the|me)$/.test(words) && !words.split(' ').every((w) => w in NUMBERS || w === 'and') && !/\d/.test(words)) { label = capital(words); break; }
   }
   return { action: 'start', minutes, label };
+}
+
+/** Whether a timer is the one someone named: "pasta", or "10 minute". @param {string} label @param {string} name */
+export function isTimer(label, name) {
+  const length = parseDuration(name);
+  if (length) return parseDuration(label) === length;
+  const words = label.toLowerCase().split(' ');
+  return name.split(' ').every((w) => words.includes(w));
 }
 
 /** @param {string} s */

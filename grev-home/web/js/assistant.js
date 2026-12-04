@@ -6,7 +6,7 @@ import { api } from './api.js';
 import { h, openKeyboard } from './ui.js';
 import { state } from './main.js';
 import { startTimer, stopTimer, timerSummaries } from './views/kitchen.js';
-import { parseTimerCommand, durationWords } from './timer-words.js';
+import { parseTimerCommand, durationWords, isTimer } from './timer-words.js';
 
 /** @type {{ role: 'user' | 'assistant', content: string, source?: string, changes?: string[] }[]} */
 let history = [];
@@ -102,10 +102,14 @@ function timerReply(text) {
     case 'left':
       if (!running.length) return 'There are no timers running.';
       return running.map((t) => (t.done ? `${t.label} is done!` : `${t.label}: ${t.text} left`)).join('. ') + '.';
-    case 'cancel':
+    case 'cancel': {
       if (!running.length) return 'There are no timers running.';
-      running.forEach((t) => stopTimer(t.id));
-      return running.length === 1 ? `Stopped the ${running[0].label}.` : `Stopped all ${running.length} timers.`;
+      const named = running.filter((t) => isTimer(t.label, asked.name));
+      const stop = asked.name ? named : running;
+      if (!stop.length) return `There's no ${asked.name} timer. Running now: ${running.map((t) => t.label).join(', ')}.`;
+      stop.forEach((t) => stopTimer(t.id));
+      return stop.length === 1 ? `Stopped the ${stop[0].label}.` : `Stopped ${stop.length === running.length ? 'all ' : ''}${stop.length} timers.`;
+    }
   }
   return null;
 }

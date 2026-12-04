@@ -248,8 +248,6 @@ export const api = {
   adjustStock: (id, change, reason, memberId) => request('POST', `/api/inventory/${encodeURIComponent(id)}/adjust`, { change, reason, memberId }),
   /** @param {string} [itemId] */
   stockHistory: (itemId) => request('GET', itemId ? `/api/inventory/history?itemId=${encodeURIComponent(itemId)}` : '/api/inventory/history'),
-  /** @param {string} text @param {string | null} memberId */
-  command: (text, memberId) => request('POST', '/api/command', { text, memberId }),
   ai: () => request('GET', '/api/ai'),
   /** @param {string} text */
   renameAiButton: (text) => request('PUT', '/api/ai/button', { text }),
@@ -308,13 +306,6 @@ export const api = {
   removePhotos: (approval) => request('POST', '/api/photos/remove', approval),
   /** @param {string} url @param {string | null} key */
   testPhotos: (url, key) => request('POST', '/api/photos/test', { url, key }),
-  photos: () => request('GET', '/api/photos'),
-  /** A photo as a blob: address (images can't send the token header themselves). @param {string} id */
-  photoUrl: async (id) => {
-    const response = await fetch(`/api/photos/${encodeURIComponent(id)}`, { headers: { 'X-GrevOS-Token': token } });
-    if (!response.ok) throw new ApiError('Photo not available.', response.status);
-    return URL.createObjectURL(await response.blob());
-  },
   /** A photo from Immich, as an address an <img> can use. @param {string} id */
   immichImageSrc: (id) => `/api/photos/${encodeURIComponent(id)}?t=${token}`,
   /** A video from Immich, streamed through the agent. @param {string} id */
