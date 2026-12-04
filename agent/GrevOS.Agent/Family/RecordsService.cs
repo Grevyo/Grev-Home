@@ -18,6 +18,9 @@ public sealed record FamilyRecord(
 /// <summary>A reward a child spent points on.</summary>
 public sealed record Redemption(string Id, string RewardId, string Reward, string MemberId, int Points, DateTimeOffset At);
 
+/// <summary>A reward someone hasn't had yet, and how many times over. It comes from FromId, if someone was chosen.</summary>
+public sealed record OwedReward(string MemberId, string Reward, int Count, string? FromId, IReadOnlyList<string> For);
+
 /// <summary>Points earned from chores, spent on rewards and left to spend.</summary>
 public sealed record PointsBalance(string MemberId, int Earned, int Spent, int Balance);
 
@@ -81,7 +84,9 @@ public sealed class RecordsService
             CREATE INDEX IF NOT EXISTS records_kind ON records(kind);
             CREATE TABLE IF NOT EXISTS redemptions (
                 id TEXT PRIMARY KEY, reward_id TEXT NOT NULL, reward TEXT NOT NULL, member_id TEXT NOT NULL, points INTEGER NOT NULL, at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS reward_givers (member_id TEXT NOT NULL, reward TEXT NOT NULL COLLATE NOCASE, from_id TEXT NULL, PRIMARY KEY (member_id, reward));
             """);
+        using (var connection = Open()) Data.HomeStore.AddColumn(connection, "redemptions", "owed", "INTEGER NOT NULL DEFAULT 0"); // those from before were given there and then
         // From when routines were kept here, and weren't in anyone's chores.
         foreach (var old in List("routine"))
         {
@@ -233,17 +238,53 @@ public sealed class RecordsService
         var cost = (int)Math.Round(reward.Amount ?? 0);
         var balance = Balances([memberId])[0].Balance;
         if (cost > balance) return (null, $"That needs {cost} points. You have {balance}.");
-        var redemption = new Redemption(NewId(), reward.Id, reward.Title, memberId, cost, _time.GetUtcNow());
-        Execute("INSERT INTO redemptions(id, reward_id, reward, member_id, points, at) VALUES ($id, $reward, $title, $member, $points, $at)",
-            ("$id", redemption.Id), ("$reward", reward.Id), ("$title", reward.Title), ("$member", memberId), ("$points", cost), ("$at", redemption.At.ToString("O")));
+        var name = reward.Extra.GetValueOrDefault("emoji") is { } emoji ? $"{emoji} {reward.Title}" : reward.Title;
+        var redemption = new Redemption(NewId(), reward.Id, name, memberId, cost, _time.GetUtcNow());
+        Execute("INSERT INTO redemptions(id, reward_id, reward, member_id, points, at, owed) VALUES ($id, $reward, $title, $member, $points, $at, 1)",
+            ("$id", redemption.Id), ("$reward", reward.Id), ("$title", name), ("$member", memberId), ("$points", cost), ("$at", redemption.At.ToString("O")));
         return (redemption, null);
     }
 
     /// <summary>Takes back a redemption (a mistake): the points come back.</summary>
     public bool Undo(string redemptionId) => Execute("DELETE FROM redemptions WHERE id = $id", ("$id", redemptionId)) > 0;
 
+    /// <summary>Every reward still to be given, whether it was bought with points or earned from a chore: the same one for the same person is stacked up.</summary>
+    public IReadOnlyList<OwedReward> Owed(Organiser.OrganiserService organiser)
+    {
+        var givers = Query("SELECT member_id, reward, from_id FROM reward_givers", r => (Member: r.GetString(0), Reward: r.GetString(1), From: Text(r, "from_id")));
+        return OwedOnes(organiser).GroupBy(o => (o.MemberId, o.Reward.ToUpperInvariant())).Select(g =>
+        {
+            var one = g.First();
+            return new OwedReward(one.MemberId, one.Reward, g.Count(),
+                givers.FirstOrDefault(x => x.Member == one.MemberId && string.Equals(x.Reward, one.Reward, StringComparison.OrdinalIgnoreCase)).From,
+                g.Select(o => o.For).Distinct().ToList());
+        }).ToList();
+    }
+
+    /// <summary>Someone was given a reward: takes the oldest one off.</summary>
+    public bool Give(Organiser.OrganiserService organiser, string memberId, string reward)
+    {
+        if (OwedOnes(organiser).FirstOrDefault(o => o.MemberId == memberId && string.Equals(o.Reward, reward, StringComparison.OrdinalIgnoreCase)) is not { } owed) return false;
+        return owed.Treat is { } treat ? organiser.GiveTreat(treat.ChoreId, Parse(treat.Day)!.Value, memberId)
+            : Execute("UPDATE redemptions SET owed = 0 WHERE id = $id", ("$id", owed.Id)) > 0;
+    }
+
+    /// <summary>Chooses who a reward comes from. It's remembered for the next time they earn it.</summary>
+    public void ComesFrom(string memberId, string reward, string? fromId) => Execute(
+        "INSERT INTO reward_givers(member_id, reward, from_id) VALUES ($member, $reward, $from) ON CONFLICT(member_id, reward) DO UPDATE SET from_id = excluded.from_id",
+        ("$member", memberId), ("$reward", reward), ("$from", fromId));
+
+    private sealed record OwedOne(string? Id, Organiser.OwedTreat? Treat, string MemberId, string Reward, string For, string Day);
+
+    /// <summary>Oldest first.</summary>
+    private IEnumerable<OwedOne> OwedOnes(Organiser.OrganiserService organiser) =>
+        organiser.GetTreats().Select(t => new OwedOne(null, t, t.MemberId, t.Treat.Trim(), t.Title, t.Day))
+            .Concat(Query("SELECT id, member_id, reward, points, at FROM redemptions WHERE owed = 1 ORDER BY at", r => new OwedOne(r.GetString(0), null, r.GetString(1), r.GetString(2),
+                $"{r.GetInt32(3)} points", Day(DateOnly.FromDateTime(DateTimeOffset.Parse(r.GetString(4), CultureInfo.InvariantCulture).LocalDateTime)))))
+            .OrderBy(o => o.Day, StringComparer.Ordinal);
+
     public void ForgetMember(string memberId) =>
-        Execute("DELETE FROM records WHERE json_extract(extra, '$.private') = $id; UPDATE records SET member_id = NULL WHERE member_id = $id; DELETE FROM redemptions WHERE member_id = $id;", ("$id", memberId));
+        Execute("DELETE FROM records WHERE json_extract(extra, '$.private') = $id; UPDATE records SET member_id = NULL WHERE member_id = $id; DELETE FROM redemptions WHERE member_id = $id; DELETE FROM reward_givers WHERE member_id = $id OR from_id = $id;", ("$id", memberId));
 
     // ---- helpers --------------------------------------------------------------------------------------
 

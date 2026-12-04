@@ -3,6 +3,7 @@
 import { api } from '../api.js';
 import { h, toast, textField } from '../ui.js';
 import { adminApproval } from '../admin.js';
+import { onServer } from './connections.js';
 import { state, refreshStatus } from '../main.js';
 
 /** @typedef {{ type: string, url: string, model: string | null, name: string | null, shareHousehold: boolean, allowActions: boolean }} AiConnection */
@@ -45,7 +46,7 @@ export async function aiSettings(card) {
   let models = [];
   const result = h('div', { class: 'small-text' });
   let way = saved.connection ? data.type : 'server';
-  let server = '';
+  let server = saved.connection ? '' : onServer.ai || '';
   /** @type {AiFound[]} */
   let found = [];
   let label = state.status ? state.status.aiButton : '';
@@ -149,4 +150,5 @@ export async function aiSettings(card) {
   }
 
   paint();
+  if (server) find();
 }

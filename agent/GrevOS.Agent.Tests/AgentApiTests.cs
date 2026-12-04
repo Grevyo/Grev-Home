@@ -76,6 +76,9 @@ public sealed class AgentFixture : IAsyncLifetime
             services.AddHttpClient(GrevOS.Agent.Photos.PhotoService.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => Feeds)
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            services.AddHttpClient(GrevOS.Agent.Servers.ZimaService.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => Feeds)
+                .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
             services.AddHttpClient(GrevOS.Agent.SmartHome.SmartHomeService.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => Feeds)
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan);

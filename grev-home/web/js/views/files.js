@@ -1,9 +1,10 @@
 // @ts-check
 // Files, for admins: the family's own files on this device (Photos, Videos, Documents, Music) and any USB stick
-// that is plugged in. Copy photos and videos off a stick into Photos or Videos and the lock screen shows them in
+// that is plugged in, and the drives of the family's ZimaOS server. Copy photos and videos off a stick into Photos or Videos and the lock screen shows them in
 // standby. Unlocked with an admin's PIN for ten minutes, like bills and medicines.
 import { api, unlocked, forgetUnlock } from '../api.js';
 import { h, toast, openKeyboard, dateText } from '../ui.js';
+import { state } from '../main.js';
 import { adminApproval } from '../admin.js';
 
 /**
@@ -30,7 +31,7 @@ const parentOf = (/** @type {string} */ path) => path.split('/').slice(0, -1).jo
 export function renderFiles(root) {
   /** @type {FileRoot[]} */
   let roots = [];
-  let rootId = 'family';
+  let rootId = state.part || 'family';
   let path = '';
   /** @type {FileEntry[]} */
   let entries = [];
@@ -76,13 +77,14 @@ export function renderFiles(root) {
 
   const current = () => roots.find((r) => r.id === rootId);
   const inFamily = () => rootId === 'family';
+  const onServer = (/** @type {string} */ id) => id.startsWith('server:');
 
   function paint() {
     lockButton.style.display = '';
     rootBar.replaceChildren(...roots.map((r) => h('button', {
       class: r.id === rootId ? 'active' : '',
       onClick: () => { rootId = r.id; path = ''; load(); },
-    }, `${r.removable ? '💾' : '🏠'} ${r.name}`)));
+    }, `${r.removable ? '💾' : onServer(r.id) ? '🖥️' : '🏠'} ${r.name}`)));
     const parts = path ? path.split('/') : [];
     crumbs.replaceChildren(
       h('button', { class: 'ghost', onClick: () => { path = ''; load(); } }, current() ? current()?.name || '' : ''),
@@ -91,12 +93,12 @@ export function renderFiles(root) {
     tools.replaceChildren(...[
       path ? h('button', { onClick: () => { path = parentOf(path); load(); } }, '⬆ Up') : null,
       inFamily() ? h('button', { onClick: newFolder }, '➕ New folder') : null,
-      !inFamily() ? h('span', { class: 'muted' }, 'USB sticks are read-only here: copy things into the family files to keep them.') : null,
+      !inFamily() ? h('span', { class: 'muted' }, onServer(rootId) ? 'On your server. Nothing there can be changed from here, but you can copy things to this screen.' : 'USB sticks are read-only here: copy things into the family files to keep them.') : null,
       h('span', { class: 'spacer' }),
       r && r.freeBytes !== null ? h('span', { class: 'muted' }, `${sizeText(r.freeBytes)} free`) : null,
     ].filter((x) => x !== null));
     if (!entries.length) {
-      body.replaceChildren(h('p', { class: 'muted files-empty' }, path === '' && !inFamily() ? 'This stick is empty.' : 'Nothing in this folder yet.'));
+      body.replaceChildren(h('p', { class: 'muted files-empty' }, path === '' && !inFamily() ? onServer(rootId) ? 'Nothing here.' : 'This stick is empty.' : 'Nothing in this folder yet.'));
       return;
     }
     body.replaceChildren(h('div', { class: 'files-grid' }, ...entries.map(entryCard)));
@@ -105,7 +107,7 @@ export function renderFiles(root) {
   /** @param {FileEntry} e */
   function entryCard(e) {
     const thumb = e.kind === 'image'
-      ? h('img', { class: 'files-thumb', src: api.fileSrc(rootId, e.path), alt: '', loading: 'lazy' })
+      ? h('img', { class: 'files-thumb', src: api.fileSrc(rootId, e.path, onServer(rootId)), alt: '', loading: 'lazy' })
       : h('span', { class: 'files-icon' }, e.kind === 'folder' && !path && inFamily() ? FOLDER_ICONS[e.name] || ICONS.folder : ICONS[e.kind]);
     return h('div', { class: 'files-card' },
       h('button', { class: 'files-open', onClick: () => open(e) }, thumb,
@@ -233,7 +235,7 @@ export function renderFiles(root) {
       /** @type {FileRoot[]} */
       const now = await api.fileRoots();
       if (now.map((r) => r.id).join() !== roots.map((r) => r.id).join()) {
-        const added = now.find((r) => !roots.some((o) => o.id === r.id));
+        const added = now.find((r) => r.removable && !roots.some((o) => o.id === r.id));
         if (added) { toast(`${added.name} plugged in`); rootId = added.id; path = ''; }
         await load();
       }

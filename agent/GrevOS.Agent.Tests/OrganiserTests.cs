@@ -158,9 +158,9 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
         Assert.Equal((30, 0), (await Points("year", "2031-12-31"), await Points("year", "2032-01-01")));
         Assert.Equal((30, 0), (await Points("2031-03-01..2031-03-05", day), await Points("2031-03-06..2031-03-09", day)));
 
-        Assert.Equal("Pick the film", (await Get("/api/chores/treats")).EnumerateArray().Single().GetProperty("treat").GetString());
-        await PostAsync($"/api/chores/{id}/treat", new { day, memberId = member });
-        Assert.Empty((await Get("/api/chores/treats")).EnumerateArray());
+        Assert.Equal("Pick the film", (await Get("/api/rewards/owed")).EnumerateArray().Single().GetProperty("reward").GetString());
+        await PostAsync("/api/rewards/given", new { memberId = member, reward = "Pick the film" });
+        Assert.Empty((await Get("/api/rewards/owed")).EnumerateArray());
 
         // A removed chore's points can still be found and taken off.
         var earned = (await Get($"/api/chores/points?day={day}&period=day&memberId={member}")).EnumerateArray().Single();

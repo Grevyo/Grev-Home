@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { h, toast, textField } from '../ui.js';
 import { go } from '../main.js';
 import { adminApproval } from '../admin.js';
+import { onServer } from './connections.js';
 
 /**
  * @typedef {{ entityId: string, domain: string, name: string, state: string, brightness: number | null, temperature: number | null,
@@ -129,7 +130,7 @@ export async function smartHomeSettings(card) {
   /** @type {{ connected: boolean, url: string | null, hasToken: boolean }} */
   let saved = { connected: false, url: null, hasToken: false };
   try { saved = await api.smartHome(); } catch (e) { toast(/** @type {Error} */ (e).message); }
-  let url = saved.url || '';
+  let url = saved.url || onServer.smarthome || '';
   let username = '', password = '', token = '';
   let withToken = false;
   let problem = '';

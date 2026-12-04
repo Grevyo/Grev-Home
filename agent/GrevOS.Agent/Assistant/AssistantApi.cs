@@ -31,8 +31,8 @@ public static partial class AgentHost
             return Results.Ok(new { text = ai.Button });
         });
 
-        api.MapPost("/ai/find", async (AiFindRequest request, AiAgentService ai, CancellationToken ct) =>
-            await ai.FindAsync(request.Address ?? "", request.Key, ct) is { } found ? Results.Ok(found) : Problem("Enter the address you open it with, like 192.168.1.50."));
+        api.MapPost("/ai/find", async (AiFindRequest request, AiAgentService ai, GrevOS.Agent.Servers.ZimaService zima, CancellationToken ct) =>
+            await ai.FindAsync(request.Address ?? "", request.Key, ct, zima.Connected ? (await zima.AppsAsync(ct)).Apps : []) is { } found ? Results.Ok(found) : Problem("Enter the address you open it with, like 192.168.1.50."));
 
         // Tries a connection (before or after saving it) and lists the models it offers.
         api.MapPost("/ai/test", async (AiTestRequest request, AiAgentService ai, CancellationToken ct) =>

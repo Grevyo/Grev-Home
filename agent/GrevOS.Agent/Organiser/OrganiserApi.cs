@@ -156,12 +156,6 @@ public static partial class AgentHost
         api.MapDelete("/chores/{id}/points", (string id, string? day, string? memberId, OrganiserService o) =>
             ParseDayOrToday(day) is { } d && memberId is not null && o.RemoveEarned(id, d, memberId) ? Results.Ok(new { removed = true }) : Results.NotFound());
 
-        // Treats earned and not had yet.
-        api.MapGet("/chores/treats", (OrganiserService o) => Results.Ok(o.GetTreats()));
-
-        api.MapPost("/chores/{id}/treat", (string id, ChoreToggleRequest request, OrganiserService o) =>
-            ParseDayOrToday(request.Day) is { } day && request.MemberId is { } who && o.GiveTreat(id, day, who) ? Results.Ok(new { given = true }) : Results.NotFound());
-
         // ---- meals ----
         api.MapGet("/meals", (string? from, int? days, OrganiserService o) =>
             ParseDayOrToday(from) is { } d ? Results.Ok(o.GetMeals(d, Math.Clamp(days ?? 7, 1, 31))) : Problem("Day must look like 2026-12-02."));

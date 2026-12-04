@@ -718,6 +718,12 @@ button.ask-grev { background: linear-gradient(135deg, rgba(47, 199, 255, 0.25), 
 .points-card .big { font-size: 54px; font-weight: 300; }
 .points-card .medium { font-size: 24px; }
 .points-card .small { color: var(--muted); font-size: 17px; }
+.connections .list-item .text { flex: 1; }
+.connections .list-item small { display: block; color: var(--muted); }
+.connections .list-item .icon { font-size: 34px; }
+.rewards-owed h2 { margin-bottom: 12px; }
+.rewards-owed button .avatar { margin: 0 8px; vertical-align: middle; }
+.rewards-owed .stack { margin-left: 12px; color: var(--accent); }
 .reward-history h3 { font-weight: 400; color: var(--muted); }
 .history-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 19px; color: var(--muted); }
 .small-button { min-height: 44px; padding: 0 16px; font-size: 18px; }

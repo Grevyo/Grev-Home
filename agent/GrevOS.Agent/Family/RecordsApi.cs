@@ -1,5 +1,6 @@
 using GrevOS.Agent.Data;
 using GrevOS.Agent.Family;
+using GrevOS.Agent.Organiser;
 
 public static partial class AgentHost
 {
@@ -89,7 +90,22 @@ public static partial class AgentHost
             return Results.Ok(items.Select(x => new { record = x.Record, due = RecordsService.Day(x.Due), days = x.Due.DayNumber - today.DayNumber }));
         });
 
-        // A grown-up hands over the reward, so spending points needs an admin's PIN.
+        // Rewards still to be given: bought with points, or earned from chores and streaks.
+        api.MapGet("/rewards/owed", (RecordsService records, OrganiserService organiser) => Results.Ok(records.Owed(organiser)));
+
+        api.MapPost("/rewards/given", (OwedRequest request, RecordsService records, OrganiserService organiser) =>
+            records.Give(organiser, request.MemberId ?? "", request.Reward ?? "") ? Results.Ok(new { given = true }) : Results.NotFound());
+
+        api.MapPut("/rewards/from", (OwedRequest request, HomeStore store, RecordsService records) =>
+        {
+            if (request.MemberId is null || store.GetMember(request.MemberId) is null || request.FromId is not null && store.GetMember(request.FromId) is null)
+                return Problem("That family member was not found.");
+            if (string.IsNullOrWhiteSpace(request.Reward) || request.Reward.Length > 400) return Problem("Choose a reward.");
+            records.ComesFrom(request.MemberId, request.Reward, request.FromId);
+            return Results.Ok(new { saved = true });
+        });
+
+        // A grown-up agrees to the reward, so spending points needs an admin's PIN.
         api.MapPost("/rewards/{id}/redeem", (string id, RedeemRequest request, HomeStore store, RecordsService records) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
@@ -155,5 +171,7 @@ public static partial class AgentHost
 
 public sealed record RecordRequest(string? Title, string? Body, string? Date, string? Repeat, double? Amount, string? MemberId,
     bool? Pinned, bool? Done, Dictionary<string, string>? Extra);
+
+public sealed record OwedRequest(string? MemberId, string? Reward, string? FromId);
 
 public sealed record RedeemRequest(string? MemberId, string? AdminGrevId, string? AdminPin);

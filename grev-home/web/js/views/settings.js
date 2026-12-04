@@ -10,6 +10,7 @@ import { adminApproval } from '../admin.js';
 import { aiSettings } from './ai-settings.js';
 import { grevDadCard } from './grevdad.js';
 import { smartHomeSettings } from './smarthome.js';
+import { connectionsCard } from './connections.js';
 import { screenCard, brightnessCard, soundCard, bluetoothCard, powerCard } from './device-settings.js';
 import { appearanceCard, photoSettings, standbySettings } from './look-settings.js';
 
@@ -64,6 +65,7 @@ export function renderSettings(root) {
     ['calendars', '📅  Calendars'],
     ['location', '📍  Location'],
     ['grevdad', '🔗  grev.dad'],
+    ['connections', '🖥️  Connections'],
     ['ai', '✨  Local AI'],
     ['smarthome', '💡  Smart home'],
     ['photos', '🖼️  Photos'],
@@ -276,6 +278,8 @@ export function renderSettings(root) {
         api.grevdad().then((info) => { if (info.linked) { old.className = 'card'; grevDadCard(old); } }).catch(() => {});
         return [card, old];
       }
+
+      case 'connections': return [connectionsCard()];
 
       case 'ai': {
         const card = h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Loading…'));

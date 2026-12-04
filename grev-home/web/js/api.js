@@ -193,10 +193,6 @@ export const api = {
   choresMade: () => request('GET', '/api/chores/made'),
   /** Stops offering one. @param {string} id */
   forgetMade: (id) => request('DELETE', `/api/chores/made/${encodeURIComponent(id)}`),
-  /** Treats earned and not had yet. */
-  choreTreats: () => request('GET', '/api/chores/treats'),
-  /** @param {string} id @param {string} day @param {string} memberId */
-  giveTreat: (id, day, memberId) => request('POST', `/api/chores/${encodeURIComponent(id)}/treat`, { day, memberId }),
   /** @param {string} id @param {string} day @param {string} memberId */
   pickChore: (id, day, memberId) => request('POST', `/api/chores/${encodeURIComponent(id)}/pick`, { day, memberId }),
   /** @param {string} id @param {object} body */
@@ -310,10 +306,22 @@ export const api = {
   lockRecords: async () => { const header = unlockHeader(); forgetUnlock(); if (header) await request('POST', '/api/records/lock', {}, header); },
   /** @param {number} [days] */
   comingUp: (days) => request('GET', `/api/coming-up?days=${days || 7}`, undefined, unlockHeader()),
+  /** Rewards still to be given. */
+  owedRewards: () => request('GET', '/api/rewards/owed'),
+  /** @param {string} memberId @param {string} reward */
+  gaveReward: (memberId, reward) => request('POST', '/api/rewards/given', { memberId, reward }),
+  /** @param {string} memberId @param {string} reward @param {string | null} fromId */
+  rewardFrom: (memberId, reward, fromId) => request('PUT', '/api/rewards/from', { memberId, reward, fromId }),
   /** @param {string} id @param {string} memberId @param {{ adminGrevId: string, adminPin: string | null }} approval */
   redeem: (id, memberId, approval) => request('POST', `/api/rewards/${id}/redeem`, { memberId, ...approval }),
   /** @param {string} id @param {{ adminGrevId: string, adminPin: string | null }} approval */
   undoRedeem: (id, approval) => request('POST', `/api/rewards/redemptions/${id}/undo`, approval),
+  // ---- connections (ZimaOS) ----
+  server: () => request('GET', '/api/server'),
+  /** @param {{ url: string, username: string, password: string }} signIn @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  connectServer: (signIn, approval) => request('PUT', '/api/server', { ...signIn, ...approval }),
+  /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  removeServer: (approval) => request('POST', '/api/server/remove', approval),
   // ---- smart home (Home Assistant) ----
   smartHome: () => request('GET', '/api/smarthome'),
   /** @param {{ url: string, token?: string, username?: string, password?: string }} change @param {{ adminGrevId: string, adminPin: string | null }} approval */
@@ -401,7 +409,7 @@ export const api = {
   /** @param {string} root @param {string} path */
   listFiles: (root, path) => request('GET', `/api/files/list?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`, undefined, unlockHeader()),
   /** @param {string} root @param {string} path */
-  fileSrc: (root, path) => `/api/files/raw?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}&t=${token}&u=${unlocked() ? unlock.token : ''}`,
+  fileSrc: (root, path, small = false) => `/api/files/raw?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}${small ? '&small=true' : ''}&t=${token}&u=${unlocked() ? unlock.token : ''}`,
   /** @param {'folder' | 'rename' | 'delete' | 'move' | 'copy'} action @param {{ root?: string, path: string, name?: string, to?: string }} body */
   fileAction: (action, body) => request('POST', `/api/files/${action}`, body, unlockHeader()),
   /** @param {string[]} ids @param {string} to */
