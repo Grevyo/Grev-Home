@@ -104,10 +104,17 @@ public sealed class OrganiserService
         if (!Query("SELECT name FROM pragma_table_info('chores')", r => r.GetString(0)).Contains("rota"))
             Execute("ALTER TABLE chores ADD COLUMN rota TEXT NULL");
         Execute("""
-            DROP TABLE IF EXISTS chore_picked;
             CREATE TABLE IF NOT EXISTS chore_pickers (
                 chore_id TEXT NOT NULL REFERENCES chores(id) ON DELETE CASCADE, day TEXT NOT NULL, member_id TEXT NOT NULL, PRIMARY KEY (chore_id, day, member_id));
             """);
+        // From when only one person could pick up a chore.
+        if (Query("SELECT name FROM pragma_table_info('chore_picked')", r => r.GetString(0)).Count > 0)
+            Execute("""
+                BEGIN;
+                INSERT OR IGNORE INTO chore_pickers(chore_id, day, member_id) SELECT chore_id, day, member_id FROM chore_picked;
+                DROP TABLE chore_picked;
+                COMMIT;
+                """);
         using (var connection = Open())
         {
             Data.HomeStore.AddColumn(connection, "lists", "private_to", "TEXT NULL");
@@ -241,6 +248,10 @@ public sealed class OrganiserService
             DueDay = chore.Repeat is "daily" or "weekly" or "anytime" ? null : chore.DueDay,
             Share = turns is null && chore.MemberId is null ? chore.Share : null,
         };
+        // Whoever picked it up may not fit who can do it now.
+        if (ReadChores("id = $id", ("$id", chore.Id)).FirstOrDefault() is { } old
+            && (old.For != chore.For || (old.Share is null) != (chore.Share is null) || (old.Repeat == "anytime") != (chore.Repeat == "anytime")))
+            Execute("DELETE FROM chore_pickers WHERE chore_id = $id", ("$id", chore.Id));
         Execute("""
             INSERT INTO chores(id, title, member_id, points, repeat, days, due_day, created, rota, treat, category, audience, share)
             VALUES($id, $title, $member, $points, $repeat, $days, $due, $now, $rota, $treat, $category, $for, $share)

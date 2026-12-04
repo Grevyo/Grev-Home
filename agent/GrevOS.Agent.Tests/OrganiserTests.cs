@@ -126,7 +126,7 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
         var data = Directory.CreateTempSubdirectory("grevos-chores").FullName;
         try
         {
-            // A chore done before several people could do one keeps its points.
+            // A chore done or picked up before several people could do one stays that way.
             using (var old = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(data, "grevos.db")};Pooling=False"))
             {
                 old.Open();
@@ -136,6 +136,8 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
                     CREATE TABLE chore_done (chore_id TEXT NOT NULL REFERENCES chores(id) ON DELETE CASCADE, day TEXT NOT NULL, member_id TEXT NULL, points INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (chore_id, day));
                     INSERT INTO chores VALUES ('bins', 'Bins', NULL, 4, 'weekly', 3, NULL, '2026-01-01');
                     INSERT INTO chore_done VALUES ('bins', '2026-12-02', 'ava', 4, '2026-12-02');
+                    CREATE TABLE chore_picked (chore_id TEXT NOT NULL REFERENCES chores(id) ON DELETE CASCADE, day TEXT NOT NULL, member_id TEXT NOT NULL, PRIMARY KEY (chore_id, day));
+                    INSERT INTO chore_picked VALUES ('bins', '2026-12-09', 'leo');
                     """;
                 command.ExecuteNonQuery();
             }
@@ -144,6 +146,7 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
             List<string> On(string day) => organiser.GetChoresFor(Day(day)).Select(c => c.Title).ToList();
             Assert.Equal(("ava", 4), organiser.GetPoints(Day("2026-12-01"), Day("2026-12-31")).Select(p => (p.MemberId, p.Points)).Single());
             Assert.Equal(["Bins"], On("2026-12-09")); // a Wednesday
+            Assert.Equal(["leo"], organiser.GetChoresFor(Day("2026-12-09")).Single().Pickers);
 
             organiser.SaveChore(new Chore("", "Filters", 1, "monthly", DueDay: "2027-01-31"));
             organiser.SaveChore(new Chore("", "Sheets", 1, "fortnightly", DueDay: "2027-01-01"));
@@ -151,6 +154,13 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
             Assert.Equal(["Filters", "Shed"], On("2027-02-28"));
             Assert.Equal(["Sheets", "Shed"], On("2027-01-15"));
             Assert.Equal(["Shed"], On("2027-01-08"));
+
+            // Changing it to one person's job means picking it up again.
+            foreach (var who in new[] { "ava", "leo" }) organiser.PickChore(organiser.GetChoresFor(Day("2027-01-08")).Single(), Day("2027-01-08"), who);
+            Assert.Equal(2, organiser.GetChoresFor(Day("2027-01-08")).Single().Pickers.Count);
+            organiser.SaveChore(shed with { Share = null });
+            Assert.Empty(organiser.GetChoresFor(Day("2027-01-08")).Single().Pickers);
+            organiser.SaveChore(shed);
 
             Assert.True(organiser.ToggleChore(shed.Id, Day("2027-01-08"), ["ava", "leo"]));
             Assert.Empty(On("2027-01-09"));
