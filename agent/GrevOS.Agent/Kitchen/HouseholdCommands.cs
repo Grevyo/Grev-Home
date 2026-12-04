@@ -190,8 +190,8 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         foreach (var name in items)
         {
             if (inventory.Find(name) is not { } item) { unknown.Add(name); continue; }
-            var result = inventory.Adjust(item.Id, -amount, "used", memberId);
-            changes.Add($"{item.Name}: {Format(result.Item.Quantity)} left{(result.AddedToShopping ? ", on the shopping list" : "")}");
+            var result = inventory.Adjust(item.Id, -item.WhenUsed(amount), "used", memberId);
+            changes.Add($"{item.Name}: {Amount(result.Item)} left{(result.AddedToShopping ? ", on the shopping list" : "")}");
         }
         // Not home supplies ("I had a shower"): leave it for the AI agent.
         if (changes.Count == 0) return new CommandResult(false, $"I couldn't find {Join(unknown)} in the home supplies.", []);
@@ -203,9 +203,11 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
     public CommandResult Bought(IReadOnlyList<string> items, double amount, string? place, string? memberId)
     {
         var changes = items.Select(name => inventory.Bought(name, amount, place, memberId))
-            .Select(item => $"{item.Name}: {Format(item.Quantity)} in the {item.Location}").ToList();
+            .Select(item => $"{item.Name}: {Amount(item)} in the {item.Location}").ToList();
         return new CommandResult(true, string.Join(". ", changes) + ".", changes);
     }
+
+    private static string Amount(StockItem item) => Format(item.Quantity) + (item is { PackSize: not null, Unit.Length: > 0 } ? $" {item.Unit}" : "");
 
     /// <summary>Splits "milk, bread and eggs" into three items.</summary>
     public static IReadOnlyList<string> Items(string text) =>

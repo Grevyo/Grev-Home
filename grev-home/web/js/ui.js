@@ -28,19 +28,32 @@ export function h(tag, attrs, ...children) {
 }
 
 // Scrolling never taps. The touchscreen can lose a finger for a moment at the end of a scroll, and what's left of the
-// touch would open whatever is under it: so a touch that moved, or that starts just after a scroll, taps nothing.
-const touch = { x: 0, y: 0, dragging: false, dragged: -1000, taps: true };
+// touch would open whatever is under it: so a touch that moved or scrolled taps nothing, nor does one that starts just
+// after it, nor the same finger still resting there. (While it scrolls, the browser hardly says where the finger is.)
+const touch = { x: 0, y: 0, moved: false, resting: false, taps: true, scrolled: -5000, lifted: -5000 };
+const apart = (/** @type {{ clientX: number, clientY: number }} */ p) => Math.hypot(p.clientX - touch.x, p.clientY - touch.y);
+const listening = { capture: true, passive: true };
 window.addEventListener('pointerdown', (e) => {
   if (!e.isPrimary) return;
-  Object.assign(touch, { x: e.clientX, y: e.clientY, dragging: false, taps: e.pointerType === 'mouse' || performance.now() - touch.dragged > 300 });
-}, { capture: true, passive: true });
+  const now = performance.now();
+  touch.resting = now - touch.scrolled < 300 || (now - touch.lifted < 500 && now - touch.scrolled < 2500 && apart(e) < 150);
+  Object.assign(touch, { x: e.clientX, y: e.clientY, moved: false, taps: e.pointerType === 'mouse' || !touch.resting });
+}, listening);
+window.addEventListener('pointercancel', (e) => { if (e.isPrimary && e.pointerType === 'touch') { touch.moved = true; touch.taps = false; } }, listening); // it scrolls
 window.addEventListener('touchmove', (e) => {
-  const moved = Math.hypot(e.touches[0].clientX - touch.x, e.touches[0].clientY - touch.y);
-  if (moved > 25) touch.taps = false;
-  if (moved > 40) touch.dragging = true;
-}, { capture: true, passive: true });
-for (const end of ['touchend', 'touchcancel']) window.addEventListener(end, () => { if (touch.dragging) touch.dragged = performance.now(); }, { capture: true, passive: true });
-window.addEventListener('scroll', () => { if (performance.now() - touch.dragged < 150) touch.dragged = performance.now(); }, { capture: true, passive: true }); // still rolling
+  if (apart(e.touches[0]) > 25) touch.taps = false;
+  if (apart(e.touches[0]) > 40) touch.moved = true;
+}, listening);
+for (const end of /** @type {const} */ (['touchend', 'touchcancel'])) {
+  window.addEventListener(end, (e) => {
+    const last = e.changedTouches[0];
+    if (last && apart(last) > 25) touch.taps = false;
+    if (touch.moved || (last && apart(last) > 40)) touch.scrolled = touch.lifted = performance.now();
+    else if (touch.resting) touch.lifted = performance.now();
+    if (last) Object.assign(touch, { x: last.clientX, y: last.clientY });
+  }, listening);
+}
+window.addEventListener('scroll', () => { if (performance.now() - touch.scrolled < 150) touch.scrolled = performance.now(); }, listening); // still rolling
 window.addEventListener('click', (e) => { if (!touch.taps && e.detail) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
 /** For something that was held: letting go of it doesn't tap what's there. */
 export function dontTap() { touch.taps = false; }

@@ -2,7 +2,7 @@
 // Calendar app: day, week, month, year and list views, search, and a touch editor for events made on the screen.
 // Events from connected accounts can be changed here too; ones from calendar links are read-only.
 import { api } from '../api.js';
-import { h, avatar, toast, textField, formatTime, closeOverlay, dateText, openKeyboard, colourPicker, folds } from '../ui.js';
+import { h, avatar, dontTap, toast, textField, formatTime, closeOverlay, dateText, openKeyboard, colourPicker, folds } from '../ui.js';
 import { qrCanvas } from '../qr.js';
 import { state, onBack } from '../main.js';
 import { dateField, numberField, timeField } from '../pickers.js';
@@ -20,7 +20,6 @@ const VIEWS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Y
 const ALERTS = [0, 10, 30, 60, 120, 1440]; // minutes before
 /** What new people start with, until they're all used. */
 const PERSON_COLOURS = ['#14B8A6', '#F4713D', '#E055C8', '#A3C636', '#0E8FC4', '#F7D046', '#6A3BD6', '#D92D3A'];
-const HOUR = 64; // how tall an hour is in the day and week views
 
 /** @type {'agenda' | 'day' | 'week' | 'month' | 'year'} */
 let view = 'week';
@@ -62,7 +61,10 @@ export function renderCalendar(root) {
   let loadToken = 0;
   const hidden = hiddenCalendars();
   /** The day or week last scrolled to, so it only jumps when that changes. */
-  let scrolledTo = '';
+  /** How much the day and week are zoomed in, with two fingers. At 1 the whole day fits. */
+  let zoom = 1;
+  let zoomed = ''; // the view it's for
+  let spot = [0, 0]; // where it's scrolled to
 
   const rangeLabel = h('span', { class: 'title' });
   const viewButtons = h('div', { class: 'segmented' });
@@ -212,8 +214,9 @@ export function renderCalendar(root) {
    * @param {{ e: CalEvent, start: number, end: number }[]} items in the order they start @param {Date} day @param {object} place */
   function blend(items, day, place) {
     const from = items[0].start;
+    const long = Math.max(...items.map((i) => i.end)) - from;
     const colour = (/** @type {CalEvent} */ e) => eventColour(e, members);
-    const px = (/** @type {number} */ minutes) => `${minutes * HOUR / 60}px`;
+    const part = (/** @type {number} */ minutes) => `${minutes * 100 / long}%`;
     const changes = [...new Set(items.flatMap((i) => [i.start, i.end]))].sort((a, b) => a - b);
     const starts = [...new Set(items.map((i) => i.start))];
     /** @param {CalEvent} e */
@@ -226,9 +229,9 @@ export function renderCalendar(root) {
     return h('div', { class: 'blend', style: place },
       ...changes.slice(0, -1).map((start, n) => {
         const there = items.filter((i) => i.start <= start && i.end > start).map((i) => i.e);
-        return h('i', { style: { top: px(start - from), height: px(changes[n + 1] - start), background: stripes([...new Set(there.map(colour))]) } });
+        return h('i', { style: { top: part(start - from), height: part(changes[n + 1] - start), background: stripes([...new Set(there.map(colour))]) } });
       }),
-      h('div', { class: 'blend-names', style: { gridTemplateRows: starts.map((start, n) => (n + 1 < starts.length ? `minmax(${px(starts[n + 1] - start)}, auto)` : '1fr')).join(' ') } },
+      h('div', { class: 'blend-names', style: { gridTemplateRows: starts.map((start, n) => (n + 1 < starts.length ? `minmax(${part(starts[n + 1] - start)}, auto)` : '1fr')).join(' ') } },
         ...starts.map((start) => h('div', null, ...items.filter((i) => i.start === start).map((i) => name(i.e))))));
   }
 
@@ -283,8 +286,8 @@ export function renderCalendar(root) {
         week ? h('button', { class: i === today ? 'day-head today' : 'day-head', onClick: () => { anchor = day; view = 'day'; refresh(); } },
           h('span', null, day.toLocaleDateString('en-GB', { weekday: 'short' })), h('b', null, String(day.getDate()))) : '',
         h('div', { class: 'all-day' }, ...whole.map((e) => chip(e, day)))))) : '',
-      h('div', { class: 'timeline-body', style: { height: `${24 * HOUR}px` } },
-        ...Array.from({ length: 24 }, (_, hour) => h('div', { class: 'slot', style: { top: `${hour * HOUR}px` } }, hour ? formatTime(new Date(2000, 0, 1, hour), format) : '')),
+      h('div', { class: 'timeline-body' },
+        ...Array.from({ length: 24 }, (_, hour) => h('div', { class: 'slot', style: { top: `${hour * 100 / 24}%` } }, h('span', null, hour ? formatTime(new Date(2000, 0, 1, hour), format) : ''))),
         h('div', { class: 'day-events', style: grid }, ...plans.map(({ day, timed }, i) => h('div', {
           class: i === today && week ? 'day-column today' : 'day-column',
           onClick: (/** @type {MouseEvent} */ e) => { // an empty hour
@@ -293,7 +296,7 @@ export function renderCalendar(root) {
             if (e.target === column) openEditor(null, day, Math.min(23, Math.floor((e.clientY - box.top) / box.height * 24)));
           },
         }, ...timed.map(({ items, start, end, column, group: g }) => {
-          const place = { top: `${start * HOUR / 60}px`, height: `${(end - start) * HOUR / 60 - 3}px`, left: `${column * 100 / g.columns}%`, width: `calc(${100 / g.columns}% - 4px)` };
+          const place = { top: `${start / 14.4}%`, height: `calc(${(end - start) / 14.4}% - 3px)`, left: `${column * 100 / g.columns}%`, width: `calc(${100 / g.columns}% - 4px)` };
           return items.length > 1 ? blend(items, day, place) : chip(items[0].e, day, place);
         })))),
         today < 0 ? '' : h('div', { class: 'now' }, h('b'))));
@@ -304,7 +307,7 @@ export function renderCalendar(root) {
     const line = /** @type {HTMLElement | null} */ (body.querySelector('.now'));
     if (!line) return;
     const now = new Date();
-    line.style.top = `${(now.getHours() * 60 + now.getMinutes()) * HOUR / 60}px`;
+    line.style.top = `${(now.getHours() * 60 + now.getMinutes()) / 14.4}%`;
     /** @type {HTMLElement} */ (line.firstChild).textContent = formatTime(now, format);
   }
 
@@ -369,20 +372,58 @@ export function renderCalendar(root) {
     return h('div', { class: 'month' }, ...heads, ...cells);
   }
 
+  /** Sizes the day or week: to fit, or as much bigger as it's zoomed. */
+  function fit() {
+    const all = /** @type {HTMLElement | null} */ (body.querySelector('.timeline'));
+    const hours = /** @type {HTMLElement | null} */ (body.querySelector('.timeline-body'));
+    body.classList.toggle('fits', !!all && zoom === 1);
+    if (!all || !hours) return;
+    all.style.width = '';
+    hours.style.flex = hours.style.height = '';
+    if (zoom === 1) return;
+    body.classList.add('fits');
+    const [width, height] = [all.offsetWidth, hours.offsetHeight];
+    body.classList.remove('fits');
+    if (view === 'week') all.style.width = `${width * zoom}px`;
+    hours.style.flex = 'none';
+    hours.style.height = `${height * zoom}px`;
+  }
+  /** @type {{ apart: number, zoom: number, x: number, y: number } | null} the place between two fingers, as it was before zooming */
+  let pinch = null;
+  const between = (/** @type {TouchEvent} */ e) => {
+    const [a, b] = [e.touches[0], e.touches[1]];
+    const box = body.getBoundingClientRect();
+    return { apart: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: (a.clientX + b.clientX) / 2 - box.left, y: (a.clientY + b.clientY) / 2 - box.top };
+  };
+  body.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 2 || !body.querySelector('.timeline')) return;
+    e.preventDefault();
+    dontTap();
+    const now = between(e);
+    pinch = { apart: Math.max(now.apart, 40), zoom, x: (body.scrollLeft + now.x) / zoom, y: (body.scrollTop + now.y) / zoom };
+  }, { passive: false });
+  body.addEventListener('touchmove', (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    if (e.cancelable) e.preventDefault();
+    const now = between(e);
+    const next = Math.min(6, Math.max(1, pinch.zoom * now.apart / pinch.apart));
+    zoom = next < 1.05 ? 1 : next;
+    fit();
+    body.scrollTo(pinch.x * zoom - now.x, pinch.y * zoom - now.y);
+  }, { passive: false });
+  for (const end of ['touchend', 'touchcancel']) body.addEventListener(end, () => { pinch = null; });
+  body.addEventListener('scroll', () => { if (body.querySelector('.timeline')) spot = [body.scrollLeft, body.scrollTop]; }, { passive: true });
+
   function paintBody() {
+    const at = spot;
+    if (zoomed !== view) { zoomed = view; zoom = 1; }
     body.replaceChildren(h('div', { class: 'range' }, rangeLabel),
       view === 'agenda' ? agendaView() : view === 'day' ? timeline([anchor]) : view === 'week' ? weekView() : view === 'year' ? yearView() : monthView());
     moveNow();
     const head = /** @type {HTMLElement | null} */ (body.querySelector('.timeline-head'));
     body.style.setProperty('--head', `${head ? head.offsetHeight : 0}px`); // long events keep their names in sight below it
-    const { from, to } = range();
-    const key = view === 'day' || view === 'week' ? `${view} ${dayKey(from)}` : '';
-    if (key && key !== scrolledTo) {
-      const now = new Date();
-      const starts = events.filter((e) => !e.allDay && eventStart(e) >= from && eventStart(e) < to).map((e) => eventStart(e).getHours());
-      body.scrollTop = Math.max(0, (now >= from && now < to ? now.getHours() : Math.min(8, ...starts)) - 1) * HOUR;
-    }
-    scrolledTo = key;
+    fit();
+    if (zoom > 1) body.scrollTo(at[0], at[1]);
   }
 
   // ---- finding events, and which calendars show -----------------------------------------------------
@@ -400,6 +441,7 @@ export function renderCalendar(root) {
         return !routineOf(e) && words.every((w) => about.includes(w));
       });
       const soonest = [...found.filter((e) => eventEnd(e) >= today), ...found.filter((e) => eventEnd(e) < today).reverse()].slice(0, 100);
+      body.classList.remove('fits');
       body.replaceChildren(
         h('div', { class: 'found row' },
           h('span', { class: 'range' }, found.length ? `“${text.trim()}”: ${found.length} found` : `Nothing called “${text.trim()}” in the last two months or the next eleven.`),
@@ -815,13 +857,13 @@ export function renderCalendar(root) {
     };
 
     paint();
+    body.classList.remove('fits');
     body.replaceChildren(h('div', { class: 'card editor-card part-form' },
       h('h2', null, existing ? 'Change event' : 'New event'),
       existing && existing.sourceName ? h('p', { class: 'muted' }, `In the “${existing.sourceName}” calendar. Changes show there too.`) : null,
       existing && existing.repeat ? h('p', { class: 'muted' }, 'This event repeats. Changes apply to every time it happens.') : null,
       form));
     body.scrollTop = 0;
-    scrolledTo = '';
   }
 
   root.append(h('div', { class: 'screen' }, toolbar, filters, body));
