@@ -98,7 +98,8 @@ export function sky() {
       orb.style.opacity = dull < 0.5 ? '1' : weather ? '0' : '0.85';
       const picture = scenery(scene, (day ? 0.45 + 0.55 * Math.min(1, near / 75) : 0.4 * Math.max(0, 1 - near / 50)) * (1 - dull * 0.3));
       if (skyline.style.backgroundImage !== picture) skyline.style.backgroundImage = picture;
-      skyline.style.backgroundPositionX = `${-Math.round(el.getBoundingClientRect().left)}px`; // carries on from one tile to the next
+      const place = () => { skyline.style.backgroundPositionX = `${-Math.round(el.getBoundingClientRect().left)}px`; }; // carries on from one tile to the next
+      if (el.isConnected) place(); else requestAnimationFrame(place); // it's about to be put on the page
       if (shown === kind) return; // the clouds carry on from where they are
       shown = kind;
       el.dataset.weather = kind;

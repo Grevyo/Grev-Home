@@ -20,6 +20,18 @@ public static partial class AgentHost
     private static PictureChoice? ReadPictures(HomeStore store, string id) =>
         TileLookPattern().IsMatch(id) && store.GetSetting($"pictures.{id}") is { } json ? JsonSerializer.Deserialize<PictureChoice>(json, JsonOptions.Default) : null;
 
+    private static string Stem(string path) => path[..^Path.GetExtension(path).Length];
+
+    /// <summary>What's chosen from a folder. A live photo is a picture and a video with the same name, and they're shown as one.</summary>
+    private static IEnumerable<(FileEntry File, string? Live)> WithLive(IEnumerable<FileEntry> files, Func<FileEntry, bool> chosen)
+    {
+        var all = files.Where(f => f.Kind is "image" or "video").ToList();
+        var photos = all.Where(f => f.Kind == "image").Select(f => Stem(f.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var live = all.Where(f => f.Kind == "video" && photos.Contains(Stem(f.Path))).DistinctBy(f => Stem(f.Path), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(f => Stem(f.Path), f => f.Path, StringComparer.OrdinalIgnoreCase);
+        return all.Where(f => chosen(f) && (f.Kind == "image" || !photos.Contains(Stem(f.Path)))).Select(f => (f, f.Kind == "image" ? live.GetValueOrDefault(Stem(f.Path)) : null));
+    }
+
     private static string KeepPictures(HomeStore store, PictureChoice choice)
     {
         var json = JsonSerializer.Serialize(choice, JsonOptions.Default);
@@ -61,19 +73,19 @@ public static partial class AgentHost
             var items = new List<object>();
             string? error = null;
             if (choice.From is null or "local")
-                items.AddRange(files.StandbyMedia().Where(f => choice.Photo is { } one ? f.Path == one : choice.Album is not { } album || f.Path.StartsWith(album + "/", StringComparison.Ordinal))
-                    .Select(f => new { kind = f.Kind, source = "local", id = f.Path, name = f.Name }));
-            if (choice is { From: "immich", Photo: { } photo }) items.Add(new { kind = "image", source = "immich", id = photo, name = "" });
+                items.AddRange(WithLive(files.StandbyMedia(), f => choice.Photo is { } one ? f.Path == one : choice.Album is not { } album || f.Path.StartsWith(album + "/", StringComparison.Ordinal))
+                    .Select(f => new { kind = f.File.Kind, source = "local", id = f.File.Path, name = f.File.Name, live = f.Live }));
+            if (choice is { From: "immich", Photo: { } photo }) items.Add(new { kind = "image", source = "immich", id = photo, name = "", live = (await photos.AssetAsync(photo, ct)).Live });
             else if (choice.From == "immich" || choice.From is null && photos.Connected)
             {
                 (var assets, error) = choice.From is null ? await photos.ListMediaAsync(ct) : await photos.AlbumAsync(choice.Album, ct);
-                items.AddRange(assets.Select(a => new { kind = a.Type, source = "immich", id = a.Id, name = a.Name }));
+                items.AddRange(assets.Select(a => new { kind = a.Type, source = "immich", id = a.Id, name = a.Name, live = a.Live }));
             }
             if (choice is { From: "server", Root: { } root })
             {
                 (var entries, error) = await zima.ListAsync(root, choice.Album, ct);
-                items.AddRange((entries ?? []).Where(e => e.Kind is "image" or "video" && (choice.Photo ?? e.Path) == e.Path)
-                    .Select(e => new { kind = e.Kind, source = "server", id = $"{id}/{e.Path}", name = e.Name }));
+                items.AddRange(WithLive(entries ?? [], e => (choice.Photo ?? e.Path) == e.Path)
+                    .Select(e => new { kind = e.File.Kind, source = "server", id = $"{id}/{e.File.Path}", name = e.File.Name, live = e.Live is null ? null : $"{id}/{e.Live}" }));
             }
             return Results.Ok(new { items, error });
         });
@@ -82,7 +94,7 @@ public static partial class AgentHost
         {
             var choice = ReadPictures(store, id);
             var folder = path?.LastIndexOf('/') is > 0 and var end ? path[..end] : "";
-            var chosen = choice is { From: "server", Root: not null } && path is not null && folder == (choice.Album ?? "") && (choice.Photo ?? path) == path && FilesService.KindOf(path) is "image" or "video";
+            var chosen = choice is { From: "server", Root: not null } && path is not null && folder == (choice.Album ?? "") && Stem(choice.Photo ?? path) == Stem(path) && FilesService.KindOf(path) is "image" or "video";
             await PassOn(chosen ? await zima.OpenAsync(choice!.Root!, path, false, http.Request.Headers.Range.ToString(), ct) : null, FilesService.ContentType(path ?? ""), http, ct);
         });
 

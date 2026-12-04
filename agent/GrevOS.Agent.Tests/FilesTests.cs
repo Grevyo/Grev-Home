@@ -109,7 +109,7 @@ public sealed class FilesTests(AgentFixture agent) : IClassFixture<AgentFixture>
     public async Task An_album_or_one_photo_can_be_chosen()
     {
         Directory.CreateDirectory(Path.Combine(FamilyDir, "Photos", "Zoo"));
-        foreach (var name in new[] { "lion.jpg", "bear.jpg" }) File.WriteAllText(Path.Combine(FamilyDir, "Photos", "Zoo", name), "jpeg");
+        foreach (var name in new[] { "lion.jpg", "lion.mov", "bear.jpg" }) File.WriteAllText(Path.Combine(FamilyDir, "Photos", "Zoo", name), "jpeg");
         async Task<string[]> Chosen(object choice)
         {
             var id = (await (await Client.PostAsJsonAsync("/api/media/pictures", choice)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();

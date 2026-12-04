@@ -211,6 +211,22 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
         }
     }
 
+    /// <summary>One photo.</summary>
+    public async Task<ImmichAsset> AssetAsync(string id, CancellationToken ct)
+    {
+        try
+        {
+            if (Connected && Guid.TryParse(id, out var guid))
+            {
+                using var client = Client(store.GetSetting("photos.key"));
+                using var response = await client.GetAsync($"{Url}/api/assets/{guid}", ct);
+                if (response.IsSuccessStatusCode && await response.Content.ReadFromJsonAsync<JsonObject>(ct) is { } asset && ToAsset(asset) is { } found) return found;
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { }
+        return new ImmichAsset(id, "image", null, null);
+    }
+
     private static ImmichAsset? ToAsset(JsonObject a)
     {
         var id = a["id"]?.GetValue<string>();
@@ -219,7 +235,8 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
         if (type is null) return null;
         var name = a["originalFileName"] is JsonValue n && n.TryGetValue<string>(out var file) ? file : null;
         var taken = a["fileCreatedAt"] is JsonValue t && t.TryGetValue<string>(out var at) ? at : null;
-        return new ImmichAsset(id, type, name, taken);
+        var live = a["livePhotoVideoId"] is JsonValue l && l.TryGetValue<string>(out var video) ? video : null;
+        return new ImmichAsset(id, type, name, taken, live);
     }
 
     /// <summary>
@@ -299,8 +316,8 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
     }
 }
 
-/// <summary>One photo or video in Immich. <paramref name="Type"/> is image or video.</summary>
-public sealed record ImmichAsset(string Id, string Type, string? Name, string? Taken);
+/// <summary>One photo or video in Immich. <paramref name="Type"/> is image or video. <paramref name="Live"/>: the video of a live photo.</summary>
+public sealed record ImmichAsset(string Id, string Type, string? Name, string? Taken, string? Live = null);
 
 /// <summary>The photos from one past year on today's date.</summary>
 public sealed record PhotoMemory(int YearsAgo, int Year, IReadOnlyList<ImmichAsset> Assets);

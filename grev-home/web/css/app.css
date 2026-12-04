@@ -850,7 +850,11 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .lock-trial { position: fixed; inset: 0; z-index: -1; opacity: 0; pointer-events: none; }
 /* A tile of photos. */
 .photo-tile:not(.showing) .photo-frame, .photo-tile.showing .no-photos, .photo-tile:not(.with-time) .photo-words { display: none; }
-.photo-frame[data-fit='whole'] img { object-fit: contain; }
+.photo-frame video.live { object-fit: cover; background: none; transition-duration: 0.4s; }
+.photo-frame[data-fit='whole'] :is(img, video.live) { object-fit: contain; }
+.sound { position: absolute !important; top: 26px; right: 26px; z-index: 3 !important; width: 72px; height: 72px; min-height: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; font-size: 30px; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(255, 255, 255, 0.35); }
+.photo-tile .sound { top: 12px; right: 12px; width: 60px; height: 60px; }
+.sound[hidden], .editing .sound, .look-preview .sound { display: none; }
 .photo-frame[data-swap='cut'] img { transition: none; }
 .photo-frame[data-swap='drift'] img { animation: drift 40s ease-in-out infinite alternate; }
 .photo-frame[data-swap='slide'] img { opacity: 1; transform: translateX(100%); transition: transform 1.2s ease; }
