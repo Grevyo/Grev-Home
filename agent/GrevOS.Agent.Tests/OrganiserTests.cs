@@ -121,6 +121,12 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
         await PostAsync($"/api/chores/{id}/treat", new { day, memberId = member });
         Assert.Empty((await Get("/api/chores/treats")).EnumerateArray());
 
+        // A removed chore's points can still be found and taken off.
+        var earned = (await Get($"/api/chores/points?day={day}&period=day&memberId={member}")).EnumerateArray().Single();
+        Assert.Equal(("Wash and dry", 30), (earned.GetProperty("title").GetString(), earned.GetProperty("points").GetInt32()));
+        (await Client.DeleteAsync($"/api/chores/{id}/points?day={day}&memberId={member}")).EnsureSuccessStatusCode();
+        Assert.Equal(0, await Points("day", day));
+
         var mine = (await PostAsync("/api/chores", new { title = "Homework", memberId = member, points = 1, repeat = "once", day })).GetProperty("id").GetString();
         Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync($"/api/chores/{mine}/pick", new { day, memberId = member })).StatusCode);
     }

@@ -44,7 +44,7 @@ export function choresPart(body, showing) {
     /** @type {Chore[]} */
     let chores;
     let treats, board;
-    try { [chores, treats, board] = await Promise.all([api.chores(key), api.choreTreats(), leaderboard(period, day)]); } catch (e) { fail(e); return; }
+    try { [chores, treats, board] = await Promise.all([api.chores(key), api.choreTreats(), leaderboard(period, day, openEarned)]); } catch (e) { fail(e); return; }
     if (!showing()) return;
     const categories = [...new Set(chores.map((c) => c.category || ''))].filter(Boolean).sort();
     if (!categories.includes(category)) category = '';
@@ -96,6 +96,24 @@ export function choresPart(body, showing) {
         treats.length ? h('div', { class: 'card' }, h('h2', null, '🎁 Treats to give'), ...treats.map((/** @type {any} */ t) => h('div', { class: 'list-item' },
           h('span', { class: 'text' }, t.treat, h('small', null, `${nameOf(t.memberId)} · ${t.title}`)),
           h('button', { onClick: async () => { try { await api.giveTreat(t.choreId, t.day, t.memberId); paint(); } catch (e) { fail(e); } } }, '✓ Given')))) : '')));
+  }
+
+  /** What someone's points are for, to take off any that are wrong. @param {string} memberId */
+  async function openEarned(memberId) {
+    const [on, within] = [dayKey(day), period];
+    const list = h('div', { class: 'earned' });
+    async function draw() {
+      /** @type {{ choreId: string, day: string, title: string, points: number }[]} */
+      const earned = await api.choreEarned(memberId, on, within);
+      list.replaceChildren(...(earned.length ? earned.map((e) => h('div', { class: 'list-item' },
+        h('span', { class: 'text' }, e.title, h('small', null, `${dateText(new Date(`${e.day}T12:00`), { weekday: 'short', day: 'numeric', month: 'short' })} · ${e.points} ${e.points === 1 ? 'point' : 'points'}`)),
+        h('button', { class: 'danger', onClick: async () => { try { await api.removeEarned(e.choreId, e.day, memberId); await draw(); paint(); } catch (x) { fail(x); } } }, 'Remove')))
+        : [h('p', { class: 'muted' }, 'No points here.')]));
+    }
+    try { await draw(); } catch (e) { fail(e); return; }
+    const layer = h('div', { class: 'assistant-layer centre' }, h('div', { class: 'sheet' }, h('h2', null, `${nameOf(memberId)}’s points`), list,
+      h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onClick: () => layer.remove() }, 'Done'))));
+    document.body.append(layer);
   }
 
   /** Its points go too, unless it repeats and they're worth keeping. @param {Chore} chore */

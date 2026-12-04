@@ -28,6 +28,8 @@ public sealed record ChoreToday : Chore
 public sealed record MealEntry(string Day, string Slot, string Text);
 public sealed record PointsTotal(string MemberId, int Points, int Chores);
 /// <summary>A treat someone earned and hasn't had yet.</summary>
+public sealed record EarnedPoints(string ChoreId, string Day, string Title, int Points);
+
 public sealed record OwedTreat(string ChoreId, string Day, string Title, string Treat, string MemberId);
 /// <summary>Shared family lists, chores with points, and the meal plan. All local, in SQLite.</summary>
 public sealed class OrganiserService
@@ -375,6 +377,18 @@ public sealed class OrganiserService
         WHERE member_id IS NOT NULL AND day >= $from AND day <= $to GROUP BY member_id ORDER BY SUM(points) DESC
         """, r => new PointsTotal(r.GetString(0), r.GetInt32(1), r.GetInt32(2)),
         ("$from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), ("$to", to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+
+    /// <summary>What someone's points are for, newest first, removed chores included.</summary>
+    public IReadOnlyList<EarnedPoints> GetEarned(string memberId, DateOnly from, DateOnly to) => Query("""
+        SELECT d.chore_id, d.day, COALESCE(c.title, 'A removed chore'), d.points FROM chore_done d LEFT JOIN chores c ON c.id = d.chore_id
+        WHERE d.member_id = $member AND d.day >= $from AND d.day <= $to ORDER BY d.day DESC, d.at DESC
+        """, r => new EarnedPoints(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3)),
+        ("$member", memberId), ("$from", DayKey(from)), ("$to", DayKey(to)));
+
+    /// <summary>Takes back what someone earned for a chore on a day, as if they hadn't done it.</summary>
+    public bool RemoveEarned(string choreId, DateOnly day, string memberId) => Execute(
+        "DELETE FROM chore_done WHERE chore_id = $id AND day = $day AND member_id = $member",
+        ("$id", choreId), ("$day", DayKey(day)), ("$member", memberId)) > 0;
 
     /// <summary>Treats earned and not had yet, oldest first.</summary>
     public IReadOnlyList<OwedTreat> GetTreats() => Query("""

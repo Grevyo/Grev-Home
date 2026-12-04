@@ -37,12 +37,13 @@ const routineOf = (e) => (e.eventId.startsWith('school:') ? 'school' : e.shift |
 const sameName = (/** @type {string} */ a, /** @type {string} */ b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const calendarOf = (/** @type {CalEvent} */ e) => routineOf(e) || e.sourceId || 'screen';
 
-/** Squares of each colour, or one plain colour. @param {string[]} colours */
-function checks(colours) {
-  const n = colours.length;
-  if (n === 1) return colours[0];
-  const squares = colours.flatMap((_, y) => colours.map((c, x) => `<rect x="${(x + y) % n}" y="${y}" width="1.02" height="1.02" fill="${c}"/>`)).join('');
-  return `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" width="${n * 26}" height="${n * 26}">${squares}</svg>`)}")`;
+/** Diagonal lines of each colour that fade into each other, or one plain colour. @param {string[]} colours */
+function stripes(colours) {
+  if (colours.length === 1) return colours[0];
+  // Each one is brought a little towards the others, so they don't clash.
+  const all = colours.reduce((mix, c, n) => `color-mix(in oklab, ${mix}, ${c} ${100 / (n + 1)}%)`);
+  const soft = colours.map((c) => `color-mix(in oklab, ${c}, ${all} 15%)`);
+  return `repeating-linear-gradient(135deg in oklab, ${soft.map((c, n) => `${c} ${n * 56}px ${n * 56 + 30}px`).join(', ')}, ${soft[0]} ${soft.length * 56}px)`;
 }
 
 /** @param {string | null} repeat */
@@ -205,7 +206,7 @@ export function renderCalendar(root) {
         place && e.location ? h('small', null, e.location) : ''));
   }
 
-  /** Work and school at the same time, as one block: the top is whoever starts first, and the hours they share are checked in everyone's colours.
+  /** Work and school at the same time, as one block: the top is whoever starts first, and the hours they share are striped in everyone's colours.
    * @param {{ e: CalEvent, start: number, end: number }[]} items in the order they start @param {Date} day @param {object} place */
   function blend(items, day, place) {
     const from = items[0].start;
@@ -215,7 +216,10 @@ export function renderCalendar(root) {
     return h('div', { class: 'blend', style: place },
       ...changes.slice(0, -1).map((start, n) => {
         const there = items.filter((i) => i.start <= start && i.end > start).map((i) => i.e);
-        return h('i', { style: { top: px(start - from), height: px(changes[n + 1] - start), background: checks([...new Set(there.map(colour))]) } });
+        // Each part fades in over the end of the one before.
+        const [before, after] = [n ? 14 : 0, changes[n + 2] ? 14 : 0];
+        return h('i', { style: { top: `calc(${px(start - from)} - ${before}px)`, height: `calc(${px(changes[n + 1] - start)} + ${before + after}px)`,
+          background: stripes([...new Set(there.map(colour))]), maskImage: n ? 'linear-gradient(transparent, #000 28px)' : 'none' } });
       }),
       h('div', { class: 'blend-names', style: { gridTemplateRows: items.map((i, n) => (items[n + 1] ? `minmax(${px(items[n + 1].start - i.start)}, auto)` : '1fr')).join(' ') } },
         ...items.map(({ e }) => h('button', { class: e.missed ? 'missed' : '', style: { background: colour(e) }, onClick: () => openEvent(e) }, h('b', null, e.title), ' ', h('small', null, timeLabel(e, format, day))))));

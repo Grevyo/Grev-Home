@@ -122,22 +122,27 @@ public static partial class AgentHost
             return Results.Ok(new { saved = true });
         });
 
-        // Points for the day, week (Monday to Sunday), month or year containing the given day, or for all time.
-        api.MapGet("/chores/points", (string? day, string? period, OrganiserService o) =>
+        // Points for the day, week (Monday to Sunday), month or year containing the given day, or for all time; or what one person's are for.
+        api.MapGet("/chores/points", (string? day, string? period, string? memberId, OrganiserService o) =>
         {
             if (ParseDayOrToday(day) is not { } d) return Problem("Day must look like 2026-12-02.");
             var monday = d.AddDays(-(((int)d.DayOfWeek + 6) % 7));
             var month = new DateOnly(d.Year, d.Month, 1);
-            return period switch
+            (DateOnly From, DateOnly To)? days = period switch
             {
-                "day" => Results.Ok(o.GetPoints(d, d)),
-                null or "week" => Results.Ok(o.GetPoints(monday, monday.AddDays(6))),
-                "month" => Results.Ok(o.GetPoints(month, month.AddMonths(1).AddDays(-1))),
-                "year" => Results.Ok(o.GetPoints(new DateOnly(d.Year, 1, 1), new DateOnly(d.Year, 12, 31))),
-                "all" => Results.Ok(o.GetPoints(DateOnly.MinValue, DateOnly.MaxValue)),
-                _ => Problem("Choose day, week, month, year or all."),
+                "day" => (d, d),
+                null or "week" => (monday, monday.AddDays(6)),
+                "month" => (month, month.AddMonths(1).AddDays(-1)),
+                "year" => (new DateOnly(d.Year, 1, 1), new DateOnly(d.Year, 12, 31)),
+                "all" => (DateOnly.MinValue, DateOnly.MaxValue),
+                _ => null,
             };
+            if (days is not { } between) return Problem("Choose day, week, month, year or all.");
+            return memberId is null ? Results.Ok(o.GetPoints(between.From, between.To)) : Results.Ok(o.GetEarned(memberId, between.From, between.To));
         });
+
+        api.MapDelete("/chores/{id}/points", (string id, string? day, string? memberId, OrganiserService o) =>
+            ParseDayOrToday(day) is { } d && memberId is not null && o.RemoveEarned(id, d, memberId) ? Results.Ok(new { removed = true }) : Results.NotFound());
 
         // Treats earned and not had yet.
         api.MapGet("/chores/treats", (OrganiserService o) => Results.Ok(o.GetTreats()));
