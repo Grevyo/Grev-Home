@@ -160,8 +160,8 @@ export async function editLockScreen() {
     if (to !== part) part = to;
     else {
       changed = true;
-      const was = parts[LATER].after;
-      if (part === LATER && !was && Object.keys(next).length) next = { ...(Object.keys(parts[LATER]).length ? {} : SLIDESHOW), after: '60', ...next };
+      // The first choice turns it on.
+      if (part === LATER && !Object.keys(parts[LATER]).length && Object.keys(next).length) next = { ...SLIDESHOW, after: '60', ...next };
       // Reset goes back to photos, even if they were turned off in Display.
       parts[part] = part === LATER || next.behind ? next : { behind: 'photos', ...next };
     }
