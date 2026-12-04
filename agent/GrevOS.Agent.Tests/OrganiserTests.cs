@@ -116,6 +116,7 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
         Assert.Equal((30, 0), (await Points("day", day), await Points("day", "2031-03-06")));
         Assert.Equal((30, 0), (await Points("month", "2031-03-31"), await Points("month", "2031-04-01")));
         Assert.Equal((30, 0), (await Points("year", "2031-12-31"), await Points("year", "2032-01-01")));
+        Assert.Equal((30, 0), (await Points("2031-03-01..2031-03-05", day), await Points("2031-03-06..2031-03-09", day)));
 
         Assert.Equal("Pick the film", (await Get("/api/chores/treats")).EnumerateArray().Single().GetProperty("treat").GetString());
         await PostAsync($"/api/chores/{id}/treat", new { day, memberId = member });

@@ -26,6 +26,16 @@ public sealed class MealShoppingTests(AgentFixture agent) : IClassFixture<AgentF
     public void How_much_a_recipe_uses(string line, string unit, double amount) => Assert.Equal(amount, MealShopping.Amount(line, unit));
 
     [Fact]
+    public async Task Different_kinds_of_the_same_thing_stay_apart()
+    {
+        await Client.PostAsJsonAsync("/api/inventory/several", new { text = "Squash" });
+        await Client.PostAsJsonAsync("/api/inventory/several", new { text = "Orange squash, Lemon squash, Orange squash" });
+        var stock = (await Client.GetFromJsonAsync<JsonElement>("/api/inventory")).GetProperty("items").EnumerateArray().Select(i => i.GetProperty("item"))
+            .ToDictionary(i => i.GetProperty("name").GetString()!, i => i.GetProperty("quantity").GetDouble());
+        Assert.Equal((1, 2, 1), (stock["Squash"], stock["Orange squash"], stock["Lemon squash"]));
+    }
+
+    [Fact]
     public async Task Making_a_recipe_takes_what_it_used_and_shops_for_what_ran_out()
     {
         var added = await (await Client.PostAsJsonAsync("/api/inventory/several", new { text = "6 free range eggs, Streaky bacon\n3 tins of sweetcorn" })).Content.ReadFromJsonAsync<JsonElement>();

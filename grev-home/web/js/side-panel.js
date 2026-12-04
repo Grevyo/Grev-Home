@@ -72,7 +72,7 @@ function openAppButton(app) {
   const stop = () => { clearTimeout(timer); button.classList.remove('holding'); };
   button.addEventListener('pointerdown', () => {
     button.classList.add('holding');
-    timer = window.setTimeout(() => { stop(); open = open.filter((a) => a !== app); paint(); closeApp(app); toast(`${app.name} closed`); }, 1500);
+    timer = window.setTimeout(() => { stop(); open = open.filter((a) => a !== app); paint(); closeApp(app); toast(`${app.name} closed`); }, 1200);
   });
   button.addEventListener('pointerup', stop);
   button.addEventListener('pointerleave', stop);
@@ -97,6 +97,9 @@ function paint() {
     button('settings', { icon: '⚙️', name: 'Settings', open: () => go('settings') }),
     button('lock', { icon: '🔒', name: 'Lock', open: lock }));
   /** @type {Element} */ (panel.firstElementChild).scrollTop = scrolled;
+  // A finger that moves a little while holding an icon would scroll them instead.
+  const apps = panel.querySelector('.open-apps');
+  if (apps) apps.classList.toggle('still', apps.scrollHeight <= apps.clientHeight);
 }
 
 async function load() {

@@ -124,7 +124,7 @@ public static partial class AgentHost
             return Results.Ok(new { saved = true });
         });
 
-        // Points for the day, week (Monday to Sunday), month or year containing the given day, or for all time; or what one person's are for.
+        // Points for the day, week (Monday to Sunday), month or year containing the given day, for all time, or between two days (2026-12-01..2026-12-05); or what one person's are for.
         api.MapGet("/chores/points", (string? day, string? period, string? memberId, OrganiserService o) =>
         {
             if (ParseDayOrToday(day) is not { } d) return Problem("Day must look like 2026-12-02.");
@@ -137,9 +137,9 @@ public static partial class AgentHost
                 "month" => (month, month.AddMonths(1).AddDays(-1)),
                 "year" => (new DateOnly(d.Year, 1, 1), new DateOnly(d.Year, 12, 31)),
                 "all" => (DateOnly.MinValue, DateOnly.MaxValue),
-                _ => null,
+                _ => period.Split("..") is [{ Length: > 0 } first, { Length: > 0 } last] && ParseDayOrToday(first) is { } from && ParseDayOrToday(last) is { } to ? (from, to) : null,
             };
-            if (days is not { } between) return Problem("Choose day, week, month, year or all.");
+            if (days is not { } between) return Problem("Choose day, week, month, year, all or two days.");
             return memberId is null ? Results.Ok(o.GetPoints(between.From, between.To)) : Results.Ok(o.GetEarned(memberId, between.From, between.To));
         });
 

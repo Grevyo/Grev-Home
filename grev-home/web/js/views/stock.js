@@ -1,9 +1,9 @@
 // @ts-check
 // Home supplies: what's in the fridge, freezer and cupboards, and the rest of the house (toilet roll, nappies,
-// cleaning, medicine, pet food). The first screen shows each area; tap one to see and change what's in it. Low
+// cleaning, medicine, pet food). The areas are down the left, with what's in the open one beside them. Low
 // stock goes on the shopping list by itself, and use-by dates are watched.
 import { api } from '../api.js';
-import { h, toast, textField, openKeyboard, dateText } from '../ui.js';
+import { h, toast, textField, openKeyboard, dateText, folds } from '../ui.js';
 import { dateField, numberField } from '../pickers.js';
 import { state, onBack } from '../main.js';
 
@@ -28,12 +28,17 @@ const AREAS = /** @type {Record<string, { icon: string, name: string, hint: stri
 });
 /** @param {string} p */
 const area = (p) => AREAS[p] || { icon: '📦', name: `${p.charAt(0).toUpperCase()}${p.slice(1)}`, hint: 'A place you made', common: [] };
-/** How much there is, from none to plenty. @type {[string, string, (i: StockItem) => boolean][]} */
+/** Different kinds of the things above. @type {Record<string, string[]>} */
+const KINDS = {
+  Milk: ['Blue milk', 'Green milk', 'Red milk', 'Soya milk', 'Oat milk', 'Almond milk'], Bread: ['White bread', 'Brown bread', 'Seeded bread', 'Rolls', 'Wraps'],
+  Cheese: ['Cheddar', 'Mozzarella', 'Cheese slices', 'Cream cheese'], Pasta: ['Spaghetti', 'Penne', 'Fusilli', 'Lasagne sheets'], Squash: ['Orange squash', 'Blackcurrant squash', 'Summer fruits squash'],
+};
+const UNITS = ['packs', 'bottles', 'tins', 'bags', 'pints', 'litres', 'kg', 'g'];
+/** How much there is. @type {[string, string, string, (i: StockItem) => boolean][]} */
 const LEVELS = [
-  ['out', '🚫 Run out', (i) => i.quantity <= 0],
-  ['low', '🛒 Running low', (i) => i.quantity > 0 && isLow(i)],
-  ['enough', '👍 Enough', (i) => !isLow(i) && !isLoads(i)],
-  ['loads', '📦 Loads of', (i) => !isLow(i) && isLoads(i)],
+  ['out', '🚫', 'Run out', (i) => i.quantity <= 0],
+  ['low', '🛒', 'Running low', (i) => i.quantity > 0 && isLow(i)],
+  ['loads', '📦', 'Loads of', (i) => !isLow(i) && isLoads(i)],
 ];
 const placeName = (/** @type {string} */ p) => `${area(p).icon} ${area(p).name}`;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -62,109 +67,81 @@ export function renderStock(root) {
   let locations = [];
   /** @type {StockSummary | null} */
   let summary = null;
-  /** @type {string} 'areas' (the overview) | 'all' | 'out' | 'low' | 'loads' | 'expiring' | 'history' | an area */
-  let view = 'areas';
+  /** @type {string} 'all' | 'out' | 'low' | 'expiring' | 'loads' | 'history' | an area */
+  let view = 'all';
   let search = '';
-  const title = h('span', { class: 'title' }, 'Home supplies');
-  onBack(() => { const was = view; view = 'areas'; search = ''; if (was !== 'areas') paint(); return was !== 'areas'; });
-  const tabs = h('div', { class: 'segmented stock-tabs' });
-  const head = h('div', { class: 'row stock-summary' });
   const body = h('div', { class: 'organiser-body' });
+  const found = h('button', { onClick: () => openKeyboard({ title: 'Find something', value: search, maxLength: 40, onDone: (v) => {
+    search = v.trim();
+    if (search) view = 'all';
+    paint();
+  } }) });
+  onBack(() => { const open = !!body.querySelector('.part-form'); if (open) paint(); return open; });
 
   async function load() {
     try {
       const data = await api.inventory();
       rows = data.items; locations = data.locations; summary = data.summary;
     } catch (e) { toast(/** @type {Error} */ (e).message); }
-    paint();
+    if (body.isConnected) paint();
   }
 
+  /** The parts of the house down the left, and what's in the open one beside them. */
   function paint() {
-    const inArea = locations.includes(view);
-    title.textContent = inArea ? placeName(view) : view === 'out' ? 'Run out' : view === 'loads' ? 'Loads of' : view === 'low' ? 'Running low' : view === 'expiring' ? 'Use soon' : view === 'history' ? 'Supplies history' : view === 'all' ? 'Everything' : 'Home supplies';
-    const tab = (/** @type {string} */ id, /** @type {string} */ label) => h('button', { class: view === id ? 'active' : '', onClick: () => { view = id; paint(); } }, label);
-    tabs.replaceChildren(tab('areas', '🏠 Areas'), tab('all', '📋 Everything'), tab('low', `🛒 Running low${summary && summary.low ? ` (${summary.low})` : ''}`),
-      tab('expiring', `⏳ Use soon${summary && summary.expiringSoon + summary.expired ? ` (${summary.expiringSoon + summary.expired})` : ''}`), tab('history', '🕘 History'),
-      h('button', { class: search ? 'active' : '', onClick: () => openKeyboard({ title: 'Find something', value: search, maxLength: 40, onDone: (v) => { search = v.trim(); if (search && view === 'areas') view = 'all'; paint(); } }) }, search ? `🔍 “${search}” ✕` : '🔍 Find'));
-    head.replaceChildren(...(summary && view === 'areas' ? /** @type {HTMLElement[]} */ ([
-      ...LEVELS.filter(([id]) => id !== 'enough').map(([id, label, is]) => {
-        const count = rows.filter((r) => is(r.item)).length;
-        return count ? h('button', { class: id === 'out' ? 'chip bad' : 'chip', onClick: () => { view = id; paint(); } }, `${label}: ${count}`) : null;
-      }),
-      h('span', { class: 'chip' }, `${summary.items} things kept`),
-      summary.expired ? h('span', { class: 'chip bad' }, `⚠️ ${summary.expired} past date`) : null,
-      summary.wastedThisMonth ? h('span', { class: 'chip' }, `🗑️ ${summary.wastedThisMonth} thrown away this month`) : null,
-    ].filter(Boolean)) : []));
-    if (view === 'history') { showHistory(); return; }
-    if (view === 'areas') { showAreas(); return; }
-    const needle = search.toLowerCase();
-    const shown = rows.filter(({ item }) =>
-      (!needle || item.name.toLowerCase().includes(needle)) && (
-        view === 'all' ? true
-          : view === 'low' ? isLow(item)
-            : view === 'out' ? item.quantity <= 0
-            : view === 'loads' ? !isLow(item) && isLoads(item)
-            : view === 'expiring' ? useSoon(item)
-              : item.location === view));
-    if (view === 'expiring') shown.sort((a, b) => String(a.item.expires).localeCompare(String(b.item.expires)));
-    const children = [];
-    if (inArea) children.push(quickAdd(view));
-    children.push(shown.length === 0
-      ? h('p', { class: 'muted' }, search ? `Nothing called “${search}”.` : inArea ? `Nothing in ${area(view).name.toLowerCase()} yet. Tap something above to add it.` : 'Nothing here.')
-      : view === 'all' ? h('div', { class: 'agenda' }, ...LEVELS.map(([, label, is]) => {
-        const here = shown.filter((r) => is(r.item));
-        return here.length ? h('section', null, h('h3', null, `${label} (${here.length})`), h('div', { class: 'stock-list' }, ...here.map(({ item, runsOut }) => stockRow(item, runsOut)))) : '';
-      }))
-      : h('div', { class: 'stock-list' }, ...shown.map(({ item, runsOut }) => stockRow(item, runsOut))));
-    body.replaceChildren(...children);
-  }
-
-  /** The overview: one card per area, with what needs doing there. */
-  function showAreas() {
-    const cards = locations.map((l) => {
-      const here = rows.filter((r) => r.item.location === l).map((r) => r.item);
-      const low = here.filter(isLow).length;
-      const soon = here.filter(useSoon).length;
-      const a = area(l);
-      return h('button', { class: here.length ? 'area-card' : 'area-card unused', onClick: () => { view = l; paint(); } },
-        h('span', { class: 'area-icon' }, a.icon),
-        h('div', { class: 'area-name' }, a.name),
-        h('div', { class: 'small muted' }, here.length ? `${here.length} ${here.length === 1 ? 'thing' : 'things'}` : a.hint),
-        h('div', { class: 'area-badges' },
-          ...[low ? h('span', { class: 'badge busy' }, `🛒 ${low} low`) : null, soon ? h('span', { class: 'badge bad' }, `⏳ ${soon} use soon`) : null].filter((x) => x !== null)));
-    });
-    cards.push(h('button', { class: 'area-card unused', onClick: () => openKeyboard({ title: 'New area, e.g. Garage freezer', maxLength: 30, onDone: (v) => {
-      const name = v.trim().toLowerCase();
-      if (!name) return;
-      if (!locations.includes(name)) locations.push(name);
-      view = name; paint();
-    } }) }, h('span', { class: 'area-icon' }, '➕'), h('div', { class: 'area-name' }, 'New area'), h('div', { class: 'small muted' }, 'Garage, shed, utility room…')));
-    body.replaceChildren(h('div', { class: 'area-grid' }, ...cards));
-  }
-
-  /** Buttons for the things people usually keep in this area: one tap adds one (or one more). @param {string} where */
-  function quickAdd(where) {
-    const common = area(where).common;
-    return h('div', { class: 'quick-add' },
-      h('div', { class: 'label' }, 'Quick add'),
-      h('div', { class: 'choices' },
-        ...common.map((name) => {
-          const have = rows.find((r) => r.item.name.toLowerCase() === name.toLowerCase());
-          return h('button', { class: have ? 'choice on' : 'choice', onClick: async () => {
-            try {
-              if (have) await api.adjustStock(have.item.id, 1, 'bought', me());
-              else await api.addStock({ name, location: where, quantity: 1, unit: '', min: null, expires: null, expiryKind: null, frozenOn: where === 'freezer' ? today() : null, notes: null, memberId: me() });
-              toast(have ? `One more ${name.toLowerCase()}` : `${name} added`);
-              await load();
-            } catch (e) { toast(/** @type {Error} */ (e).message); }
-          } }, have ? `${name} · ${have.item.quantity}` : `+ ${name}`);
+    found.textContent = search ? `🔍 “${search}” ✕` : '🔍 Find';
+    const scrolled = [...body.querySelectorAll('.supplies > *')].map((x) => x.scrollTop);
+    const items = rows.map((r) => r.item);
+    /** @param {string} id @param {string} icon @param {string} name @param {string} about @param {boolean} [bad] */
+    const tab = (id, icon, name, about, bad) => h('button', { class: id === view ? 'fold on' : 'fold', onClick: () => { view = id; search = ''; paint(); } },
+      h('span', { class: 'area-icon' }, icon), h('span', { class: 'fold-name' }, h('b', null, name), h('span', { class: bad ? 'chosen bad' : 'chosen' }, about)));
+    const things = (/** @type {number} */ n) => `${n} ${n === 1 ? 'thing' : 'things'}`;
+    const past = summary ? summary.expired : 0;
+    const soon = items.filter(useSoon).length;
+    body.replaceChildren(h('div', { class: 'supplies' },
+      h('div', { class: 'fold-list' },
+        tab('all', '📋', 'Everything', things(items.length)),
+        ...LEVELS.map(([id, icon, name, is]) => ({ id, icon, name, n: items.filter(is).length })).filter((l) => l.n || l.id === view).map((l) => tab(l.id, l.icon, l.name, things(l.n), l.id === 'out')),
+        soon || view === 'expiring' ? tab('expiring', '⏳', 'Use soon', past ? `${past} past the date` : things(soon), !!past) : '',
+        h('hr'),
+        ...locations.map((l) => {
+          const here = items.filter((i) => i.location === l);
+          const low = here.filter(isLow).length;
+          return tab(l, area(l).icon, area(l).name, here.length ? `${things(here.length)}${low ? ` · ${low} to buy` : ''}` : area(l).hint);
         }),
-        h('button', { class: 'choice', onClick: () => editor(null) }, '+ Something else…')));
+        h('button', { class: 'fold', onClick: () => newPlace((l) => { view = l; paint(); }) }, h('span', { class: 'area-icon' }, '➕'), h('span', { class: 'fold-name' }, h('b', null, 'New place'))),
+        tab('history', '🕘', 'History', summary && summary.wastedThisMonth ? `${summary.wastedThisMonth} thrown away this month` : 'What was used and bought')),
+      view === 'history' ? history() : list()));
+    [...body.querySelectorAll('.supplies > *')].forEach((x, n) => { x.scrollTop = scrolled[n] || 0; });
   }
 
-  /** @param {StockItem} item @param {string | null} runsOut */
-  function stockRow(item, runsOut) {
-    const low = isLow(item);
+  /** @param {(place: string) => void} made */
+  const newPlace = (made) => openKeyboard({ title: 'New place, e.g. Garage freezer', maxLength: 30, onDone: (v) => {
+    const name = v.trim().toLowerCase();
+    if (!name) return;
+    if (!locations.includes(name)) locations.push(name);
+    made(name);
+  } });
+
+  /** What's in the open part, with what has run out or is low first. */
+  function list() {
+    const needle = search.toLowerCase();
+    const level = LEVELS.find(([id]) => id === view);
+    const inArea = locations.includes(view);
+    const shown = rows.filter(({ item }) => (!needle || item.name.toLowerCase().includes(needle))
+      && (view === 'all' || (level ? level[3](item) : view === 'expiring' ? useSoon(item) : item.location === view)));
+    shown.sort((a, b) => (view === 'expiring' ? String(a.item.expires).localeCompare(String(b.item.expires))
+      : Number(isLow(b.item)) - Number(isLow(a.item)) || a.item.name.localeCompare(b.item.name)));
+    const grid = (/** @type {typeof rows} */ some) => h('div', { class: 'supply-grid' }, ...some.map(card));
+    return h('div', { class: 'supply-list' },
+      ...(inArea ? [h('div', { class: 'choices' }, ...area(view).common.map((name) => h('button', { class: 'choice', onClick: () => paintForm(null, name) }, `+ ${name}`)),
+        h('button', { class: 'choice', onClick: () => paintForm(null) }, '+ Something else'))] : []),
+      ...(!shown.length ? [h('p', { class: 'muted' }, search ? `Nothing called “${search}”.` : inArea ? 'Nothing here yet. Tap something above to add it.' : rows.length ? 'Nothing here.' : 'Nothing yet. Tap + Add to start.')]
+        : inArea || view === 'expiring' ? [grid(shown)]
+          : locations.map((l) => ({ l, here: shown.filter((r) => r.item.location === l) })).filter((x) => x.here.length).flatMap(({ l, here }) => [h('h3', null, placeName(l)), grid(here)])));
+  }
+
+  /** @param {{ item: StockItem, runsOut: string | null }} row */
+  function card({ item, runsOut }) {
     const adjust = async (/** @type {number} */ change, /** @type {string} */ reason) => {
       try {
         const r = await api.adjustStock(item.id, change, reason, me());
@@ -172,33 +149,27 @@ export function renderStock(root) {
         await load();
       } catch (e) { toast(/** @type {Error} */ (e).message); }
     };
-    return h('div', { class: low ? 'stock-row low' : 'stock-row' },
-      h('button', { class: 'ghost stock-name', onClick: () => editor(item) },
-        h('div', { class: 'name' }, item.name),
-        h('div', { class: 'small muted' }, locations.includes(view) ? '' : `${placeName(item.location)} · `,
-          item.quantity <= 0 ? 'None left' : amount(item),
-          item.min !== null ? ` · keep ${item.min}` : '',
-          runsOut && item.quantity > 0 ? ` · runs out about ${dateText(new Date(runsOut), { day: 'numeric', month: 'short' })}` : '',
-          item.frozenOn ? ` · frozen ${dateText(new Date(item.frozenOn), { day: 'numeric', month: 'short' })}` : ''),
-        dateChip(item)),
-      h('button', { class: 'round', onClick: () => adjust(-1, 'used'), disabled: item.quantity <= 0 }, '−'),
-      h('span', { class: 'qty' }, item.quantity <= 0 ? '0' : String(Number(item.quantity.toFixed(2)))),
-      h('button', { class: 'round', onClick: () => adjust(1, 'bought') }, '+'),
-      h('button', { class: 'ghost', onClick: () => adjust(0, 'out') }, 'Ran out'));
+    const short = { day: /** @type {const} */ ('numeric'), month: /** @type {const} */ ('short') };
+    const about = [item.min !== null ? `Buy more at ${item.min}` : '', runsOut && item.quantity > 0 ? `Lasts until about ${dateText(new Date(runsOut), short)}` : '',
+      item.frozenOn ? `Frozen ${dateText(new Date(item.frozenOn), short)}` : ''].filter(Boolean);
+    return h('div', { class: item.quantity <= 0 ? 'supply out' : isLow(item) ? 'supply low' : 'supply' },
+      h('button', { class: 'supply-name', onClick: () => paintForm(item) }, h('b', null, item.name), about.length ? h('small', null, about.join(' · ')) : '', dateChip(item)),
+      h('div', { class: 'supply-count' },
+        h('button', { class: 'round', 'aria-label': `One less ${item.name}`, onClick: () => adjust(-1, 'used'), disabled: item.quantity <= 0 }, '−'),
+        h('span', null, item.quantity <= 0 ? 'None' : amount(item)),
+        h('button', { class: 'round', 'aria-label': `One more ${item.name}`, onClick: () => adjust(1, 'bought') }, '+')));
   }
 
-  async function showHistory() {
-    body.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
-    try {
-      /** @type {{ name: string, change: number, after: number, reason: string, at: string }[]} */
-      const changes = await api.stockHistory();
-      const words = /** @type {Record<string, string>} */ ({ used: 'Used', added: 'Added', wasted: 'Thrown away', out: 'Ran out', counted: 'Counted', bought: 'Bought' });
-      body.replaceChildren(changes.length === 0 ? h('p', { class: 'muted' }, 'No changes yet.') : h('div', { class: 'card' },
-        ...changes.map((c) => h('div', { class: 'list-item' },
-          h('span', { class: 'spacer-text' }, `${words[c.reason] || c.reason}: ${c.name}`),
-          h('span', { class: 'muted' }, `${c.change > 0 ? '+' : ''}${Number(c.change.toFixed(2))} → ${Number(c.after.toFixed(2))}`),
-          h('span', { class: 'muted small-text' }, new Date(c.at).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }))))));
-    } catch (e) { toast(/** @type {Error} */ (e).message); }
+  function history() {
+    const el = h('div', { class: 'supply-list' }, h('p', { class: 'muted' }, 'Loading…'));
+    const words = /** @type {Record<string, string>} */ ({ used: 'Used', added: 'Added', wasted: 'Thrown away', out: 'Ran out', counted: 'Counted', bought: 'Bought' });
+    api.stockHistory().then((/** @type {{ name: string, change: number, after: number, reason: string, at: string }[]} */ changes) => el.replaceChildren(
+      !changes.length ? h('p', { class: 'muted' }, 'No changes yet.') : h('div', { class: 'card' }, ...changes.map((c) => h('div', { class: 'list-item' },
+        h('span', { class: 'spacer-text' }, `${words[c.reason] || c.reason}: ${c.name}`),
+        h('span', { class: 'muted' }, `${c.change > 0 ? '+' : ''}${Number(c.change.toFixed(2))} → ${Number(c.after.toFixed(2))}`),
+        h('span', { class: 'muted small-text' }, new Date(c.at).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })))))),
+    (/** @type {Error} */ e) => toast(e.message));
+    return el;
   }
 
   /** Types several things at once, which go where things like them are kept (or in the area that's open). */
@@ -213,62 +184,90 @@ export function renderStock(root) {
     } });
   }
 
-  /** @param {StockItem | null} item */
-  function editor(item) {
-    const data = {
-      name: item ? item.name : '', location: item ? item.location : (locations.includes(view) ? view : 'fridge'),
+  /** @param {StockItem | null} item the one to change @param {string} [start] what to add, which can be made into the one you have */
+  function paintForm(item, start = '') {
+    const fresh = () => ({
+      name: item ? item.name : start, location: item ? item.location : locations.includes(view) ? view : 'fridge',
       quantity: item ? item.quantity : 1, unit: item ? item.unit : '', min: item ? item.min : null,
       expires: item ? item.expires : null, expiryKind: item ? item.expiryKind : 'use-by', frozenOn: item ? item.frozenOn : null, notes: item ? item.notes : null,
+    });
+    let data = fresh();
+    const form = h('div', { class: 'editor event-form' });
+    const part = folds(form, () => draw(), item ? 'many' : 'what');
+    /** @param {string} label @param {boolean} on @param {() => void} pick */
+    const choice = (label, on, pick) => h('button', { class: on ? 'choice on' : 'choice', onClick: () => { pick(); draw(); } }, label);
+    const choices = (/** @type {(Node | string)[]} */ ...list) => h('div', { class: 'choices' }, ...list);
+    const own = () => openKeyboard({ title: 'What is it? e.g. Green milk', value: data.name, maxLength: 60, onDone: (v) => { data.name = v.trim() || data.name; draw(); } });
+    const places = () => choices(...locations.map((l) => choice(placeName(l), data.location === l, () => { data.location = l; })),
+      h('button', { class: 'choice', onClick: () => newPlace((l) => { data.location = l; draw(); }) }, '+ New place'));
+    const draw = () => {
+      // Different ones of the same thing: the usual ones, and any there have been here.
+      const kinds = start ? [...new Set([start, ...(KINDS[start] || []), ...rows.map((r) => r.item.name).filter((n) => n.toLowerCase().includes(start.toLowerCase()))])] : [];
+      const frozen = data.location === 'freezer' || data.frozenOn;
+      part.show(textField({ value: data.name, placeholder: 'What is it? e.g. Green milk', maxLength: 60, onChange: (v) => { data.name = v.trim(); draw(); } }).el, [
+        item ? '' : part('what', '🛒', 'What', data.name || 'Choose or type it',
+          h('label', null, 'Where it’s kept'), places(),
+          ...(area(data.location).common.length ? [h('label', null, 'Usual things there'), choices(...area(data.location).common.map((name) => choice(name, start === name, () => { start = name; data.name = name; })))] : []),
+          ...(start ? [h('label', null, `Which ${start.toLowerCase()}?`), choices(...kinds.map((name) => choice(name, data.name === name, () => { data.name = name; })),
+            h('button', { class: 'choice', onClick: own }, '✏️ Another kind'))] : [])),
+        part('many', '🔢', 'How many', `${data.quantity}${data.unit ? ` ${data.unit}` : ''}`,
+          numberField({ title: 'How many', value: data.quantity, steps: [-1, -0.5, 0.5, 1], decimals: true, onChange: (n) => { data.quantity = n || 0; draw(); } }),
+          choices(...[...new Set(['', ...UNITS, data.unit])].map((u) => choice(u || 'Just a number', data.unit === u, () => { data.unit = u; })),
+            h('button', { class: 'choice', onClick: () => openKeyboard({ title: 'Measured in', value: data.unit, maxLength: 15, onDone: (v) => { data.unit = v.trim(); draw(); } }) }, '✏️ Other'))),
+        item ? part('where', '📍', 'Where', area(data.location).name, places()) : '',
+        part('buy', '🛍️', 'Buy more', data.min === null ? 'When it runs out' : `When down to ${data.min}`,
+          h('p', { class: 'muted' }, 'It goes on the shopping list when it runs out. It can go on sooner:'),
+          numberField({ title: 'Down to', value: data.min, none: 'Off', decimals: true, onChange: (n) => { data.min = n; draw(); } })),
+        part('date', '📅', 'Date on the pack', data.expires ? `${data.expiryKind === 'best-before' ? 'Best before' : 'Use by'} ${dateText(new Date(data.expires), { day: 'numeric', month: 'short' })}` : 'None',
+          choices(choice('Use by', data.expiryKind !== 'best-before', () => { data.expiryKind = 'use-by'; }), choice('Best before', data.expiryKind === 'best-before', () => { data.expiryKind = 'best-before'; })),
+          dateField({ title: 'Date', value: data.expires, optional: true, onChange: (v) => { data.expires = v; draw(); } }).el,
+          ...(frozen ? [h('label', null, 'Went in the freezer on'), dateField({ title: 'Date', value: data.frozenOn, optional: true, onChange: (v) => { data.frozenOn = v; draw(); } }).el] : [])),
+      ], h('div', { class: 'row actions' },
+        h('button', { class: 'ghost', onClick: paint }, 'Cancel'),
+        ...(item ? [
+          h('button', { class: 'danger', onClick: () => finish(() => api.removeStock(item.id), `${item.name} deleted`) }, 'Delete'),
+          h('button', { onClick: () => finish(() => api.adjustStock(item.id, -item.quantity, 'wasted', me()), `${item.name} thrown away`) }, '🗑️ Thrown away'),
+          h('button', { onClick: () => finish(() => api.adjustStock(item.id, 0, 'out', me()), `${item.name} is on the shopping list`) }, '🚫 Ran out'),
+        ] : []),
+        h('span', { class: 'spacer' }),
+        item ? '' : h('button', { onClick: () => save(true) }, 'Add, then another'),
+        h('button', { class: 'primary', onClick: () => save(false) }, item ? 'Save' : 'Add')));
     };
-    const layer = h('div', { class: 'assistant-layer centre' });
-    const close = () => layer.remove();
-    const name = textField({ value: data.name, placeholder: 'Name, e.g. Milk', maxLength: 60, onChange: (v) => { data.name = v; } });
-    const unit = textField({ value: data.unit, placeholder: 'Unit (optional), e.g. pints, g', maxLength: 15, onChange: (v) => { data.unit = v; } });
-    const places = h('div', { class: 'choices' });
-    const paintPlaces = () => places.replaceChildren(...locations.map((l) => h('button', { class: data.location === l ? 'choice on' : 'choice', onClick: () => { data.location = l; paintPlaces(); } }, placeName(l))),
-      h('button', { class: 'choice', onClick: () => openKeyboard({ title: 'New place, e.g. Garage freezer', maxLength: 30, onDone: (v) => { if (v.trim()) { data.location = v.trim().toLowerCase(); if (!locations.includes(data.location)) locations.push(data.location); paintPlaces(); } } }) }, '+ New place'));
-    paintPlaces();
-    const dateInput = (/** @type {string | null} */ value, /** @type {(v: string | null) => void} */ set) =>
-      dateField({ title: 'Date', value, optional: true, onChange: set }).el;
-    const kinds = h('div', { class: 'choices' });
-    const paintKinds = () => kinds.replaceChildren(...[['use-by', 'Use by'], ['best-before', 'Best before']].map(([k, label]) =>
-      h('button', { class: data.expiryKind === k ? 'choice on' : 'choice', onClick: () => { data.expiryKind = k; paintKinds(); } }, label)));
-    paintKinds();
-    const save = async () => {
-      if (!data.name.trim()) { toast('Give it a name.'); return; }
+    /** @param {() => Promise<unknown>} change @param {string} done */
+    async function finish(change, done) {
+      try { await change(); toast(done); await load(); } catch (e) { toast(/** @type {Error} */ (e).message); }
+    }
+    /** @param {boolean} another whether to stay here for the next one */
+    async function save(another) {
+      if (!data.name) { toast('Choose or type what it is.'); return; }
+      const have = item ? null : rows.map((r) => r.item).find((i) => i.location === data.location && i.name.toLowerCase() === data.name.toLowerCase() && (!data.unit || i.unit === data.unit));
+      const sent = { ...data, frozenOn: data.frozenOn || (!item && data.location === 'freezer' ? today() : null), memberId: me() };
       try {
-        const body = { ...data, memberId: me() };
-        if (item) await api.saveStock(item.id, body); else await api.addStock(body);
-        close(); toast(`${data.name} saved`); await load();
+        if (item) await api.saveStock(item.id, sent);
+        else if (have) {
+          await api.adjustStock(have.id, data.quantity, 'bought', me());
+          if (data.expires) await api.saveStock(have.id, { ...have, quantity: have.quantity + data.quantity, expires: data.expires, expiryKind: data.expiryKind, memberId: me() });
+        } else await api.addStock(sent);
+        toast(item ? 'Saved' : `${data.name} added`);
+        if (!another) { await load(); return; }
+        const fetched = await api.inventory();
+        rows = fetched.items; locations = [...new Set([...fetched.locations, data.location])]; summary = fetched.summary;
+        data = { ...fresh(), location: data.location };
+        part.open('what');
+        draw();
       } catch (e) { toast(/** @type {Error} */ (e).message); }
-    };
-    layer.append(h('div', { class: 'sheet stock-editor' },
-      h('h2', null, item ? item.name : 'Add to supplies'),
-      name.el,
-      h('label', null, 'Where'), places,
-      h('label', null, 'How many'),
-      numberField({ title: 'How many', value: data.quantity, steps: [-1, -0.5, 0.5, 1], decimals: true, onChange: (n) => { data.quantity = n || 0; } }),
-      unit.el,
-      h('label', null, 'Add to the shopping list when down to'),
-      numberField({ title: 'Down to', value: data.min, none: 'Off', decimals: true, onChange: (n) => { data.min = n; } }),
-      h('label', null, 'Date on the pack'),
-      h('div', { class: 'row' }, dateInput(data.expires, (v) => { data.expires = v; }), kinds),
-      data.location === 'freezer' || (item && item.frozenOn) ? h('label', null, 'Went in the freezer on') : null,
-      data.location === 'freezer' || (item && item.frozenOn) ? dateInput(data.frozenOn, (v) => { data.frozenOn = v; }) : null,
-      h('div', { class: 'row actions' },
-        h('button', { class: 'primary', onClick: save }, 'Save'),
-        item ? h('button', { onClick: async () => { await api.adjustStock(item.id, -item.quantity, 'wasted', me()); close(); toast(`${item.name} thrown away`); load(); } }, '🗑️ Thrown away') : null,
-        item ? h('button', { class: 'danger', onClick: async () => { await api.removeStock(item.id); close(); load(); } }, 'Delete') : null,
-        h('button', { class: 'ghost', onClick: close }, 'Cancel'))));
-    document.body.append(layer);
+    }
+    draw();
+    body.replaceChildren(h('div', { class: 'card editor-card part-form' }, h('h2', null, item ? item.name : 'Add to supplies'), form));
   }
 
   root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' },
-      title,
+    h('div', { class: 'topbar supplies-bar' },
+      h('span', { class: 'title' }, 'Home supplies'),
       h('span', { class: 'spacer' }),
+      found,
       h('button', { onClick: addSeveral }, '+ Add several'),
-      h('button', { class: 'primary', onClick: () => editor(null) }, '+ Add item')),
-    tabs, head, body));
+      h('button', { class: 'primary', onClick: () => paintForm(null) }, '+ Add')),
+    body));
   load();
 }

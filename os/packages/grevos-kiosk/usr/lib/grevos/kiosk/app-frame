@@ -41,20 +41,18 @@ case "${1:-}" in
         ;;
     --go) # the bar's other buttons minimise the app, and Grev Home opens what they're for
         [ -n "${GREVOS_APP_NEXT:-}" ] || exit 0 # not in the terminal or a sign-in page
-        # An open app's icon that was held closes it, and goes from the side bar.
-        pressed="$(cat "$GREVOS_FRAME/pressed" 2>/dev/null || date +%s%3N)"
         rm -f "$GREVOS_FRAME/pressed"
-        if [[ "${2:-}" == side:open:* ]] && [ "$(($(date +%s%3N) - pressed))" -ge 1500 ]; then
-            agent POST "apps/${2#side:open:}/close" '{}'
-            : > "$GREVOS_FRAME/closed-${2#side:open:}"
-            pkill -RTMIN+1 -f "waybar -c $GREVOS_FRAME/bars.json"
-            exit 0
-        fi
+        if [[ "${2:-}" == side:open:* ]] && [ -e "$GREVOS_FRAME/closed-${2#side:open:}" ]; then exit 0; fi # it was held
         printf '%s' "${2:-}" > "$GREVOS_APP_NEXT"
         exec kill -USR1 "$GREVOS_FRAME_PID"
         ;;
-    --press) # an open app's icon, until it's let go
-        date +%s%3N > "$GREVOS_FRAME/pressed"
+    --press) # an open app's icon: holding it closes the app, and it goes from the side bar
+        echo "$$" > "$GREVOS_FRAME/pressed"
+        sleep 1.2
+        [ "$(cat "$GREVOS_FRAME/pressed" 2>/dev/null)" = "$$" ] || exit 0 # let go
+        : > "$GREVOS_FRAME/closed-${2#open:}"
+        pkill -RTMIN+1 -f "waybar -c $GREVOS_FRAME/bars.json"
+        agent POST "apps/${2#open:}/close" '{}'
         exit 0
         ;;
     --panel) # the notifications, with the volume and brightness, over the app; or puts them away
@@ -166,7 +164,7 @@ make_side() {
 ") else . end | split("
 ") | map(if length > 11 then .[:10] + "…" else . end) | join("
 ") | plain) end))}
-            + if open then {"on-click": "/usr/lib/grevos/kiosk/app-frame --press", interval: "once", signal: 1,
+            + if open then {"on-click": "/usr/lib/grevos/kiosk/app-frame --press \(.id)", interval: "once", signal: 1,
                 exec: "test -e \"$GREVOS_FRAME/closed-\(.id | sub("open:"; ""))\" || echo open"} else {} end)}] | from_entries)'         "$GREVOS_APP_SIDE" > "$frame/side.new" 2>/dev/null || return 0
     mv "$frame/side.new" "$frame/side.json"
     {
@@ -188,7 +186,7 @@ start_bars() {
         cat "$frame/bar.css" "$frame/side.css"
         echo "window#waybar.main > box { min-width: ${across}px; } window#waybar.side > box { min-height: $((height / scale))px; }"
     } > "$frame/css.new"
-    if [ -n "$bars" ] && cmp -s "$frame/bars.new" "$frame/bars.json" && cmp -s "$frame/css.new" "$frame/bars.css"; then return; fi
+    if [ -n "$bars" ] && cmp -s "$frame/bars.new" "$frame/bars.json" && cmp -s "$frame/css.new" "$frame/bars.css" && ! compgen -G "$frame/closed-*" >/dev/null; then return; fi
     [ -z "$bars" ] || kill -KILL "$bars" 2>/dev/null
     rm -f "$frame"/closed-*
     mv "$frame/bars.new" "$frame/bars.json"

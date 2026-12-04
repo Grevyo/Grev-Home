@@ -180,7 +180,7 @@ export const api = {
   clearListDone: (id) => request('POST', `/api/lists/${encodeURIComponent(id)}/clear-done`),
   /** @param {string} day */
   chores: (day) => request('GET', `/api/chores?day=${day}`),
-  /** @param {string} day @param {string} period day, week, month, year or all */
+  /** @param {string} day @param {string} period day, week, month, year, all or two days with .. between */
   chorePoints: (day, period) => request('GET', `/api/chores/points?day=${day}&period=${period}`),
   /** What someone's points are for, newest first. @param {string} memberId @param {string} day @param {string} period */
   choreEarned: (memberId, day, period) => request('GET', `/api/chores/points?day=${day}&period=${period}&memberId=${encodeURIComponent(memberId)}`),

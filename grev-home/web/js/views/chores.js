@@ -40,6 +40,8 @@ export function choresPart(body, showing) {
   const fail = (/** @type {unknown} */ e) => toast(/** @type {Error} */ (e).message);
   let day = startOfDay(new Date());
   let period = 'week';
+  /** Whether the leaderboard's dates are being chosen. */
+  let choosing = false;
   /** The category shown; empty for all. */
   let category = '';
 
@@ -75,6 +77,8 @@ export function choresPart(body, showing) {
     const today = startOfDay(new Date());
     const dayLabel = sameDay(day, today) ? 'Today' : sameDay(day, addDays(today, -1)) ? 'Yesterday' : sameDay(day, addDays(today, 1)) ? 'Tomorrow'
       : dateText(day, { weekday: 'long', day: 'numeric', month: 'long' });
+    const between = period.includes('..') ? period.split('..') : null;
+    const periodName = (/** @type {[string, string]} */ [id, name]) => (sameDay(day, today) || id === 'all' ? name : name.replace('Today', 'Day').replace(/This (.)/, (_, c) => c.toUpperCase()));
     const move = (/** @type {number} */ by) => () => { day = addDays(day, by); paint(); };
 
     body.replaceChildren(h('div', { class: 'chores-page' },
@@ -93,8 +97,17 @@ export function choresPart(body, showing) {
       }) : [h('div', { class: 'empty' }, h('div', { class: 'icon' }, '🧹'), h('p', null, 'No chores for this day.'))])),
       h('div', { class: 'chores-side' },
         h('div', { class: 'card' }, h('h2', null, '🏆 Leaderboard'),
-          h('div', { class: 'choices' }, ...PERIODS.map(([id, name]) => h('button', { class: id === period ? 'choice on' : 'choice', onClick: () => { period = id; paint(); } },
-            sameDay(day, today) || id === 'all' ? name : name.replace('Today', 'Day').replace(/This (.)/, (_, c) => c.toUpperCase())))),
+          h('button', { class: choosing ? 'choice on' : 'choice', 'aria-expanded': String(choosing), onClick: () => { choosing = !choosing; paint(); } },
+            `📅 ${between ? between.map((d) => dateText(new Date(`${d}T12:00`), { day: 'numeric', month: 'short' })).join(' – ') : periodName(PERIODS.find(([id]) => id === period) || PERIODS[1])} ${choosing ? '▴' : '▾'}`),
+          choosing ? h('div', { class: 'periods' },
+            h('div', { class: 'choices' }, ...PERIODS.map((p) => h('button', { class: p[0] === period ? 'choice on' : 'choice', onClick: () => { period = p[0]; choosing = false; paint(); } }, periodName(p))),
+              between ? '' : h('button', { class: 'choice', onClick: () => { period = `${dayKey(addDays(day, -6))}..${key}`; paint(); } }, 'Choose dates')),
+            ...(between ? ['From', 'To'].flatMap((name, n) => [h('label', null, name), dateField({ title: name, value: between[n], onChange: (v) => {
+              between[n] = v || between[n];
+              if (between[0] > between[1]) between[1 - n] = between[n];
+              period = between.join('..');
+              paint();
+            } }).el]) : [])) : '',
           board,
           h('button', { class: 'ghost', onClick: () => openRecords('reward') }, 'Spend points on rewards')),
         treats.length ? h('div', { class: 'card' }, h('h2', null, '🎁 Treats to give'), ...treats.map((/** @type {any} */ t) => h('div', { class: 'list-item' },
