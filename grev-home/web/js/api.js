@@ -186,6 +186,9 @@ export const api = {
   choreEarned: (memberId, day, period) => request('GET', `/api/chores/points?day=${day}&period=${period}&memberId=${encodeURIComponent(memberId)}`),
   /** @param {string} id @param {string} day @param {string} memberId */
   removeEarned: (id, day, memberId) => request('DELETE', `/api/chores/${encodeURIComponent(id)}/points?day=${day}&memberId=${encodeURIComponent(memberId)}`),
+  routines: () => request('GET', '/api/routines'),
+  /** @param {string | null} id null for a new one @param {object} body */
+  keepRoutine: (id, body) => request(id ? 'PUT' : 'POST', id ? `/api/routines/${encodeURIComponent(id)}` : '/api/routines', body),
   /** Chores made before, newest first. */
   choresMade: () => request('GET', '/api/chores/made'),
   /** Stops offering one. @param {string} id */

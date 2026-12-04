@@ -5,7 +5,7 @@ import { h, formatTime, dateText } from './ui.js';
 import { startOfDay, addDays, sameDay, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from './cal.js';
 import { sky } from './sky.js';
 import { state } from './main.js';
-import { PERIODS, earns, leaderboard, ownersOf, peopleFor, tickChore } from './chores.js';
+import { PERIODS, earns, leaderboard, nameOfChore, ownersOf, peopleFor, tickChore } from './chores.js';
 
 /** @param {string} tag @param {Record<string, any>} attrs */
 function svg(tag, attrs, /** @type {Node[]} */ ...children) {
@@ -197,7 +197,7 @@ export function choresTile(members, open) {
   /** @param {import('./chores.js').Chore[]} chores @param {string} day */
   const list = (chores, day) => h('div', { class: 'tile-chores' }, ...[...chores].sort((a, b) => Number(a.done) - Number(b.done)).map((c) => h('div', { class: c.done ? 'tile-chore done' : 'tile-chore',
     onClick: async (/** @type {Event} */ e) => { e.stopPropagation(); if (await tickChore(c, day)) load(); } },
-    h('span', { class: 'tick' }, c.done ? '✓' : ''), h('span', { class: 'what' }, c.title),
+    h('span', { class: 'tick' }, c.done ? '✓' : ''), h('span', { class: 'what' }, nameOfChore(c)),
     ...ownersOf(c).map((id) => h('span', { class: 'dot', style: { background: (people.find((p) => p.id === id) || people[people.length - 1]).colour } })), h('span', { class: 'points' }, earns(c)))));
   const load = async () => {
     const turn = ++asked;

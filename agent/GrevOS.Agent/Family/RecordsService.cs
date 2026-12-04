@@ -24,7 +24,7 @@ public sealed record PointsBalance(string MemberId, int Earned, int Spent, int B
 public static class RecordKinds
 {
     /// <summary>Kinds anyone can see on the screen.</summary>
-    public static readonly string[] Open = ["note", "countdown", "contact", "info", "reward", "plant", "parcel", "recipe", "bin", "reminder", "routine", "bag", "alarm"];
+    public static readonly string[] Open = ["note", "countdown", "contact", "info", "reward", "plant", "parcel", "recipe", "bin", "reminder", "bag", "alarm"];
 
     /// <summary>Kinds that stay hidden until an admin unlocks them with their PIN (money and health).</summary>
     public static readonly string[] Protected = ["bill", "medication"];
@@ -44,7 +44,6 @@ public static class RecordKinds
         ["recipe"] = ["emoji", "serves", "time", "method", "link"],
         ["bin"] = ["colour"],
         ["reminder"] = ["time", "emoji"],
-        ["routine"] = ["time", "emoji"],
         ["bag"] = ["days", "emoji"],
         ["alarm"] = ["time", "days", "emoji"],
         ["bill"] = ["provider", "account"],
@@ -67,7 +66,6 @@ public sealed class RecordsService
 
     public RecordsService(AgentOptions options, Organiser.OrganiserService organiser, TimeProvider? time = null)
     {
-        _ = organiser; // chore points live in its tables: make sure they exist first
         _time = time ?? TimeProvider.System;
         Directory.CreateDirectory(options.DataDirectory);
         _connectionString = new SqliteConnectionStringBuilder
@@ -84,6 +82,14 @@ public sealed class RecordsService
             CREATE TABLE IF NOT EXISTS redemptions (
                 id TEXT PRIMARY KEY, reward_id TEXT NOT NULL, reward TEXT NOT NULL, member_id TEXT NOT NULL, points INTEGER NOT NULL, at TEXT NOT NULL);
             """);
+        // From when routines were kept here, and weren't in anyone's chores.
+        foreach (var old in List("routine"))
+        {
+            organiser.SaveChore(new Organiser.Chore(old.Id, old.Title, 1, "daily", old.MemberId, Routine: new Organiser.Routine(
+                (old.Body ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), old.Extra.GetValueOrDefault("emoji"),
+                TimeOnly.TryParseExact(old.Extra.GetValueOrDefault("time"), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at.ToString("HH:mm", CultureInfo.InvariantCulture) : null)));
+            Remove(old.Id);
+        }
     }
 
     // ---- unlocking bills and medicines ----------------------------------------------------------------

@@ -60,6 +60,39 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
     }
 
     [Fact]
+    public async Task Routines_are_everyones_own_to_tick_off_and_streaks_earn_extra()
+    {
+        var member = await MemberIdAsync();
+        object Routine(string title, bool calendar) => new
+        {
+            title, points = 2, repeat = "weekly", days = new[] { 1, 2, 3 }, steps = new[] { "Brush teeth" }, time = "07:30", minutes = 20, calendar, streaks = new[] { new { times = 2, points = 5, treat = "Pick the film" } },
+        };
+        var id = (await PostAsync("/api/routines", Routine("Morning", true))).GetProperty("id").GetString();
+        async Task<JsonElement?> On(string day) =>
+            (await Client.GetFromJsonAsync<JsonElement>($"/api/chores?day={day}")).EnumerateArray().Where(c => c.GetProperty("id").GetString() == id && c.GetProperty("memberId").GetString() == member).Select(c => (JsonElement?)c).SingleOrDefault();
+        Task<JsonElement> Tick(string day) => PostAsync($"/api/chores/{id}/toggle", new { day, members = new[] { member } });
+
+        Assert.Null(await On("2029-01-04")); // a Thursday
+        Assert.Equal(0, (await Tick("2029-01-03")).GetProperty("extra").GetInt32());
+        var second = await Tick("2029-01-08"); // the Monday after
+        Assert.Equal((2, 5), (second.GetProperty("streak").GetInt32(), second.GetProperty("extra").GetInt32()));
+        Assert.Equal(1, (await Tick("2029-01-10")).GetProperty("streak").GetInt32()); // Tuesday was missed
+        Assert.True((await On("2029-01-08"))!.Value.GetProperty("done").GetBoolean());
+        Assert.Equal(7, (await Client.GetFromJsonAsync<JsonElement>("/api/chores/points?day=2029-01-08&period=day")).EnumerateArray().Single().GetProperty("points").GetInt32());
+
+        // Deleting its event only takes it off the calendar.
+        Assert.Equal("07:30", DateTime.Parse((await Client.GetFromJsonAsync<JsonElement>($"/api/calendar/events/{id}")).GetProperty("start").GetString()!, System.Globalization.CultureInfo.InvariantCulture).ToString("HH:mm"));
+        (await Client.DeleteAsync($"/api/calendar/events/{id}")).EnsureSuccessStatusCode();
+        Assert.False((await On("2029-01-08"))!.Value.GetProperty("routine").GetProperty("calendar").GetBoolean());
+
+        (await Client.PutAsJsonAsync($"/api/routines/{id}", Routine("Mornings", true))).EnsureSuccessStatusCode();
+        Assert.Equal("Mornings", (await On("2029-01-08"))!.Value.GetProperty("title").GetString());
+        (await Client.DeleteAsync($"/api/chores/{id}?keepPoints=false")).EnsureSuccessStatusCode();
+        Assert.Null(await On("2029-01-08"));
+        Assert.Equal(HttpStatusCode.NotFound, (await Client.GetAsync($"/api/calendar/events/{id}")).StatusCode);
+    }
+
+    [Fact]
     public async Task Chores_are_due_on_the_right_days_and_points_go_to_whoever_did_them()
     {
         var member = await MemberIdAsync();

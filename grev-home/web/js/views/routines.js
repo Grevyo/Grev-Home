@@ -1,10 +1,15 @@
 // @ts-check
-// Routines: morning, bedtime and after-school, step by step with big pictures. Children tap each step off; when
-// every step is done there is a celebration. Ticks last for the day (kept on this screen).
+// Routines: set up here, then each person has theirs in their chores to tick off, step by step. They earn points, and
+// extra for doing them several times in a row.
 import { api } from '../api.js';
-import { h, toast, avatar } from '../ui.js';
-import { state, onBack } from '../main.js';
-import { openRecords } from './family.js';
+import { h, toast, avatar, textField, folds } from '../ui.js';
+import { state, go, onBack } from '../main.js';
+import { FAMILY_COLOUR, WEEK, dayKey, shortDay } from '../cal.js';
+import { dateField, numberField, timeField } from '../pickers.js';
+import { earns, nameOfChore } from '../chores.js';
+import { clock, howOften } from './chores.js';
+
+/** @typedef {import('../chores.js').MadeChore & { routine: import('../chores.js').Routine }} SavedRoutine */
 
 /** Pictures for steps that don't start with one. */
 const STEP_ICONS = /** @type {[string[], string][]} */ ([
@@ -26,17 +31,6 @@ export function stepParts(line) {
   return [found ? found[1] : '⭐', text];
 }
 
-const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
-/** @param {string} id @returns {Set<number>} */
-function ticks(id) {
-  try {
-    const saved = JSON.parse(localStorage.getItem(`routine:${id}`) || 'null');
-    return saved && saved.day === todayKey() ? new Set(saved.done) : new Set();
-  } catch { return new Set(); }
-}
-/** @param {string} id @param {Set<number>} done */
-function saveTicks(id, done) { localStorage.setItem(`routine:${id}`, JSON.stringify({ day: todayKey(), done: [...done] })); }
-
 /** Confetti over the whole screen for a few seconds. */
 export function celebrate() {
   const layer = h('div', { class: 'confetti' });
@@ -48,74 +42,127 @@ export function celebrate() {
   setTimeout(() => layer.remove(), 4000);
 }
 
+const PICTURES = ['🌅', '🌙', '🎒', '🛁', '🏫', '⚽', '🧸', '📚', '💪', '💊', '🐾', '🧹'];
+const STEPS = ['Get dressed', 'Brush teeth', 'Wash face', 'Breakfast', 'Pack bag', 'Shoes on', 'Tidy toys', 'Homework', 'Bath', 'Pyjamas', 'Read a book', 'Into bed'];
+/** @type {[string, string][]} */
+const REPEATS = [['daily', 'Every day'], ['weekly', 'Certain days'], ['fortnightly', 'Every 2 weeks'], ['monthly', 'Every month'], ['yearly', 'Every year']];
+const lasts = (/** @type {number} */ n) => (n < 60 ? `${n} min` : `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ''}`);
+
+/** The routine to open with. @type {string | null} */
+let wanted = null;
+/** Opens a routine to change it. @param {string} id */
+export function editRoutine(id) { wanted = id; go('routines'); }
+
 /** @param {HTMLElement} root */
 export function renderRoutines(root) {
-  const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
-  /** @type {any[]} */
-  let routines = [];
-  /** @type {any | null} */
-  let open = null;
+  const members = /** @type {NonNullable<typeof state.status>} */ (state.status).members;
+  const fail = (/** @type {unknown} */ e) => toast(/** @type {Error} */ (e).message);
+  let editing = false;
   const body = h('div', { class: 'routines-body' });
-  const title = h('span', { class: 'title' }, 'Routines');
-  onBack(() => { const was = open; open = null; if (was) paint(); return !!was; });
+  const add = h('button', { class: 'primary', onClick: () => edit(null) }, '+ Add routine');
+  onBack(() => { const was = editing; if (was) load(); return was; });
 
   async function load() {
-    try { routines = (await api.records('routine')).records.map((/** @type {any} */ r) => r.record); } catch (e) { toast(/** @type {Error} */ (e).message); }
-    paint();
+    /** @type {SavedRoutine[]} */
+    let routines;
+    try { routines = await api.routines(); } catch (e) { fail(e); return; }
+    const open = routines.find((r) => r.id === wanted);
+    wanted = null;
+    if (open) { edit(open); return; }
+    editing = false;
+    add.hidden = false;
+    body.replaceChildren(routines.length ? h('div', { class: 'routine-grid' }, ...routines.map((r) => {
+      const who = members.filter((m) => (r.people ? r.people.includes(m.grevId) : !r.memberId || r.memberId === m.grevId));
+      const { time, steps, streaks, calendar } = r.routine;
+      return h('button', { class: 'routine-card', onClick: () => edit(r) },
+        h('div', { class: 'medium' }, nameOfChore(r)),
+        h('div', { class: 'row' }, ...who.map((m) => avatar(m))),
+        h('div', { class: 'muted' }, [howOften(r), time ? clock(time) : '', steps.length ? `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}` : '', calendar ? '📅 On the calendar' : ''].filter(Boolean).join(' · ')),
+        h('div', { class: 'small' }, [earns({ ...r, share: null }), streaks && streaks.length ? '🔥 Streak rewards' : ''].filter(Boolean).join(' · ')),
+        h('span', { class: 'muted' }, '✏️ Change or delete'));
+    })) : h('div', { class: 'card' }, h('h2', null, 'No routines yet'),
+      h('p', { class: 'muted' }, 'Set one up for mornings, bedtime or anything that repeats. It goes in the chores of everyone it’s for.')));
   }
 
-  const member = (/** @type {string | null} */ id) => (id ? status.members.find((m) => m.grevId === id) || null : null);
-  const steps = (/** @type {any} */ r) => (r.body || '').split('\n').map((/** @type {string} */ l) => l.trim()).filter(Boolean);
+  /** @param {SavedRoutine | null} old */
+  function edit(old) {
+    editing = true;
+    add.hidden = true;
+    const r = old ? old.routine : null;
+    const draft = {
+      title: old ? old.title : '', people: old ? old.people || (old.memberId ? [old.memberId] : []) : /** @type {string[]} */ ([]), points: old ? old.points : 1,
+      repeat: old ? old.repeat : 'daily', days: (old && old.days) || [1, 2, 3, 4, 5], day: (old && old.dueDay) || dayKey(new Date()),
+      steps: r ? [...r.steps] : /** @type {string[]} */ ([]), emoji: (r && r.emoji) || PICTURES[0], time: r ? r.time : null, minutes: r ? r.minutes : 30, calendar: !!r && r.calendar,
+      streaks: r && r.streaks ? r.streaks.map((s) => ({ ...s })) : old ? [] : [{ times: 7, points: 5, treat: /** @type {string | null} */ (null) }],
+    };
+    const form = h('div', { class: 'editor event-form' });
+    const part = folds(form, () => draw(), 'who');
+    /** @param {string} label @param {boolean} on @param {() => void} pick @param {string} [colour] */
+    const choice = (label, on, pick, colour) => h('button', { class: on ? 'choice on' : 'choice', onClick: () => { pick(); draw(); } },
+      colour ? h('span', { class: 'dot', style: { background: colour } }) : null, label);
+    const choices = (/** @type {(Node | null)[]} */ ...list) => h('div', { class: 'choices' }, ...list);
+    const addStep = (/** @type {string} */ step) => { if (step.trim() && !draft.steps.includes(step.trim())) draft.steps.push(step.trim()); };
+    const toggle = (/** @type {any[]} */ list, /** @type {any} */ x) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
 
-  function paint() {
-    title.textContent = open ? `${open.extra.emoji || '🌅'} ${open.title}` : 'Routines';
-    if (open) { paintRoutine(open); return; }
-    if (!routines.length) {
-      body.replaceChildren(h('div', { class: 'card' },
-        h('h2', null, 'No routines yet'),
-        h('p', { class: 'muted' }, 'Make a morning or bedtime routine: write each step on its own line, like "Brush teeth", "Get dressed", "Shoes on". Grev adds the pictures.'),
-        h('button', { class: 'primary', onClick: () => openRecords('routine') }, '+ Make a routine')));
-      return;
+    const draw = () => part.show(textField({ value: draft.title, placeholder: 'Routine, e.g. Morning', maxLength: 80, onChange: (v) => { draft.title = v; } }).el, [
+      part('who', '👥', 'Who', members.filter((m) => draft.people.includes(m.grevId)).map((m) => m.name).join(', ') || 'Everyone',
+        h('p', { class: 'muted' }, 'Each person has their own to tick off in their chores.'),
+        choices(choice('Everyone', !draft.people.length, () => { draft.people = []; }, FAMILY_COLOUR),
+          ...members.map((m) => choice(m.name, draft.people.includes(m.grevId), () => { draft.people = toggle(draft.people, m.grevId); }, m.colour)))),
+      part('often', '🔁', 'How often', howOften({ repeat: draft.repeat, days: draft.days, dueDay: draft.day, times: null }),
+        choices(...REPEATS.map(([id, label]) => choice(label, draft.repeat === id, () => { draft.repeat = id; }))),
+        draft.repeat === 'weekly' ? choices(...WEEK.map((d) => choice(shortDay(d), draft.days.includes(d), () => { draft.days = toggle(draft.days, d); }))) : null,
+        ...(['daily', 'weekly'].includes(draft.repeat) ? [] : [h('label', null, 'First day'), dateField({ title: 'First day', value: draft.day, onChange: (v) => { draft.day = v || draft.day; draw(); } }).el])),
+      part('steps', '👣', 'Steps', draft.steps.length ? String(draft.steps.length) : 'None',
+        ...draft.steps.map((s, i) => h('div', { class: 'list-item' }, h('span', { class: 'text' }, stepParts(s).join(' ')),
+          i ? h('button', { 'aria-label': `Move ${s} up`, onClick: () => { draft.steps.splice(i - 1, 2, s, draft.steps[i - 1]); draw(); } }, '↑') : null,
+          h('button', { 'aria-label': `Remove ${s}`, onClick: () => { draft.steps.splice(i, 1); draw(); } }, '✕'))),
+        h('label', null, 'Add a step'), choices(...STEPS.filter((s) => !draft.steps.includes(s)).map((s) => choice(stepParts(s).join(' '), false, () => addStep(s)))),
+        textField({ placeholder: 'Another step', maxLength: 80, onChange: (v) => { addStep(v); draw(); } }).el),
+      part('when', '📅', 'Time and calendar', [draft.time ? clock(draft.time) : 'Any time', draft.calendar ? 'on the calendar' : ''].filter(Boolean).join(', '),
+        h('label', null, 'Starts at'), timeField({ title: 'Starts at', value: draft.time, optional: true, onChange: (v) => { draft.time = v; draw(); } }),
+        ...(draft.time ? [h('label', null, 'Lasts'), numberField({ title: 'Minutes', value: draft.minutes, min: 5, max: 720, steps: [-15, -5, 5, 15], unit: lasts, onChange: (n) => { draft.minutes = n || 30; } })] : []),
+        h('label', null, 'Show it on the calendar'), choices(choice('No', !draft.calendar, () => { draft.calendar = false; }), choice('Yes, as an event', draft.calendar, () => { draft.calendar = true; }))),
+      part('points', '⭐', 'Points', earns({ points: draft.points, treat: null, share: null }) || 'None',
+        h('label', null, 'Each time it’s done'), numberField({ title: 'Points', value: draft.points, max: 100, steps: [-5, -1, 1, 5], onChange: (n) => { draft.points = n || 0; draw(); } })),
+      part('streaks', '🔥', 'Streak rewards', draft.streaks.map((s) => `${s.times} in a row`).join(', ') || 'None',
+        h('p', { class: 'muted' }, 'Extra for not missing one. Each is earned again every time: one for 7 in a row comes at 7, 14, 21…'),
+        ...draft.streaks.map((s, i) => h('div', { class: 'streak' },
+          h('label', null, 'In a row'), numberField({ title: 'In a row', value: s.times, min: 2, max: 365, onChange: (n) => { s.times = n || 2; draw(); } }),
+          h('label', null, 'Extra points'), numberField({ title: 'Extra points', value: s.points, max: 1000, steps: [-5, -1, 1, 5], onChange: (n) => { s.points = n || 0; } }),
+          textField({ value: s.treat || '', placeholder: 'A treat too, e.g. Pick the film', maxLength: 60, onChange: (v) => { s.treat = v.trim() || null; } }).el,
+          h('button', { class: 'danger', onClick: () => { draft.streaks.splice(i, 1); draw(); } }, 'Remove this reward'))),
+        draft.streaks.length < 10 ? h('button', { onClick: () => { draft.streaks.push({ times: draft.streaks.length ? Math.min(365, Math.max(...draft.streaks.map((s) => s.times)) * 2) : 7, points: 5, treat: null }); draw(); } }, '+ Add a streak reward') : null),
+      part('picture', '🖼️', 'Picture', draft.emoji, choices(...PICTURES.map((p) => choice(p, draft.emoji === p, () => { draft.emoji = p; })))),
+    ],
+      h('div', { class: 'row actions' },
+        h('button', { class: 'ghost', onClick: load }, 'Cancel'),
+        old ? h('button', { class: 'danger', onClick: () => remove(old) }, 'Delete') : null,
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'primary', onClick: save }, old ? 'Save' : 'Add routine')));
+
+    async function save() {
+      if (!draft.title.trim()) { toast('Give the routine a name.'); return; }
+      if (draft.repeat === 'weekly' && !draft.days.length) { toast('Choose the days of the week.'); return; }
+      try { await api.keepRoutine(old && old.id, draft); toast(old ? 'Saved' : 'Added to their chores'); load(); } catch (e) { fail(e); }
     }
-    body.replaceChildren(h('div', { class: 'routine-grid' }, ...routines.map((r) => {
-      const all = steps(r);
-      const done = ticks(r.id);
-      const m = member(r.memberId);
-      return h('button', { class: done.size && done.size >= all.length ? 'routine-card finished' : 'routine-card', style: m ? { borderTopColor: m.colour } : {}, onClick: () => { open = r; paint(); } },
-        h('span', { class: 'routine-emoji' }, r.extra.emoji || '🌅'),
-        h('div', { class: 'medium' }, r.title),
-        h('div', { class: 'row' }, m ? avatar(m) : '', h('span', { class: 'muted' }, `${m ? m.name : 'Everyone'}${r.extra.time ? ` · ${r.extra.time}` : ''}`)),
-        h('div', { class: 'routine-progress' }, h('i', { style: { width: `${all.length ? (100 * Math.min(done.size, all.length)) / all.length : 0}%` } })),
-        h('div', { class: 'small muted' }, done.size >= all.length && all.length ? 'All done today! 🎉' : `${done.size} of ${all.length} done`));
-    }), h('button', { class: 'routine-card add', onClick: () => openRecords('routine') }, h('span', { class: 'routine-emoji' }, '➕'), h('div', { class: 'medium' }, 'Change routines'))));
+    draw();
+    body.replaceChildren(h('div', { class: 'card editor-card part-form' }, h('h2', null, old ? 'Change routine' : 'New routine'), form));
   }
 
-  /** @param {any} r */
-  function paintRoutine(r) {
-    const all = steps(r);
-    const done = ticks(r.id);
-    const progress = h('div', { class: 'routine-progress big' }, h('i', { style: { width: `${all.length ? (100 * done.size) / all.length : 0}%` } }));
-    const finished = all.length > 0 && done.size >= all.length;
-    body.replaceChildren(
-      progress,
-      finished ? h('div', { class: 'routine-done' }, h('div', { class: 'routine-party' }, '🎉'), h('h2', null, `All done${member(r.memberId) ? `, ${member(r.memberId)?.name}` : ''}! Brilliant!`),
-        h('button', { class: 'ghost', onClick: () => { saveTicks(r.id, new Set()); paint(); } }, '↺ Start again')) : '',
-      h('div', { class: 'step-grid' }, ...all.map((line, i) => {
-        const [icon, words] = stepParts(line);
-        const isDone = done.has(i);
-        const isNext = !isDone && [...Array(i).keys()].every((j) => done.has(j));
-        return h('button', {
-          class: `step${isDone ? ' done' : ''}${isNext ? ' next' : ''}`,
-          onClick: () => {
-            if (isDone) done.delete(i); else done.add(i);
-            saveTicks(r.id, done);
-            if (!isDone && done.size === all.length) celebrate();
-            paint();
-          },
-        }, h('span', { class: 'step-icon' }, icon), h('span', { class: 'step-words' }, words), h('span', { class: 'step-tick' }, isDone ? '✓' : String(i + 1)));
-      })));
+  /** @param {SavedRoutine} r */
+  function remove(r) {
+    const finish = async (/** @type {boolean} */ keepPoints) => {
+      layer.remove();
+      try { await api.removeChore(r.id, keepPoints); toast('Routine deleted'); load(); } catch (e) { fail(e); }
+    };
+    const layer = h('div', { class: 'assistant-layer centre' }, h('div', { class: 'sheet' }, h('h2', null, `Delete “${r.title}”?`),
+      h('p', { class: 'muted' }, 'It goes from everyone’s chores and the calendar. What about the points it has earned?'),
+      h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Cancel'), h('span', { class: 'spacer' }),
+        h('button', { onClick: () => finish(true) }, 'Keep the points'), h('button', { class: 'danger', onClick: () => finish(false) }, 'Remove them too'))));
+    document.body.append(layer);
   }
 
-  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, title, h('span', { class: 'spacer' })), body));
+  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'Routines'), h('span', { class: 'spacer' }), add), body));
   load();
 }

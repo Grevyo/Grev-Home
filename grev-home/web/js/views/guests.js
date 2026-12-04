@@ -3,7 +3,8 @@
 // grown-up leaves (bedtimes, allergies, where things are), who to call, tonight's dinner and the children's routines.
 import { api } from '../api.js';
 import { h, toast, textField } from '../ui.js';
-import { state, go } from '../main.js';
+import { state } from '../main.js';
+import { organiserScreen } from './organiser.js';
 import { adminApproval } from '../admin.js';
 import { qrCanvas, wifiText } from '../qr.js';
 
@@ -25,12 +26,12 @@ export function renderGuests(root) {
 
   async function load() {
     try {
-      const [g, c, r, b] = await Promise.all([api.guest(), api.records('contact'), api.records('routine'), api.briefing('tomorrow=false')]);
+      const [g, c, r, b] = await Promise.all([api.guest(), api.records('contact'), api.routines(), api.briefing('tomorrow=false')]);
       guest = g;
       const order = ['Emergency', 'Doctor', 'Family'];
       contacts = c.records.map((/** @type {any} */ x) => x.record).filter((/** @type {any} */ x) => x.extra.phone && order.includes(x.extra.role))
         .sort((/** @type {any} */ a, /** @type {any} */ b2) => order.indexOf(a.extra.role) - order.indexOf(b2.extra.role));
-      routines = r.records.map((/** @type {any} */ x) => x.record);
+      routines = r;
       const meal = b.items.find((/** @type {any} */ i) => i.kind === 'dinner' && i.icon === '🍽️');
       dinner = meal ? meal.text.replace(/^Dinner: /, '') : null;
     } catch (e) { toast(/** @type {Error} */ (e).message); }
@@ -67,9 +68,9 @@ export function renderGuests(root) {
             dinner ? h('div', { class: 'guest-line' }, h('span', { class: 'today-icon' }, '🍽️'), h('span', null, `Dinner is ${dinner}`)) : null,
             ...routines.map((r) => {
               const m = r.memberId ? status.members.find((x) => x.grevId === r.memberId) : null;
-              return h('button', { class: 'guest-line action', onClick: () => go('routines') },
-                h('span', { class: 'today-icon' }, r.extra.emoji || '🌅'),
-                h('span', { style: { flex: '1' } }, `${m ? `${m.name}'s ` : ''}${r.title}${r.extra.time ? ` at ${r.extra.time}` : ''}`),
+              return h('button', { class: 'guest-line action', onClick: () => organiserScreen('chores') },
+                h('span', { class: 'today-icon' }, r.routine.emoji || '🌅'),
+                h('span', { style: { flex: '1' } }, `${m ? `${m.name}'s ` : ''}${r.title}${r.routine.time ? ` at ${r.routine.time}` : ''}`),
                 h('span', { class: 'muted' }, 'Steps →'));
             })) : null),
         h('div', { class: 'guest-col' },

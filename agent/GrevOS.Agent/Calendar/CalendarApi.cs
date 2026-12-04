@@ -49,7 +49,7 @@ public static partial class AgentHost
         calendar.MapDelete("/events/{id}", (string id, HttpRequest http, CalendarService service, OrganiserService organiser, MemberSessions sessions) =>
         {
             if (service.GetLocalEvent(id, sessions.Who(http)) is null || !service.DeleteLocalEvent(id)) return Results.NotFound();
-            organiser.RemoveChore(id);
+            organiser.OffCalendar(id);
             return Results.Ok(new { removed = true });
         });
 
@@ -206,9 +206,10 @@ public static partial class AgentHost
         if (saved is { Details.Kind: "chore", PrivateTo: null })
         {
             var day = DateOnly.FromDateTime(saved.AllDay ? saved.Start : saved.Start.ToLocalTime());
-            organiser.KeepChore(saved.Id, saved.Title, saved.MemberId, saved.Details.People, saved.Details.Points ?? 1, saved.Repeat, day);
+            organiser.KeepChore(saved.Id, saved.Title, saved.MemberId, saved.Details.People, saved.Details.Points ?? 1, saved.Repeat, day,
+                saved.AllDay ? null : saved.Start.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture), saved.AllDay ? 30 : Math.Clamp((int)(saved.End - saved.Start).TotalMinutes, 5, 720));
         }
-        else organiser.RemoveChore(saved.Id, keepPoints: true);
+        else organiser.OffCalendar(saved.Id, keepPoints: true);
         return saved;
     }
 

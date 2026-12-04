@@ -121,7 +121,7 @@ Each one is a tile on its category's page, and can be added to Home (Edit on the
 | Chores | Chores with points, rewards bought with points (a grown-up approves) |
 | Home supplies | Fridge, freezer, cupboards, toiletries, baby, cleaning, medicine and more: what's low, what to use soon |
 | Timers | Named cooking and family timers, and a stopwatch; the assistant sets, checks and stops them ("pasta timer for 8 minutes", "how long is left?") |
-| Routines | Morning and bedtime steps with pictures for children |
+| Routines | Set up mornings, bedtimes and anything else that repeats; everyone gets their own in their chores, with points and streak rewards |
 | Pocket money | Weekly pocket money, money in and out (a grown-up approves) and savings goals |
 | Family votes | A question, everyone taps an answer; a tea vote's winner can go on tonight's dinner |
 | Guests | Guest Wi-Fi with a code phones scan to join, notes for babysitters, who to call, tonight's dinner and routines |
