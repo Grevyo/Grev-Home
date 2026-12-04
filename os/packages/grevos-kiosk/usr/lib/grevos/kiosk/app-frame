@@ -1,14 +1,14 @@
 #!/bin/bash
 # Runs one app in a frame with a bar along the top, like Grev Home's own: the Grev Home logo minimises the app, and there
 # are Back and Forward buttons (in web apps) and one for the on-screen keyboard. The keyboard also opens by itself when
-# a text box is tapped.
+# a text box is tapped. Grev Home's side bar is down the left.
 #
 #   app-frame <program> [arguments]   runs the app, and ends when it closes. TERM closes the app, then the frame.
 #                                     USR1 minimises it: Grev Home shows again and the app keeps running. USR2 brings it back.
 #
 # From app-launcher: GREVOS_APP_KIND (web: an app without its own Back button), GREVOS_APP_WHO (who unlocked Grev Home),
-# GREVOS_APP_NEXT (the file that tells Grev Home what to open next) and GREVOS_APP_HIDDEN (a file that is there while the app
-# is minimised; without it the app closes instead).
+# GREVOS_APP_NEXT (the file that tells Grev Home what to open next), GREVOS_APP_SIDE (the file with what's on the side bar) and
+# GREVOS_APP_HIDDEN (a file that is there while the app is minimised; without it the app closes instead).
 #
 # cage, which shows Grev Home, can't put a bar or a keyboard over an app. So the frame is a small window manager
 # (sway) inside cage's newest window, only while an app is open. If it can't start, the app opens without it.
@@ -40,6 +40,9 @@ frame=""   # folder for this frame's files
 app=""     # the app's process
 helpers=() # the window manager, bar and keyboard
 keyboard="" # the keyboard's process, while the app is on the screen
+side=""    # the side bar's process, while the app is on the screen
+scale=1    # how big everything in the frame is
+height=0   # the screen's, in Grev Home's pixels
 framed=""  # the frame is ready
 closing=""
 
@@ -60,12 +63,52 @@ start_keyboard() {
     (
         for _ in $(seq 1 20); do busctl --user status sm.puri.OSK0 >/dev/null 2>&1 || break; sleep 0.1; done # the last app's
         export GSETTINGS_BACKEND=keyfile
-        gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true
+        # It shows itself for a moment as it starts, unless it's switched off.
+        gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled false
         gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'gb')]"
         gsettings set sm.puri.Squeekboard scale-in-vertical-screen-orientation 0.8
+        { sleep 2; gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true; } &
         exec squeekboard
     ) >/dev/null 2>&1 &
     keyboard=$!
+}
+
+# Grev Home's side bar, as it was when the app was opened or brought back. Home, Settings, Lock and the open apps come first
+# if there isn't room for everything.
+start_side() {
+    [ -n "${GREVOS_APP_NEXT:-}" ] && [ -s "${GREVOS_APP_SIDE:-}" ] || return 0
+    local icons=/usr/share/grev-home/assets/apps
+    jq --argjson scale "$scale" --argjson room "$(((height - 40) / 84))" --arg pictures "$(cd "$icons" 2>/dev/null && ls)" '
+        def plain: @html | gsub("[{]"; "{{") | gsub("[}]"; "}}");
+        def ends: .id == "settings" or .id == "lock";
+        def open: .id | startswith("open:");
+        ($pictures | split("\n")) as $pictures
+        | [.[] | select(.id | test("^[a-z0-9:-]+$"))] as $all
+        | ([$all[] | select(open)][:3]) as $open
+        | ([$all[] | select(ends)]) as $ends
+        | ([$all[] | select((ends or open) | not)][:([$room - ($open | length) - ($ends | length), 1] | max)]) as $rest
+        | [($rest + $open + $ends) | to_entries[] | .value + {module: "custom/side\(.key)", picture: ((.value.id | split(":")[-1]) + ".png" | if IN($pictures[]) then . else null end)}] as $items
+        | {layer: "top", position: "left", width: (124 / $scale), spacing: 0,
+           "modules-left": [$items[] | select(ends | not) | .module], "modules-right": [$items[] | select(ends) | .module],
+           items: $items}
+        + ([$items[] | {key: .module, value: {tooltip: false, justify: "center", "on-click-release": "/usr/lib/grevos/kiosk/app-frame --go side:\(.id)",
+            format: ("<span size=\"170%\">" + (if .picture then " " else .icon | plain end) + "</span>"
+                + (if open then "" else "\n" + (.name | if length > 11 then sub(" "; "\n") else . end | split("\n") | map(if length > 11 then .[:10] + "…" else . end) | join("\n") | plain) end))}}] | from_entries)' \
+        "$GREVOS_APP_SIDE" > "$frame/side.json" 2>/dev/null || return 0
+    {
+        sed -n '/^@define-color/p; /^[*] { font-size/p' "$frame/bar.css"
+        cat "$share/side.css"
+        jq -r --arg icons "$icons" '.items[] | (.module | sub("/"; "-")) as $id
+            | (if .picture then "#\($id) { background-image: url(\"\($icons)/\(.picture)\"); \(if .id | startswith("open:") then "background-position: center;" else "" end) }" else empty end),
+              (if .active then "#\($id) { color: @text; border-color: #2fc7ff; background-color: rgba(47, 199, 255, 0.14); }" else empty end)' "$frame/side.json"
+    } > "$frame/side.css"
+    waybar -c "$frame/side.json" -s "$frame/side.css" >"$frame/side.log" 2>&1 &
+    side=$!
+}
+
+stop_side() {
+    [ -z "$side" ] || kill -KILL "$side" 2>/dev/null
+    side=""
 }
 
 # The frame's window in cage is a screen to sway: unplugging it closes the window, and the app keeps running without one. It
@@ -76,6 +119,7 @@ minimise() {
     screen="$(swaymsg -t get_outputs -r 2>/dev/null | jq -r '.[0].name // empty')"
     if [ -z "$framed" ] || [ -z "${GREVOS_APP_HIDDEN:-}" ] || [ -z "$screen" ] || ! swaymsg "output $screen unplug" >/dev/null 2>&1; then close_app; return; fi
     kill -KILL "$keyboard" 2>/dev/null
+    stop_side
     : > "$GREVOS_APP_HIDDEN"
 }
 
@@ -84,6 +128,7 @@ restore() {
     [ -n "$framed" ] && [ -e "${GREVOS_APP_HIDDEN:-}" ] || return 0
     swaymsg create_output >/dev/null 2>&1
     rm -f "$GREVOS_APP_HIDDEN"
+    start_side
     start_keyboard
 }
 trap minimise USR1
@@ -126,8 +171,8 @@ start_frame() {
     export GREVOS_FRAME="$frame" GREVOS_FRAME_PID="$$"
 
     # Everything is twice the size on a very sharp screen (a Surface), or it is too small to read and tap.
-    local width scale=1
-    width="$(wlr-randr 2>/dev/null | awk '/current/ { split($1, size, "x"); print size[1]; exit }')"
+    local width
+    read -r width height < <(wlr-randr 2>/dev/null | awk '/current/ { split($1, size, "x"); print size[1], size[2]; exit }')
     if [ "${width:-0}" -ge 2400 ] 2>/dev/null; then scale=2; fi
     { cat "$share/sway.conf"; echo "output * scale $scale"; } > "$frame/sway.conf" || return 1
 
@@ -151,6 +196,7 @@ start_frame() {
     waybar -c "$frame/bar.json" -s "$frame/bar.css" >"$frame/bar.log" 2>&1 &
     helpers+=("$!")
 
+    start_side
     start_keyboard
     framed=1
 }
@@ -163,6 +209,7 @@ if [ -z "$closing" ]; then
     while kill -0 "$app" 2>/dev/null; do wait "$app" 2>/dev/null; done
 fi
 [ -n "$keyboard" ] && kill -KILL "$keyboard" 2>/dev/null
+stop_side
 for ((i = ${#helpers[@]} - 1; i >= 0; i--)); do kill -TERM "${helpers[i]}" 2>/dev/null; done
 [ -n "$frame" ] && rm -rf "$frame"
 exit 0

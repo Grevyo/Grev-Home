@@ -48,7 +48,9 @@ public static partial class AgentHost
         {
             var memberId = body?.MemberId;
             if (memberId is not null && home.GetMember(memberId) is null) return Problem("That family member was not found.");
-            var (request, error) = session.Open(id, memberId);
+            if (body?.Side is { } side && (side.Count > 60 || side.Any(b => b.Id is null || !TileIdPattern().IsMatch(b.Id) || b.Icon is not { Length: <= 20 } || b.Name is not { Length: <= 60 })))
+                return Problem("That side bar doesn't look right.");
+            var (request, error) = session.Open(id, memberId, body?.Side);
             return error is null ? Results.Json(new { request }, statusCode: StatusCodes.Status202Accepted) : Problem(error, StatusCodes.Status409Conflict);
         });
 
@@ -68,4 +70,4 @@ public static partial class AgentHost
     }
 }
 
-public sealed record OpenAppRequest(string? MemberId);
+public sealed record OpenAppRequest(string? MemberId, IReadOnlyList<SideButton>? Side = null);

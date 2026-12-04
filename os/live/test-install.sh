@@ -157,13 +157,14 @@ picture() { # name
         "$work/app.ppm" "$out/$1.png" 2>/dev/null || cp "$work/app.ppm" "$out/$1.ppm"
 }
 open_firefox='t=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
-    curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/apps/firefox/open >/dev/null || exit 1
+    curl -fs -H "X-GrevOS-Token: $t" -H "Content-Type: application/json" -d "{\"side\":[{\"id\":\"home\",\"icon\":\"🏡\",\"name\":\"Home\"}]}" http://127.0.0.1:8470/api/apps/firefox/open >/dev/null || exit 1
     for _ in $(seq 1 30); do pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e ".state == \"running\"" /run/grevos-kiosk/apps.json && exit 0; sleep 1; done; exit 1'
 firefox_minimised='for _ in $(seq 1 20); do pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e ".state == \"idle\" and .open[0].app == \"firefox\"" /run/grevos-kiosk/apps.json && exit 0; sleep 1; done; exit 1'
 check "GrevStore opens Firefox over Grev Home" "$open_firefox"
 sleep 15 # let Firefox draw its window
 picture grevos-firefox
 check "Firefox is in a frame with a Home button and a keyboard" 'pgrep -u grevhome -x sway && pgrep -u grevhome -x waybar && pgrep -u grevhome -x squeekboard'
+check "Grev Home's side bar is beside it" '[ "$(pgrep -c -u grevhome -x waybar)" = 2 ]'
 check "Firefox is still open, and the launcher knows" 'pgrep -u grevhome -f "firefox-esr --no-remote" && jq -e ".state == \"running\" and .app == \"firefox\"" /run/grevos-kiosk/apps.json'
 osk_visible="echo '$password' | sudo -S -p '' -u grevhome env XDG_RUNTIME_DIR=/run/user/\$(id -u grevhome) busctl --user get-property sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 Visible"
 check "the on-screen keyboard opens by itself for a text box" "$osk_visible | grep -q true"

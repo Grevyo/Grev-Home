@@ -23,6 +23,7 @@ status_dir="${GREVOS_APP_STATUS_DIR:-${RUNTIME_DIRECTORY:-/run/grevos-kiosk}}"
 status="$status_dir/apps.json"
 catalogue="${GREVOS_STORE_CATALOGUE:-/usr/share/grevos/store/catalogue.json}"
 members="$(dirname "$requests")/members.json"  # family members still here, for deleting removed members' sign-ins
+side="$(dirname "$requests")/side.json" # what's on Grev Home's side bar, for the app's frame
 frame="$(dirname "$0")/app-frame"
 hidden="$status_dir/hidden" # a file for each minimised app (from app-frame)
 next="$status_dir/next" # what Grev Home opens once the app is off the screen, after one of the buttons on the app's bar
@@ -208,7 +209,7 @@ open_app() { # id profile
         printf 'user_pref("permissions.manager.defaultsUrl", "file://%s/allowed");\n' "$dir" >> "$dir/user.js"
     fi
     rm -f "$next"
-    GREVOS_APP_KIND="$kind" GREVOS_APP_WHO="$viewer" GREVOS_APP_NEXT="$next" GREVOS_APP_HIDDEN="$hidden/$id" \
+    GREVOS_APP_KIND="$kind" GREVOS_APP_WHO="$viewer" GREVOS_APP_NEXT="$next" GREVOS_APP_SIDE="$side" GREVOS_APP_HIDDEN="$hidden/$id" \
         setsid "$frame" "${command[@]}" </dev/null >/dev/null 2>&1 &
     refs[$id]="$flatpak_ref"
     started "$id" "$profile" "$!"

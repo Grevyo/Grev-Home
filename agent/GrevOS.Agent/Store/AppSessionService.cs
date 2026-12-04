@@ -7,11 +7,14 @@ namespace GrevOS.Agent.Store;
 /// <param name="Open">Every open app, on the screen or minimised, oldest first.</param>
 /// <param name="State">idle (Grev Home is showing), running or failed.</param>
 /// <param name="Request">The id of the last request the launcher handled.</param>
-/// <param name="Next">What to open in Grev Home (ask, account or notifications), after that button on the app's bar.</param>
+/// <param name="Next">What to open in Grev Home (ask, account, notifications, or "side:" and a side bar button), after that button on the app's bars.</param>
 public sealed record AppSession(string State, string? App, string? Message, string? Request, string? Time, string? Next = null, IReadOnlyList<OpenApp>? Open = null);
 
 /// <param name="Profile">Whose sign-ins it has: "gh-…" for a member, or "family".</param>
 public sealed record OpenApp(string App, string Profile);
+
+/// <summary>A button on Grev Home's side bar, which apps have too.</summary>
+public sealed record SideButton(string? Id, string? Icon, string? Name, bool Active = false);
 
 /// <summary>
 /// Opens and closes GrevStore apps on the screen. The agent (user grevos) can't start programs in the kiosk
@@ -38,7 +41,6 @@ public sealed class AppSessionService
         gestures.Swiped += () => Hide("swiped up from the bottom edge");
     }
 
-    private string RequestFile => Path.Combine(options.SystemPath(options.AppRequestDirectory), "request.json");
     private string StatusFile => Path.Combine(options.SystemPath(options.KioskStatusDirectory), "apps.json");
     private string NextFile => Path.Combine(options.SystemPath(options.KioskStatusDirectory), "next");
 
@@ -62,11 +64,12 @@ public sealed class AppSessionService
     /// Asks the launcher to open an app, signed in as one family member (each keeps their own web sign-ins) or, with no
     /// member, the family's shared sign-ins. Returns the request id, or an error.
     /// </summary>
-    public (string? Request, string? Error) Open(string id, string? memberId = null)
+    public (string? Request, string? Error) Open(string id, string? memberId = null, IReadOnlyList<SideButton>? side = null)
     {
         if (store.Find(id) is not { } app) return (null, "That app is not in GrevStore.");
         if (!store.CanOpen(id)) return (null, $"{app.Name} isn't on this screen yet. Add it in GrevStore.");
         if (Status() is null) return (null, "Apps can't open right now. Restart the screen and try again.");
+        lock (gate) WriteFile("side.json", side ?? []);
         return (Write("open", id, Profile(memberId)), null);
     }
 
@@ -91,8 +94,6 @@ public sealed class AppSessionService
         if (Status() is not null) Write("forget", id);
     }
 
-    private string MembersFile => Path.Combine(options.SystemPath(options.AppRequestDirectory), "members.json");
-
     /// <summary>
     /// Asks the launcher to delete a removed family member's web sign-ins in every app. It also gets the whole list
     /// of members still here (members.json), and deletes the sign-ins of anyone not on it, so a clean-up isn't lost
@@ -100,13 +101,7 @@ public sealed class AppSessionService
     /// </summary>
     public void ForgetMember(string memberId, IEnumerable<string> remainingMemberIds)
     {
-        lock (gate)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(MembersFile)!);
-            var tmp = MembersFile + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(new { profiles = remainingMemberIds.Select(Profile).ToList() }, Json));
-            File.Move(tmp, MembersFile, overwrite: true);
-        }
+        lock (gate) WriteFile("members.json", new { profiles = remainingMemberIds.Select(Profile).ToList() });
         if (Status() is not null) Write("forget-member", null, Profile(memberId));
     }
 
@@ -124,14 +119,17 @@ public sealed class AppSessionService
     private string Write(string action, string? app, string? profile = null, string? url = null)
     {
         var request = Guid.NewGuid().ToString("N");
-        lock (gate)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(RequestFile)!);
-            var tmp = RequestFile + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(new { id = request, action, app, profile, url, time = DateTimeOffset.UtcNow }, Json));
-            File.Move(tmp, RequestFile, overwrite: true);
-        }
+        lock (gate) WriteFile("request.json", new { id = request, action, app, profile, url, time = DateTimeOffset.UtcNow });
         return request;
+    }
+
+    /// <summary>A file for the launcher, which never sees half of it.</summary>
+    private void WriteFile(string name, object content)
+    {
+        var path = Path.Combine(options.SystemPath(options.AppRequestDirectory), name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(content, Json));
+        File.Move(path + ".tmp", path, overwrite: true);
     }
 
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };

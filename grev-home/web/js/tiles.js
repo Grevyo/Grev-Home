@@ -1,7 +1,7 @@
 // @ts-check
 // Built-in front page tiles. Each returns { el, stop } so timers end when the page changes.
 import { api } from './api.js';
-import { h, formatTime, dateText } from './ui.js';
+import { h, formatTime, dateText, colourPicker } from './ui.js';
 import { startOfDay, addDays, sameDay, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from './cal.js';
 import { sky } from './sky.js';
 
@@ -13,30 +13,46 @@ function svg(tag, attrs, /** @type {Node[]} */ ...children) {
   return el;
 }
 
-/** @param {Date} now */
-function analogueClock(now) {
+/** @param {Date} now @param {boolean} seconds */
+function analogueClock(now, seconds) {
   const minute = now.getMinutes() + now.getSeconds() / 60;
   const hand = (/** @type {number} */ turn, /** @type {number} */ length, /** @type {number} */ width, colour = 'currentColor') =>
     svg('line', { x1: 50, y1: 50, x2: 50, y2: 50 - length, stroke: colour, 'stroke-width': width, 'stroke-linecap': 'round', transform: `rotate(${turn * 360} 50 50)` });
   return svg('svg', { viewBox: '0 0 100 100', class: 'analogue' },
     svg('circle', { cx: 50, cy: 50, r: 48, class: 'dial' }),
     ...Array.from({ length: 12 }, (_, i) => svg('line', { x1: 50, y1: 6, x2: 50, y2: i % 3 ? 10 : 14, stroke: 'currentColor', 'stroke-width': i % 3 ? 1.5 : 3, transform: `rotate(${i * 30} 50 50)` })),
-    hand((now.getHours() % 12 + minute / 60) / 12, 24, 5), hand(minute / 60, 36, 3.5), hand(now.getSeconds() / 60, 40, 1.2, 'var(--accent)'),
+    hand((now.getHours() % 12 + minute / 60) / 12, 24, 5), hand(minute / 60, 36, 3.5), ...(seconds ? [hand(now.getSeconds() / 60, 40, 1.2, 'var(--accent)')] : []),
     svg('circle', { cx: 50, cy: 50, r: 3, fill: 'var(--accent)' }));
+}
+
+const HOURS = ['Twelve', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven'];
+const PAST = ['', 'Five past', 'Ten past', 'Quarter past', 'Twenty past', 'Twenty-five past', 'Half past', 'Twenty-five to', 'Twenty to', 'Quarter to', 'Ten to', 'Five to'];
+/** "Quarter past nine", to the nearest five minutes. @param {Date} now */
+function inWords(now) {
+  const fives = Math.round(now.getMinutes() / 5);
+  const hour = HOURS[(now.getHours() + (fives > 6 ? 1 : 0)) % 12];
+  return fives % 12 ? `${PAST[fives]} ${hour.toLowerCase()}` : `${hour} o’clock`;
 }
 
 /** How a clock tile can look. @type {[string, string, [string, string][]][]} */
 const CLOCK_STYLES = [
-  ['face', 'Clock', [['digital', '🔢 Digital'], ['analogue', '🕒 Analogue']]],
-  ['back', 'Background', [['sky', '🌅 Sky'], ['plain', '⬛ Plain']]],
+  ['face', 'Clock', [['digital', 'Digital'], ['cards', 'Cards'], ['analogue', 'Hands'], ['words', 'Words']]],
+  ['font', 'Lettering', [['thin', 'Thin'], ['bold', 'Bold'], ['serif', 'Classic'], ['mono', 'Typewriter']]],
+  ['align', 'Position', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']]],
+  ['seconds', 'Seconds', [['on', 'Show'], ['off', 'Hide']]],
+  ['date', 'Date', [['long', 'Friday 4 December'], ['short', 'Fri 4 Dec'], ['off', 'Hide']]],
+  ['part', 'Time of day', [['on', 'Show'], ['off', 'Hide']]],
   ['sun', 'Sunrise and sunset', [['on', 'Show'], ['off', 'Hide']]],
+  ['back', 'Background', [['sky', 'Sky'], ['plain', 'Plain'], ['colour', 'Colour']]],
 ];
+/** @type {Record<string, string>} */
+const CLOCK = { face: 'digital', font: 'thin', align: 'left', seconds: 'off', date: 'long', part: 'on', sun: 'on', back: 'sky', ink: '', paper: '#2355C4' };
 /** The time, with the sun or moon crossing the sky behind it. Tap to change how it looks.
  * @param {string} format @param {string} owner whose clock it is, as each person has their own style */
 export function clockTile(format, owner) {
   const key = `clock-${owner}`;
-  let style = { face: 'digital', back: 'sky', sun: 'on' };
-  try { style = { ...style, ...JSON.parse(localStorage.getItem(key) || '{}') }; } catch { /* the usual look */ }
+  let style = CLOCK;
+  try { style = { ...CLOCK, ...JSON.parse(localStorage.getItem(key) || '{}') }; } catch { /* the usual look */ }
   /** @type {any} */
   let report = null;
   const scene = sky();
@@ -48,12 +64,20 @@ export function clockTile(format, owner) {
   const tick = () => {
     const now = new Date();
     const hour = now.getHours();
-    part.textContent = hour < 5 || hour >= 21 ? 'Night' : hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening';
-    time.replaceChildren(style.face === 'analogue' ? analogueClock(now) : formatTime(now, format));
-    date.textContent = dateText(now, { weekday: 'long', day: 'numeric', month: 'long' });
+    part.textContent = style.part === 'off' ? '' : hour < 5 || hour >= 21 ? 'Night' : hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening';
+    const seconds = style.seconds === 'on';
+    const text = formatTime(now, format).replace(/:\d\d/, (m) => (seconds ? `${m}:${String(now.getSeconds()).padStart(2, '0')}` : m));
+    time.replaceChildren(...(style.face === 'analogue' ? [analogueClock(now, seconds)] : style.face === 'words' ? [inWords(now)]
+      : style.face === 'cards' ? [...text].map((c) => (/\d/.test(c) ? h('span', { class: 'card-digit' }, c) : c)) : [text]));
+    // How wide the time is, so it fills the tile.
+    time.style.setProperty('--letters', String(style.face === 'words' ? 12 : text.length * (style.face === 'cards' ? 1.35 : 1)));
+    date.textContent = style.date === 'off' ? '' : dateText(now, style.date === 'short' ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'long', day: 'numeric', month: 'long' });
   };
   const paint = () => {
     el.classList.toggle('with-sky', style.back === 'sky');
+    for (const [what] of CLOCK_STYLES) el.dataset[what] = style[what];
+    el.style.background = style.back === 'colour' ? style.paper : '';
+    for (const line of [part, time, date, sun]) line.style.color = style.ink || (style.back === 'colour' ? '#fff' : '');
     const today = report && report.days[0];
     const times = style.sun === 'on' && today && today.sunrise && today.sunset;
     sun.replaceChildren(...(times ? [h('span', null, `🌅 ${at(today.sunrise)}`), h('span', null, `${at(today.sunset)} 🌇`)] : []));
@@ -67,16 +91,23 @@ export function clockTile(format, owner) {
   const choose = () => {
     const layer = h('div', { class: 'assistant-layer centre' });
     const options = h('div', { class: 'clock-options' });
-    const draw = () => options.replaceChildren(...CLOCK_STYLES.map(([what, name, choices]) => h('div', null, h('p', { class: 'muted' }, name),
-      h('div', { class: 'choices' }, ...choices.map(([value, label]) => h('button', { class: /** @type {any} */ (style)[what] === value ? 'choice on' : 'choice', onClick: () => {
-        style = { ...style, [what]: value };
-        localStorage.setItem(key, JSON.stringify(style));
-        draw();
-        paint();
-      } }, label))))));
+    /** @param {Record<string, string>} change */
+    const set = (change) => {
+      style = { ...style, ...change };
+      localStorage.setItem(key, JSON.stringify(style));
+      draw();
+      paint();
+    };
+    const draw = () => options.replaceChildren(
+      ...CLOCK_STYLES.map(([what, name, choices]) => h('div', null, h('p', { class: 'muted' }, name),
+        h('div', { class: 'choices' }, ...choices.map(([value, label]) => h('button', { class: style[what] === value ? 'choice on' : 'choice', onClick: () => set({ [what]: value }) }, label))))),
+      style.back === 'colour' ? h('div', { class: 'all' }, h('p', { class: 'muted' }, 'Background colour'), colourPicker(style.paper, (c) => set({ paper: c }))) : '',
+      h('div', { class: 'all' }, h('p', { class: 'muted' }, 'Text colour'),
+        h('div', { class: 'choices' }, h('button', { class: style.ink ? 'choice' : 'choice on', onClick: () => set({ ink: '' }) }, 'Standard')), colourPicker(style.ink, (c) => set({ ink: c }))));
     draw();
-    layer.append(h('div', { class: 'sheet meal-sheet' }, h('h2', null, 'Clock'), options,
-      h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onClick: () => layer.remove() }, 'Done'))));
+    layer.append(h('div', { class: 'sheet clock-sheet' }, h('h2', null, 'Clock'), options,
+      h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: () => set(CLOCK) }, '↺ Reset'), h('span', { class: 'spacer' }),
+        h('button', { class: 'primary', onClick: () => layer.remove() }, 'Done'))));
     document.body.append(layer);
   };
   const el = h('button', { class: 'tile wide clock-tile', onClick: choose }, scene.el, part, time, date, sun);

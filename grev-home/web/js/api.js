@@ -234,8 +234,9 @@ export const api = {
   removeApp: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/remove`, approval),
   /** @param {string} id @param {{ adminGrevId: string, adminPin: string | null }} approval */
   setDefaultBrowser: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/default-browser`, approval),
-  /** Opens an app with one member's sign-ins (null: the family's shared ones). @param {string} id @param {string | null} memberId */
-  openApp: (id, memberId) => request('POST', `/api/apps/${encodeURIComponent(id)}/open`, { memberId }),
+  /** Opens an app with one member's sign-ins (null: the family's shared ones). @param {string} id @param {string | null} memberId
+   * @param {{ id: string, icon: string, name: string, active: boolean }[]} side the side bar, which the app has too */
+  openApp: (id, memberId, side) => request('POST', `/api/apps/${encodeURIComponent(id)}/open`, { memberId, side }),
   /** @param {string} id */
   closeApp: (id) => request('POST', `/api/apps/${id}/close`, {}),
   /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
@@ -385,8 +386,9 @@ export const api = {
   // ---- what's on a page ('home', 'side' for the side bar, or a category), for 'family' or a member's GrevID ----
   /** @param {string} page @param {string} owner */
   layout: (page, owner) => request('GET', `/api/${page}/layout/${encodeURIComponent(owner)}`),
-  /** @param {string} page @param {string} owner @param {string[]} shown ids, in order @param {string[]} hidden the ones taken off */
-  saveLayout: (page, owner, shown, hidden) => request('PUT', `/api/${page}/layout/${encodeURIComponent(owner)}`, { shown, hidden }),
+  /** @param {string} page @param {string} owner @param {string[]} shown ids, in order @param {string[]} hidden the ones taken off
+   * @param {Record<string, string>} [sizes] columns and rows, such as "4x2" */
+  saveLayout: (page, owner, shown, hidden, sizes) => request('PUT', `/api/${page}/layout/${encodeURIComponent(owner)}`, { shown, hidden, sizes }),
   /** @param {string} page @param {string} owner */
   resetLayout: (page, owner) => request('DELETE', `/api/${page}/layout/${encodeURIComponent(owner)}`),
   // ---- radio ----

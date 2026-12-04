@@ -6,7 +6,8 @@ using GrevOS.Agent.Data;
 /// <summary>The tiles on the home page or a category's page, or the side panel's buttons. Each family member can have their own.</summary>
 /// <param name="Shown">The tiles, in order. Null for the standard ones.</param>
 /// <param name="Hidden">The ones taken off, so anything new since then can still appear.</param>
-public sealed record HomeLayout(IReadOnlyList<string>? Shown, IReadOnlyList<string>? Hidden = null);
+/// <param name="Sizes">How many columns and rows a resized tile covers, such as "4x2".</param>
+public sealed record HomeLayout(IReadOnlyList<string>? Shown, IReadOnlyList<string>? Hidden = null, IReadOnlyDictionary<string, string>? Sizes = null);
 
 public static partial class AgentHost
 {
@@ -29,9 +30,10 @@ public static partial class AgentHost
         {
             if (!HasLayout(store, page, owner)) return Results.NotFound();
             if (request.Shown is not { Count: <= 80 } shown || request.Hidden is { Count: > 200 } ||
-                shown.Concat(request.Hidden ?? []).Any(id => id is null || !TileIdPattern().IsMatch(id)))
+                shown.Concat(request.Hidden ?? []).Any(id => id is null || !TileIdPattern().IsMatch(id)) ||
+                request.Sizes is { } sizes && (sizes.Count > 200 || sizes.Any(s => !TileIdPattern().IsMatch(s.Key) || s.Value is null || !TileSizePattern().IsMatch(s.Value))))
                 return Problem("That layout doesn't look right.");
-            var layout = new HomeLayout(shown.Distinct().ToList(), request.Hidden);
+            var layout = new HomeLayout(shown.Distinct().ToList(), request.Hidden, request.Sizes);
             store.SetSetting($"{page}.layout.{owner}", JsonSerializer.Serialize(layout, JsonOptions.Default));
             return Results.Ok(new { layout, personal = owner != "family" });
         });
@@ -54,4 +56,7 @@ public static partial class AgentHost
 
     [GeneratedRegex(@"^[a-z0-9][a-z0-9:-]{0,59}$")]
     private static partial Regex TileIdPattern();
+
+    [GeneratedRegex("^[1-8]x[1-8]$")]
+    private static partial Regex TileSizePattern();
 }

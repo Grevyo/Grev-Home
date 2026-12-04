@@ -111,10 +111,12 @@ public sealed class HomeLayoutTests(AgentFixture agent) : IClassFixture<AgentFix
     [Fact]
     public async Task Members_get_the_family_layout_until_they_make_their_own()
     {
-        (await Client.PutAsJsonAsync("/api/home/layout/family", new { shown = new[] { "weather", "clock" } })).EnsureSuccessStatusCode();
+        (await Client.PutAsJsonAsync("/api/home/layout/family", new { shown = new[] { "weather", "clock" }, sizes = new { clock = "2x1" } })).EnsureSuccessStatusCode();
+        Assert.False((await Client.PutAsJsonAsync("/api/home/layout/family", new { shown = new[] { "clock" }, sizes = new { clock = "9x1" } })).IsSuccessStatusCode);
         var mine = await Client.GetFromJsonAsync<JsonElement>($"/api/home/layout/{adminId}");
         Assert.False(mine.GetProperty("personal").GetBoolean());
         Assert.Equal("weather", mine.GetProperty("layout").GetProperty("shown")[0].GetString());
+        Assert.Equal("2x1", mine.GetProperty("layout").GetProperty("sizes").GetProperty("clock").GetString());
 
         (await Client.PutAsJsonAsync($"/api/home/layout/{adminId}", new { shown = new[] { "app:netflix", "clock" } })).EnsureSuccessStatusCode();
         mine = await Client.GetFromJsonAsync<JsonElement>($"/api/home/layout/{adminId}");

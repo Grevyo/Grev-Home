@@ -35,7 +35,7 @@ const ask = h('button', { class: 'ask-grev', onClick: () => openAssistant() });
 const bar = h('header', { class: 'status-bar' },
   h('button', { class: 'logo', 'aria-label': 'Home', onClick: () => go('home') }, h('img', { src: 'assets/grev-home-wordmark.png', alt: '' })), back, forward,
   h('span', { class: 'spacer' }), actions, ask, account,
-  h('button', { class: 'status', 'aria-label': 'Notifications and volume', onClick: openPanel }, bell, mutedIcon, wifiIcon, batteryIcon, time));
+  h('button', { class: 'status', 'aria-label': 'Notifications and volume', onClick: () => openPanel(null) }, bell, mutedIcon, wifiIcon, batteryIcon, time));
 
 function paint() {
   time.textContent = formatTime(new Date(), state.status ? state.status.timeFormat : '24h');
@@ -69,10 +69,12 @@ export function statusBar() {
   return bar;
 }
 
-export function openPanel() {
+/** @param {{ name: string, open: () => void } | null} app the one it was opened from, which comes back afterwards */
+export function openPanel(app) {
   const format = state.status ? state.status.timeFormat : '24h';
   const layer = h('div', { class: 'assistant-layer' });
-  layer.addEventListener('click', (e) => { if (e.target === layer) layer.remove(); });
+  const close = () => { layer.remove(); if (app) app.open(); };
+  layer.addEventListener('click', (e) => { if (e.target === layer) close(); });
   const list = h('div', { class: 'card' });
   const paintList = () => {
     const all = notifications();
@@ -96,7 +98,8 @@ export function openPanel() {
       h('button', { onClick: () => openSettings('wifi') }, network),
       battery && hasBattery() ? h('button', { onClick: () => openSettings('health') }, `${onBattery() ? '🔋' : '🔌'} ${battery.percent}%`) : '',
       h('span', { class: 'spacer' }),
-      h('button', { class: 'round', 'aria-label': 'Close', onClick: () => layer.remove() }, '✕')),
+      h('button', { class: 'round', 'aria-label': 'Close', onClick: close }, '✕')),
+    app ? h('button', { class: 'primary', onClick: close }, `← Back to ${app.name}`) : '',
     list, soundCard(), brightnessCard()));
   document.body.append(layer);
 }

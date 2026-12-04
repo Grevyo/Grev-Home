@@ -39,6 +39,43 @@ const items = () => ({
   ...apps,
 });
 
+/** The whole side bar, for the app that's opening. @param {import('./apps.js').StoreApp} opening */
+export function sideButtons(opening) {
+  const all = items();
+  const button = (/** @type {string} */ id, /** @type {{ icon: string, name: string }} */ { icon, name }, active = false) => ({ id, icon, name, active });
+  return [button('home', { icon: '🏡', name: 'Home' }),
+    ...shown.filter((id) => Object.hasOwn(all, id)).map((id) => button(id, all[id])),
+    ...[opening, ...open.filter((a) => a.id !== opening.id)].map((a) => button(`open:${a.id}`, a, a === opening)),
+    button('settings', { icon: '⚙️', name: 'Settings' }), button('lock', { icon: '🔒', name: 'Lock' })];
+}
+
+/** A button on an app's side bar was tapped. @param {string} id */
+export function openSide(id) {
+  if (id === 'lock') { lock(); return; }
+  const app = id.startsWith('open:') ? open.find((a) => `open:${a.id}` === id) : null;
+  if (app) { openApp(app); return; }
+  const item = id === 'home' || id === 'settings' ? { open: () => go(id) } : items()[id];
+  if (!item) return;
+  item.open();
+  if (id !== 'browser' && !id.startsWith('app:')) { state.side = id; paint(); }
+}
+
+/** Closes an app once its ✕ has been held, so it can't be closed by accident. @param {import('./apps.js').StoreApp} app */
+function closeButton(app) {
+  let timer = 0;
+  const button = h('button', { class: 'close-app', 'aria-label': `Hold to close ${app.name}` }, '✕');
+  const stop = () => { clearTimeout(timer); timer = 0; button.classList.remove('holding'); };
+  button.addEventListener('pointerdown', () => {
+    button.classList.add('holding');
+    timer = window.setTimeout(() => { stop(); open = open.filter((a) => a !== app); paint(); closeApp(app); }, 700);
+  });
+  button.addEventListener('pointerup', () => { if (timer) toast(`Hold ✕ to close ${app.name}`); stop(); });
+  button.addEventListener('pointerleave', stop);
+  button.addEventListener('pointercancel', stop);
+  button.addEventListener('contextmenu', (e) => e.preventDefault());
+  return button;
+}
+
 function paint() {
   /** @param {string} id @param {Item} item */
   const button = (id, item) => h('button', { class: id === state.side ? 'active' : '', 'aria-current': id === state.side ? 'page' : null, onClick: () => {
@@ -52,7 +89,7 @@ function paint() {
     ...shown.filter((id) => Object.hasOwn(all, id)).map((id) => button(id, all[id]))),
     ...(open.length ? [h('hr'), h('div', { class: 'side-list open-apps' }, ...open.map((app) => h('div', { class: 'open-app' },
       h('button', { 'aria-label': app.name, onClick: () => openApp(app) }, appIcon(app)),
-      h('button', { class: 'close-app', 'aria-label': `Close ${app.name}`, onClick: () => { open = open.filter((a) => a !== app); paint(); closeApp(app); } }, '✕'))))] : []),
+      closeButton(app))))] : []),
     h('span', { class: 'spacer' }),
     button('settings', { icon: '⚙️', name: 'Settings', open: () => go('settings') }),
     button('lock', { icon: '🔒', name: 'Lock', open: lock }));

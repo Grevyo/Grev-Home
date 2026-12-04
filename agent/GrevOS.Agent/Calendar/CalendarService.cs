@@ -33,11 +33,11 @@ public sealed record CalendarEvent(
     IReadOnlyList<Absence>? Absences = null)
 {
     /// <summary>Nobody it's for is going.</summary>
-    public bool Missed => Absences is { Count: > 0 } && (People is { Count: > 0 } ? People : [MemberId ?? ""]).All(p => Absences.Any(a => a.MemberId == p));
+    public bool Missed { get; init; }
 }
 
 /// <summary>Someone who isn't at one day of an event, a shift or school.</summary>
-/// <param name="MemberId">Empty for an event that's for the whole family.</param>
+/// <param name="MemberId">"guest:" and a name for someone who isn't on this screen. Empty for everyone.</param>
 /// <param name="Why">sick, missed (didn't attend) or cant (can't attend).</param>
 public sealed record Absence(string MemberId, string Why);
 
@@ -312,6 +312,8 @@ public sealed class CalendarService
             command.CommandText = "SELECT id, details FROM calendar_events WHERE details IS NOT NULL";
             using (var reader = command.ExecuteReader())
                 while (reader.Read()) events.Add((reader.GetString(0), System.Text.Json.JsonSerializer.Deserialize<EventDetails>(reader.GetString(1))!));
+            command.CommandText = "UPDATE OR REPLACE calendar_absences SET member_id = 'guest:' || $name WHERE member_id = 'guest:' || $was COLLATE NOCASE";
+            command.ExecuteNonQuery();
             bool Is(string guest) => guest.Trim().Equals(was, StringComparison.OrdinalIgnoreCase);
             command.CommandText = "UPDATE calendar_events SET details = $details WHERE id = $id";
             var (id, details) = (command.Parameters.Add("$id", SqliteType.Text), command.Parameters.Add("$details", SqliteType.Text));
@@ -747,8 +749,15 @@ public sealed class CalendarService
         }
 
         var absences = Absences();
+        CalendarEvent WithAbsences(CalendarEvent e)
+        {
+            IReadOnlyList<Absence> away = [.. absences[e.Id]];
+            IEnumerable<string> family = e.People is { Count: > 0 } ? e.People : e.MemberId is not null ? [e.MemberId] : members.Select(m => m.GrevId);
+            var guests = e.SourceId is null ? (e.Guests ?? []).Select(g => "guest:" + g.Name) : [];
+            return e with { Absences = away, Missed = away.Any(a => a.MemberId == "") || family.Concat(guests).All(p => away.Any(a => a.MemberId == p)) };
+        }
         return events
-            .Select(e => absences.Contains(e.Id) ? e with { Absences = [.. absences[e.Id]] } : e)
+            .Select(e => absences.Contains(e.Id) ? WithAbsences(e) : e)
             .OrderBy(e => e.AllDay
                 ? CalTime.Day(DateTime.ParseExact(e.Start, "yyyy-MM-dd", CultureInfo.InvariantCulture)).ToUtc()
                 : DateTime.Parse(e.Start, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal))

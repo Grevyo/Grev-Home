@@ -183,6 +183,21 @@ public sealed class CalendarApiTests(AgentFixture agent) : IClassFixture<AgentFi
     }
 
     [Fact]
+    public async Task An_event_is_missed_once_everyone_cant_go()
+    {
+        var member = await MemberIdAsync();
+        (await Client.PostAsJsonAsync("/api/calendar/events", new { title = "Picnic", allDay = false, start = "2027-07-07T08:00:00Z", end = "2027-07-07T15:00:00Z", memberId = member, details = new { guests = new[] { "Nan" } } })).EnsureSuccessStatusCode();
+        async Task<JsonElement> Picnic() => (await EventsAsync("2027-07-07T00:00:00Z", "2027-07-08T00:00:00Z")).Single(e => e.GetProperty("title").GetString() == "Picnic");
+        var picnic = await Picnic();
+        Task<HttpResponseMessage> Cant(string who) => Client.PutAsJsonAsync("/api/calendar/absences", new { eventId = picnic.GetProperty("id").GetString(), start = picnic.GetProperty("start").GetString(), memberId = who, why = "cant" });
+        Assert.Equal(HttpStatusCode.BadRequest, (await Cant("guest:Bob")).StatusCode);
+        (await Cant("guest:Nan")).EnsureSuccessStatusCode();
+        Assert.False((await Picnic()).GetProperty("missed").GetBoolean());
+        (await Cant(member)).EnsureSuccessStatusCode();
+        Assert.True((await Picnic()).GetProperty("missed").GetBoolean());
+    }
+
+    [Fact]
     public async Task Events_made_on_the_screen_can_be_added_repeated_changed_and_removed()
     {
         var member = await MemberIdAsync();
