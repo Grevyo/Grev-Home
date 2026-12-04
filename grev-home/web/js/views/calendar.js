@@ -2,7 +2,7 @@
 // Calendar app: day, week, month, year and list views, search, and a touch editor for events made on the screen.
 // Events from connected accounts can be changed here too; ones from calendar links are read-only.
 import { api } from '../api.js';
-import { h, toast, textField, formatTime, closeOverlay, dateText, openKeyboard, colourPicker, folds } from '../ui.js';
+import { h, avatar, toast, textField, formatTime, closeOverlay, dateText, openKeyboard, colourPicker, folds } from '../ui.js';
 import { qrCanvas } from '../qr.js';
 import { state, onBack } from '../main.js';
 import { dateField, numberField, timeField } from '../pickers.js';
@@ -208,19 +208,28 @@ export function renderCalendar(root) {
   }
 
   /** Work and school at the same time, as one block: the top is whoever starts first, and the hours they share are striped in everyone's colours.
+   * Whoever starts at the same time is named side by side.
    * @param {{ e: CalEvent, start: number, end: number }[]} items in the order they start @param {Date} day @param {object} place */
   function blend(items, day, place) {
     const from = items[0].start;
     const colour = (/** @type {CalEvent} */ e) => eventColour(e, members);
     const px = (/** @type {number} */ minutes) => `${minutes * HOUR / 60}px`;
     const changes = [...new Set(items.flatMap((i) => [i.start, i.end]))].sort((a, b) => a - b);
+    const starts = [...new Set(items.map((i) => i.start))];
+    /** @param {CalEvent} e */
+    const name = (e) => {
+      const who = members.find((m) => m.grevId === e.memberId);
+      const marks = [...new Set((e.absences || []).map((a) => ABSENCES[a.why][0]))];
+      return h('button', { class: e.missed ? 'missed' : '', style: { background: colour(e) }, 'aria-label': `${e.title}, ${timeLabel(e, format, day)}`, onClick: () => openEvent(e) },
+        h('b', null, who ? [...marks, routineOf(e) === 'school' ? 'School' : 'Work'].join(' ') : e.title, who ? avatar(who) : ''), h('small', null, timeLabel(e, format, day)));
+    };
     return h('div', { class: 'blend', style: place },
       ...changes.slice(0, -1).map((start, n) => {
         const there = items.filter((i) => i.start <= start && i.end > start).map((i) => i.e);
         return h('i', { style: { top: px(start - from), height: px(changes[n + 1] - start), background: stripes([...new Set(there.map(colour))]) } });
       }),
-      h('div', { class: 'blend-names', style: { gridTemplateRows: items.map((i, n) => (items[n + 1] ? `minmax(${px(items[n + 1].start - i.start)}, auto)` : '1fr')).join(' ') } },
-        ...items.map(({ e }) => h('button', { class: e.missed ? 'missed' : '', style: { background: colour(e) }, onClick: () => openEvent(e) }, h('b', null, e.title), ' ', h('small', null, timeLabel(e, format, day))))));
+      h('div', { class: 'blend-names', style: { gridTemplateRows: starts.map((start, n) => (n + 1 < starts.length ? `minmax(${px(starts[n + 1] - start)}, auto)` : '1fr')).join(' ') } },
+        ...starts.map((start) => h('div', null, ...items.filter((i) => i.start === start).map((i) => name(i.e))))));
   }
 
   /** One day's events: the ones that last all day, and the rest placed by time. @param {Date} day */

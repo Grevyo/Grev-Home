@@ -394,11 +394,16 @@ input[type=range] { width: 100%; height: 60px; accent-color: var(--accent); }
 .day-events > * > :is(.chip-event, .blend) { position: absolute; min-height: 0; overflow: clip; container-type: size; }
 .day-events .about, .blend-names button { font-size: clamp(15px, min(11cqi, 34cqb), 23px); line-height: 1.15; }
 .day-events .about small, .blend-names small { font-size: 0.88em; }
-.blend-names small { display: block; }
 .blend { border-radius: 8px; color: #fff; }
 .blend i { position: absolute; left: 0; right: 0; }
-.blend-names { position: absolute; inset: 0; display: grid; justify-items: start; align-items: start; }
-.blend-names button { position: sticky; top: calc(var(--head, 0px) + 4px); width: calc(100% - 6px); min-height: 0; margin: 2px 3px; padding: 2px 6px; border: none; border-radius: 7px; color: inherit; text-align: left; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); overflow-wrap: anywhere; }
+.blend-names { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.blend-names > div { position: sticky; top: calc(var(--head, 0px) + 4px); display: flex; gap: 3px; padding: 2px 3px; }
+.blend-names > :has(:nth-child(2)) > button { font-size: clamp(14px, 6cqi, 21px); }
+.blend-names b { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.3em; }
+.blend-names .avatar { width: 1.4em; height: 1.4em; font-size: 0.8em; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }
+.blend-names .missed { opacity: 1; }
+.blend-names .missed > * { opacity: 0.75; text-decoration: line-through; }
+.blend-names button { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; justify-content: flex-start; gap: 0 0.5em; min-height: 0; padding: 2px 5px; border: none; border-radius: 7px; color: inherit; text-align: left; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); overflow: hidden; }
 .day-events .about { position: sticky; top: calc(var(--head, 0px) + 6px); }
 .now { position: absolute; left: 0; right: 0; z-index: 2; border-top: 3px solid var(--danger); pointer-events: none; }
 .now b { position: absolute; left: 0; top: -16px; padding: 2px 8px; border-radius: 8px; background: var(--danger); color: #fff; font-size: 17px; white-space: nowrap; }
