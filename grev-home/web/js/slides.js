@@ -16,7 +16,7 @@ export const SWAP_CHOICE = ['swap', 'Between photos', [['', 'Fade'], ['drift', '
 /** @type {import('./tile-look.js').Choice} */
 export const FIT_CHOICE = ['fit', 'Photo size', [['', 'Fill the space'], ['whole', 'Whole photo']]];
 /** @type {import('./tile-look.js').Choice} */
-export const VIDEOS_CHOICE = ['videos', 'Videos', [['', 'Play'], ['off', 'Leave out']]];
+export const VIDEOS_CHOICE = ['videos', 'Videos and live photos', [['', 'Play'], ['live', 'Just live photos'], ['off', 'Just photos']]];
 /** @type {import('./tile-look.js').Choice} */
 export const PHOTOS_CHOICE = ['photos', 'Photos', choosePhotos];
 
@@ -89,7 +89,7 @@ export function slides(changed) {
     const img = /** @type {HTMLImageElement} */ (h('img', { src: mediaSrc(item), alt: '' }));
     img.addEventListener('load', () => {
       show(img);
-      if (!item.live || gone()) return;
+      if (!item.live || look.videos === 'off' || gone()) return;
       // A live photo moves once, then stays as the photo.
       const video = videoOf({ ...item, kind: 'video', id: item.live });
       video.className = 'live';
