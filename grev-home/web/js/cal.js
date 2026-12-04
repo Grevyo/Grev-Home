@@ -8,7 +8,8 @@ import { formatTime } from './ui.js';
  *   memberId: string | null, location: string | null, notes: string | null, repeat: string | null,
  *   sourceId: string | null, sourceName: string | null, editable: boolean, private: boolean, shift: boolean,
  *   colour: string | null, url: string | null, organiser: string | null, guests: { name: string, answer: string | null }[] | null,
- *   categories: string[] | null, alerts: number[] | null, tentative: boolean, kind: string | null, people: string[] | null }} CalEvent
+ *   categories: string[] | null, alerts: number[] | null, tentative: boolean, kind: string | null, people: string[] | null,
+ *   absences: { memberId: string, why: string }[] | null, missed: boolean }} CalEvent
  * @typedef {{ grevId: string, name: string, colour: string }} CalMember
  */
 
@@ -19,6 +20,9 @@ export const EVENT_KINDS = {
   appointment: ['🩺', 'Appointment'], birthday: ['🎂', 'Birthday'], party: ['🎉', 'Party'], visitors: ['👋', 'Visitors'], out: ['🎬', 'Going out'],
   school: ['🏫', 'School'], sport: ['⚽', 'Sport or club'], trip: ['✈️', 'Trip'], chore: ['🧹', 'Chore'],
 };
+
+/** Why someone isn't at an event. @type {Record<string, [string, string]>} */
+export const ABSENCES = { sick: ['🤒', 'Sick'], missed: ['❌', 'Didn’t attend'], cant: ['🚫', 'Can’t attend'] };
 
 /** @param {Date} d */
 export function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
@@ -64,7 +68,7 @@ export function eventColour(e, members) {
 }
 
 /** Who it's for; nobody means the whole family. @param {{ memberId: string | null, people?: string[] | null }} e @param {CalMember[]} members */
-function eventPeople(e, members) {
+export function eventPeople(e, members) {
   const ids = e.people && e.people.length ? e.people : [e.memberId];
   return members.filter((m) => ids.includes(m.grevId));
 }
@@ -110,7 +114,7 @@ export async function loadEvents(from, to) {
   /** @type {CalEvent[]} */
   const events = await api.calendarEvents(from.toISOString(), to.toISOString());
   return events.map((e) => {
-    const marks = [e.private ? '🔒' : '', e.kind && EVENT_KINDS[e.kind] ? EVENT_KINDS[e.kind][0] : ''].filter(Boolean);
+    const marks = [...new Set((e.absences || []).map((a) => ABSENCES[a.why][0])), e.private ? '🔒' : '', e.kind && EVENT_KINDS[e.kind] ? EVENT_KINDS[e.kind][0] : ''].filter(Boolean);
     return marks.length ? { ...e, title: `${marks.join(' ')} ${e.title}` } : e;
   });
 }

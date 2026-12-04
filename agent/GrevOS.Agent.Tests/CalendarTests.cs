@@ -161,6 +161,28 @@ public sealed class CalendarApiTests(AgentFixture agent) : IClassFixture<AgentFi
         (await Client.GetFromJsonAsync<JsonElement>($"/api/calendar/events?from={from}&to={to}")).EnumerateArray().ToList();
 
     [Fact]
+    public async Task Someone_can_be_sick_or_not_attend_one_day_of_a_repeating_event()
+    {
+        var member = await MemberIdAsync();
+        (await Client.PostAsJsonAsync("/api/calendar/events", new { title = "School run", allDay = false, start = "2027-06-07T08:00:00Z", end = "2027-06-07T15:00:00Z", repeat = "weekly", memberId = member })).EnsureSuccessStatusCode();
+        async Task<List<JsonElement>> Days() => (await EventsAsync("2027-06-07T00:00:00Z", "2027-06-21T00:00:00Z")).Where(e => e.GetProperty("title").GetString() == "School run").ToList();
+        var first = (await Days())[0];
+        Task<HttpResponseMessage> Mark(string? why, string? id = null) => Client.PutAsJsonAsync("/api/calendar/absences", new { eventId = id ?? first.GetProperty("id").GetString(), start = first.GetProperty("start").GetString(), memberId = member, why });
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Mark("bored")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Mark("sick", "local:nothing:1")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Mark("sick")).StatusCode);
+        var days = await Days();
+        Assert.Equal(2, days.Count);
+        Assert.True(days[0].GetProperty("missed").GetBoolean());
+        Assert.Equal("sick", days[0].GetProperty("absences")[0].GetProperty("why").GetString());
+        Assert.False(days[1].GetProperty("missed").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.OK, (await Mark(null)).StatusCode);
+        Assert.False((await Days())[0].GetProperty("missed").GetBoolean());
+    }
+
+    [Fact]
     public async Task Events_made_on_the_screen_can_be_added_repeated_changed_and_removed()
     {
         var member = await MemberIdAsync();

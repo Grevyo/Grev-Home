@@ -82,7 +82,7 @@ export function clockTile(format, owner) {
   const el = h('button', { class: 'tile wide clock-tile', onClick: choose }, scene.el, part, time, date, sun);
   paint();
   load();
-  const timers = [setInterval(tick, 1000), setInterval(() => scene.paint(report, false), 60 * 1000), setInterval(load, 30 * 60 * 1000)];
+  const timers = [setInterval(tick, 1000), setInterval(() => scene.paint(report, false), 60 * 1000), setInterval(load, 10 * 60 * 1000)];
   return { el, stop: () => timers.forEach(clearInterval) };
 }
 
@@ -90,9 +90,11 @@ export function clockTile(format, owner) {
 export function weatherTile(open) {
   const scene = sky();
   const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', flex: '1' } }, h('div', { class: 'small' }, 'Loading weather…'));
+  /** @type {any} */
+  let latest = null;
   const load = async () => {
     try {
-      const report = await api.weather();
+      const report = latest = await api.weather();
       el.classList.toggle('with-sky', !!report);
       if (report) scene.paint(report, true);
       if (!report) {
@@ -113,8 +115,8 @@ export function weatherTile(open) {
   };
   const el = h(open ? 'button' : 'div', { class: 'tile wide', onClick: open }, scene.el, h('div', { class: 'label' }, 'Weather'), body);
   load();
-  const timer = setInterval(load, 10 * 60 * 1000);
-  return { el, stop: () => clearInterval(timer) };
+  const timers = [setInterval(() => latest && scene.paint(latest, true), 60 * 1000), setInterval(load, 10 * 60 * 1000)];
+  return { el, stop: () => timers.forEach(clearInterval) };
 }
 
 /**

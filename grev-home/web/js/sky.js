@@ -1,6 +1,6 @@
 // @ts-check
 // The sky behind the clock and weather tiles. The sun (and at night the moon) crosses it from left to right, from today's
-// sunrise to sunset, and the weather tile adds the weather outside.
+// sunrise to sunset. Both tiles share one sky and skyline: the weather tile shows the weather in full, the clock a little of it.
 import { h } from './ui.js';
 
 /** @typedef {number[]} Rgb */
@@ -36,7 +36,8 @@ export function sky() {
   const stars = h('i', { class: 'stars' });
   const orb = h('i', { class: 'orb' });
   const weatherLayer = h('div');
-  const el = h('div', { class: 'sky' }, stars, orb, weatherLayer);
+  const skyline = h('i', { class: 'skyline' });
+  const el = h('div', { class: 'sky' }, stars, orb, weatherLayer, skyline);
   let shown = '';
   return {
     el,
@@ -52,7 +53,7 @@ export function sky() {
       const left = day ? set - now : until(now, rise);
       const along = since / (since + left || 1);
       const near = Math.min(since, left);
-      const kind = weather && report ? kindOf(report.now.code) : 'clear';
+      const kind = report ? kindOf(report.now.code) : 'clear';
       const dull = kind === 'clear' ? 0 : kind === 'partly' ? 0.15 : 0.8;
       const [top, bottom] = [0, 1].map((i) => {
         const clear = mix(SKIES.glow[i], SKIES[day ? 'day' : 'night'][i], Math.min(1, near / (day ? 75 : 50)));
@@ -64,15 +65,17 @@ export function sky() {
       // Above the clock's text. On the weather tile it stays in the corner, clear of the words.
       orb.style.left = weather ? '88%' : `${6 + along * 88}%`;
       orb.style.top = weather ? '24%' : `${38 - Math.sin(along * Math.PI) * 20}%`;
-      orb.style.opacity = dull > 0.5 ? '0' : '1';
+      orb.style.opacity = dull < 0.5 ? '1' : weather ? '0' : '0.85';
+      skyline.style.backgroundPositionX = `${-Math.round(el.getBoundingClientRect().left)}px`; // carries on from one tile to the next
       if (shown === kind) return; // the clouds carry on from where they are
       shown = kind;
       el.dataset.weather = kind;
+      el.classList.toggle('light', !weather);
       weatherLayer.replaceChildren(
-        ...Array.from({ length: CLOUDS[kind] ?? 5 }, (_, i) => h('i', { class: 'cloud', style: {
+        ...Array.from({ length: Math.min(CLOUDS[kind] ?? 5, weather ? 5 : 2) }, (_, i) => h('i', { class: 'cloud', style: {
           top: `${[6, 30, 0, 22, 12][i]}%`, scale: String([1, 0.7, 1.3, 0.9, 0.6][i]), animationDuration: `${[90, 120, 75, 105, 135][i]}s`, animationDelay: `${[-20, -75, -55, -5, -100][i]}s` } })),
         ...(['rain', 'snow', 'fog'].includes(kind) ? [h('i', { class: kind })] : []),
-        ...(kind === 'storm' ? [h('i', { class: 'rain' }), h('i', { class: 'lightning' })] : []));
+        ...(kind === 'storm' ? [h('i', { class: 'rain' }), ...(weather ? [h('i', { class: 'lightning' })] : [])] : []));
     },
   };
 }
