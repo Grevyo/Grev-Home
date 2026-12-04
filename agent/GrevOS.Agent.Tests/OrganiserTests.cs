@@ -185,6 +185,10 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
             Assert.Equal(["leo"], Hoover("2027-03-02")!.Pickers);
             Assert.True(organiser.ToggleChore(hoover.Id, Day("2027-03-02")));
             Assert.Equal((false, 1, 0), (Hoover("2027-03-04")!.Done, Hoover("2027-03-04")!.DoneBefore, Hoover("2027-03-04")!.Pickers.Count));
+            organiser.PickChore(Hoover("2027-03-04")!, Day("2027-03-04"), "ava");
+            Assert.False(organiser.ToggleChore(hoover.Id, Day("2027-03-02"))); // undoing the first time leaves the next one hers
+            Assert.Equal(["ava"], Hoover("2027-03-04")!.Pickers);
+            Assert.True(organiser.ToggleChore(hoover.Id, Day("2027-03-02"), ["leo"]));
             Assert.True(organiser.ToggleChore(hoover.Id, Day("2027-03-04"), ["ava"]));
             Assert.True(Hoover("2027-03-04")!.Done);
             Assert.Null(Hoover("2027-03-07"));

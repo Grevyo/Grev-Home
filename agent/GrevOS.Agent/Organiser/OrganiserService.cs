@@ -349,16 +349,16 @@ public sealed class OrganiserService
         _ => day.AddDays(-(day.DayNumber % 7)),
     };
 
-    /// <summary>What a chore is picked up for: a day, until it's done, or its next time.</summary>
-    private static string PickKey(Chore chore, DateOnly day, int doneBefore) =>
-        chore.Times is not null ? $"{DayKey(PeriodStart(chore.Repeat, day))} {doneBefore}" : chore.Anytime ? "anytime" : DayKey(day);
+    /// <summary>What a chore is picked up for: a day, until it's done, or its next time this week, two weeks, month or year.</summary>
+    private static string PickKey(Chore chore, DateOnly day) =>
+        chore.Times is not null ? $"from {DayKey(PeriodStart(chore.Repeat, day))}" : chore.Anytime ? "anytime" : DayKey(day);
 
     /// <summary>The chores due on a day, with whether (and by whom) they were done.</summary>
     public IReadOnlyList<ChoreToday> GetChoresFor(DateOnly day)
     {
         var done = Query("SELECT chore_id, member_id FROM chore_done WHERE day = $day ORDER BY at", r => (Id: r.GetString(0), Member: NullableString(r, 1)), ("$day", DayKey(day))).ToLookup(d => d.Id, d => d.Member);
         var gone = Query("SELECT d.chore_id FROM chore_done d JOIN chores c ON c.id = d.chore_id WHERE c.repeat = 'anytime' AND d.day <> $day", r => r.GetString(0), ("$day", DayKey(day))).ToHashSet();
-        var pickers = Query("SELECT chore_id, member_id, day FROM chore_pickers WHERE day = $day OR day = 'anytime' OR day LIKE '% %'", r => (Id: r.GetString(0), Member: r.GetString(1), Day: r.GetString(2)), ("$day", DayKey(day))).ToLookup(p => (p.Id, p.Day), p => p.Member);
+        var pickers = Query("SELECT chore_id, member_id, day FROM chore_pickers WHERE day = $day OR day = 'anytime' OR day LIKE 'from %'", r => (Id: r.GetString(0), Member: r.GetString(1), Day: r.GetString(2)), ("$day", DayKey(day))).ToLookup(p => (p.Id, p.Day), p => p.Member);
         var otherDays = Query("SELECT DISTINCT d.chore_id, d.day FROM chore_done d JOIN chores c ON c.id = d.chore_id WHERE c.times IS NOT NULL AND d.day <> $day",
             r => (Id: r.GetString(0), Day: DateOnly.ParseExact(r.GetString(1), "yyyy-MM-dd", CultureInfo.InvariantCulture)), ("$day", DayKey(day))).ToLookup(d => d.Id, d => d.Day);
         int Before(Chore c) => c.Times is null ? 0 : otherDays[c.Id].Count(d => PeriodStart(c.Repeat, d) == PeriodStart(c.Repeat, day));
@@ -367,14 +367,14 @@ public sealed class OrganiserService
         {
             var c = x.Chore;
             var member = c.Rota is { Count: > 0 } ? WhoseTurn(c.Rota, c.Repeat, day) : c.MemberId;
-            return new ChoreToday(c with { MemberId = member }, done.Contains(c.Id), done[c.Id].OfType<string>().ToList(), member is null ? pickers[(c.Id, PickKey(c, day, x.Before))].ToList() : [], x.Before);
+            return new ChoreToday(c with { MemberId = member }, done.Contains(c.Id), done[c.Id].OfType<string>().ToList(), member is null ? pickers[(c.Id, PickKey(c, day))].ToList() : [], x.Before);
         }).ToList();
     }
 
     /// <summary>Someone picks up a chore that's anyone's, or puts it back. With only one person on it, the last to pick it up has it.</summary>
     public void PickChore(ChoreToday chore, DateOnly day, string memberId)
     {
-        var key = PickKey(chore, day, chore.DoneBefore);
+        var key = PickKey(chore, day);
         var had = chore.Pickers.Contains(memberId);
         Execute("DELETE FROM chore_pickers WHERE chore_id = $id AND day = $day AND ($all OR member_id = $member)",
             ("$id", chore.Id), ("$day", key), ("$all", chore.Share is null), ("$member", memberId));
@@ -400,6 +400,8 @@ public sealed class OrganiserService
             Execute("INSERT INTO chore_done(chore_id, day, member_id, points, at, treat) VALUES($id, $day, $member, $points, $now, $treat)",
                 ("$id", id), ("$day", DayKey(day)), ("$member", doers.ElementAtOrDefault(i)), ("$points", earned), ("$now", Now()), ("$treat", chore.Treat));
         }
+        // The next time is anyone's again.
+        if (chore.Times is not null) Execute("DELETE FROM chore_pickers WHERE chore_id = $id AND day = $day", ("$id", id), ("$day", PickKey(chore, day)));
         return true;
     }
 
