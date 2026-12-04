@@ -179,7 +179,7 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
-    public async Task Opening_asks_the_kiosk_launcher_and_a_power_tap_closes_the_app()
+    public async Task Opening_asks_the_kiosk_launcher_and_a_power_tap_minimises_the_app()
     {
         if (File.Exists(LauncherFile)) File.Delete(LauncherFile);
         await Client.PostAsJsonAsync("/api/store/netflix/install", Approval());
@@ -220,7 +220,7 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
         var session = await Client.GetFromJsonAsync<JsonElement>("/api/apps/session");
         Assert.Equal("netflix", session.GetProperty("app").GetString());
         agent.Services.GetRequiredService<PowerButtonService>().Pressed();
-        Assert.Equal("close", LastRequest().GetProperty("action").GetString());
+        Assert.Equal("hide", LastRequest().GetProperty("action").GetString());
     }
 
     [Fact]
@@ -255,16 +255,16 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
-    public async Task A_swipe_closes_an_open_app_but_does_nothing_on_grev_home()
+    public async Task A_swipe_minimises_an_open_app_but_does_nothing_on_grev_home()
     {
         var session = agent.Services.GetRequiredService<AppSessionService>();
         LauncherSays("idle");
         if (File.Exists(RequestFile)) File.Delete(RequestFile);
-        session.CloseIfOpen("test");
+        session.Hide("test");
         Assert.False(File.Exists(RequestFile));
         LauncherSays("running", "youtube");
-        session.CloseIfOpen("test");
-        Assert.Equal("close", LastRequest().GetProperty("action").GetString());
+        session.Hide("test");
+        Assert.Equal("hide", LastRequest().GetProperty("action").GetString());
         await Task.CompletedTask;
     }
 }

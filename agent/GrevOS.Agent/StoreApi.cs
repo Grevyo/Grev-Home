@@ -31,7 +31,7 @@ public static partial class AgentHost
         {
             if (store.Find(id) is not { } app) return Results.NotFound();
             if (!IsAdminApproved(home, request.AdminGrevId, request.AdminPin)) return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
-            if (session.Status() is { State: "running" } open && open.App == id) session.Close();
+            if (session.Status()?.Open?.Any(a => a.App == id) == true) session.Close(id);
             var error = await store.RemoveAsync(id, ct);
             if (error is not null) return Problem(error, StatusCodes.Status409Conflict);
             if (app.Kind == "web") session.Forget(id); // its sign-ins and history go too
@@ -60,8 +60,11 @@ public static partial class AgentHost
             return error is null ? Results.Json(new { request = id }, statusCode: StatusCodes.Status202Accepted) : Problem(error, StatusCodes.Status409Conflict);
         });
 
+        // The app on the screen, or any open one.
         api.MapPost("/apps/close", (AppSessionService session) =>
             Results.Json(new { request = session.Close() }, statusCode: StatusCodes.Status202Accepted));
+        api.MapPost("/apps/{id}/close", (string id, AppSessionService session) =>
+            Results.Json(new { request = session.Close(id) }, statusCode: StatusCodes.Status202Accepted));
     }
 }
 

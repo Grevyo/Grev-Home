@@ -89,8 +89,16 @@ p { font-size: 22px; margin: 0; line-height: 1.4; }
 #app.with-panel { display: flex; }
 .page { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }
 .stage { flex: 1; min-height: 0; }
-.side-panel { width: 124px; flex: none; height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 20px 10px; background: rgba(0, 0, 0, 0.22); border-right: 1px solid var(--line); }
+.side-panel, .side-list { display: flex; flex-direction: column; gap: 8px; }
+.side-list { flex: 0 1 auto; min-height: 84px; overflow-y: auto; scrollbar-width: none; }
+.open-apps { flex-shrink: 0; min-height: 0; max-height: 40%; }
+.side-panel { width: 124px; flex: none; height: 100%; padding: 20px 10px; background: rgba(0, 0, 0, 0.22); border-right: 1px solid var(--line); }
 .side-panel button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 84px; flex: none; padding: 6px 0; font-size: 18px; color: var(--muted); background: transparent; border-color: transparent; }
+.side-panel hr { flex: none; width: 64px; margin: 4px auto; border: none; border-top: 2px solid var(--line); }
+.open-app { display: flex; flex: none; }
+.side-panel .app-icon { width: 52px; height: 52px; border-radius: 14px; font-size: 30px; }
+.side-panel .open-app button { flex: 1; min-height: 66px; }
+.side-panel .open-app .close-app { flex: none; width: 40px; padding: 0; }
 .side-panel .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 1.1; }
 .side-panel .icon { font-size: 32px; line-height: 1.1; }
 .side-panel button.active { color: var(--text); border-color: var(--accent); background: rgba(47, 199, 255, 0.14); }

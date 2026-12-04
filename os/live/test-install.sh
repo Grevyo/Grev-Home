@@ -159,7 +159,7 @@ picture() { # name
 open_firefox='t=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
     curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/apps/firefox/open >/dev/null || exit 1
     for _ in $(seq 1 30); do pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e ".state == \"running\"" /run/grevos-kiosk/apps.json && exit 0; sleep 1; done; exit 1'
-firefox_closed='for _ in $(seq 1 20); do ! pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e ".state == \"idle\"" /run/grevos-kiosk/apps.json && exit 0; sleep 1; done; exit 1'
+firefox_minimised='for _ in $(seq 1 20); do pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null && jq -e ".state == \"idle\" and .open[0].app == \"firefox\"" /run/grevos-kiosk/apps.json && exit 0; sleep 1; done; exit 1'
 check "GrevStore opens Firefox over Grev Home" "$open_firefox"
 sleep 15 # let Firefox draw its window
 picture grevos-firefox
@@ -172,12 +172,19 @@ sleep 4
 picture grevos-keyboard
 check "tapping Keyboard hides it" "$osk_visible | grep -q false"
 touch_vm 5 3 5 3
-check "tapping Grev Home closes the app" "$firefox_closed"
-check "Firefox opens again" "$open_firefox"
-sleep 8
+check "tapping Grev Home minimises the app" "$firefox_minimised"
+sleep 2
+picture grevos-minimised
+check "Firefox comes back" "$open_firefox"
+sleep 3
+picture grevos-restored
+touch_vm 5 3 5 3
+check "it still takes taps" "$firefox_minimised"
+check "Firefox comes back again" "$open_firefox"
+sleep 3
 touch_vm 50 99 50 55
-check "swiping up from the bottom edge closes the app" "$firefox_closed"
-check "Firefox opens a third time" "$open_firefox"
+check "swiping up from the bottom edge minimises the app" "$firefox_minimised"
+check "Firefox comes back a third time" "$open_firefox"
 sleep 5
 check "closing the app shows Grev Home again" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)
     curl -fs -X POST -H "X-GrevOS-Token: $t" http://127.0.0.1:8470/api/apps/close >/dev/null || exit 1

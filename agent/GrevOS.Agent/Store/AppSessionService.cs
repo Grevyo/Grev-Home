@@ -4,17 +4,21 @@ using GrevOS.Agent.SystemServices;
 namespace GrevOS.Agent.Store;
 
 /// <summary>What the kiosk's app launcher last reported (/run/grevos-kiosk/apps.json).</summary>
+/// <param name="Open">Every open app, on the screen or minimised, oldest first.</param>
 /// <param name="State">idle (Grev Home is showing), running or failed.</param>
 /// <param name="Request">The id of the last request the launcher handled.</param>
 /// <param name="Next">What to open in Grev Home (ask, account or notifications), after that button on the app's bar.</param>
-public sealed record AppSession(string State, string? App, string? Message, string? Request, string? Time, string? Next = null);
+public sealed record AppSession(string State, string? App, string? Message, string? Request, string? Time, string? Next = null, IReadOnlyList<OpenApp>? Open = null);
+
+/// <param name="Profile">Whose sign-ins it has: "gh-…" for a member, or "family".</param>
+public sealed record OpenApp(string App, string Profile);
 
 /// <summary>
 /// Opens and closes GrevStore apps on the screen. The agent (user grevos) can't start programs in the kiosk
 /// (user grevhome, inside cage), so the two talk through files that only their writer can change:
 /// the agent writes a request to /run/grevos-apps/request.json, and the launcher in the kiosk
 /// (/usr/lib/grevos/kiosk/app-launcher) opens the app, if it is in the catalogue, and reports in
-/// /run/grevos-kiosk/apps.json. An opened app covers Grev Home; when it closes, Grev Home shows again.
+/// /run/grevos-kiosk/apps.json. An opened app covers Grev Home; when it closes or is minimised, Grev Home shows again.
 /// </summary>
 public sealed class AppSessionService
 {
@@ -29,9 +33,9 @@ public sealed class AppSessionService
         this.store = store;
         this.logger = logger;
         // A tap on the power button locks Grev Home: never leave an app open behind the lock screen.
-        power.Tapped += () => CloseIfOpen("the power button was tapped");
+        power.Tapped += () => Hide("the power button was tapped");
         // Swiping up from the bottom edge is the way back to Grev Home (cage can't show a button over an app).
-        gestures.Swiped += () => CloseIfOpen("swiped up from the bottom edge");
+        gestures.Swiped += () => Hide("swiped up from the bottom edge");
     }
 
     private string RequestFile => Path.Combine(options.SystemPath(options.AppRequestDirectory), "request.json");
@@ -78,8 +82,8 @@ public sealed class AppSessionService
         return null;
     }
 
-    /// <summary>Asks the launcher to close the open app, if any. Returns the request id.</summary>
-    public string Close() => Write("close", null);
+    /// <summary>Asks the launcher to close an app, or the one on the screen. Returns the request id.</summary>
+    public string Close(string? id = null) => Write("close", id);
 
     /// <summary>Asks the launcher to delete what a web app kept (sign-ins, history) after it was removed.</summary>
     public void Forget(string id)
@@ -109,11 +113,12 @@ public sealed class AppSessionService
     /// <summary>The launcher's name for whose sign-ins to use: "gh-…" for a member (lower case), "family" for everyone.</summary>
     public static string Profile(string? memberId) => memberId is null ? "family" : memberId.ToLowerInvariant();
 
-    public void CloseIfOpen(string reason)
+    /// <summary>Minimises the app on the screen, if any.</summary>
+    public void Hide(string reason)
     {
         if (Status() is not { State: "running" } session) return;
-        logger.LogInformation("Closing {App}: {Reason}", session.App, reason);
-        Close();
+        logger.LogInformation("Minimising {App}: {Reason}", session.App, reason);
+        Write("hide", null);
     }
 
     private string Write(string action, string? app, string? profile = null, string? url = null)
