@@ -72,6 +72,9 @@ function oldClock(owner) {
   } catch { return {}; }
 }
 
+/** Each page as it was last, so it's right from the start. @type {Map<string, any>} */
+const layouts = new Map();
+
 /** Leaves things out of tiles there isn't room for them in. */
 const room = new ResizeObserver((all) => all.forEach(({ target, borderBoxSize: [{ inlineSize: width, blockSize: height }] }) => {
   target.classList.toggle('short', height < 170);
@@ -149,8 +152,10 @@ function tilePage(root, page, title, standard) {
   const owner = who ? who.grevId : 'family';
   const grid = h('div', { class: title ? 'tiles category-tiles' : 'tiles' });
   /** @type {{ shown?: string[] | null, hidden?: string[] | null, sizes?: Record<string, string> | null, looks?: Record<string, Record<string, string>> | null }} */
-  let layout = {};
-  const tiles = tileSet(() => { editButton.disabled = false; if (grid.isConnected) paintSaved(); });
+  let layout = layouts.get(`${page} ${owner}`) || {};
+  let loaded = layouts.has(`${page} ${owner}`);
+  let withApps = false;
+  const tiles = tileSet(() => { withApps = true; if (grid.isConnected) paintSaved(); });
   /** Tile ids on the page, in order. It can name an app that hasn't loaded yet or was removed. @type {string[]} */
   let shown = [];
   /** The resized ones. @type {Record<string, string>} */
@@ -158,7 +163,12 @@ function tilePage(root, page, title, standard) {
   /** The restyled ones. @type {Record<string, Record<string, string>>} */
   let looks = {};
   let editing = false;
-  const paintSaved = () => { shown = [...arrange(layout, standard(tiles.apps))]; sizes = { ...layout.sizes }; looks = { ...layout.looks, clock: { ...oldClock(owner), ...(layout.looks || {}).clock } }; paint(); };
+  const paintSaved = () => {
+    if (!loaded) return; // or the standard tiles would show for a moment
+    editButton.disabled = !withApps;
+    shown = [...arrange(layout, standard(tiles.apps))]; sizes = { ...layout.sizes }; looks = { ...layout.looks, clock: { ...oldClock(owner), ...(layout.looks || {}).clock } };
+    paint();
+  };
 
   /** @param {string} id @param {HTMLElement} el @returns {number[]} columns and rows */
   const sizeOf = (id, el) => (sizes[id] || (!title && HOME_SIZES[id]) || (el.classList.contains('wide') ? '4x2' : '2x2')).split('x').map(Number);
@@ -197,7 +207,7 @@ function tilePage(root, page, title, standard) {
     const on = shown.filter(tiles.has);
     grid.classList.toggle('editing', editing);
     const scrolled = grid.scrollTop;
-    grid.replaceChildren(...on.map((id) => {
+    const now = on.map((id) => {
       const tile = tiles.get(id);
       const { el } = tile;
       fit(id, el);
@@ -212,7 +222,9 @@ function tilePage(root, page, title, standard) {
         } }, '✕', h('span', null, ' Remove')), corner(id, el), mover(el));
       }
       return el;
-    }), editing ? h('button', { class: 'tile add-tile', onClick: addTiles }, h('span', { class: 'icon' }, '＋'), h('div', { class: 'medium' }, 'Add tiles')) : '');
+    });
+    // Put back on the page, they'd start their animations again.
+    if (editing || now.length !== grid.children.length || now.some((el, i) => el !== grid.children[i])) grid.replaceChildren(...now, editing ? h('button', { class: 'tile add-tile', onClick: addTiles }, h('span', { class: 'icon' }, '＋'), h('div', { class: 'medium' }, 'Add tiles')) : '');
     grid.scrollTop = scrolled;
   }
 
@@ -267,9 +279,11 @@ function tilePage(root, page, title, standard) {
 
   async function load() {
     layout = (await api.layout(page, owner)).layout;
+    layouts.set(`${page} ${owner}`, layout);
+    loaded = true;
     if (grid.isConnected) paintSaved();
   }
-  load().catch(() => {});
+  load().catch(() => { loaded = true; if (grid.isConnected) paintSaved(); });
 
   // Held still, a tile opens its choices.
   let holding = 0;
@@ -367,6 +381,7 @@ function tilePage(root, page, title, standard) {
   async function save() {
     try {
       ({ layout } = await api.saveLayout(page, owner, shown, tiles.ids().filter((id) => !shown.includes(id)), sizes, looks));
+      layouts.set(`${page} ${owner}`, layout);
       localStorage.removeItem(`clock-${owner}`);
       toast('Saved');
     } catch (e) { toast(/** @type {Error} */ (e).message); }

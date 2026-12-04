@@ -50,6 +50,9 @@ const unlockHeader = () => (unlocked() ? { 'X-GrevOS-Unlock': unlock.token } : u
 /** @param {string} [member] */
 const grevdadPath = (member) => (member ? `/api/members/${member}/grevdad` : '/api/grevdad');
 
+/** The last weather there was, so a new page starts with it. @type {any} */
+export let lastWeather = null;
+
 export const api = {
   status: () => request('GET', '/api/status'),
   system: () => request('GET', '/api/system'),
@@ -135,7 +138,7 @@ export const api = {
   wifiForget: (ssid) => request('POST', '/api/wifi/forget', { ssid }),
   /** @param {string} ssid @param {string | null} password */
   wifiConnect: (ssid, password) => request('POST', '/api/wifi/connect', { ssid, password }),
-  weather: () => request('GET', '/api/weather'),
+  weather: async () => (lastWeather = await request('GET', '/api/weather')),
   /** @param {string} q */
   places: (q) => request('GET', `/api/places?q=${encodeURIComponent(q)}`),
   /** @param {object} place */

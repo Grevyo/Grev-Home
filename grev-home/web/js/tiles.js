@@ -1,12 +1,12 @@
 // @ts-check
 // Built-in front page tiles. Each returns { el, stop } so timers end when the page changes.
-import { api } from './api.js';
+import { api, lastWeather } from './api.js';
 import { h, formatTime, dateText } from './ui.js';
 import { startOfDay, addDays, sameDay, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from './cal.js';
 import { sky } from './sky.js';
 import { state } from './main.js';
 import { SCENERY_CHOICE } from './scenery.js';
-import { EVERY_CHOICE, FIT_CHOICE, ORDER_CHOICE, PHOTOS_CHOICE, SWAP_CHOICE, slides } from './slides.js';
+import { EVERY_CHOICE, FIT_CHOICE, ORDER_CHOICE, PHOTOS_CHOICE, SWAP_CHOICE, VIDEOS_CHOICE, slides } from './slides.js';
 import { LIVE, page } from './live.js';
 import { openViewer } from './views/photos.js';
 import { PERIODS, earns, leaderboard, nameOfChore, ownersOf, peopleFor, tickChore } from './chores.js';
@@ -90,7 +90,7 @@ const CLOCK_SHOWN = [
 /** The time, with the sun or moon crossing the sky behind it. @param {string} format */
 export function clockTile(format) {
   /** @type {any} */
-  let report = null;
+  let report = lastWeather;
   const scene = sky();
   const part = h('div', { class: 'label' });
   const time = h('div', { class: 'big' });
@@ -148,7 +148,7 @@ export function weatherTile(open) {
   const scene = sky();
   const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', flex: '1' } }, h('div', { class: 'small' }, 'Loading weather…'));
   /** @type {any} */
-  let latest = null;
+  let latest = lastWeather;
   const draw = () => {
     const report = latest;
     el.classList.toggle('with-sky', !!report && !own.look.sky);
@@ -177,6 +177,7 @@ export function weatherTile(open) {
     }
   };
   const el = h(open ? 'button' : 'div', { class: 'tile wide', onClick: open }, scene.el, h('div', { class: 'label' }, 'Weather'), body);
+  if (latest) draw();
   load();
   const timers = [setInterval(() => latest && scene.paint(latest, true, own.look.scene), 60 * 1000), setInterval(load, 10 * 60 * 1000)];
   return { el, stop: () => timers.forEach(clearInterval), choices: WEATHER_SHOWN, restyle: own.restyle };
@@ -359,14 +360,14 @@ export function launchTile(id, icon, title, subtitle, open) {
 
 /** @type {Choice[]} */
 const FRAME_SHOWN = [
-  PHOTOS_CHOICE, EVERY_CHOICE, SWAP_CHOICE, ORDER_CHOICE, FIT_CHOICE,
+  PHOTOS_CHOICE, EVERY_CHOICE, SWAP_CHOICE, ORDER_CHOICE, FIT_CHOICE, VIDEOS_CHOICE,
   ['over', 'Over the photo', [['', 'Nothing'], ['time', 'Time'], ['date', 'Time and date'], ['weather', 'Time, date and weather']]],
   ['sun', 'Sun and moon', [['', 'Hide'], ['on', 'Show']]],
 ];
 /** The family's photos, one after another. Tap to see them full screen. @param {string} format */
 export function frameTile(format) {
   /** @type {any} */
-  let report = null;
+  let report = lastWeather;
   const photos = slides((showing) => el.classList.toggle('showing', showing));
   const scene = sky();
   const time = h('div', { class: 'big' });
@@ -375,7 +376,7 @@ export function frameTile(format) {
   const tick = () => writeClock(time, date, { date: own.look.over === 'time' ? 'off' : '' }, format);
   const draw = () => {
     const { over } = own.look;
-    photos.play(own.look, false);
+    photos.play(own.look);
     el.classList.toggle('with-time', !!over);
     el.classList.toggle('with-sun', !!own.look.sun);
     scene.path(true);
@@ -386,7 +387,7 @@ export function frameTile(format) {
   const load = async () => { report = await api.weather().catch(() => report); draw(); };
   const own = ownLook(draw);
   const el = h('button', { class: 'tile photo-tile', onClick: () => { const [items, at] = photos.now(); if (items.length) openViewer(items, at); } },
-    photos.el, scene.el, h('div', { class: 'no-photos' }, h('span', { class: 'icon' }, '🖼️'), h('div', { class: 'medium' }, 'Photo frame'), h('div', { class: 'small' }, 'Hold to choose photos')),
+    photos.el, scene.el, photos.sound, h('div', { class: 'no-photos' }, h('span', { class: 'icon' }, '🖼️'), h('div', { class: 'medium' }, 'Photo frame'), h('div', { class: 'small' }, 'Hold to choose photos')),
     h('div', { class: 'photo-words' }, time, date, weather));
   load();
   const timers = [setInterval(tick, 1000), setInterval(draw, 60 * 1000), setInterval(load, 10 * 60 * 1000)];

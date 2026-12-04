@@ -16,6 +16,8 @@ export const SWAP_CHOICE = ['swap', 'Between photos', [['', 'Fade'], ['drift', '
 /** @type {import('./tile-look.js').Choice} */
 export const FIT_CHOICE = ['fit', 'Photo size', [['', 'Fill the space'], ['whole', 'Whole photo']]];
 /** @type {import('./tile-look.js').Choice} */
+export const VIDEOS_CHOICE = ['videos', 'Videos', [['', 'Play'], ['off', 'Leave out']]];
+/** @type {import('./tile-look.js').Choice} */
 export const PHOTOS_CHOICE = ['photos', 'Photos', choosePhotos];
 
 /**
@@ -31,60 +33,100 @@ export function slides(changed) {
   let key = '';
   /** @type {Record<string, string>} */
   let look = {};
-  let videos = false;
+  /** The video or live photo showing. @type {HTMLVideoElement | null} */
+  let moving = null;
+  const sound = h('button', { class: 'sound', hidden: true, 'aria-label': 'Sound', onClick: (/** @type {Event} */ e) => {
+    e.stopPropagation();
+    if (!moving) return;
+    moving.muted = !moving.muted;
+    sound.textContent = moving.muted ? '🔇' : '🔊';
+    if (moving.muted || !moving.classList.contains('live')) return;
+    moving.currentTime = 0; // it's only a few seconds: hear all of it
+    moving.classList.add('show');
+    moving.play().catch(() => {});
+  } });
+  const hear = (/** @type {HTMLVideoElement | null} */ video) => { moving = video; sound.hidden = !video; sound.textContent = '🔇'; };
+  /** @param {MediaItem} item */
+  const videoOf = (item) => {
+    const video = /** @type {HTMLVideoElement} */ (h('video', { src: mediaSrc(item), muted: true, autoplay: true, playsinline: true }));
+    video.muted = true;
+    return video;
+  };
   const next = () => {
     clearTimeout(timer);
     if (!items.length) return;
     const item = items[at++ % items.length];
-    const last = key;
+    const [last, turn] = [key, at];
+    const gone = () => last !== key || turn !== at;
     const show = (/** @type {HTMLElement} */ shown) => {
-      if (last !== key) return;
+      if (gone()) return;
+      hear(shown instanceof HTMLVideoElement ? shown : null);
       el.append(shown);
       shown.getBoundingClientRect(); // so it starts from hidden
       shown.classList.add('show');
       changed(true);
       const old = [...el.children].slice(0, -1);
+      old.forEach((o) => { if (o instanceof HTMLVideoElement) o.muted = true; });
       setTimeout(() => old.forEach((o) => o.remove()), 2000);
     };
     if (item.kind === 'video') {
-      const video = /** @type {HTMLVideoElement} */ (h('video', { src: mediaSrc(item), muted: true, autoplay: true, playsinline: true }));
-      video.muted = true;
-      video.addEventListener('playing', () => show(video), { once: true });
-      for (const end of ['ended', 'error']) video.addEventListener(end, () => { if (last === key) timer = window.setTimeout(next, 1000); }, { once: true });
-      timer = window.setTimeout(next, 3 * 60 * 1000); // a very long video: move on after three minutes
+      const video = videoOf(item);
+      video.addEventListener('playing', () => {
+        if (gone()) return;
+        clearTimeout(timer);
+        if (!video.videoWidth) { timer = window.setTimeout(next, 1000); return; } // only its sound can play here
+        show(video);
+        if (Number.isFinite(video.duration)) timer = window.setTimeout(next, video.duration * 2000 + 60000); // it got stuck
+      }, { once: true });
+      for (const end of ['ended', 'error']) video.addEventListener(end, () => {
+        if (gone()) return;
+        clearTimeout(timer);
+        timer = window.setTimeout(next, 1000);
+      }, { once: true });
+      timer = window.setTimeout(next, 30000); // it won't start
       return;
     }
     const img = /** @type {HTMLImageElement} */ (h('img', { src: mediaSrc(item), alt: '' }));
-    img.addEventListener('load', () => show(img), { once: true });
-    img.addEventListener('error', () => { if (last === key && items.length > 1) { clearTimeout(timer); timer = window.setTimeout(next, 3000); } }, { once: true });
-    if (items.length > 1) timer = window.setTimeout(next, Number(look.every || 30) * 1000);
+    img.addEventListener('load', () => {
+      show(img);
+      if (!item.live || gone()) return;
+      // A live photo moves once, then stays as the photo.
+      const video = videoOf({ ...item, kind: 'video', id: item.live });
+      video.className = 'live';
+      video.addEventListener('playing', () => { if (img.parentNode === el && el.lastChild === video) { video.classList.add('show'); hear(video); } }, { once: true });
+      video.addEventListener('ended', () => video.classList.remove('show'));
+      video.addEventListener('error', () => video.remove());
+      el.append(video);
+    }, { once: true });
+    img.addEventListener('error', () => { if (!gone() && items.length > 1) { clearTimeout(timer); timer = window.setTimeout(next, 3000); } }, { once: true });
+    if (items.length > 1 || item.live) timer = window.setTimeout(next, Number(look.every || 30) * 1000);
   };
   const load = async () => {
     const asked = key;
     const { items: all } = await api.pictures(look.photos || 'all').catch(() => ({ items: [] }));
     if (asked !== key) return;
-    items = all.filter((/** @type {MediaItem} */ i) => videos || i.kind === 'image');
+    items = all.filter((/** @type {MediaItem} */ i) => !look.videos || i.kind === 'image');
     if (!look.order) items.sort(() => Math.random() - 0.5);
     at = 0;
-    if (!items.length) { el.replaceChildren(); changed(false); }
+    if (!items.length) { hear(null); el.replaceChildren(); changed(false); }
     next();
   };
   // Photos are added, and a server may have been off.
   const refresh = setInterval(() => { if (key && (!items.length || at >= items.length)) load(); }, 5 * 60 * 1000);
   return {
-    el,
+    el, sound,
     /** The one showing. @returns {[MediaItem[], number]} */
     now: () => [items, Math.max(0, at - 1) % (items.length || 1)],
-    /** @param {Record<string, string>} chosen @param {boolean} withVideos */
-    play(chosen, withVideos) {
+    /** @param {Record<string, string>} chosen */
+    play(chosen) {
       el.dataset.swap = chosen.swap || '';
       el.dataset.fit = chosen.fit || '';
-      const wanted = JSON.stringify([chosen.photos, chosen.every, chosen.order, withVideos]);
+      const wanted = JSON.stringify([chosen.photos, chosen.every, chosen.order, chosen.videos]);
       if (wanted === key) return;
-      [key, look, videos] = [wanted, chosen, withVideos];
+      [key, look] = [wanted, chosen];
       load();
     },
-    pause() { clearTimeout(timer); key = ''; items = []; el.replaceChildren(); },
+    pause() { clearTimeout(timer); hear(null); key = ''; items = []; el.replaceChildren(); },
     stop() { clearTimeout(timer); clearInterval(refresh); key = ''; el.replaceChildren(); },
   };
 }

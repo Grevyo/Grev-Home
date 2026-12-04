@@ -1,11 +1,11 @@
 // @ts-check
 // The lock screen's background and clock, and choosing how they look.
-import { api } from './api.js';
+import { api, lastWeather } from './api.js';
 import { h, avatar, dontTap, toast } from './ui.js';
 import { state } from './main.js';
 import { SCENERY_CHOICE } from './scenery.js';
 import { sky } from './sky.js';
-import { EVERY_CHOICE, FIT_CHOICE, ORDER_CHOICE, PHOTOS_CHOICE, SWAP_CHOICE, slides } from './slides.js';
+import { EVERY_CHOICE, FIT_CHOICE, ORDER_CHOICE, PHOTOS_CHOICE, SWAP_CHOICE, VIDEOS_CHOICE, slides } from './slides.js';
 import { chooseLook, dress } from './tile-look.js';
 import { CLOCK_FACES, writeClock } from './tiles.js';
 
@@ -20,7 +20,7 @@ const choicesFor = (look) => [
   .../** @type {Choice[]} */ (look.part === LATER ? [['after', 'Change to this after', [['', 'Never'], ['30', '30 seconds'], ['60', '1 minute'], ['120', '2 minutes'], ['300', '5 minutes'], ['600', '10 minutes'], ['1800', '30 minutes']]]] : []),
   ['behind', 'Background', [['photos', 'Photos'], ['scene', 'Sky and scenery'], ['colour', 'Colour'], ['fade', 'Fading colour'], ['plain', 'Plain']]],
   .../** @type {Choice[]} */ (look.behind === 'scene' ? [SCENERY_CHOICE] : look.behind && look.behind !== 'photos' ? [] : [
-    PHOTOS_CHOICE, EVERY_CHOICE, SWAP_CHOICE, ORDER_CHOICE, FIT_CHOICE, ['videos', 'Videos', [['', 'Play (muted)'], ['off', 'Leave out']]],
+    PHOTOS_CHOICE, EVERY_CHOICE, SWAP_CHOICE, ORDER_CHOICE, FIT_CHOICE, VIDEOS_CHOICE,
     ['dim', 'Photo brightness', [['', 'Standard'], ['bright', 'Brighter'], ['full', 'Full'], ['dark', 'Darker']]]]),
   ['place', 'Clock', [['', 'In the middle'], ['top', 'At the top'], ['bottom', 'At the bottom'], ['off', 'Hide']]],
   ...CLOCK_FACES.map(([what, title, values]) => /** @type {Choice} */ ([what, what === 'face' ? 'Clock style' : title, values])),
@@ -48,7 +48,7 @@ export function lockScene(screen, weather) {
   /** Null until it has loaded. @type {Record<string, string> | null} */
   let look = null;
   /** @type {any} */
-  let report = null;
+  let report = lastWeather;
   let night = false;
   const photos = slides((showing) => screen.classList.toggle('photos', showing));
   const scene = sky();
@@ -59,7 +59,7 @@ export function lockScene(screen, weather) {
   const paint = () => {
     if (!look) return;
     const behind = look.behind || 'photos';
-    if (behind === 'photos' && !night) photos.play(look, !look.videos);
+    if (behind === 'photos' && !night) photos.play(look);
     else { photos.pause(); screen.classList.remove('photos'); }
     screen.dataset.dim = look.dim || '';
     screen.classList.toggle('with-scene', behind === 'scene');
@@ -77,7 +77,7 @@ export function lockScene(screen, weather) {
     scene.paint(report, false, look.scene);
     tick();
   };
-  screen.append(photos.el, scene.el);
+  screen.append(photos.el, scene.el, photos.sound);
   const timer = setInterval(paint, 60 * 1000); // the sun moves, and the scenery changes
   return {
     clock, tick,
@@ -126,6 +126,7 @@ export function lockParts(scene) {
     if (next.after) timer = window.setTimeout(() => { later = true; scene.restyle(next); }, Number(next.after) * 1000);
   };
   const touched = (/** @type {PointerEvent} */ e) => {
+    if (e.target instanceof Element && e.target.closest('.sound')) return;
     if (!later) wait();
     else if (e.target instanceof Element && e.target.closest('button')) timer = window.setTimeout(first, 600); // nothing moves from under a finger
     else { dontTap(); first(); }

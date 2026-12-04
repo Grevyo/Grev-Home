@@ -8,7 +8,7 @@ import { go, onBack } from '../main.js';
 import { adminApproval } from '../admin.js';
 import { swipe } from './files.js';
 
-/** @typedef {{ kind: 'image' | 'video', source: 'local' | 'immich' | 'server', id: string, name: string | null }} MediaItem */
+/** @typedef {{ kind: 'image' | 'video', source: 'local' | 'immich' | 'server', id: string, name: string | null, live?: string | null }} MediaItem live: the video of a live photo */
 
 /** The address of a photo or video. @param {MediaItem} item */
 export function mediaSrc(item) {
@@ -36,7 +36,8 @@ export function openViewer(items, start, options) {
   };
   const show = () => {
     const item = items[index];
-    const el = item.kind === 'image'
+    const el = item.live ? h('video', { src: mediaSrc({ ...item, kind: 'video', id: item.live }), poster: mediaSrc(item), controls: true, autoplay: true, playsinline: true })
+      : item.kind === 'image'
       ? h('img', { src: mediaSrc(item), alt: item.name || '' })
       : h('video', { src: mediaSrc(item), controls: true, autoplay: true, playsinline: true });
     if (item.kind === 'video') el.addEventListener('ended', () => { if (playing) next(1); });
@@ -102,7 +103,7 @@ export function renderPhotos(root) {
       else if (album) {
         const data = await api.photoAlbum(album.id);
         if (data.error) toast(data.error);
-        items = data.assets.map((/** @type {any} */ a) => ({ kind: a.type, source: 'immich', id: a.id, name: a.name }));
+        items = data.assets.map((/** @type {any} */ a) => ({ kind: a.type, source: 'immich', id: a.id, name: a.name, live: a.live }));
       } else {
         const [data, day] = await Promise.all([api.photoAlbums(), api.onThisDay().catch(() => ({ memories: [] }))]);
         memories = day.memories || [];

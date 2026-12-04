@@ -63,7 +63,8 @@ export function dontTap() { touch.taps = false; }
 const PRESS_MIN_MS = 140;
 window.addEventListener('pointerdown', (e) => {
   const target = /** @type {HTMLElement | null} */ (e.target instanceof Element ? e.target.closest('button, a, [data-press]') : null);
-  if (!target || (target instanceof HTMLButtonElement && target.disabled)) return;
+  // A pop-up closes when it's tapped outside, but it isn't a button: lit up, all of it would shrink.
+  if (!target || target.matches('.assistant-layer') || (target instanceof HTMLButtonElement && target.disabled)) return;
   const since = performance.now();
   target.classList.add('pressed');
   const release = () => {
