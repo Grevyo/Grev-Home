@@ -12,7 +12,7 @@ import { grevDadCard } from './grevdad.js';
 import { smartHomeSettings } from './smarthome.js';
 import { connectionsCard } from './connections.js';
 import { screenCard, brightnessCard, soundCard, bluetoothCard, powerCard } from './device-settings.js';
-import { appearanceCard, photoSettings, standbySettings } from './look-settings.js';
+import { appearanceCard, lockScreenCard, photoSettings } from './look-settings.js';
 
 const ROLES = /** @type {['admin' | 'adult' | 'child', string][]} */ ([['admin', 'Admin'], ['adult', 'Adult'], ['child', 'Child']]);
 
@@ -108,6 +108,7 @@ export function renderSettings(root) {
                 try { await api.setDateFormat(f); await refreshStatus(); show(); } catch (e) { toast(/** @type {Error} */ (e).message); }
               } }, text)))),
           appearanceCard(),
+          lockScreenCard(),
         ];
       }
 
@@ -296,9 +297,7 @@ export function renderSettings(root) {
       case 'photos': {
         const card = h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Loading…'));
         photoSettings(card);
-        const standby = h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Loading…'));
-        standbySettings(standby);
-        return [standby, card];
+        return [lockScreenCard(), card];
       }
 
       case 'files': {

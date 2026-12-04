@@ -54,7 +54,7 @@ public sealed class AppearancePhotoTests(AgentFixture agent) : IClassFixture<Age
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         Assert.DoesNotContain("immich-key", await Client.GetStringAsync("/api/photos/settings"));
 
-        var list = await Client.GetFromJsonAsync<JsonElement>("/api/media/standby");
+        var list = await Client.GetFromJsonAsync<JsonElement>("/api/media/pictures/all");
         Assert.Equal([Photo], list.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("kind").GetString() == "image" && i.GetProperty("source").GetString() == "immich").Select(i => i.GetProperty("id").GetString()!).ToArray());
         var image = await Client.GetAsync($"/api/photos/{Photo}");
         Assert.Equal("jpeg-bytes", await image.Content.ReadAsStringAsync());

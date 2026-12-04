@@ -8,11 +8,12 @@ import { go, onBack } from '../main.js';
 import { adminApproval } from '../admin.js';
 import { swipe } from './files.js';
 
-/** @typedef {{ kind: 'image' | 'video', source: 'local' | 'immich', id: string, name: string | null }} MediaItem */
+/** @typedef {{ kind: 'image' | 'video', source: 'local' | 'immich' | 'server', id: string, name: string | null }} MediaItem */
 
 /** The address of a photo or video. @param {MediaItem} item */
 export function mediaSrc(item) {
   if (item.source === 'local') return api.localMediaSrc(item.id);
+  if (item.source === 'server') return api.serverMediaSrc(item.id);
   return item.kind === 'video' ? api.immichVideoSrc(item.id) : api.immichImageSrc(item.id);
 }
 

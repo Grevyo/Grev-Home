@@ -5,6 +5,8 @@ public static partial class AgentHost
 {
     private static void MapPhotoApi(RouteGroupBuilder api)
     {
+        MapPicturesApi(api);
+
         api.MapGet("/photos/settings", (PhotoService photos) =>
             Results.Ok(new { connected = photos.Connected, url = photos.Url, album = photos.Album, hasKey = photos.HasKey }));
 

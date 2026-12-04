@@ -1,7 +1,9 @@
 // @ts-check
 // The sky behind the clock and weather tiles. The sun (and at night the moon) crosses it from left to right, from today's
-// sunrise to sunset. Both tiles share one sky and skyline: the weather tile shows the weather in full, the clock a little of it.
+// sunrise to sunset. Both tiles share one sky and scenery: the weather tile shows the weather in full, the clock a little of it.
+// The lock screen has it too, or just the sun and moon over its photos.
 import { h } from './ui.js';
+import { scenery } from './scenery.js';
 
 /** @typedef {number[]} Rgb */
 /** Each sky from the top down to the horizon. @type {Record<string, [Rgb, Rgb]>} */
@@ -45,7 +47,7 @@ function sunToday(report) {
   return { today, rise, set, now, day: now >= rise && now < set };
 }
 
-/** @returns {{ el: HTMLElement, paint: (report: any, weather: boolean) => void, path: (show: boolean) => void, ends: (report: any) => [string, string][] | null }}
+/** @returns {{ el: HTMLElement, paint: (report: any, weather: boolean, scene?: string) => void, path: (show: boolean) => void, ends: (report: any) => [string, string][] | null }}
  *   path: draws the way the sun or moon goes; ends: where that starts and finishes, and when */
 export function sky() {
   const stars = h('i', { class: 'stars' });
@@ -55,8 +57,10 @@ export function sky() {
   const way = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   way.setAttribute('viewBox', '0 0 100 100');
   way.setAttribute('preserveAspectRatio', 'none');
+  // Closer together at the ends, where it's steep.
+  const steps = Array.from({ length: 121 }, (_, i) => (i / 120) ** 3 * ((i / 120) * ((i / 120) * 6 - 15) + 10));
   /** @param {number} along */
-  const wayTo = (along) => `M${Array.from({ length: 81 }, (_, i) => `${across((i / 80) * along)} ${height((i / 80) * along)}`).join('L')}`;
+  const wayTo = (along) => `M${[...steps.filter((s) => s < along), along].map((s) => `${across(s)} ${height(s)}`).join('L')}`;
   way.innerHTML = `<path d="${wayTo(1)}"/><path class="gone"/>`;
   const el = h('div', { class: 'sky' }, stars, way, orb, weatherLayer, skyline);
   let shown = '';
@@ -70,7 +74,7 @@ export function sky() {
       const ends = [['Sunrise', today.sunrise], ['Sunset', today.sunset]];
       return day ? ends : ends.reverse();
     },
-    paint(report, weather) {
+    paint(report, weather, scene) {
       const { rise, set, now, day } = sunToday(report);
       // How long since the last sunrise or sunset, and until the next.
       const since = day ? now - rise : until(set, now);
@@ -92,6 +96,8 @@ export function sky() {
       /** @type {SVGElement} */ (way.lastElementChild).setAttribute('d', wayTo(along));
       el.style.setProperty('--low', String(Math.max(0, 1 - near / 90)));
       orb.style.opacity = dull < 0.5 ? '1' : weather ? '0' : '0.85';
+      const picture = scenery(scene, (day ? 0.45 + 0.55 * Math.min(1, near / 75) : 0.4 * Math.max(0, 1 - near / 50)) * (1 - dull * 0.3));
+      if (skyline.style.backgroundImage !== picture) skyline.style.backgroundImage = picture;
       skyline.style.backgroundPositionX = `${-Math.round(el.getBoundingClientRect().left)}px`; // carries on from one tile to the next
       if (shown === kind) return; // the clouds carry on from where they are
       shown = kind;

@@ -94,7 +94,7 @@ public sealed class FilesTests(AgentFixture agent) : IClassFixture<AgentFixture>
         Assert.True(File.Exists(Path.Combine(FamilyDir, "Photos", "beach (2).jpg")));
 
         // The lock screen gets them without an admin, with the token in the address (video elements can't send headers).
-        var standby = await Client.GetFromJsonAsync<JsonElement>("/api/media/standby");
+        var standby = await Client.GetFromJsonAsync<JsonElement>("/api/media/pictures/all");
         Assert.Contains(standby.GetProperty("items").EnumerateArray(), i => i.GetProperty("id").GetString() == "Photos/beach.jpg");
         using var bare = new HttpClient { BaseAddress = Client.BaseAddress };
         Assert.Equal(HttpStatusCode.Unauthorized, (await bare.GetAsync("/api/media/local?path=Photos/beach.jpg")).StatusCode);
@@ -106,13 +106,23 @@ public sealed class FilesTests(AgentFixture agent) : IClassFixture<AgentFixture>
     }
 
     [Fact]
-    public async Task Standby_settings_need_an_admin()
+    public async Task An_album_or_one_photo_can_be_chosen()
     {
-        Assert.Equal(HttpStatusCode.Forbidden, (await Client.PutAsJsonAsync("/api/media/settings", new { local = true, immich = false, videos = false, seconds = 20, shuffle = true })).StatusCode);
-        var ok = await Client.PutAsJsonAsync("/api/media/settings", new { local = true, immich = false, videos = false, seconds = 20, shuffle = true, adminGrevId = adminId, adminPin = "1234" });
-        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
-        var s = await Client.GetFromJsonAsync<JsonElement>("/api/media/settings");
-        Assert.Equal(20, s.GetProperty("seconds").GetInt32());
-        Assert.False(s.GetProperty("videos").GetBoolean());
+        Directory.CreateDirectory(Path.Combine(FamilyDir, "Photos", "Zoo"));
+        foreach (var name in new[] { "lion.jpg", "bear.jpg" }) File.WriteAllText(Path.Combine(FamilyDir, "Photos", "Zoo", name), "jpeg");
+        async Task<string[]> Chosen(object choice)
+        {
+            var id = (await (await Client.PostAsJsonAsync("/api/media/pictures", choice)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+            return [.. (await Client.GetFromJsonAsync<JsonElement>($"/api/media/pictures/{id}")).GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()!).Order()];
+        }
+        Assert.Equal(["Photos/Zoo/bear.jpg", "Photos/Zoo/lion.jpg"], await Chosen(new { from = "local", album = "Photos/Zoo" }));
+        Assert.Equal(["Photos/Zoo/lion.jpg"], await Chosen(new { from = "local", album = "Photos/Zoo", photo = "Photos/Zoo/lion.jpg" }));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client.PostAsJsonAsync("/api/media/pictures", new { from = "server", root = "server:/media", album = "Trip" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Client.GetAsync("/api/media/pictures/nothing")).StatusCode);
+
+        // The lock screen's look.
+        (await Client.PutAsJsonAsync("/api/lock-screen", new { scene = "sea" })).EnsureSuccessStatusCode();
+        Assert.Equal("{\"scene\":\"sea\"}", await Client.GetStringAsync("/api/lock-screen"));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PutAsJsonAsync("/api/lock-screen", new { scene = "<b>" })).StatusCode);
     }
 }

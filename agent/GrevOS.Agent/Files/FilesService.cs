@@ -16,7 +16,7 @@ public sealed record CalendarFile(string Root, string Path, string Name, string 
 /// sticks to copy from. Photos and Videos are what the lock screen shows in standby. Every path is checked so it
 /// stays inside its root: nothing outside these folders can be read, changed or deleted.
 /// </summary>
-public sealed class FilesService(AgentOptions options, HomeStore store)
+public sealed class FilesService(AgentOptions options)
 {
     public const string Family = "family";
     public static readonly string[] StandardFolders = ["Photos", "Videos", "Documents", "Music"];
@@ -325,26 +325,4 @@ public sealed class FilesService(AgentOptions options, HomeStore store)
         return (p.StartsWith("Photos/", StringComparison.OrdinalIgnoreCase) || p.StartsWith("Videos/", StringComparison.OrdinalIgnoreCase))
                && KindOf(p) is "image" or "video";
     }
-
-    // ---- standby settings ----
-
-    /// <summary>What the lock screen shows: local photos and videos, Immich, or both; and whether videos play.</summary>
-    public StandbySettings Settings() => new(
-        store.GetSetting("standby.local") != "off",
-        store.GetSetting("standby.immich") != "off",
-        store.GetSetting("standby.videos") != "off",
-        int.TryParse(store.GetSetting("standby.seconds"), out var s) && s is >= 5 and <= 600 ? s : 30,
-        store.GetSetting("standby.shuffle") != "off");
-
-    public void SaveSettings(StandbySettings s)
-    {
-        store.SetSetting("standby.local", s.Local ? null : "off");
-        store.SetSetting("standby.immich", s.Immich ? null : "off");
-        store.SetSetting("standby.videos", s.Videos ? null : "off");
-        store.SetSetting("standby.seconds", Math.Clamp(s.Seconds, 5, 600).ToString(System.Globalization.CultureInfo.InvariantCulture));
-        store.SetSetting("standby.shuffle", s.Shuffle ? null : "off");
-    }
 }
-
-/// <param name="Seconds">How long each photo shows (videos play to the end).</param>
-public sealed record StandbySettings(bool Local, bool Immich, bool Videos, int Seconds, bool Shuffle);
