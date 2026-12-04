@@ -52,7 +52,6 @@ export function chooseLook(el, { name, look, size, own }, change, closed) {
     change(look, size);
     draw();
     show();
-    setTimeout(show, 400); // once it has loaded what it shows
   };
   /** @param {string} title @param {[string, string][]} values @param {string} on @param {(v: string) => void} pick */
   const row = (title, values, on, pick) => h('div', null, h('p', { class: 'muted' }, title),
@@ -76,4 +75,7 @@ export function chooseLook(el, { name, look, size, own }, change, closed) {
       h('button', { class: 'primary', onClick: close }, 'Done'))));
   document.body.append(layer);
   show();
+  // What the tile shows can load later.
+  const changes = new MutationObserver(() => { if (layer.isConnected) show(); else changes.disconnect(); });
+  changes.observe(el, { childList: true, characterData: true, subtree: true });
 }
