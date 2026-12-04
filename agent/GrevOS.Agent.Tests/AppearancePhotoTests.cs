@@ -113,6 +113,7 @@ public sealed class HomeLayoutTests(AgentFixture agent) : IClassFixture<AgentFix
     {
         (await Client.PutAsJsonAsync("/api/home/layout/family", new { shown = new[] { "weather", "clock" }, sizes = new { clock = "2x1" } })).EnsureSuccessStatusCode();
         Assert.False((await Client.PutAsJsonAsync("/api/home/layout/family", new { shown = new[] { "clock" }, sizes = new { clock = "9x1" } })).IsSuccessStatusCode);
+        Assert.False((await Client.PutAsJsonAsync("/api/home/layout/family", new { shown = new[] { "clock" }, looks = new { clock = new { paper = "red;" } } })).IsSuccessStatusCode);
         var mine = await Client.GetFromJsonAsync<JsonElement>($"/api/home/layout/{adminId}");
         Assert.False(mine.GetProperty("personal").GetBoolean());
         Assert.Equal("weather", mine.GetProperty("layout").GetProperty("shown")[0].GetString());

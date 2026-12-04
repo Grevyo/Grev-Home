@@ -1,0 +1,9 @@
+[Unit]
+Description=Install the newest GrevOS release at night, when that's switched on
+Documentation=https://github.com/Grevyo/Grev-Home
+# Settings → Updates in Grev Home makes this file.
+ConditionPathExists=/var/lib/grevos/auto-update
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl start --no-block grevos-update.service

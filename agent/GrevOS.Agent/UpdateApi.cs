@@ -9,6 +9,8 @@ public static partial class AgentHost
 
         api.MapPost("/updates/check", async (UpdateService updates, CancellationToken ct) => Results.Ok(await updates.CheckAsync(ct)));
 
+        api.MapPut("/updates/auto", (AutoUpdateRequest request, UpdateService updates) => Results.Ok(updates.SetAuto(request.On)));
+
         // Starts grevos-update.service. Installing restarts the agent and the screen, so the app polls /updates.
         api.MapPost("/updates/install", async (UpdateService updates, CancellationToken ct) =>
         {
@@ -19,3 +21,5 @@ public static partial class AgentHost
         });
     }
 }
+
+public sealed record AutoUpdateRequest(bool On);

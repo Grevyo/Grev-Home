@@ -55,8 +55,8 @@ linux-surface kernel.
 
 ### Updates
 
-Both options keep themselves up to date: every night the device asks grev.dad for the newest GrevOS release
-and installs it, and **Settings → Updates** has an Update button. See [docs/UPDATES.md](docs/UPDATES.md).
+Both options say when grev.dad has a newer GrevOS release, and install it when you tap Update. **Settings → Updates**
+can install them every night instead. See [docs/UPDATES.md](docs/UPDATES.md).
 
 ## Part of the Grev family
 

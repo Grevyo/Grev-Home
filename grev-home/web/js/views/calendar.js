@@ -492,7 +492,7 @@ export function renderCalendar(root) {
         draft.colour = existing.sourceId ? null : stored.colour;
         if (stored.details) {
           const { kind, people, guests, alerts, until, points } = stored.details;
-          Object.assign(draft, { kind, guests: guests || [], alerts: alerts || [10], until, points: points || 1 });
+          Object.assign(draft, { kind, guests: guests || [], alerts: alerts || [10], until, points: points ?? 1 });
           if (people) draft.people = people.filter((/** @type {string} */ id) => members.some((m) => m.grevId === id));
         }
         if (stored.allDay) {
@@ -680,7 +680,7 @@ export function renderCalendar(root) {
             choice(chore ? 'Anyone' : 'Everyone', !draft.people.length, () => { draft.people = []; }, FAMILY_COLOUR),
             ...members.map((m) => choice(m.name, draft.people.includes(m.grevId), () => { draft.people = chore && !draft.people.includes(m.grevId) ? [m.grevId] : toggled(draft.people, m.grevId); }, m.colour))),
           ...(chore ? [] : otherPeople())),
-        chore ? part('points', '⭐', 'Points', String(draft.points), numberField({ title: 'Points', value: draft.points, min: 1, max: 20, onChange: (n) => { draft.points = n || 1; paint(); } })) : '',
+        chore ? part('points', '⭐', 'Points', String(draft.points), numberField({ title: 'Points', value: draft.points, min: 0, max: 100, onChange: (n) => { draft.points = n || 0; paint(); } })) : '',
         existing && draft.source ? '' : part('repeat', '🔁', 'Repeat', String((REPEATS.find(([id]) => id === draft.repeat) || REPEATS[0])[1]),
           h('div', { class: 'choices' }, ...repeats.map(([id, label]) => choice(/** @type {string} */ (label), draft.repeat === id, () => { draft.repeat = id; }))),
           ...(draft.repeat && !draft.source && !chore ? [h('label', null, 'Repeats until'),

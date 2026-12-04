@@ -4,6 +4,8 @@ import { api } from './api.js';
 import { h, formatTime, dateText, colourPicker } from './ui.js';
 import { startOfDay, addDays, sameDay, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from './cal.js';
 import { sky } from './sky.js';
+import { state } from './main.js';
+import { PERIODS, earns, leaderboard, tickChore } from './chores.js';
 
 /** @param {string} tag @param {Record<string, any>} attrs */
 function svg(tag, attrs, /** @type {Node[]} */ ...children) {
@@ -114,7 +116,7 @@ export function clockTile(format, owner) {
   paint();
   load();
   const timers = [setInterval(tick, 1000), setInterval(() => scene.paint(report, false), 60 * 1000), setInterval(load, 10 * 60 * 1000)];
-  return { el, stop: () => timers.forEach(clearInterval) };
+  return { el, stop: () => timers.forEach(clearInterval), more: choose };
 }
 
 /** @param {() => void} [open] */
@@ -179,27 +181,60 @@ export function agendaTile(members, format, open) {
   return { el: h('button', { class: 'tile wide', onClick: open }, h('div', { class: 'label' }, 'Coming up'), body), stop: () => clearInterval(timer) };
 }
 
+/** How the chores tile can show them. @type {import('./tile-look.js').Choice[]} */
+const CHORES_SHOWN = [
+  ['show', 'Show', [['', 'Who has what left'], ['list', 'A list to tick off'], ['mine', 'A list of mine'], ['leaders', 'Leaderboard'], ['both', 'List and leaderboard']]],
+  ['period', 'Leaderboard for', [['', 'This week'], ['day', 'Today'], ['month', 'This month'], ['year', 'This year'], ['all', 'All time']]],
+];
 /**
- * Today's chores: how many are left for each person. Tap to open the chores page.
+ * Today's chores and who has earned the most points. Tap to open the chores page.
  * @param {import('./cal.js').CalMember[]} members @param {() => void} open
  */
 export function choresTile(members, open) {
   const body = h('div', { class: 'agenda-tile' }, h('div', { class: 'small' }, 'Loading…'));
+  const label = h('div', { class: 'label' }, 'Chores');
+  /** @type {Record<string, string>} */
+  let look = {};
+  let asked = 0;
+  const people = [...members.map((m) => ({ id: /** @type {string | null} */ (m.grevId), name: m.name, colour: m.colour })), { id: null, name: 'Anyone', colour: '#7b8bc4' }];
+  /** @param {import('./chores.js').Chore[]} chores @param {string} day */
+  const list = (chores, day) => h('div', { class: 'tile-chores' }, ...[...chores].sort((a, b) => Number(a.done) - Number(b.done)).map((c) => h('div', { class: c.done ? 'tile-chore done' : 'tile-chore',
+    onClick: async (/** @type {Event} */ e) => { e.stopPropagation(); if (await tickChore(c, day)) load(); } },
+    h('span', { class: 'tick' }, c.done ? '✓' : ''), h('span', { class: 'what' }, c.title),
+    h('span', { class: 'dot', style: { background: (people.find((p) => p.id === c.memberId) || people[people.length - 1]).colour } }), h('span', { class: 'points' }, earns(c)))));
   const load = async () => {
+    const turn = ++asked;
+    const day = dayKey(new Date());
+    const show = look.show || '';
+    const period = look.period || 'week';
+    const withList = show !== 'leaders';
     try {
-      const chores = await api.chores(dayKey(new Date()));
-      if (!chores.length) { body.replaceChildren(h('div', { class: 'medium' }, 'No chores today'), h('div', { class: 'small' }, 'Tap to set some up.')); return; }
-      const left = chores.filter((/** @type {any} */ c) => !c.done);
-      const people = [...members.map((m) => ({ id: /** @type {string | null} */ (m.grevId), name: m.name, colour: m.colour })), { id: null, name: 'Anyone', colour: '#7b8bc4' }];
-      body.replaceChildren(
-        h('div', { class: 'medium' }, left.length ? `${left.length} left to do` : 'All done! 🎉'),
-        ...people.map((p) => ({ p, n: left.filter((/** @type {any} */ c) => c.memberId === p.id).length })).filter((x) => x.n)
-          .slice(0, 3).map(({ p, n }) => h('div', { class: 'agenda-line' }, h('span', { class: 'dot', style: { background: p.colour } }), h('span', { class: 'what' }, `${p.name}: ${n}`))));
+      /** @type {[import('./chores.js').Chore[], HTMLElement | string]} */
+      const [all, board] = await Promise.all([withList ? api.chores(day) : [], show === 'leaders' || show === 'both' ? leaderboard(period, new Date()) : '']);
+      if (turn !== asked) return;
+      const me = state.member;
+      const chores = show === 'mine' && me ? all.filter((c) => !c.memberId || c.memberId === me.grevId) : all;
+      const left = chores.filter((c) => !c.done);
+      label.textContent = show === 'leaders' ? `🏆 ${(PERIODS.find(([id]) => id === period) || PERIODS[1])[1]}` : 'Chores';
+      const none = withList && !chores.length;
+      body.replaceChildren(...[
+        none ? h('div', { class: 'medium' }, 'No chores today') : withList ? h('div', { class: 'medium' }, left.length ? `${left.length} left to do` : 'All done! 🎉') : '',
+        none ? h('div', { class: 'small' }, 'Tap to set some up.') : show && withList ? list(chores, day) : '',
+        ...(show ? [] : people.map((p) => ({ p, n: left.filter((c) => c.memberId === p.id).length })).filter((x) => x.n)
+          .map(({ p, n }) => h('div', { class: 'agenda-line' }, h('span', { class: 'dot', style: { background: p.colour } }), h('span', { class: 'what' }, `${p.name}: ${n}`)))),
+        board]);
     } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
   };
   load();
-  const timer = setInterval(load, 5 * 60 * 1000);
-  return { el: h('button', { class: 'tile', onClick: open }, h('div', { class: 'label' }, 'Chores'), body), stop: () => clearInterval(timer) };
+  const timer = setInterval(load, 60 * 1000);
+  return {
+    el: h('div', { class: 'tile chores-tile', role: 'button', onClick: open }, label, body), stop: () => clearInterval(timer), choices: CHORES_SHOWN,
+    restyle: (/** @type {Record<string, string>} */ next) => {
+      const changed = next.show !== look.show || next.period !== look.period;
+      look = next;
+      if (changed) load();
+    },
+  };
 }
 
 /** Tonight's dinner from the meal plan. @param {() => void} open */

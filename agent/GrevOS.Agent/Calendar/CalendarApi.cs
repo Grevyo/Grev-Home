@@ -219,7 +219,7 @@ public static partial class AgentHost
         if (details.Guests is { } guests && (guests.Count > 50 || guests.Any(g => string.IsNullOrWhiteSpace(g) || g.Length > 60))) return "A guest's name is too long.";
         if (details.Alerts is { } alerts && (alerts.Count > 10 || alerts.Any(a => a is < -1 or > 1440))) return "Reminders can be up to a day before.";
         if (details.Until is not null && !TryParseDay(details.Until, out _)) return "Choose the last day it repeats.";
-        if (details.Points is < 1 or > 20) return "Points must be between 1 and 20.";
+        if (details.Points is < 0 or > 100) return "Points must be 100 or fewer.";
         if (details.Kind == "chore" && (request.Repeat is not (null or "daily" or "weekly") || details.Until is not null)) return "A chore can be once, every day or every week.";
         if (details.Kind == "chore" && request.Title!.Trim().Length > 80) return "Give the chore a short name.";
         return null;

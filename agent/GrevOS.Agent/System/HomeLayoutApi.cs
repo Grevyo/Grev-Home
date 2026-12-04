@@ -7,7 +7,9 @@ using GrevOS.Agent.Data;
 /// <param name="Shown">The tiles, in order. Null for the standard ones.</param>
 /// <param name="Hidden">The ones taken off, so anything new since then can still appear.</param>
 /// <param name="Sizes">How many columns and rows a resized tile covers, such as "4x2".</param>
-public sealed record HomeLayout(IReadOnlyList<string>? Shown, IReadOnlyList<string>? Hidden = null, IReadOnlyDictionary<string, string>? Sizes = null);
+/// <param name="Looks">How each restyled tile looks: its lettering, background, outline and so on.</param>
+public sealed record HomeLayout(IReadOnlyList<string>? Shown, IReadOnlyList<string>? Hidden = null, IReadOnlyDictionary<string, string>? Sizes = null,
+    IReadOnlyDictionary<string, Dictionary<string, string>>? Looks = null);
 
 public static partial class AgentHost
 {
@@ -31,9 +33,11 @@ public static partial class AgentHost
             if (!HasLayout(store, page, owner)) return Results.NotFound();
             if (request.Shown is not { Count: <= 80 } shown || request.Hidden is { Count: > 200 } ||
                 shown.Concat(request.Hidden ?? []).Any(id => id is null || !TileIdPattern().IsMatch(id)) ||
-                request.Sizes is { } sizes && (sizes.Count > 200 || sizes.Any(s => !TileIdPattern().IsMatch(s.Key) || s.Value is null || !TileSizePattern().IsMatch(s.Value))))
+                request.Sizes is { } sizes && (sizes.Count > 200 || sizes.Any(s => !TileIdPattern().IsMatch(s.Key) || s.Value is null || !TileSizePattern().IsMatch(s.Value))) ||
+                request.Looks is { } looks && (looks.Count > 200 || looks.Any(l => !TileIdPattern().IsMatch(l.Key) || l.Value is not { Count: <= 20 } look ||
+                    look.Any(c => !TileLookPattern().IsMatch(c.Key) || c.Value is null || !TileLookPattern().IsMatch(c.Value)))))
                 return Problem("That layout doesn't look right.");
-            var layout = new HomeLayout(shown.Distinct().ToList(), request.Hidden, request.Sizes);
+            var layout = new HomeLayout(shown.Distinct().ToList(), request.Hidden, request.Sizes, request.Looks);
             store.SetSetting($"{page}.layout.{owner}", JsonSerializer.Serialize(layout, JsonOptions.Default));
             return Results.Ok(new { layout, personal = owner != "family" });
         });
@@ -56,6 +60,9 @@ public static partial class AgentHost
 
     [GeneratedRegex(@"^[a-z0-9][a-z0-9:-]{0,59}$")]
     private static partial Regex TileIdPattern();
+
+    [GeneratedRegex("^[#A-Za-z0-9]{1,20}$")]
+    private static partial Regex TileLookPattern();
 
     [GeneratedRegex("^[1-8]x[1-8]$")]
     private static partial Regex TileSizePattern();

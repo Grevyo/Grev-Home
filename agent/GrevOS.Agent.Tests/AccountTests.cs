@@ -133,6 +133,11 @@ public sealed class AccountTests(AgentFixture agent) : IClassFixture<AgentFixtur
         Assert.Contains("Clean the car", await Chores());
         await Send(HttpMethod.Put, $"/api/calendar/events/{id}", null, Chore("Wash the car"));
         Assert.Contains("Wash the car", await Chores());
+        // Changed on the chores page: the calendar follows, to the Wednesday.
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/chores/{id}", null, new { title = "Polish the car", points = 4, repeat = "weekly", weekday = 3 })).Status);
+        var changed = (await Send(HttpMethod.Get, $"/api/calendar/events/{id}", null)).Body;
+        Assert.Contains("Polish the car", changed);
+        Assert.Contains("2027-05-05", changed);
         Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Delete, $"/api/chores/{id}", null)).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Get, $"/api/calendar/events/{id}", null)).Status);
         id = Id((await Send(HttpMethod.Post, "/api/calendar/events", null, Chore("Clean the car"))).Body);

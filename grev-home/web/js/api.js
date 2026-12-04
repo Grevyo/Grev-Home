@@ -58,6 +58,8 @@ export const api = {
   updates: () => request('GET', '/api/updates'),
   checkUpdates: () => request('POST', '/api/updates/check'),
   installUpdate: () => request('POST', '/api/updates/install'),
+  /** @param {boolean} on install new releases at night */
+  setAutoUpdate: (on) => request('PUT', '/api/updates/auto', { on }),
   // grev.dad: the whole screen's link, or with a member, their own.
   /** @param {string} [member] */
   grevdad: (member) => request('GET', grevdadPath(member)),
@@ -178,8 +180,16 @@ export const api = {
   clearListDone: (id) => request('POST', `/api/lists/${encodeURIComponent(id)}/clear-done`),
   /** @param {string} day */
   chores: (day) => request('GET', `/api/chores?day=${day}`),
-  /** @param {string} day */
-  chorePoints: (day) => request('GET', `/api/chores/points?day=${day}`),
+  /** @param {string} day @param {string} period day, week, month, year or all */
+  chorePoints: (day, period) => request('GET', `/api/chores/points?day=${day}&period=${period}`),
+  /** Treats earned and not had yet. */
+  choreTreats: () => request('GET', '/api/chores/treats'),
+  /** @param {string} id @param {string} day */
+  giveTreat: (id, day) => request('POST', `/api/chores/${encodeURIComponent(id)}/treat`, { day }),
+  /** @param {string} id @param {string} day @param {string | null} memberId null puts it back */
+  pickChore: (id, day, memberId) => request('POST', `/api/chores/${encodeURIComponent(id)}/pick`, { day, memberId }),
+  /** @param {string} id @param {object} body */
+  changeChore: (id, body) => request('PUT', `/api/chores/${encodeURIComponent(id)}`, body),
   /** @param {object} body */
   addChore: (body) => request('POST', '/api/chores', body),
   /** @param {string} id */
@@ -387,8 +397,9 @@ export const api = {
   /** @param {string} page @param {string} owner */
   layout: (page, owner) => request('GET', `/api/${page}/layout/${encodeURIComponent(owner)}`),
   /** @param {string} page @param {string} owner @param {string[]} shown ids, in order @param {string[]} hidden the ones taken off
-   * @param {Record<string, string>} [sizes] columns and rows, such as "4x2" */
-  saveLayout: (page, owner, shown, hidden, sizes) => request('PUT', `/api/${page}/layout/${encodeURIComponent(owner)}`, { shown, hidden, sizes }),
+   * @param {Record<string, string>} [sizes] columns and rows, such as "4x2"
+   * @param {Record<string, Record<string, string>>} [looks] each restyled tile's look */
+  saveLayout: (page, owner, shown, hidden, sizes, looks) => request('PUT', `/api/${page}/layout/${encodeURIComponent(owner)}`, { shown, hidden, sizes, looks }),
   /** @param {string} page @param {string} owner */
   resetLayout: (page, owner) => request('DELETE', `/api/${page}/layout/${encodeURIComponent(owner)}`),
   // ---- radio ----

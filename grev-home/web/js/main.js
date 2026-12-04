@@ -33,6 +33,7 @@ import { renderSchool } from './views/school.js';
 import { renderAccount } from './views/account.js';
 import { setRadioOpener } from './player.js';
 import { startReminders } from './reminders.js';
+import { offerUpdate } from './update-prompt.js';
 
 
 /**
@@ -139,6 +140,7 @@ export function unlockAs(member, session) {
   if (member) recent.delete(member.grevId);
   resetIdle();
   go('home');
+  offerUpdate();
 }
 
 export function lock() {
@@ -224,7 +226,7 @@ async function start() {
       go(status.installer ? 'installer' : status.setupComplete ? 'lock' : 'setup');
       resetIdle();
       watchPowerButton();
-      if (!status.installer) { startReminders(); startStatusBar(); }
+      if (!status.installer) { startReminders(); startStatusBar(); setInterval(offerUpdate, 10 * 60 * 1000); }
       return;
     } catch {
       root.textContent = attempt < 3 ? '' : 'Waiting for Grevbian…';
