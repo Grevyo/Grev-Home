@@ -177,6 +177,18 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
             Assert.Empty(On("2027-01-09"));
             Assert.Equal([3, 2], organiser.GetPoints(Day("2027-01-08"), Day("2027-01-08")).Select(p => p.Points));
             Assert.Contains(organiser.ChoresMade(), c => c.Title == "Shed");
+
+            // Twice a week on any days: it comes back until it's been done on two, then next week. Picking it up is for one time.
+            var hoover = organiser.SaveChore(new Chore("", "Hoover", 1, "weekly", Times: 2));
+            ChoreToday? Hoover(string day) => organiser.GetChoresFor(Day(day)).SingleOrDefault(c => c.Id == hoover.Id);
+            organiser.PickChore(Hoover("2027-03-01")!, Day("2027-03-01"), "leo"); // a Monday
+            Assert.Equal(["leo"], Hoover("2027-03-02")!.Pickers);
+            Assert.True(organiser.ToggleChore(hoover.Id, Day("2027-03-02")));
+            Assert.Equal((false, 1, 0), (Hoover("2027-03-04")!.Done, Hoover("2027-03-04")!.DoneBefore, Hoover("2027-03-04")!.Pickers.Count));
+            Assert.True(organiser.ToggleChore(hoover.Id, Day("2027-03-04"), ["ava"]));
+            Assert.True(Hoover("2027-03-04")!.Done);
+            Assert.Null(Hoover("2027-03-07"));
+            Assert.Equal(0, Hoover("2027-03-08")!.DoneBefore);
         }
         finally { Directory.Delete(data, true); }
     }

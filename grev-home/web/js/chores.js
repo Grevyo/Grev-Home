@@ -7,8 +7,9 @@ import { dayKey } from './cal.js';
 import { numberField } from './pickers.js';
 
 /** @typedef {{ id: string, title: string, memberId: string | null, points: number, repeat: string, days: number[] | null, dueDay: string | null, rota: string[] | null,
- *   treat: string | null, category: string | null, for: 'child' | 'adult' | null, share: 'each' | 'split' | 'choose' | null }} MadeChore */
-/** @typedef {MadeChore & { done: boolean, doneBy: string[], pickers: string[] }} Chore a chore on a day */
+ *   treat: string | null, category: string | null, for: 'child' | 'adult' | null, share: 'each' | 'split' | 'choose' | null,
+ *   times: number | null, anytime: boolean }} MadeChore */
+/** @typedef {MadeChore & { done: boolean, doneBy: string[], pickers: string[], doneBefore: number }} Chore a chore on a day */
 
 /** @type {[string, string][]} */
 export const PERIODS = [['day', 'Today'], ['week', 'This week'], ['month', 'This month'], ['year', 'This year'], ['all', 'All time']];

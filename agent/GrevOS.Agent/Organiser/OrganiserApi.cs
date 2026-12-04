@@ -74,7 +74,7 @@ public static partial class AgentHost
             {
                 var start = ev.AllDay ? ev.Start : ev.Start.ToLocalTime();
                 var days = chore.Days ?? [];
-                if (chore.Repeat == "anytime")
+                if (chore.Anytime)
                 {
                     calendar.DeleteLocalEvent(id); // events have a day, so it's only on the chores page now
                     return saved;
@@ -175,7 +175,8 @@ public static partial class AgentHost
         if (request.Points == 0 && treat is null) return Problem("Give the chore some points or a treat.");
         if (!OrganiserService.ChoreRepeats.Contains(request.Repeat)) return Problem("Choose how often it's done.");
         var days = request.Days?.Distinct().ToList();
-        if (request.Repeat == "weekly" && (days is not { Count: > 0 } || days.Any(d => d is < 0 or > 6))) return Problem("Choose the days of the week.");
+        if (request.Times is { } times && OrganiserService.MostTimes.TryGetValue(request.Repeat!, out var most) && (times < 1 || times > most)) return Problem($"Choose from 1 to {most} times.");
+        if (request.Repeat == "weekly" && request.Times is null && (days is not { Count: > 0 } || days.Any(d => d is < 0 or > 6))) return Problem("Choose the days of the week.");
         if (ParseDayOrToday(request.Day) is not { } due) return Problem("Choose the day.");
         if (request.For is not (null or "child" or "adult")) return Problem("Choose who it's for.");
         if (request.Share is not (null or "each" or "split" or "choose")) return Problem("Choose how the points are shared.");
@@ -183,7 +184,7 @@ public static partial class AgentHost
         if (rota is { Count: > 12 }) return Problem("Choose who takes turns from the family.");
         if (WhoProblem([.. rota ?? [], .. request.MemberId is { } one ? new[] { one } : []], request.For, store) is { } problem) return problem;
         return Results.Ok(o.SaveChore(new Chore(id, request.Title.Trim(), request.Points, request.Repeat!, request.MemberId, days,
-            due.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), rota, treat, category, request.For, request.Share)));
+            due.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), rota, treat, category, request.For, request.Share, request.Times)));
     }
 
     /// <summary>Whether these members are in the family, and a chore that's only for children or adults is for them.</summary>
@@ -209,7 +210,7 @@ public sealed record NewListRequest(string? Name, string? Icon, bool Private = f
 public sealed record NewItemRequest(string? Text, string? MemberId);
 public sealed record MemberAction(string? MemberId);
 public sealed record NewChoreRequest(string? Title, string? MemberId, int Points, string? Repeat, List<int>? Days, string? Day, List<string>? Rota = null, string? Treat = null,
-    string? Category = null, string? For = null, string? Share = null);
+    string? Category = null, string? For = null, string? Share = null, int? Times = null);
 /// <param name="Members">Everyone who did it, when that's more than one.</param>
 public sealed record ChoreToggleRequest(string? Day, string? MemberId, List<string>? Members = null, List<int>? Points = null);
 public sealed record MealRequest(string? Day, string? Slot, string? Text);

@@ -211,7 +211,7 @@ export function choresTile(members, open) {
       if (turn !== asked) return;
       const me = state.member;
       const chores = show === 'mine' && me ? all.filter((c) => ownerOf(c) === me.grevId || (!ownerOf(c) && peopleFor(c.for).some((m) => m.grevId === me.grevId))) : all;
-      const left = chores.filter((c) => !c.done && c.repeat !== 'anytime');
+      const left = chores.filter((c) => !c.done && !c.anytime);
       label.textContent = show === 'leaders' ? `🏆 ${(PERIODS.find(([id]) => id === period) || PERIODS[1])[1]}` : 'Chores';
       const none = withList && !chores.length;
       body.replaceChildren(...[

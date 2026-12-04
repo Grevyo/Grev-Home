@@ -21,8 +21,12 @@ const SHARES = [['each', 'Everyone gets them all'], ['split', 'Split between the
 /** @type {[string | null, string][]} */
 const ONLY = [[null, 'Everyone'], ['child', 'Children only'], ['adult', 'Adults only']];
 
-/** @param {Pick<MadeChore, 'repeat' | 'days' | 'dueDay'>} c */
-function howOften({ repeat, days, dueDay }) {
+/** Those that can be done on any days: what each time is in, and the most times. @type {Record<string, [string, number]>} */
+const ANY_DAYS = { weekly: ['a week', 7], fortnightly: ['every 2 weeks', 14], monthly: ['a month', 28], yearly: ['a year', 50] };
+
+/** @param {Pick<MadeChore, 'repeat' | 'days' | 'dueDay' | 'times'>} c */
+function howOften({ repeat, days, dueDay, times }) {
+  if (times && ANY_DAYS[repeat]) return `${times === 1 ? 'Once' : times === 2 ? 'Twice' : `${times} times`} ${ANY_DAYS[repeat][0]}, any day`;
   if (repeat === 'weekly') return daysText(days || []);
   return repeat === 'once' && dueDay ? dateText(new Date(`${dueDay}T12:00`), { weekday: 'short', day: 'numeric', month: 'short' })
     : (REPEATS.find(([id]) => id === repeat) || REPEATS[0])[1];
@@ -56,7 +60,7 @@ export function choresPart(body, showing) {
     /** @param {Chore} c */
     const row = (c) => {
       const mine = !!state.member && c.pickers.includes(state.member.grevId);
-      const details = [howOften(c), c.rota ? '🔄 Taking turns' : '', c.for ? (c.for === 'child' ? 'Children only' : 'Adults only') : '', c.category,
+      const details = [howOften(c), c.times && c.times > 1 ? `${c.doneBefore + (c.done ? 1 : 0)} of ${c.times} done` : '', c.rota ? '🔄 Taking turns' : '', c.for ? (c.for === 'child' ? 'Children only' : 'Adults only') : '', c.category,
         c.done && c.doneBy.length ? `Done by ${c.doneBy.map(nameOf).join(', ')}` : c.share && c.pickers.length ? `🙋 ${c.pickers.map(nameOf).join(', ')}` : ''];
       return h('div', { class: 'chore-row' },
         h('button', { class: c.done ? 'chore done' : 'chore', onClick: () => tickChore(c, key).then(repaint) },
@@ -81,7 +85,7 @@ export function choresPart(body, showing) {
         h('button', { class: 'primary', onClick: () => paintForm(null, null) }, '+ Add chore')),
       h('div', { class: 'chore-groups' }, ...(groups.length ? groups.map((g) => {
         const m = member(g.id);
-        const left = g.list.filter((c) => !c.done && c.repeat !== 'anytime').length;
+        const left = g.list.filter((c) => !c.done && !c.anytime).length;
         return h('div', { class: 'card chore-group', style: { borderTopColor: m ? m.colour : FAMILY_COLOUR } },
           h('div', { class: 'row' }, m ? avatar(m) : h('span', { class: 'avatar', style: { background: FAMILY_COLOUR } }, '🏠'),
             h('h2', null, m ? m.name : 'Anyone'), h('span', { class: 'spacer' }), h('span', { class: 'muted' }, left ? `${left} to do` : g.list.every((c) => c.done) ? 'All done! 🎉' : 'Anytime')),
@@ -134,7 +138,7 @@ export function choresPart(body, showing) {
     /** @param {MadeChore | null} c */
     const filled = (c) => ({
       title: c ? c.title : '', memberId: c && !c.rota ? c.memberId : null, rota: c ? c.rota : null, points: c ? c.points : 1, treat: (c && c.treat) || '', category: (c && c.category) || '',
-      repeat: c ? c.repeat : 'once', days: c && c.days && c.days.length ? c.days : [day.getDay()], day: (old && old.dueDay) || dayKey(day), for: c ? c.for : null, share: c ? c.share : null,
+      repeat: c ? c.repeat : 'once', days: c && c.days && c.days.length ? c.days : [day.getDay()], day: (old && old.dueDay) || dayKey(day), for: c ? c.for : null, share: c ? c.share : null, times: c ? c.times : null,
     });
     let draft = filled(from);
     /** @type {MadeChore[]} */
@@ -154,6 +158,9 @@ export function choresPart(body, showing) {
       const fits = (/** @type {string} */ id) => people.some((m) => m.grevId === id);
       if (draft.memberId && !fits(draft.memberId)) draft.memberId = null;
       if (draft.rota) draft.rota = draft.repeat === 'anytime' ? null : draft.rota.filter(fits);
+      const anyDays = ANY_DAYS[draft.repeat];
+      if (!anyDays) draft.times = null;
+      else if (draft.times) draft.times = Math.min(draft.times, anyDays[1]);
       const anyone = !draft.memberId && !draft.rota;
       const who = draft.rota ? `Taking turns: ${draft.rota.map(nameOf).join(', ')}` : draft.memberId ? nameOf(draft.memberId)
         : `${draft.for === 'child' ? 'Any child' : draft.for === 'adult' ? 'Any adult' : 'Anyone'}${draft.share ? ', several people' : ''}`;
@@ -182,13 +189,17 @@ export function choresPart(body, showing) {
           h('label', null, 'Points'), numberField({ title: 'Points', value: draft.points, min: 0, max: 100, steps: [-5, -1, 1, 5], onChange: (n) => { draft.points = n || 0; draw(); } }),
           h('label', null, 'Treat'), choices(choice('None', !draft.treat, () => { draft.treat = ''; }), ...TREATS.map((t) => choice(t, draft.treat === t, () => { draft.treat = t; }))),
           own('treat', 'Another treat')),
-        part('often', '📅', 'How often', howOften({ repeat: draft.repeat, days: draft.days, dueDay: draft.day }),
+        part('often', '📅', 'How often', howOften({ repeat: draft.repeat, days: draft.days, dueDay: draft.day, times: draft.times }),
           choices(...REPEATS.map(([id, label]) => choice(label, draft.repeat === id, () => { draft.repeat = id; }))),
           draft.repeat === 'anytime' ? h('p', { class: 'muted' }, 'It stays on the list until it’s done.') : null,
-          draft.repeat === 'weekly' ? choices(...WEEK.map((d) => choice(shortDay(d), draft.days.includes(d), () => {
+          ...(anyDays ? [h('label', null, 'When'),
+            choices(choice(draft.repeat === 'weekly' ? 'Set days' : 'A set day', !draft.times, () => { draft.times = null; }), choice('Any day', !!draft.times, () => { draft.times = draft.times || 1; }))] : []),
+          ...(anyDays && draft.times ? [h('label', null, `How many times ${anyDays[0]}`),
+            numberField({ title: 'Times', value: draft.times, min: 1, max: anyDays[1], onChange: (n) => { draft.times = n || 1; draw(); } })] : []),
+          draft.repeat === 'weekly' && !draft.times ? choices(...WEEK.map((d) => choice(shortDay(d), draft.days.includes(d), () => {
             draft.days = draft.days.includes(d) ? draft.days.filter((x) => x !== d) : [...draft.days, d];
           }))) : null,
-          ...(DATED.includes(draft.repeat) ? [h('label', null, draft.repeat === 'once' ? 'Day' : 'First day'),
+          ...(DATED.includes(draft.repeat) && !draft.times ? [h('label', null, draft.repeat === 'once' ? 'Day' : 'First day'),
             dateField({ title: 'Day', value: draft.day, onChange: (v) => { draft.day = v || draft.day; draw(); } }).el] : [])),
         part('category', '🏷️', 'Category', draft.category || 'None',
           choices(choice('None', !draft.category, () => { draft.category = ''; }),
@@ -204,7 +215,7 @@ export function choresPart(body, showing) {
     async function save() {
       if (!draft.title.trim()) { toast('Give the chore a name.'); return; }
       if (draft.rota && draft.rota.length < 2) { toast('Choose at least two people to take turns.'); return; }
-      if (draft.repeat === 'weekly' && !draft.days.length) { toast('Choose the days of the week.'); return; }
+      if (draft.repeat === 'weekly' && !draft.times && !draft.days.length) { toast('Choose the days of the week.'); return; }
       try {
         await (old ? api.changeChore(old.id, draft) : api.addChore(draft));
         toast(old ? 'Saved' : 'Chore added');
