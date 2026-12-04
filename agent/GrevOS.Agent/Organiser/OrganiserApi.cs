@@ -67,6 +67,14 @@ public static partial class AgentHost
 
         api.MapPost("/chores", (NewChoreRequest request, OrganiserService o, HomeStore store) => SaveChore("", request, o, store));
 
+        // ---- routines: chores with steps, which everyone they're for has their own of ----
+        api.MapGet("/routines", (OrganiserService o) => Results.Ok(o.GetRoutines()));
+
+        api.MapPost("/routines", (RoutineRequest request, OrganiserService o, HomeStore store, CalendarService calendar) => SaveRoutine("", request, o, store, calendar));
+
+        api.MapPut("/routines/{id}", (string id, RoutineRequest request, OrganiserService o, HomeStore store, CalendarService calendar) =>
+            o.GetRoutines().Any(r => r.Id == id) ? SaveRoutine(id, request, o, store, calendar) : Results.NotFound());
+
         // A chore added on the calendar changes there too.
         api.MapPut("/chores/{id}", (string id, NewChoreRequest request, OrganiserService o, HomeStore store, CalendarService calendar) =>
         {
@@ -105,6 +113,8 @@ public static partial class AgentHost
             if (ParseDayOrToday(request.Day) is not { } day) return Problem("Day must look like 2026-12-02.");
             if (o.GetChoresFor(day).FirstOrDefault(c => c.Id == id) is not { } chore) return Results.NotFound();
             var who = request.Members ?? (request.MemberId is { } one ? [one] : []);
+            if (chore.Routine is not null)
+                return who.Count != 1 ? Problem("Choose whose routine it is.") : o.ToggleRoutine(id, day, who[0]) is { } tick ? Results.Ok(tick) : Results.NotFound();
             if (WhoProblem(who, chore.For, store) is { } problem) return problem;
             if (who.Count > 1 && chore.Share is null) return Problem("Only one person can do that chore.");
             if (chore.Share == "choose" && request.Points is { } points && (points.Count != who.Count || points.Any(p => p < 0) || points.Sum() > chore.Points))
@@ -192,6 +202,50 @@ public static partial class AgentHost
             due.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), rota, treat, category, request.For, request.Share, request.Times, people)));
     }
 
+    private static IResult SaveRoutine(string id, RoutineRequest request, OrganiserService o, HomeStore store, CalendarService calendar)
+    {
+        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 80) return Problem("Give the routine a short name.");
+        if (request.Points is < 0 or > 100) return Problem("Points must be 100 or fewer.");
+        if (request.Repeat is not ("daily" or "weekly" or "fortnightly" or "monthly" or "yearly")) return Problem("Choose how often it's done.");
+        var days = request.Days?.Distinct().Order().ToList() ?? [];
+        if (request.Repeat == "weekly" && (days.Count == 0 || days.Any(d => d is < 0 or > 6))) return Problem("Choose the days of the week.");
+        if (ParseDayOrToday(request.Day) is not { } due) return Problem("Choose the day.");
+        var people = request.People?.Distinct().ToList() ?? [];
+        if (WhoProblem(people, null, store) is { } problem) return problem;
+        var steps = request.Steps?.Select(s => s.Trim()).Where(s => s.Length > 0).ToList() ?? [];
+        if (steps.Count > 30 || steps.Any(s => s.Length > 80)) return Problem("Use 30 steps or fewer, with short names.");
+        if (request.Emoji is { Length: > 16 }) return Problem("Choose a picture.");
+        if (request.Time is not null && !TimeOnly.TryParseExact(request.Time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) return Problem("Choose the time.");
+        if (request.Minutes is < 5 or > 720) return Problem("It can last up to 12 hours.");
+        var streaks = request.Streaks?.Select(s => s with { Treat = string.IsNullOrWhiteSpace(s.Treat) ? null : s.Treat.Trim() }).OrderBy(s => s.Times).ToList() ?? [];
+        if (streaks.Count > 10 || streaks.Any(s => s.Times is < 2 or > 365 || s.Points is < 0 or > 1000 || s.Treat is { Length: > 60 })) return Problem("A streak is 2 to 365 in a row, for up to 1000 points.");
+        if (streaks.Any(s => s.Points == 0 && s.Treat is null)) return Problem("Give each streak some points or a treat.");
+
+        var saved = o.SaveChore(new Chore(id, request.Title.Trim(), request.Points, request.Repeat, people.Count == 1 ? people[0] : null, days,
+            due.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), People: people.Count > 1 ? people : null,
+            Routine: new Routine(steps, request.Emoji, request.Time, request.Minutes, request.Calendar, streaks)));
+        var old = calendar.GetLocalEvent(saved.Id);
+        if (!request.Calendar)
+        {
+            if (old is not null) calendar.DeleteLocalEvent(saved.Id);
+            return Results.Ok(saved);
+        }
+        // On the calendar from when it was first put there, so the days before stay.
+        var first = old is null ? DateOnly.FromDateTime(DateTime.Now) : DateOnly.FromDateTime(old.AllDay ? old.Start : old.Start.ToLocalTime());
+        if (saved.DueDay is not null) first = due;
+        else if (saved.Days is { } on) while (!on.Contains((int)first.DayOfWeek)) first = first.AddDays(1);
+        var allDay = request.Time is null;
+        var start = first.ToDateTime(allDay ? TimeOnly.MinValue : TimeOnly.ParseExact(request.Time!, "HH:mm", CultureInfo.InvariantCulture));
+        if (!allDay) start = DateTime.SpecifyKind(start, DateTimeKind.Local).ToUniversalTime();
+        calendar.SaveLocalEvent((old ?? new LocalEvent(saved.Id, "", false, start, start, null, null, null, null)) with
+        {
+            Title = saved.Title, AllDay = allDay, Start = start, End = allDay ? start.AddDays(1) : start.AddMinutes(request.Minutes), MemberId = saved.MemberId,
+            Repeat = saved.Days is { } each ? "days:" + string.Join(',', each) : saved.Repeat,
+            Details = (old?.Details ?? new EventDetails()) with { Kind = "chore", People = saved.People?.ToList(), Points = saved.Points },
+        });
+        return Results.Ok(saved);
+    }
+
     /// <summary>Whether these members are in the family, and a chore that's only for children or adults is for them.</summary>
     private static IResult? WhoProblem(IReadOnlyList<string> who, string? only, HomeStore store)
     {
@@ -218,4 +272,8 @@ public sealed record NewChoreRequest(string? Title, string? MemberId, int Points
     string? Category = null, string? For = null, string? Share = null, int? Times = null, List<string>? People = null);
 /// <param name="Members">Everyone who did it, when that's more than one.</param>
 public sealed record ChoreToggleRequest(string? Day, string? MemberId, List<string>? Members = null, List<int>? Points = null);
+/// <param name="People">Who it's for; none for everyone.</param>
+/// <param name="Day">The first day of one every two weeks, month or year.</param>
+public sealed record RoutineRequest(string? Title, int Points, string? Repeat, List<int>? Days, string? Day, List<string>? People, List<string>? Steps, string? Emoji, string? Time,
+    int Minutes = 30, bool Calendar = false, List<StreakReward>? Streaks = null);
 public sealed record MealRequest(string? Day, string? Slot, string? Text);

@@ -171,7 +171,8 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
         if (chores.Count > 0)
         {
             var mine = memberId is null ? "" : " for you";
-            items.Add(new BriefingItem("chores", "🧹", $"{chores.Count} {(chores.Count == 1 ? "chore" : "chores")} to do{mine}: {Join(chores.Take(3).Select(c => c.Title))}{(chores.Count > 3 ? "…" : "")}", Go: "organiser"));
+            var names = chores.Select(c => c.Title).Distinct().ToList();
+            items.Add(new BriefingItem("chores", "🧹", $"{chores.Count} {(chores.Count == 1 ? "chore" : "chores")} to do{mine}: {Join(names.Take(3))}{(names.Count > 3 ? "…" : "")}", Go: "organiser"));
             said.Add($"{chores.Count} {(chores.Count == 1 ? "chore" : "chores")} to do{mine}.");
         }
 

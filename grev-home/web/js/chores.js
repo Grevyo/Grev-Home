@@ -5,11 +5,14 @@ import { h, toast, avatar } from './ui.js';
 import { state } from './main.js';
 import { dayKey } from './cal.js';
 import { numberField } from './pickers.js';
+import { celebrate, stepParts } from './views/routines.js';
 
+/** @typedef {{ steps: string[], emoji: string | null, time: string | null, minutes: number, calendar: boolean,
+ *   streaks: { times: number, points: number, treat: string | null }[] | null }} Routine what makes a chore a routine: everyone it's for has their own */
 /** @typedef {{ id: string, title: string, memberId: string | null, points: number, repeat: string, days: number[] | null, dueDay: string | null, rota: string[] | null,
  *   treat: string | null, category: string | null, for: 'child' | 'adult' | null, share: 'each' | 'split' | 'choose' | null,
- *   times: number | null, anytime: boolean, people: string[] | null }} MadeChore */
-/** @typedef {MadeChore & { done: boolean, doneBy: string[], pickers: string[], doneBefore: number }} Chore a chore on a day */
+ *   times: number | null, anytime: boolean, people: string[] | null, routine: Routine | null }} MadeChore */
+/** @typedef {MadeChore & { done: boolean, doneBy: string[], pickers: string[], doneBefore: number, streak: number }} Chore a chore on a day */
 
 /** @type {[string, string][]} */
 export const PERIODS = [['day', 'Today'], ['week', 'This week'], ['month', 'This month'], ['year', 'This year'], ['all', 'All time']];
@@ -75,8 +78,59 @@ function askEveryone(c) {
   });
 }
 
+/** Its name, with a routine's picture. @param {MadeChore} c */
+export const nameOfChore = (c) => (c.routine ? `${c.routine.emoji || '🌅'} ${c.title}` : c.title);
+
+/** The steps of someone's routine, to tap off one by one. They last the day, on this screen. @param {Chore} c @param {string} day @returns {Promise<boolean>} whether it's all done */
+function doSteps(c, day) {
+  const steps = /** @type {Routine} */ (c.routine).steps;
+  const who = (state.status ? state.status.members : []).find((m) => m.grevId === c.memberId);
+  const key = `routine:${c.id}:${c.memberId}`;
+  /** @type {Set<string>} */
+  let done = new Set();
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    if (saved && saved.day === day) done = new Set(saved.done);
+  } catch { /* none done yet */ }
+  return new Promise((resolve) => {
+    const finish = (/** @type {boolean} */ all) => { layer.remove(); if (all) localStorage.removeItem(key); resolve(all); };
+    const grid = h('div', { class: 'step-grid' });
+    const draw = () => grid.replaceChildren(...steps.map((line, i) => {
+      const [icon, words] = stepParts(line);
+      const ticked = done.has(line);
+      return h('button', { class: `step${ticked ? ' done' : ''}${!ticked && steps.slice(0, i).every((s) => done.has(s)) ? ' next' : ''}`, onClick: () => {
+        if (ticked) done.delete(line); else done.add(line);
+        if (steps.every((s) => done.has(s))) { finish(true); return; }
+        localStorage.setItem(key, JSON.stringify({ day, done: [...done] }));
+        draw();
+      } }, h('span', { class: 'step-icon' }, icon), h('span', { class: 'step-words' }, words), h('span', { class: 'step-tick' }, ticked ? '✓' : String(i + 1)));
+    }));
+    draw();
+    const layer = h('div', { class: 'assistant-layer centre' }, h('div', { class: 'sheet steps-sheet' },
+      h('div', { class: 'row' }, who ? avatar(who) : '', h('h2', null, nameOfChore(c))), grid,
+      h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: () => finish(false) }, 'Close'), h('span', { class: 'spacer' }),
+        h('button', { class: 'primary', onClick: () => finish(true) }, '✓ All done'))));
+    document.body.append(layer);
+  });
+}
+
+/** @param {Chore} c @param {string} day @returns {Promise<boolean>} whether it changed */
+async function tickRoutine(c, day) {
+  if (!c.done && c.routine && c.routine.steps.length && !(await doSteps(c, day))) return false;
+  try {
+    /** @type {{ done: boolean, streak: number, extra: number, treat: string | null }} */
+    const tick = await api.toggleChore(c.id, day, [/** @type {string} */ (c.memberId)], null);
+    if (!tick.done) return true;
+    const extra = [tick.extra ? `${tick.extra} extra ${tick.extra === 1 ? 'point' : 'points'}` : '', tick.treat ? `🎁 ${tick.treat}` : ''].filter(Boolean).join(' and ');
+    toast(extra ? `🔥 ${tick.streak} in a row! ${extra}` : `Nice one! ${earns(c)}`);
+    celebrate();
+    return true;
+  } catch (e) { toast(/** @type {Error} */ (e).message); return false; }
+}
+
 /** Ticks a chore off, or takes the tick back. @param {Chore} c @param {string} day @returns {Promise<boolean>} whether it changed */
 export async function tickChore(c, day) {
+  if (c.routine) return tickRoutine(c, day);
   /** @type {{ members: string[], points: number[] | null } | null} */
   let did = { members: [], points: null };
   if (!c.done && !ownerOf(c)) {

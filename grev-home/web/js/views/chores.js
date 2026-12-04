@@ -1,12 +1,13 @@
 // @ts-check
 // The organiser's chores: who has what to do on a day, the leaderboard, treats to give, and adding or changing a chore.
 import { api } from '../api.js';
-import { h, toast, avatar, textField, dateText, folds } from '../ui.js';
+import { h, toast, avatar, textField, dateText, folds, formatTime } from '../ui.js';
 import { state } from '../main.js';
 import { startOfDay, addDays, dayKey, sameDay, FAMILY_COLOUR, WEEK, daysText, shortDay } from '../cal.js';
 import { dateField, numberField } from '../pickers.js';
-import { PERIODS, earns, leaderboard, ownersOf, peopleFor, pickUpChore, tickChore } from '../chores.js';
+import { PERIODS, earns, leaderboard, nameOfChore, ownersOf, peopleFor, pickUpChore, tickChore } from '../chores.js';
 import { openRecords } from './family.js';
+import { editRoutine } from './routines.js';
 
 /** @typedef {import('../chores.js').Chore} Chore @typedef {import('../chores.js').MadeChore} MadeChore */
 
@@ -25,12 +26,15 @@ const ONLY = [[null, 'Everyone'], ['child', 'Children only'], ['adult', 'Adults 
 const ANY_DAYS = { weekly: ['a week', 7], fortnightly: ['every 2 weeks', 14], monthly: ['a month', 28], yearly: ['a year', 50] };
 
 /** @param {Pick<MadeChore, 'repeat' | 'days' | 'dueDay' | 'times'>} c */
-function howOften({ repeat, days, dueDay, times }) {
+export function howOften({ repeat, days, dueDay, times }) {
   if (times && ANY_DAYS[repeat]) return `${times === 1 ? 'Once' : times === 2 ? 'Twice' : `${times} times`} ${ANY_DAYS[repeat][0]}, any day`;
   if (repeat === 'weekly') return daysText(days || []);
   return repeat === 'once' && dueDay ? dateText(new Date(`${dueDay}T12:00`), { weekday: 'short', day: 'numeric', month: 'short' })
     : (REPEATS.find(([id]) => id === repeat) || REPEATS[0])[1];
 }
+
+/** A time of day (HH:mm) as this screen shows it. @param {string} time */
+export const clock = (time) => formatTime(new Date(`2000-01-01T${time}`), state.status?.timeFormat || '24h');
 
 /** @param {HTMLElement} body @param {() => boolean} showing whether the chores are still on screen @returns {() => void} shows them */
 export function choresPart(body, showing) {
@@ -62,16 +66,16 @@ export function choresPart(body, showing) {
     /** @param {Chore} c */
     const row = (c) => {
       const mine = !!state.member && c.pickers.includes(state.member.grevId);
-      const details = [howOften(c), c.times && c.times > 1 ? `${c.doneBefore + (c.done ? 1 : 0)} of ${c.times} done` : '', c.rota ? '🔄 Taking turns' : '', c.for ? (c.for === 'child' ? 'Children only' : 'Adults only') : '', c.category,
-        c.done && c.doneBy.length ? `Done by ${c.doneBy.map(nameOf).join(', ')}` : c.share && c.pickers.length ? `${c.people ? '👥' : '🙋'} ${c.pickers.map(nameOf).join(', ')}` : ''];
+      const details = [howOften(c), c.routine && c.routine.time ? clock(c.routine.time) : '', c.streak > 1 ? `🔥 ${c.streak} in a row` : '', c.times && c.times > 1 ? `${c.doneBefore + (c.done ? 1 : 0)} of ${c.times} done` : '', c.rota ? '🔄 Taking turns' : '', c.for ? (c.for === 'child' ? 'Children only' : 'Adults only') : '', c.category,
+        c.done && c.doneBy.length && !c.routine ? `Done by ${c.doneBy.map(nameOf).join(', ')}` : c.share && c.pickers.length ? `${c.people ? '👥' : '🙋'} ${c.pickers.map(nameOf).join(', ')}` : ''];
       return h('div', { class: 'chore-row' },
         h('button', { class: c.done ? 'chore done' : 'chore', onClick: () => tickChore(c, key).then(repaint) },
           h('span', { class: 'tick' }, c.done ? '✓' : ''),
-          h('span', { class: 'text' }, h('b', null, c.title), h('span', { class: 'points' }, earns(c)), h('small', null, details.filter(Boolean).join(' · ')))),
+          h('span', { class: 'text' }, h('b', null, nameOfChore(c)), h('span', { class: 'points' }, earns(c)), h('small', null, details.filter(Boolean).join(' · ')))),
         !c.done && !c.memberId && !c.people ? h('button', { onClick: () => pickUpChore(c, key).then(repaint) },
           mine || (!c.share && c.pickers.length) ? 'Put back' : c.share ? '🙋 I’ll help' : '🙋 I’ll do it') : '',
         c.done && ['once', 'anytime'].includes(c.repeat) ? h('button', { onClick: () => paintForm(null, c) }, '🔁 Again') : '',
-        h('button', { class: 'ghost', 'aria-label': `Change ${c.title}`, onClick: () => paintForm(c, c) }, '✏️'));
+        h('button', { class: 'ghost', 'aria-label': `Change ${c.title}`, onClick: () => (c.routine ? editRoutine(c.id) : paintForm(c, c)) }, '✏️'));
     };
 
     const today = startOfDay(new Date());

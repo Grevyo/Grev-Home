@@ -531,7 +531,7 @@ button.small { min-height: 48px; padding: 0 16px; font-size: 20px; }
 .chore.done .text b { color: var(--muted); text-decoration: line-through; }
 .chore .points { color: var(--accent); font-size: 0.85em; font-weight: 600; }
 .who-did { display: flex; flex-direction: column; gap: 12px; font-size: 22px; }
-@media (min-width: 2000px) { .part-form, .supplies, .chores-side .leaderboard, .look-sheet, .use-pack, .sheet:has(.who-choices, .earned) { zoom: 1.5; } }
+@media (min-width: 2000px) { .part-form, .supplies, .chores-side .leaderboard, .look-sheet, .use-pack, .steps-sheet, .routine-grid, .sheet:has(.who-choices, .earned) { zoom: 1.5; } }
 .who-choices .member.on { border-color: var(--accent); background: rgba(47, 199, 255, 0.16); }
 .who-choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; padding: 10px; }
 .who-choices .member { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px; height: auto; }
@@ -928,12 +928,10 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .routines-body { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
 .routine-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 18px; }
 .routine-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; height: auto; padding: 20px 22px; border-radius: 24px; text-align: left; border-top: 6px solid var(--accent); }
-.routine-card.finished { border-color: var(--ok); }
-.routine-card.add { border-top-style: dashed; opacity: 0.75; }
-.routine-emoji { font-size: 56px; line-height: 1.1; }
-.routine-progress { width: 100%; height: 12px; border-radius: 6px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
-.routine-progress i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width 0.4s ease; }
-.routine-progress.big { height: 22px; border-radius: 11px; flex-shrink: 0; }
+.steps-sheet { width: min(1100px, 60vw); max-height: 62vh; }
+.steps-sheet .step-grid { overflow-y: auto; padding: 8px; }
+.routines-body .list-item .text { flex: 1; }
+.streak { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 18px; }
 .step-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
 .step { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; height: 220px; border-radius: 28px; font-size: 26px; }
 .step .step-icon { font-size: 88px; line-height: 1; transition: transform 0.3s ease; }
@@ -943,8 +941,6 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .step.done { opacity: 0.55; }
 .step.done .step-icon { transform: scale(0.8); filter: grayscale(0.6); }
 .step.done .step-tick { background: var(--ok); color: #002; font-weight: 700; }
-.routine-done { display: flex; align-items: center; gap: 18px; }
-.routine-party { font-size: 64px; animation: pulse 0.8s infinite alternate; }
 .confetti { position: fixed; inset: 0; pointer-events: none; z-index: 95; overflow: hidden; }
 .confetti i { position: absolute; top: -20px; width: 12px; height: 18px; border-radius: 3px; animation: confetti-fall linear forwards; }
 @keyframes confetti-fall { to { transform: translateY(110vh) rotate(720deg); } }

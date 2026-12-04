@@ -131,6 +131,7 @@ public static partial class AgentHost
         app.Services.GetRequiredService<HomeStore>(); // create/migrate the database at start
         app.Services.GetRequiredService<CalendarAccountService>(); // and the calendar, which it downloads accounts for
         app.Services.GetRequiredService<OrganiserService>();
+        app.Services.GetRequiredService<GrevOS.Agent.Family.RecordsService>();
         app.Services.GetRequiredService<VideoService>();
         app.Services.GetRequiredService<AppSessionService>(); // closes open apps on a power tap or a swipe from the start
         app.Services.GetRequiredService<SoundService>().Apply();
@@ -354,6 +355,7 @@ public static partial class AgentHost
             if (!store.RemoveMember(grevId)) return Results.NotFound();
             sessions.Forget(grevId);
             _ = links.For(grevId).RemoveAsync(CancellationToken.None); // grev.dad may be slow to answer
+            foreach (var theirs in organiser.GetRoutines().Where(r => r.MemberId == grevId)) calendar.DeleteLocalEvent(theirs.Id);
             calendar.ForgetMember(grevId);
             organiser.ForgetMember(grevId);
             inventory.ForgetMember(grevId);

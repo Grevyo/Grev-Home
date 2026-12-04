@@ -64,12 +64,6 @@ export const KINDS = {
     extra: [{ key: 'carrier', label: 'Carrier, e.g. Royal Mail', max: 40 }, { key: 'tracking', label: 'Tracking number', max: 60 }],
     doneLabel: '✅ Arrived', empty: 'Note down parcels you are waiting for.',
   },
-  routine: {
-    name: 'Routines', icon: '🌅', blurb: 'Morning and bedtime, step by step', add: '+ Routine', titleLabel: 'Routine, e.g. Morning',
-    member: 'Whose (optional)', body: 'Steps, one per line (e.g. Brush teeth)',
-    extra: [{ key: 'emoji', label: 'Picture', kind: 'choice', options: ['🌅', '🌙', '🎒', '🛁', '🏫', '⚽', '🧸', '📚'] }, { key: 'time', label: 'Starts at (optional)', kind: 'time' }],
-    empty: 'Make morning and bedtime routines with pictures. Children tap each step off on the screen.',
-  },
   alarm: {
     name: 'Alarms', icon: '⏰', blurb: 'Wake-up and school-run alarms', add: '+ Alarm', titleLabel: 'Label, e.g. Wake up',
     extra: [{ key: 'time', label: 'Time', kind: 'time' }, { key: 'days', label: 'Days (none chosen: every day)', kind: 'days' },
@@ -293,7 +287,7 @@ export function renderRecords(root) {
     }
     for (const f of info.extra || []) {
       if (f.kind === 'time') {
-        fields.push(h('label', null, f.label), timeField({ title: f.label, value: /^\d\d:\d\d$/.test(data.extra[f.key]) ? data.extra[f.key] : null, optional: kind === 'routine', onChange: (v) => { data.extra[f.key] = v || ''; } }));
+        fields.push(h('label', null, f.label), timeField({ title: f.label, value: /^\d\d:\d\d$/.test(data.extra[f.key]) ? data.extra[f.key] : null, onChange: (v) => { data.extra[f.key] = v || ''; } }));
         continue;
       }
       if (f.kind === 'number') {

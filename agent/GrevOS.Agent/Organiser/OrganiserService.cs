@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
 namespace GrevOS.Agent.Organiser;
@@ -16,13 +17,23 @@ public sealed record ListItem(string Id, string Text, bool Done, string? AddedBy
 /// <param name="Share">Null when one person does it. When several can, how they get the points: "each" gets them all, they "split" them, or they "choose".</param>
 /// <param name="Times">How many days it's done in each week, two weeks, month or year, when they can be any; null when its days are set.</param>
 /// <param name="People">The members whose job it is, when that's more than one.</param>
+/// <param name="Routine">What makes it a routine. Everyone it's for has their own to tick off; that's the whole family with no MemberId or People.</param>
 public record Chore(string Id, string Title, int Points, string Repeat, string? MemberId = null, IReadOnlyList<int>? Days = null, string? DueDay = null,
-    IReadOnlyList<string>? Rota = null, string? Treat = null, string? Category = null, string? For = null, string? Share = null, int? Times = null, IReadOnlyList<string>? People = null)
+    IReadOnlyList<string>? Rota = null, string? Treat = null, string? Category = null, string? For = null, string? Share = null, int? Times = null, IReadOnlyList<string>? People = null, Routine? Routine = null)
 {
     /// <summary>Whether it can be done on any day, so it's never late on one.</summary>
     public bool Anytime => Repeat == "anytime" || Times is not null;
 }
-/// <summary>A chore on a day. For one that takes turns, MemberId is whose turn it is.</summary>
+/// <summary>The rest of a routine.</summary>
+/// <param name="Time">When it starts (HH:mm); null for any time of day.</param>
+/// <param name="Calendar">Whether it's on the calendar too, as an event with its id.</param>
+public sealed record Routine(IReadOnlyList<string> Steps, string? Emoji = null, string? Time = null, int Minutes = 30, bool Calendar = false, IReadOnlyList<StreakReward>? Streaks = null);
+/// <summary>What's earned on top, each time a routine has been done this many times in a row.</summary>
+public sealed record StreakReward(int Times, int Points, string? Treat = null);
+/// <param name="Streak">How many times in a row it's been done.</param>
+/// <param name="Extra">The extra points that earned.</param>
+public sealed record RoutineTick(bool Done, int Streak = 0, int Extra = 0, string? Treat = null);
+/// <summary>A chore on a day. For one that takes turns, MemberId is whose turn it is; a routine is there once for each person.</summary>
 public sealed record ChoreToday : Chore
 {
     public ChoreToday(Chore chore, bool done, IReadOnlyList<string> doneBy, IReadOnlyList<string> pickers, int doneBefore) : base(chore) =>
@@ -33,6 +44,8 @@ public sealed record ChoreToday : Chore
     public IReadOnlyList<string> Pickers { get; }
     /// <summary>For one done a number of times, the other days it's been done in this week, two weeks, month or year.</summary>
     public int DoneBefore { get; }
+    /// <summary>For a routine, how many times in a row it's been done.</summary>
+    public int Streak { get; init; }
 }
 public sealed record MealEntry(string Day, string Slot, string Text);
 public sealed record PointsTotal(string MemberId, int Points, int Chores);
@@ -51,8 +64,11 @@ public sealed class OrganiserService
 
     private readonly string _connectionString;
 
-    public OrganiserService(AgentOptions options)
+    private readonly Data.HomeStore? _store;
+
+    public OrganiserService(AgentOptions options, Data.HomeStore? store = null)
     {
+        _store = store;
         Directory.CreateDirectory(options.DataDirectory);
         _connectionString = new SqliteConnectionStringBuilder
         {
@@ -137,6 +153,7 @@ public sealed class OrganiserService
             foreach (var column in new[] { "days", "category", "audience", "share" }) Data.HomeStore.AddColumn(connection, "chores", column, "TEXT NULL");
             Data.HomeStore.AddColumn(connection, "chores", "times", "INTEGER NULL");
             Data.HomeStore.AddColumn(connection, "chores", "people", "TEXT NULL");
+            Data.HomeStore.AddColumn(connection, "chores", "routine", "TEXT NULL");
             Data.HomeStore.AddColumn(connection, "chores", "forgotten", "INTEGER NOT NULL DEFAULT 0"); // not offered to make again
             Data.HomeStore.AddColumn(connection, "chore_done", "treat", "TEXT NULL"); // until they've had it
         }
@@ -273,21 +290,23 @@ public sealed class OrganiserService
             && (old.For != chore.For || (old.Share is null) != (chore.Share is null) || old.Anytime != chore.Anytime))
             Execute("DELETE FROM chore_pickers WHERE chore_id = $id", ("$id", chore.Id));
         Execute("""
-            INSERT INTO chores(id, title, member_id, points, repeat, days, due_day, created, rota, treat, category, audience, share, times, people)
-            VALUES($id, $title, $member, $points, $repeat, $days, $due, $now, $rota, $treat, $category, $for, $share, $times, $people)
+            INSERT INTO chores(id, title, member_id, points, repeat, days, due_day, created, rota, treat, category, audience, share, times, people, routine)
+            VALUES($id, $title, $member, $points, $repeat, $days, $due, $now, $rota, $treat, $category, $for, $share, $times, $people, $routine)
             ON CONFLICT(id) DO UPDATE SET title = excluded.title, member_id = excluded.member_id, points = excluded.points, repeat = excluded.repeat,
                 days = excluded.days, due_day = excluded.due_day, rota = excluded.rota, treat = excluded.treat, category = excluded.category,
-                audience = excluded.audience, share = excluded.share, times = excluded.times, people = excluded.people, removed = 0
+                audience = excluded.audience, share = excluded.share, times = excluded.times, people = excluded.people, routine = excluded.routine, removed = 0
             """,
             ("$id", chore.Id), ("$title", chore.Title), ("$member", chore.MemberId), ("$points", chore.Points), ("$repeat", chore.Repeat),
             ("$days", chore.Days is null ? null : string.Join(',', chore.Days)), ("$due", chore.DueDay), ("$now", Now()),
-            ("$rota", turns is null ? null : string.Join(',', turns)), ("$treat", chore.Treat), ("$category", chore.Category), ("$for", chore.For), ("$share", chore.Share), ("$times", chore.Times), ("$people", people is null ? null : string.Join(',', people)));
+            ("$rota", turns is null ? null : string.Join(',', turns)), ("$treat", chore.Treat), ("$category", chore.Category), ("$for", chore.For), ("$share", chore.Share), ("$times", chore.Times), ("$people", people is null ? null : string.Join(',', people)),
+            ("$routine", chore.Routine is null ? null : JsonSerializer.Serialize(chore.Routine)));
         return chore;
     }
 
     /// <summary>A chore from the calendar, added or changed; the rest of its choices stay.</summary>
     /// <param name="repeat">How the event repeats.</param>
-    public void KeepChore(string id, string title, string? memberId, IReadOnlyList<string>? people, int points, string? repeat, DateOnly day)
+    /// <param name="time">When it starts (HH:mm), unless it's all day.</param>
+    public void KeepChore(string id, string title, string? memberId, IReadOnlyList<string>? people, int points, string? repeat, DateOnly day, string? time = null, int minutes = 30)
     {
         var old = ReadChores("id = $id", ("$id", id)).FirstOrDefault() ?? new Chore(id, "", 0, "");
         var days = Calendar.CalendarService.RepeatDays(repeat);
@@ -295,7 +314,15 @@ public sealed class OrganiserService
         {
             Title = title, MemberId = memberId, Points = points, Repeat = days is null ? repeat ?? "once" : "weekly",
             Days = days ?? [(int)day.DayOfWeek], DueDay = DayKey(day), Rota = memberId is null && people is not { Count: > 1 } ? old.Rota : null, Times = null, People = people,
+            Routine = old.Routine is null ? null : old.Routine with { Time = time, Minutes = minutes, Calendar = true },
         });
+    }
+
+    /// <summary>A chore's event was deleted, and the chore with it. A routine is only off the calendar.</summary>
+    public void OffCalendar(string id, bool? keepPoints = null)
+    {
+        if (GetRoutines().FirstOrDefault(r => r.Id == id) is { } routine) SaveChore(routine with { Routine = routine.Routine! with { Calendar = false } });
+        else RemoveChore(id, keepPoints);
     }
 
     /// <summary>Whose turn a chore is on a day: the next member each day, week, two weeks, month or year, as it repeats.</summary>
@@ -320,15 +347,48 @@ public sealed class OrganiserService
     public bool ChoreExists(string id) => Query("SELECT 1 FROM chores WHERE id = $id AND removed = 0", r => true, ("$id", id)).Count > 0;
 
     private List<Chore> ReadChores(string which, params (string, object?)[] parameters) => Query(
-        $"SELECT id, title, points, repeat, member_id, COALESCE(days, weekday), due_day, rota, treat, category, audience, share, times, people FROM chores WHERE {which}",
+        $"SELECT id, title, points, repeat, member_id, COALESCE(days, weekday), due_day, rota, treat, category, audience, share, times, people, routine FROM chores WHERE {which}",
         r => new Chore(r.GetString(0), r.GetString(1), r.GetInt32(2), r.GetString(3), NullableString(r, 4),
             r.IsDBNull(5) ? null : r.GetString(5).Split(',').Select(d => int.Parse(d, CultureInfo.InvariantCulture)).ToList(),
             NullableString(r, 6), r.IsDBNull(7) ? null : r.GetString(7).Split(',', StringSplitOptions.RemoveEmptyEntries),
             NullableString(r, 8), NullableString(r, 9), NullableString(r, 10), NullableString(r, 11), r.IsDBNull(12) ? null : r.GetInt32(12),
-            r.IsDBNull(13) ? null : r.GetString(13).Split(',')), parameters);
+            r.IsDBNull(13) ? null : r.GetString(13).Split(','), r.IsDBNull(14) ? null : JsonSerializer.Deserialize<Routine>(r.GetString(14))), parameters);
+
+    /// <summary>The family's routines, earliest in the day first.</summary>
+    public IReadOnlyList<Chore> GetRoutines() => ReadChores("removed = 0 AND routine IS NOT NULL ORDER BY created").OrderBy(c => c.Routine!.Time ?? "99").ToList();
+
+    /// <summary>How many times in a row a routine had been done before a day.</summary>
+    private static int StreakBefore(Chore routine, DateOnly day, IReadOnlySet<DateOnly> done)
+    {
+        if (done.Count == 0) return 0;
+        var (streak, first) = (0, done.Min());
+        for (var d = day.AddDays(-1); d >= first; d = d.AddDays(-1))
+        {
+            if (!IsDue(routine, d)) continue;
+            if (!done.Contains(d)) break;
+            streak++;
+        }
+        return streak;
+    }
+
+    private static readonly IReadOnlySet<DateOnly> Never = new HashSet<DateOnly>();
+
+    /// <summary>Someone ticks their routine off for a day (or takes the tick back), with any extra their streak earns. Null when it isn't theirs that day.</summary>
+    public RoutineTick? ToggleRoutine(string id, DateOnly day, string memberId)
+    {
+        if (GetChoresFor(day).FirstOrDefault(c => c.Id == id && c.Routine is not null && c.MemberId == memberId) is not { } routine) return null;
+        if (RemoveEarned(id, day, memberId)) return new RoutineTick(false);
+        var streak = routine.Streak + 1;
+        var reached = (routine.Routine!.Streaks ?? []).Where(s => streak % s.Times == 0).ToList();
+        var extra = reached.Sum(s => s.Points);
+        var treat = string.Join(", ", reached.Select(s => s.Treat).OfType<string>());
+        Execute("INSERT INTO chore_done(chore_id, day, member_id, points, at, treat) VALUES($id, $day, $member, $points, $now, $treat)",
+            ("$id", id), ("$day", DayKey(day)), ("$member", memberId), ("$points", routine.Points + extra), ("$now", Now()), ("$treat", treat.Length > 0 ? treat : null));
+        return new RoutineTick(true, streak, extra, treat.Length > 0 ? treat : null);
+    }
 
     /// <summary>Chores made before, removed ones too, newest first: to make one again without typing it all.</summary>
-    public IReadOnlyList<Chore> ChoresMade() => ReadChores("forgotten = 0 ORDER BY created DESC").DistinctBy(c => c.Title.ToLowerInvariant()).Take(60).ToList();
+    public IReadOnlyList<Chore> ChoresMade() => ReadChores("forgotten = 0 AND routine IS NULL ORDER BY created DESC").DistinctBy(c => c.Title.ToLowerInvariant()).Take(60).ToList();
 
     /// <summary>Stops offering a chore to make again, with any others of its name. One still on the chores page stays there, and so do its points.</summary>
     public bool ForgetMade(string id)
@@ -376,13 +436,26 @@ public sealed class OrganiserService
         var pickers = Query("SELECT chore_id, member_id, day FROM chore_pickers WHERE day = $day OR day = 'anytime' OR day LIKE 'from %'", r => (Id: r.GetString(0), Member: r.GetString(1), Day: r.GetString(2)), ("$day", DayKey(day))).ToLookup(p => (p.Id, p.Day), p => p.Member);
         var otherDays = Query("SELECT DISTINCT d.chore_id, d.day FROM chore_done d JOIN chores c ON c.id = d.chore_id WHERE c.times IS NOT NULL AND d.day <> $day",
             r => (Id: r.GetString(0), Day: DateOnly.ParseExact(r.GetString(1), "yyyy-MM-dd", CultureInfo.InvariantCulture)), ("$day", DayKey(day))).ToLookup(d => d.Id, d => d.Day);
+        var family = new Lazy<List<string>>(() => _store?.GetMembers().Select(m => m.GrevId).ToList() ?? []);
+        var routinesDone = new Lazy<Dictionary<(string, string), IReadOnlySet<DateOnly>>>(() => Query("SELECT d.chore_id, d.member_id, d.day FROM chore_done d JOIN chores c ON c.id = d.chore_id WHERE c.routine IS NOT NULL AND d.member_id IS NOT NULL",
+            r => (Id: r.GetString(0), Member: r.GetString(1), Day: DateOnly.ParseExact(r.GetString(2), "yyyy-MM-dd", CultureInfo.InvariantCulture)))
+            .GroupBy(d => (d.Id, d.Member)).ToDictionary(g => g.Key, g => (IReadOnlySet<DateOnly>)g.Select(d => d.Day).ToHashSet()));
         int Before(Chore c) => c.Times is null ? 0 : otherDays[c.Id].Count(d => PeriodStart(c.Repeat, d) == PeriodStart(c.Repeat, day));
         return ReadChores("removed = 0 ORDER BY created").Select(c => (Chore: c, Before: Before(c)))
-            .Where(x => IsDue(x.Chore, day) && !gone.Contains(x.Chore.Id) && (x.Chore.Times is not { } times || x.Before < times || done.Contains(x.Chore.Id))).Select(x =>
+            .Where(x => IsDue(x.Chore, day) && !gone.Contains(x.Chore.Id) && (x.Chore.Times is not { } times || x.Before < times || done.Contains(x.Chore.Id))).SelectMany<(Chore Chore, int Before), ChoreToday>(x =>
         {
             var c = x.Chore;
+            if (c.Routine is not null)
+                return (c.People ?? (c.MemberId is { } one ? [one] : family.Value)).Select(who =>
+                {
+                    var did = done[c.Id].Contains(who);
+                    return new ChoreToday(c with { MemberId = who, People = null, Share = null }, did, did ? [who] : [], [], 0)
+                    {
+                        Streak = StreakBefore(c, day, routinesDone.Value.GetValueOrDefault((c.Id, who), Never)) + (did ? 1 : 0),
+                    };
+                });
             var member = c.Rota is { Count: > 0 } ? WhoseTurn(c.Rota, c.Repeat, day) : c.MemberId;
-            return new ChoreToday(c with { MemberId = member }, done.Contains(c.Id), done[c.Id].OfType<string>().ToList(), c.People ?? (member is null ? pickers[(c.Id, PickKey(c, day))].ToList() : []), x.Before);
+            return [new ChoreToday(c with { MemberId = member }, done.Contains(c.Id), done[c.Id].OfType<string>().ToList(), c.People ?? (member is null ? pickers[(c.Id, PickKey(c, day))].ToList() : []), x.Before)];
         }).ToList();
     }
 
@@ -496,7 +569,7 @@ public sealed class OrganiserService
                 Execute($"UPDATE chores SET {column} = $several, member_id = $member, share = CASE WHEN $member IS NULL THEN share END WHERE id = $id",
                     ("$id", id), ("$several", left.Count > 1 ? string.Join(',', left) : null), ("$member", left.Count == 1 ? left[0] : null));
             }
-        Execute("UPDATE chores SET member_id = NULL WHERE member_id = $id; DELETE FROM chore_done WHERE member_id = $id; DELETE FROM chore_pickers WHERE member_id = $id; UPDATE list_items SET added_by = NULL WHERE added_by = $id; UPDATE list_items SET done_by = NULL WHERE done_by = $id;",
+        Execute("UPDATE chores SET removed = 1 WHERE member_id = $id AND routine IS NOT NULL; UPDATE chores SET member_id = NULL WHERE member_id = $id; DELETE FROM chore_done WHERE member_id = $id; DELETE FROM chore_pickers WHERE member_id = $id; UPDATE list_items SET added_by = NULL WHERE added_by = $id; UPDATE list_items SET done_by = NULL WHERE done_by = $id;",
             ("$id", memberId));
     }
 }
