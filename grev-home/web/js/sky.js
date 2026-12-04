@@ -31,23 +31,47 @@ function kindOf(code) {
 }
 const CLOUDS = /** @type {Record<string, number>} */ ({ clear: 0, partly: 2, fog: 0 });
 
-/** @returns {{ el: HTMLElement, paint: (report: any, weather: boolean) => void }} */
+/** How far down the sky the sun or moon is (%), `along` its way across: up quickly, then level, above the clock's time. @param {number} along 0 to 1 */
+const height = (along) => 88 - Math.sin(along * Math.PI) ** 0.4 * 72;
+const across = (/** @type {number} */ along) => 4 + along * 92;
+
+/** @param {any} report */
+function sunToday(report) {
+  const today = report && report.days[0];
+  const rise = minutes(today && today.sunrise, 7 * 60);
+  const set = minutes(today && today.sunset, 19 * 60);
+  const date = new Date();
+  const now = date.getHours() * 60 + date.getMinutes();
+  return { today, rise, set, now, day: now >= rise && now < set };
+}
+
+/** @returns {{ el: HTMLElement, paint: (report: any, weather: boolean) => void, path: (show: boolean) => void, ends: (report: any) => [string, string][] | null }}
+ *   path: draws the way the sun or moon goes; ends: where that starts and finishes, and when */
 export function sky() {
   const stars = h('i', { class: 'stars' });
   const orb = h('i', { class: 'orb' });
   const weatherLayer = h('div');
   const skyline = h('i', { class: 'skyline' });
-  const el = h('div', { class: 'sky' }, stars, orb, weatherLayer, skyline);
+  const way = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  way.setAttribute('viewBox', '0 0 100 100');
+  way.setAttribute('preserveAspectRatio', 'none');
+  /** @param {number} along */
+  const wayTo = (along) => `M${Array.from({ length: 81 }, (_, i) => `${across((i / 80) * along)} ${height((i / 80) * along)}`).join('L')}`;
+  way.innerHTML = `<path d="${wayTo(1)}"/><path class="gone"/>`;
+  const el = h('div', { class: 'sky' }, stars, way, orb, weatherLayer, skyline);
   let shown = '';
   return {
     el,
+    path: (show) => el.classList.toggle('with-way', show),
+    ends(report) {
+      const { today, day } = sunToday(report);
+      if (!today || !today.sunrise || !today.sunset) return null;
+      /** @type {[string, string][]} */
+      const ends = [['Sunrise', today.sunrise], ['Sunset', today.sunset]];
+      return day ? ends : ends.reverse();
+    },
     paint(report, weather) {
-      const today = report && report.days[0];
-      const rise = minutes(today && today.sunrise, 7 * 60);
-      const set = minutes(today && today.sunset, 19 * 60);
-      const date = new Date();
-      const now = date.getHours() * 60 + date.getMinutes();
-      const day = now >= rise && now < set;
+      const { rise, set, now, day } = sunToday(report);
       // How long since the last sunrise or sunset, and until the next.
       const since = day ? now - rise : until(set, now);
       const left = day ? set - now : until(now, rise);
@@ -63,8 +87,10 @@ export function sky() {
       stars.style.opacity = day || dull > 0.5 ? '0' : String(Math.min(1, near / 50));
       orb.className = day ? 'orb' : 'orb moon';
       // Above the clock's text. On the weather tile it stays in the corner, clear of the words.
-      orb.style.left = weather ? '88%' : `${6 + along * 88}%`;
-      orb.style.top = weather ? '24%' : `${38 - Math.sin(along * Math.PI) * 20}%`;
+      orb.style.left = weather ? '88%' : `${across(along)}%`;
+      orb.style.top = weather ? '24%' : `${height(along)}%`;
+      /** @type {SVGElement} */ (way.lastElementChild).setAttribute('d', wayTo(along));
+      el.style.setProperty('--low', String(Math.max(0, 1 - near / 90)));
       orb.style.opacity = dull < 0.5 ? '1' : weather ? '0' : '0.85';
       skyline.style.backgroundPositionX = `${-Math.round(el.getBoundingClientRect().left)}px`; // carries on from one tile to the next
       if (shown === kind) return; // the clouds carry on from where they are

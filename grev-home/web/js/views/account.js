@@ -5,7 +5,7 @@ import { api } from '../api.js';
 import { h, toast, avatar, textField, askPin, choosePin, colourPicker } from '../ui.js';
 import { state, refreshStatus, resetIdle } from '../main.js';
 import { birthdaySheet, birthdayText } from './settings.js';
-import { workCard } from './work.js';
+import { routinesCard } from './work.js';
 import { grevDadCard } from './grevdad.js';
 import { editSidePanel } from '../side-panel.js';
 
@@ -87,7 +87,7 @@ export function renderAccount(root) {
         h('div', { class: 'row' },
           h('button', { class: 'primary', onClick: changePin }, me.hasPin ? 'Change' : 'Set a PIN or password'),
           me.hasPin ? h('button', { class: 'danger', onClick: removePin }, 'Remove') : null)),
-      workCard(me, (work) => save(() => api.saveWork(me.grevId, work), work ? 'Work hours saved' : 'Work hours removed')),
+      routinesCard(me, (id, routine, times) => save(() => api.saveRoutine(id, routine, times), times ? 'Saved. It’s on the calendar.' : 'Removed from the calendar')),
       lockCard(me.autoLock, (minutes) => profile({ autoLock: minutes })),
       sideBar(),
       grevDad,

@@ -74,10 +74,9 @@ public static partial class AgentHost
             {
                 var start = ev.AllDay ? ev.Start : ev.Start.ToLocalTime();
                 var days = chore.Days ?? [];
-                var weekdays = days.Order().SequenceEqual([1, 2, 3, 4, 5]);
-                if (chore.Repeat == "anytime" || (days.Count > 1 && !weekdays))
+                if (chore.Repeat == "anytime")
                 {
-                    calendar.DeleteLocalEvent(id); // events can't repeat like that, so it's only on the chores page now
+                    calendar.DeleteLocalEvent(id); // events have a day, so it's only on the chores page now
                     return saved;
                 }
                 var move = chore.DueDay is not null ? ParseDayOrToday(chore.DueDay)!.Value.DayNumber - DateOnly.FromDateTime(start).DayNumber
@@ -86,15 +85,15 @@ public static partial class AgentHost
                 calendar.SaveLocalEvent(ev with
                 {
                     Title = chore.Title, MemberId = chore.MemberId, Start = Move(ev.Start), End = Move(ev.End),
-                    Repeat = chore.Repeat == "once" ? null : weekdays ? "weekdays" : chore.Repeat, Details = details with { Points = chore.Points, People = null },
+                    Repeat = chore.Repeat == "once" ? null : days.Count > 1 ? "days:" + string.Join(',', days) : chore.Repeat, Details = details with { Points = chore.Points, People = null },
                 });
             }
             return saved;
         });
 
-        api.MapDelete("/chores/{id}", (string id, OrganiserService o, CalendarService calendar) =>
+        api.MapDelete("/chores/{id}", (string id, bool? keepPoints, OrganiserService o, CalendarService calendar) =>
         {
-            if (!o.RemoveChore(id)) return Results.NotFound();
+            if (!o.RemoveChore(id, keepPoints)) return Results.NotFound();
             calendar.DeleteLocalEvent(id); // one added on the calendar is there too
             return Results.Ok(new { removed = true });
         });

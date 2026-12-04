@@ -14,6 +14,19 @@
 # (sway) inside cage's newest window, only while an app is open. If it can't start, the app opens without it.
 set -u
 
+# Asks the GrevOS Agent, as Grev Home does.
+agent() { # method path [json]
+    local url=http://127.0.0.1:8470 token
+    token="$(curl -fs -m 2 "$url/" | grep -o '[0-9A-F]\{48\}' | head -n 1)"
+    curl -fs -m 2 -X "$1" -H "X-GrevOS-Token: $token" ${3:+-H "Content-Type: application/json" -d "$3"} "$url/api/$2"
+}
+
+close_panel() { # whether it was open
+    [ -f "$GREVOS_FRAME/panel" ] || return 1
+    kill -KILL "$(cat "$GREVOS_FRAME/panel")" 2>/dev/null
+    rm -f "$GREVOS_FRAME/panel"
+}
+
 case "${1:-}" in
     --ready) # run by sway once apps can open in it
         printf 'export WAYLAND_DISPLAY=%q SWAYSOCK=%q DISPLAY=%q\n' "$WAYLAND_DISPLAY" "${SWAYSOCK:-}" "${DISPLAY:-}" > "$GREVOS_FRAME/env.tmp"
@@ -28,8 +41,57 @@ case "${1:-}" in
         ;;
     --go) # the bar's other buttons minimise the app, and Grev Home opens what they're for
         [ -n "${GREVOS_APP_NEXT:-}" ] || exit 0 # not in the terminal or a sign-in page
+        # An open app's icon that was held closes it, and goes from the side bar.
+        pressed="$(cat "$GREVOS_FRAME/pressed" 2>/dev/null || date +%s%3N)"
+        rm -f "$GREVOS_FRAME/pressed"
+        if [[ "${2:-}" == side:open:* ]] && [ "$(($(date +%s%3N) - pressed))" -ge 1500 ]; then
+            agent POST "apps/${2#side:open:}/close" '{}'
+            jq --arg id "${2#side:}" '(.items[] | select(.id == $id) | .module) as $gone | ."modules-left" -= [$gone]' "$GREVOS_FRAME/side.json" > "$GREVOS_FRAME/side.tmp" &&
+                mv "$GREVOS_FRAME/side.tmp" "$GREVOS_FRAME/side.json" && pkill -USR2 -f "waybar -c $GREVOS_FRAME/side.json"
+            exit 0
+        fi
         printf '%s' "${2:-}" > "$GREVOS_APP_NEXT"
         exec kill -USR1 "$GREVOS_FRAME_PID"
+        ;;
+    --press) # an open app's icon, until it's let go
+        date +%s%3N > "$GREVOS_FRAME/pressed"
+        exit 0
+        ;;
+    --panel) # the notifications, with the volume and brightness, over the app; or puts them away
+        if close_panel; then exit 0; fi
+        list="$(dirname "${GREVOS_APP_SIDE:-/run/grevos-apps/side.json}")/notifications.json"
+        [ -s "$list" ] || list=/dev/null
+        jq -s --argjson scale "$(cat "$GREVOS_FRAME/scale")" '
+            def plain($most): (if length > $most then .[:$most - 1] + "…" else . end) | @html | gsub("[{]"; "{{") | gsub("[}]"; "}}");
+            "/usr/lib/grevos/kiosk/app-frame" as $run
+            | [(.[0] // [])[:7] | to_entries[] | {key: "custom/note\(.key)", value: {tooltip: false, justify: "left", align: 0,
+                format: "\(.value.icon | plain(4))  <b>\(.value.title | plain(38))</b>\n<span size=\"85%\">\([.value.when, .value.detail] | map(select(. != "" and . != null)) | join(" · ") | plain(52))</span>"}}] as $notes
+            | def level($name; $module; $shown): {
+                "group/\($name)": {orientation: "horizontal", modules: ["custom/\($name)-down", $module, "custom/\($name)-up"]},
+                "custom/\($name)-down": {format: "−", tooltip: false, "on-click-release": "\($run) --level \($name) -10"},
+                "custom/\($name)-up": {format: "+", tooltip: false, "on-click-release": "\($run) --level \($name) 10"},
+                ($module): ({tooltip: false, "scroll-step": 0} + $shown)};
+            {layer: "overlay", position: "right", width: (760 / $scale), exclusive: false, spacing: 0,
+             "modules-left": (["group/top"] + (if $notes == [] then ["custom/none"] else [$notes[].key] end)), "modules-right": ["group/sound", "group/brightness"],
+             "group/top": {orientation: "horizontal", modules: ["custom/title", "custom/close"]},
+             "custom/title": {format: "Notifications", tooltip: false},
+             "custom/close": {format: "✕", tooltip: false, "on-click-release": "\($run) --panel"},
+             "custom/none": {format: "Nothing new", tooltip: false}}
+            + ($notes | from_entries)
+            + level("sound"; "pulseaudio"; {format: "🔊  {volume}%", "format-muted": "🔇  Muted"})
+            + level("brightness"; "backlight"; {format: "🔆  {percent}%"})' "$list" > "$GREVOS_FRAME/panel.json" || exit 1
+        { sed -n '/^@define-color/p; /^[*] { font-size/p' "$GREVOS_FRAME/bar.css"; cat "${GREVOS_FRAME_SHARE:-/usr/share/grevos/app-frame}/panel.css"; } > "$GREVOS_FRAME/panel.css"
+        waybar -c "$GREVOS_FRAME/panel.json" -s "$GREVOS_FRAME/panel.css" >"$GREVOS_FRAME/panel.log" 2>&1 &
+        echo "$!" > "$GREVOS_FRAME/panel"
+        exit 0
+        ;;
+    --level) # changes the volume or brightness
+        if [ "${2:-}" = sound ]; then
+            level="$(agent GET sound | jq -c --argjson by "$3" '{volume: ([0, .volume + $by, 100] | sort[1]), muted: false}')" && agent PUT sound "$level"
+        else
+            level="$(agent GET display/brightness | jq -c --argjson by "$3" '{percent: ([5, .percent + $by, 100] | sort[1])}')" && agent PUT display/brightness "$level"
+        fi
+        exit 0
         ;;
 esac
 
@@ -73,7 +135,7 @@ start_keyboard() {
     keyboard=$!
 }
 
-# Grev Home's side bar, as it was when the app was opened or brought back. Home, Settings, Lock and the open apps come first
+# Grev Home's side bar, as it was when the app was opened or brought back, when it only starts again if it changed. Home, Settings, Lock and the open apps come first
 # if there isn't room for everything.
 start_side() {
     [ -n "${GREVOS_APP_NEXT:-}" ] && [ -s "${GREVOS_APP_SIDE:-}" ] || return 0
@@ -92,9 +154,13 @@ start_side() {
            "modules-left": [$items[] | select(ends | not) | .module], "modules-right": [$items[] | select(ends) | .module],
            items: $items}
         + ([$items[] | {key: .module, value: {tooltip: false, justify: "center", "on-click-release": "/usr/lib/grevos/kiosk/app-frame --go side:\(.id)",
+            "on-click": (if open then "/usr/lib/grevos/kiosk/app-frame --press" else "" end),
             format: ("<span size=\"170%\">" + (if .picture then " " else .icon | plain end) + "</span>"
                 + (if open then "" else "\n" + (.name | if length > 11 then sub(" "; "\n") else . end | split("\n") | map(if length > 11 then .[:10] + "…" else . end) | join("\n") | plain) end))}}] | from_entries)' \
-        "$GREVOS_APP_SIDE" > "$frame/side.json" 2>/dev/null || return 0
+        "$GREVOS_APP_SIDE" > "$frame/side.new" 2>/dev/null || return 0
+    if [ -n "$side" ] && cmp -s "$frame/side.new" "$frame/side.json"; then return 0; fi
+    stop_side
+    mv "$frame/side.new" "$frame/side.json"
     {
         sed -n '/^@define-color/p; /^[*] { font-size/p' "$frame/bar.css"
         cat "$share/side.css"
@@ -119,26 +185,31 @@ minimise() {
     screen="$(swaymsg -t get_outputs -r 2>/dev/null | jq -r '.[0].name // empty')"
     if [ -z "$framed" ] || [ -z "${GREVOS_APP_HIDDEN:-}" ] || [ -z "$screen" ] || ! swaymsg "output $screen unplug" >/dev/null 2>&1; then close_app; return; fi
     kill -KILL "$keyboard" 2>/dev/null
-    stop_side
+    close_panel
     : > "$GREVOS_APP_HIDDEN"
 }
 
 # shellcheck disable=SC2329 # called by the trap
 restore() {
     [ -n "$framed" ] && [ -e "${GREVOS_APP_HIDDEN:-}" ] || return 0
-    swaymsg create_output >/dev/null 2>&1
-    rm -f "$GREVOS_APP_HIDDEN"
     start_side
+    show_frame
+    rm -f "$GREVOS_APP_HIDDEN"
     start_keyboard
 }
 trap minimise USR1
+
+# The frame's window opens once its bars are ready to go in it, so Grev Home stays until then.
+show_frame() {
+    sleep 0.5
+    swaymsg create_output >/dev/null 2>&1
+}
 trap restore USR2
 
 # The bar, with the names, colours and clock Grev Home has.
 make_bar() { # scale
-    local url=http://127.0.0.1:8470 token home who colours text
-    token="$(curl -fs -m 2 "$url/" | grep -o '[0-9A-F]\{48\}' | head -n 1)"
-    home="$(curl -fs -m 2 -H "X-GrevOS-Token: $token" "$url/api/status")"
+    local home who colours text
+    home="$(agent GET status)"
     jq -e . >/dev/null 2>&1 <<<"$home" || home='{}'
 
     jq --argjson home "$home" --arg who "${GREVOS_APP_WHO:-}" --arg kind "${GREVOS_APP_KIND:-}" --argjson scale "$1" '
@@ -149,7 +220,7 @@ make_bar() { # scale
         | if $who == "" then ."modules-right" = ["group/status", "custom/keyboard"] else . end
         | ."custom/ask".format = "✨ " + ($home.aiButton // "" | plain)
         | if $me then ."custom/name".format = ($me.name | plain) | ."custom/avatar".format = ($me.name[:1] | ascii_upcase | plain) else . end
-        | if $home.timeFormat == "12h" then .clock.format = "{:%-I:%M %p}" else . end' "$share/bar.json" > "$frame/bar.json"         || cp "$share/bar.json" "$frame/bar.json"
+        | if $home.timeFormat == "12h" then .clock.format = "{:%-I:%M %p}" else . end' "$share/bar.json" > "$frame/bar.json" || cp "$share/bar.json" "$frame/bar.json"
 
     who="$(jq -r --arg who "${GREVOS_APP_WHO:-}" '.members[]? | select((.grevId | ascii_downcase) == $who) | .colour' <<<"$home" | grep -xE '#[0-9A-Fa-f]{6}')"
     case "$(jq -r '.appearance.theme // ""' <<<"$home")" in
@@ -175,8 +246,9 @@ start_frame() {
     read -r width height < <(wlr-randr 2>/dev/null | awk '/current/ { split($1, size, "x"); print size[1], size[2]; exit }')
     if [ "${width:-0}" -ge 2400 ] 2>/dev/null; then scale=2; fi
     { cat "$share/sway.conf"; echo "output * scale $scale"; } > "$frame/sway.conf" || return 1
+    echo "$scale" > "$frame/scale"
 
-    WLR_BACKENDS=wayland sway -c "$frame/sway.conf" >"$frame/sway.log" 2>&1 &
+    WLR_BACKENDS=wayland WLR_WL_OUTPUTS=0 sway -c "$frame/sway.conf" >"$frame/sway.log" 2>&1 &
     helpers+=("$!")
     local i=0
     while [ ! -f "$frame/env" ]; do
@@ -197,6 +269,7 @@ start_frame() {
     helpers+=("$!")
 
     start_side
+    show_frame || return 1
     start_keyboard
     framed=1
 }
@@ -211,5 +284,5 @@ fi
 [ -n "$keyboard" ] && kill -KILL "$keyboard" 2>/dev/null
 stop_side
 for ((i = ${#helpers[@]} - 1; i >= 0; i--)); do kill -TERM "${helpers[i]}" 2>/dev/null; done
-[ -n "$frame" ] && rm -rf "$frame"
+[ -n "$frame" ] && { close_panel; rm -rf "$frame"; }
 exit 0

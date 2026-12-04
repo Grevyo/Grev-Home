@@ -19,7 +19,7 @@ The resting screen.
 - Running timers stay visible.
 - Unlock per member (tap your avatar, then PIN if you set one) or open **family mode** for shared things.
 - Everything is shared with the Family account unless a member marks it private (events, lists, notes, their own calendar links). Private items only show after that member unlocks.
-- Each member is an admin, an adult or a child (Settings → Admin, which only admins see). Their work pattern (account settings) puts their shifts on the calendar, and the lock screen says who is working.
+- Each member is an admin, an adult or a child (Settings → Admin, which only admins see). Their routines (account settings, or set by an admin) put when they work or are at school on the calendar and the lock screen.
 - The bar along the top of every page has the time, Wi-Fi, the battery when it isn't charging, and notifications. Tap those for the notifications, volume and brightness. ← and → go back and forward through the pages.
 - Tap your name in that bar for account settings: name, colour, birthday, a 4, 6 or 8 digit PIN or a password, and how long without a touch before the screen locks. Locking sooner, with Lock or the power button, shows the lock screen, and their picture opens without the PIN until that time is up.
 
@@ -29,7 +29,7 @@ and Lock. It stays there on every screen.
 
 - Home shows a few tiles worth a glance: clock, weather, coming up, chores and dinner.
 - Everything else is on its category's page.
-- Edit adds, removes and moves the tiles on Home and on each category's page, and the buttons on the side bar. The family's are shared; each member can also have their own.
+- Edit adds, removes and moves the tiles on Home and on each category's page, and the buttons on the side bar. While editing, tap a tile for its own choices. The family's are shared; each member can also have their own.
 
 ### App view
 An app opens full-screen inside the Grev Home app. Swipe or tap Home to go back. Timers and notifications still

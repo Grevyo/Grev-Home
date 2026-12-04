@@ -7,7 +7,7 @@ namespace GrevOS.Agent.Store;
 /// <param name="Open">Every open app, on the screen or minimised, oldest first.</param>
 /// <param name="State">idle (Grev Home is showing), running or failed.</param>
 /// <param name="Request">The id of the last request the launcher handled.</param>
-/// <param name="Next">What to open in Grev Home (ask, account, notifications, or "side:" and a side bar button), after that button on the app's bars.</param>
+/// <param name="Next">What to open in Grev Home (ask, account, or "side:" and a side bar button), after that button on the app's bars.</param>
 public sealed record AppSession(string State, string? App, string? Message, string? Request, string? Time, string? Next = null, IReadOnlyList<OpenApp>? Open = null);
 
 /// <param name="Profile">Whose sign-ins it has: "gh-…" for a member, or "family".</param>
@@ -15,6 +15,9 @@ public sealed record OpenApp(string App, string Profile);
 
 /// <summary>A button on Grev Home's side bar, which apps have too.</summary>
 public sealed record SideButton(string? Id, string? Icon, string? Name, bool Active = false);
+
+/// <summary>A notification, to show over an app too.</summary>
+public sealed record AppNotification(string? Icon, string? Title, string? Detail, string? When);
 
 /// <summary>
 /// Opens and closes GrevStore apps on the screen. The agent (user grevos) can't start programs in the kiosk
@@ -72,6 +75,9 @@ public sealed class AppSessionService
         lock (gate) WriteFile("side.json", side ?? []);
         return (Write("open", id, Profile(memberId)), null);
     }
+
+    /// <summary>Keeps the notifications for the panel over an app.</summary>
+    public void Notify(IReadOnlyList<AppNotification> notifications) { lock (gate) WriteFile("notifications.json", notifications); }
 
     /// <summary>Asks the launcher to open a terminal (an admin approved it). Returns the request id, or an error.</summary>
     public (string? Request, string? Error) OpenTerminal() =>

@@ -12,10 +12,10 @@
   "custom/avatar": { "format": "🏠", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --go account" },
   "custom/name": { "format": "Family", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --go account" },
   "group/status": { "orientation": "inherit", "modules": ["custom/bell", "pulseaudio", "network", "battery", "clock"] },
-  "custom/bell": { "format": "🔔", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --go notifications" },
-  "pulseaudio": { "format": "🔊 {volume}%", "format-muted": "🔇", "tooltip": false, "scroll-step": 0, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --go notifications" },
-  "network": { "format": " ", "format-ethernet": "", "format-disconnected": "No Wi-Fi", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --go notifications" },
-  "battery": { "format": "🔋 {capacity}%", "format-charging": "", "format-plugged": "", "format-full": "", "format-not-charging": "", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --go notifications" },
-  "clock": { "format": "{:%H:%M}", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --go notifications" },
+  "custom/bell": { "format": "🔔", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --panel" },
+  "pulseaudio": { "format": "🔊 {volume}%", "format-muted": "🔇", "tooltip": false, "scroll-step": 0, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --panel" },
+  "network": { "format": " ", "format-ethernet": "", "format-disconnected": "No Wi-Fi", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --panel" },
+  "battery": { "format": "🔋 {capacity}%", "format-charging": "", "format-plugged": "", "format-full": "", "format-not-charging": "", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --panel" },
+  "clock": { "format": "{:%H:%M}", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --panel" },
   "custom/keyboard": { "format": "⌨ Keyboard", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --keyboard" }
 }

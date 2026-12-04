@@ -214,10 +214,15 @@ public sealed class CalendarApiTests(AgentFixture agent) : IClassFixture<AgentFi
         var id = dentist.GetProperty("id").GetString()!;
         (await Client.PostAsJsonAsync("/api/calendar/events", new { title = "Half term", allDay = true, start = "2027-03-01", end = "2027-03-06" })).EnsureSuccessStatusCode();
         (await Client.PostAsJsonAsync("/api/calendar/events", new { title = "Piano", allDay = false, start = "2027-03-01T16:00:00Z", end = "2027-03-01T16:30:00Z", repeat = "weekly" })).EnsureSuccessStatusCode();
+        // Every Monday and Saturday.
+        (await Client.PostAsJsonAsync("/api/calendar/events", new { title = "Swimming", allDay = false, start = "2027-03-01T17:00:00Z", end = "2027-03-01T18:00:00Z", repeat = "days:1,6" })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/calendar/events", new { title = "X", allDay = false, start = "2027-03-01T17:00:00Z", end = "2027-03-01T18:00:00Z", repeat = "days:7" })).StatusCode);
 
         var events = await EventsAsync("2027-03-01T00:00:00Z", "2027-03-22T00:00:00Z");
         Assert.Equal(1, events.Count(e => e.GetProperty("title").GetString() == "Dentist"));
         Assert.Equal(3, events.Count(e => e.GetProperty("title").GetString() == "Piano"));
+        Assert.Equal(["2027-03-01", "2027-03-06", "2027-03-08", "2027-03-13", "2027-03-15", "2027-03-20"],
+            events.Where(e => e.GetProperty("title").GetString() == "Swimming").Select(e => e.GetProperty("start").GetString()![..10]).Order());
         var halfTerm = events.Single(e => e.GetProperty("title").GetString() == "Half term");
         Assert.True(halfTerm.GetProperty("allDay").GetBoolean());
         Assert.Equal("2027-03-06", halfTerm.GetProperty("end").GetString());

@@ -73,10 +73,11 @@ function readTime(typed, add = 0) {
 
 /**
  * A time of day, kept as HH:mm.
- * @param {{ title: string, value: string | null, optional?: boolean, note?: (value: string) => string, onChange: (value: string | null, moved: number | null) => void }} options
+ * @param {{ title: string, value: string | null, optional?: boolean, small?: boolean, note?: (value: string) => string, onChange: (value: string | null, moved: number | null) => void }} options
+ *   small: only a button each way
  *   onChange also says by how many minutes a button moved it, or null when it was typed
  */
-export function timeField({ title, value, optional, note, onChange }) {
+export function timeField({ title, value, optional, small, note, onChange }) {
   let now = value || '';
   const shown = h('button', { class: 'typed', onClick: () => openKeypad({
     title, full: 4, waits: state.status?.timeFormat === '12h',
@@ -85,13 +86,13 @@ export function timeField({ title, value, optional, note, onChange }) {
     read: (t) => readTime(t), done: (v) => set(v, null),
     extra: state.status?.timeFormat === '12h' ? [['am', (t) => readTime(t, 0)], ['pm', (t) => readTime(t, 12)]] : [],
   }) });
-  const paint = () => { box.classList.toggle('empty', !now); shown.textContent = now ? formatTime(new Date(2000, 0, 1, 0, minutesOf(now)), state.status?.timeFormat || '24h') + (note ? note(now) : '') : 'Choose a time'; };
+  const paint = () => { box.classList.toggle('unset', !now); shown.textContent = now ? formatTime(new Date(2000, 0, 1, 0, minutesOf(now)), state.status?.timeFormat || '24h') + (note ? note(now) : '') : 'Choose a time'; };
   const set = (/** @type {string} */ v, /** @type {number | null} */ moved) => { now = v; paint(); onChange(now || null, moved); };
   const move = (/** @type {number} */ by) => () => {
     const at = ((now ? minutesOf(now) : 720 - by) + by + 1440) % 1440;
     set(`${two(Math.floor(at / 60))}:${two(at % 60)}`, by);
   };
-  const box = stepper(shown, [['−1 h', move(-60)], ['−15', move(-15)]], [['+15', move(15)], ['+1 h', move(60)]], optional && (() => set('', null)));
+  const box = stepper(shown, small ? [['−', move(-15)]] : [['−1 h', move(-60)], ['−15', move(-15)]], small ? [['+', move(15)]] : [['+15', move(15)], ['+1 h', move(60)]], optional && (() => set('', null)));
   paint();
   return box;
 }
@@ -168,7 +169,7 @@ export function dateField({ title, value, optional, max, onChange }) {
     read: (t) => { const v = readDate(t); return v && max && v > max ? null : v; }, done: (v) => change(v),
     beside: (finish) => monthPicker(now ? parseDay(now) : new Date(), (v) => { if (!max || v <= max) finish(v); }),
   }) });
-  const paint = () => { el.classList.toggle('empty', !now); shown.textContent = now ? dateText(parseDay(now), { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) : 'Choose a date'; };
+  const paint = () => { el.classList.toggle('unset', !now); shown.textContent = now ? dateText(parseDay(now), { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) : 'Choose a date'; };
   const change = (/** @type {string} */ v) => { now = v; paint(); onChange(now || null); };
   const move = (/** @type {number} */ by) => () => {
     const next = dayKey(now ? addDays(parseDay(now), by) : new Date());

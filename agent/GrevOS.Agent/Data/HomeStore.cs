@@ -8,7 +8,7 @@ namespace GrevOS.Agent.Data;
 /// <param name="AutoLock">Minutes without a touch before the screen locks.</param>
 /// <param name="Role">admin, adult or child.</param>
 public sealed record Member(string GrevId, string Name, string Colour, bool HasPin, bool IsAdmin, DateTimeOffset Created, string? Birthday = null,
-    string? PinKind = null, int AutoLock = HomeStore.DefaultAutoLock, string Role = "child", WorkPattern? Work = null);
+    string? PinKind = null, int AutoLock = HomeStore.DefaultAutoLock, string Role = "child", WorkPattern? Work = null, WorkPattern? School = null);
 
 public sealed record Place(string Name, double Latitude, double Longitude, string? Timezone);
 
@@ -65,6 +65,7 @@ public sealed class HomeStore
         AddColumn(connection, "members", "auto_lock", $"INTEGER NOT NULL DEFAULT {DefaultAutoLock}");
         AddColumn(connection, "members", "role", "TEXT NOT NULL DEFAULT 'child'"); // for those who aren't admins
         AddColumn(connection, "members", "work", "TEXT NULL");
+        AddColumn(connection, "members", "school", "TEXT NULL");
     }
 
     /// <summary>Adds a column to a table from before it had one. Names come from the code, never from a request.</summary>
@@ -139,9 +140,10 @@ public sealed class HomeStore
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT grev_id, name, colour, pin_hash IS NOT NULL, is_admin, created, birthday, pin_kind, auto_lock, role, work FROM members ORDER BY created";
+        command.CommandText = "SELECT grev_id, name, colour, pin_hash IS NOT NULL, is_admin, created, birthday, pin_kind, auto_lock, role, work, school FROM members ORDER BY created";
         using var reader = command.ExecuteReader();
         var members = new List<Member>();
+        WorkPattern? Pattern(int column) => reader.IsDBNull(column) ? null : System.Text.Json.JsonSerializer.Deserialize<WorkPattern>(reader.GetString(column));
         while (reader.Read())
         {
             members.Add(new Member(
@@ -155,7 +157,8 @@ public sealed class HomeStore
                 reader.IsDBNull(7) ? null : reader.GetString(7),
                 reader.GetInt32(8),
                 reader.GetBoolean(4) ? "admin" : reader.GetString(9),
-                reader.IsDBNull(10) ? null : System.Text.Json.JsonSerializer.Deserialize<WorkPattern>(reader.GetString(10))));
+                Pattern(10),
+                Pattern(11)));
         }
         return members;
     }
@@ -207,12 +210,12 @@ public sealed class HomeStore
         return command.ExecuteNonQuery() > 0;
     }
 
-    /// <summary>Sets (or with null clears) a member's usual hours and work pattern.</summary>
-    public bool SetWork(string grevId, WorkPattern? work)
+    /// <summary>Sets (or with null clears) when a member works, or is at school.</summary>
+    public bool SetWork(string grevId, WorkPattern? work, bool school = false)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE members SET work = $work WHERE grev_id = $id";
+        command.CommandText = $"UPDATE members SET {(school ? "school" : "work")} = $work WHERE grev_id = $id";
         command.Parameters.AddWithValue("$work", work is null ? DBNull.Value : System.Text.Json.JsonSerializer.Serialize(work));
         command.Parameters.AddWithValue("$id", grevId);
         return command.ExecuteNonQuery() > 0;

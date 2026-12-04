@@ -82,9 +82,9 @@ public sealed class SchoolService
 
     // ---- holidays and days off -----------------------------------------------------------------------
 
-    public IReadOnlyList<SchoolBreak> Breaks() => Query(
+    public IReadOnlyList<SchoolBreak> Breaks(DateOnly? from = null) => Query(
         "SELECT id, title, from_day, to_day FROM school_breaks WHERE to_day >= $today ORDER BY from_day",
-        r => new SchoolBreak(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3)), ("$today", Key(Today)));
+        r => new SchoolBreak(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3)), ("$today", Key(from ?? Today)));
 
     public SchoolBreak AddBreak(string title, DateOnly from, DateOnly to)
     {

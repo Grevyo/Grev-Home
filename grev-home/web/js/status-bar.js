@@ -2,10 +2,10 @@
 // The bar along the top of every screen after unlocking: the time, Wi-Fi, battery and so on. Tapping those opens the
 // notifications, with the volume and brightness. The volume buttons show the volume on any screen.
 import { api } from './api.js';
-import { h, avatar, formatTime, dateText } from './ui.js';
+import { h, avatar, formatTime } from './ui.js';
 import { state, go, travel, canTravel } from './main.js';
 import { askLabel, openAssistant } from './assistant.js';
-import { notifications, onNotifications, seenNotifications, clearNotifications } from './notifications.js';
+import { notifications, onNotifications, seenNotifications, clearNotifications, shownAt } from './notifications.js';
 import { soundCard, brightnessCard } from './views/device-settings.js';
 import { openSettings } from './views/settings.js';
 
@@ -35,7 +35,7 @@ const ask = h('button', { class: 'ask-grev', onClick: () => openAssistant() });
 const bar = h('header', { class: 'status-bar' },
   h('button', { class: 'logo', 'aria-label': 'Home', onClick: () => go('home') }, h('img', { src: 'assets/grev-home-wordmark.png', alt: '' })), back, forward,
   h('span', { class: 'spacer' }), actions, ask, account,
-  h('button', { class: 'status', 'aria-label': 'Notifications and volume', onClick: () => openPanel(null) }, bell, mutedIcon, wifiIcon, batteryIcon, time));
+  h('button', { class: 'status', 'aria-label': 'Notifications and volume', onClick: openPanel }, bell, mutedIcon, wifiIcon, batteryIcon, time));
 
 function paint() {
   time.textContent = formatTime(new Date(), state.status ? state.status.timeFormat : '24h');
@@ -69,11 +69,9 @@ export function statusBar() {
   return bar;
 }
 
-/** @param {{ name: string, open: () => void } | null} app the one it was opened from, which comes back afterwards */
-export function openPanel(app) {
-  const format = state.status ? state.status.timeFormat : '24h';
+function openPanel() {
   const layer = h('div', { class: 'assistant-layer' });
-  const close = () => { layer.remove(); if (app) app.open(); };
+  const close = () => layer.remove();
   layer.addEventListener('click', (e) => { if (e.target === layer) close(); });
   const list = h('div', { class: 'card' });
   const paintList = () => {
@@ -81,13 +79,9 @@ export function openPanel(app) {
     list.replaceChildren(
       h('div', { class: 'row' }, h('h2', null, 'Notifications'), h('span', { class: 'spacer' }),
         all.length ? h('button', { onClick: () => { clearNotifications(); paintList(); } }, 'Clear') : ''),
-      ...all.map((n) => {
-        const at = new Date(n.at);
-        const today = at.toDateString() === new Date().toDateString();
-        return h('div', { class: 'list-item' }, h('span', null, n.icon),
-          h('div', { style: { flex: '1' } }, h('div', { class: 'medium' }, n.title), h('div', { class: 'muted small-text' }, n.detail)),
-          h('span', { class: 'muted small-text' }, today ? formatTime(at, format) : dateText(at, { weekday: 'short', day: 'numeric', month: 'short' })));
-      }),
+      ...all.map((n) => h('div', { class: 'list-item' }, h('span', null, n.icon),
+        h('div', { style: { flex: '1' } }, h('div', { class: 'medium' }, n.title), h('div', { class: 'muted small-text' }, n.detail)),
+        h('span', { class: 'muted small-text' }, shownAt(n)))),
       all.length ? '' : h('p', { class: 'muted' }, 'Nothing new. Calendar events, reminders and rain show here.'));
   };
   paintList();
@@ -99,7 +93,6 @@ export function openPanel(app) {
       battery && hasBattery() ? h('button', { onClick: () => openSettings('health') }, `${onBattery() ? '🔋' : '🔌'} ${battery.percent}%`) : '',
       h('span', { class: 'spacer' }),
       h('button', { class: 'round', 'aria-label': 'Close', onClick: close }, '✕')),
-    app ? h('button', { class: 'primary', onClick: close }, `← Back to ${app.name}`) : '',
     list, soundCard(), brightnessCard()));
   document.body.append(layer);
 }

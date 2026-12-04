@@ -4,9 +4,9 @@
 import { api } from './api.js';
 import { stop as stopRadio } from './player.js';
 import { h, toast } from './ui.js';
+import { shareNotifications } from './notifications.js';
 import { state, go } from './main.js';
 import { openAssistant } from './assistant.js';
-import { openPanel } from './status-bar.js';
 import { openSide, sideButtons } from './side-panel.js';
 
 /**
@@ -93,46 +93,34 @@ async function watchApp() {
   if (!next || state.screen === 'lock') return;
   if (next === 'ask') openAssistant();
   if (next === 'account') go('account');
-  if (next === 'notifications') {
-    const from = await api.store().then((/** @type {StoreData} */ data) => data.apps.find((a) => a.id === app)).catch(() => null);
-    openPanel(from ? { name: from.name, open: () => openApp(from) } : null);
-  }
   if (next.startsWith('side:')) openSide(next.slice(5));
 }
 
 /**
  * Opens an app full screen, signed in as whoever unlocked: web apps (YouTube, Facebook, Netflix…) and Firefox keep
  * each person's sign-ins apart, and "Family" has its own shared ones. Flathub apps share one set for everyone.
- * While it starts, Grev Home shows how to come back.
  * @param {StoreApp} app
  */
 export async function openApp(app) {
   if (opening) return;
   opening = true;
   stopRadio(); // the app has the speakers now
-  const splash = h('div', { class: 'app-splash' },
-    appIcon(app, true),
-    h('h1', null, `Opening ${app.name}…`),
-    app.kind !== 'flatpak' ? h('p', { class: 'app-splash-who' }, state.member ? `Signed in as ${state.member.name}` : 'Family sign-ins') : '',
-    h('div', { class: 'swipe-hint' }, h('span', { class: 'swipe-arrow' }, '↑'), h('span', null, 'To come back, tap the Grev Home logo at the top or swipe up from the bottom edge')));
-  document.body.append(splash);
+  shareNotifications();
   try {
     const { request } = await api.openApp(app.id, state.member ? state.member.grevId : null, sideButtons(app));
     watchApp();
-    // The kiosk's launcher answers within a second or two; the window takes a little longer to appear.
+    // The kiosk's launcher answers within a second or two.
     for (let i = 0; i < 40; i++) {
       await sleep(500);
       /** @type {AppSession | null} */
       const session = await api.appSession().catch(() => null);
       if (!session || session.request !== request) continue;
       if (session.message) toast(session.message);
-      else if (session.state === 'running') await sleep(3000); // keep the hint up while the app's window appears
       break;
     }
   } catch (e) {
     toast(/** @type {Error} */ (e).message);
   } finally {
-    splash.remove();
     opening = false;
   }
 }
