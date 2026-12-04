@@ -1,28 +1,43 @@
 // @ts-check
 // The lock screen's background and clock, and choosing how they look.
 import { api } from './api.js';
-import { h, avatar, toast } from './ui.js';
+import { h, avatar, dontTap, toast } from './ui.js';
 import { state } from './main.js';
 import { SCENERY_CHOICE } from './scenery.js';
 import { sky } from './sky.js';
-import { EVERY_CHOICE, ORDER_CHOICE, PHOTOS_CHOICE, slides } from './slides.js';
+import { EVERY_CHOICE, FIT_CHOICE, ORDER_CHOICE, PHOTOS_CHOICE, SWAP_CHOICE, slides } from './slides.js';
 import { chooseLook, dress } from './tile-look.js';
 import { CLOCK_FACES, writeClock } from './tiles.js';
 
 /** @typedef {import('./tile-look.js').Choice} Choice */
 /** @type {[string, string][]} */
 const SHOW = [['', 'Show'], ['off', 'Hide']];
+/** The screen has two parts: how it is when it locks, and how it is once it's been left a while. The second's choices are kept with a 2 in front. */
+const LATER = '2';
 /** @param {Record<string, string>} look @returns {Choice[]} */
 const choicesFor = (look) => [
-  ['behind', 'Background', [['photos', 'Photos'], ['scene', 'Sky and scenery'], ['plain', 'Plain']]],
-  .../** @type {Choice[]} */ (look.behind === 'scene' ? [SCENERY_CHOICE] : look.behind === 'plain' ? [] : [
-    PHOTOS_CHOICE, EVERY_CHOICE, ORDER_CHOICE, ['videos', 'Videos', [['', 'Play (muted)'], ['off', 'Leave out']]],
-    ['dim', 'Photo brightness', [['', 'Standard'], ['bright', 'Brighter'], ['dark', 'Darker']]]]),
+  ['part', 'Changing', [['1', 'When it locks'], [LATER, 'After a while']]],
+  .../** @type {Choice[]} */ (look.part === LATER ? [['after', 'Change to this after', [['', 'Never'], ['30', '30 seconds'], ['60', '1 minute'], ['120', '2 minutes'], ['300', '5 minutes'], ['600', '10 minutes'], ['1800', '30 minutes']]]] : []),
+  ['behind', 'Background', [['photos', 'Photos'], ['scene', 'Sky and scenery'], ['colour', 'Colour'], ['fade', 'Fading colour'], ['plain', 'Plain']]],
+  .../** @type {Choice[]} */ (look.behind === 'scene' ? [SCENERY_CHOICE] : look.behind && look.behind !== 'photos' ? [] : [
+    PHOTOS_CHOICE, EVERY_CHOICE, SWAP_CHOICE, ORDER_CHOICE, FIT_CHOICE, ['videos', 'Videos', [['', 'Play (muted)'], ['off', 'Leave out']]],
+    ['dim', 'Photo brightness', [['', 'Standard'], ['bright', 'Brighter'], ['full', 'Full'], ['dark', 'Darker']]]]),
+  ['place', 'Clock', [['', 'In the middle'], ['top', 'At the top'], ['bottom', 'At the bottom'], ['off', 'Hide']]],
+  ...CLOCK_FACES.map(([what, title, values]) => /** @type {Choice} */ ([what, what === 'face' ? 'Clock style' : title, values])),
   ['sun', 'Sun and moon', SHOW],
-  ...CLOCK_FACES,
   ['weather', 'Weather', SHOW],
   ['plans', 'What’s coming up', SHOW],
+  ['notes', 'Pinned notes', SHOW],
+  ['home', 'Household name', SHOW],
+  // Nobody could unlock it without them. Later, a touch brings them back.
+  .../** @type {Choice[]} */ (look.part === LATER ? [['people', 'People', SHOW]] : []),
+  ['hint', '“Tap your picture”', SHOW],
 ];
+/** What a slideshow starts with, when it's turned on. */
+const SLIDESHOW = { plans: 'off', notes: 'off', home: 'off', people: 'off' };
+
+/** One part's choices. @param {Record<string, string>} look @param {string} part */
+const partOf = (look, part) => Object.fromEntries(Object.entries(look).filter(([what]) => what.startsWith(LATER) === (part === LATER)).map(([what, v]) => [part === LATER ? what.slice(1) : what, v]));
 
 /**
  * @param {HTMLElement} screen the lock screen, which is dressed to match
@@ -50,7 +65,11 @@ export function lockScene(screen, weather) {
     screen.classList.toggle('with-scene', behind === 'scene');
     screen.classList.toggle('with-sun', behind === 'scene' || !look.sun);
     screen.classList.toggle('no-sun', !!look.sun);
-    screen.classList.toggle('no-plans', !!look.plans);
+    for (const part of ['plans', 'notes', 'home', 'people', 'hint']) screen.classList.toggle(`no-${part}`, !!look[part]);
+    screen.dataset.place = look.place || '';
+    const paper = look.paper || '#2355C4';
+    screen.classList.toggle('with-colour', behind === 'colour' || behind === 'fade');
+    screen.style.background = behind === 'colour' ? paper : behind === 'fade' ? `linear-gradient(150deg, ${paper}, color-mix(in srgb, ${paper} 35%, #060e28))` : '';
     weather.hidden = !!look.weather;
     time.dataset.face = look.face || '';
     dress(clock, look);
@@ -72,6 +91,13 @@ export function lockScene(screen, weather) {
   };
 }
 
+/** @param {HTMLElement} clock @param {HTMLElement} members @param {...HTMLElement} under what's under the clock */
+export function lockLayout(clock, members, ...under) {
+  const { household } = /** @type {NonNullable<typeof state.status>} */ (state.status);
+  return [h('div', { class: 'lock-home muted' }, household || 'Grev Home'), h('div', { class: 'lock-middle' }, clock, ...under),
+    h('div', { class: 'lock-people' }, members, h('div', { class: 'hint' }, 'Tap your picture to unlock'))];
+}
+
 /** How the family has it. Photos could be turned off in Display before there was more to choose. @returns {Promise<Record<string, string>>} */
 export async function lockLook() {
   const look = await api.lockScreen();
@@ -79,34 +105,74 @@ export async function lockLook() {
   return look.behind || !appearance || appearance.photoFrame ? look : { behind: 'plain', ...look };
 }
 
+/**
+ * Shows the lock screen's first part, then the second once it's been left for long enough. A touch goes back.
+ * @param {{ restyle: (look: Record<string, string>) => void }} scene @returns {() => void} stops it
+ */
+export function lockParts(scene) {
+  /** @type {Record<string, string>} */
+  let look = {};
+  let timer = 0;
+  let later = false;
+  const first = () => {
+    clearTimeout(timer);
+    later = false;
+    scene.restyle(partOf(look, '1'));
+    wait();
+  };
+  const wait = () => {
+    clearTimeout(timer);
+    const next = partOf(look, LATER);
+    if (next.after) timer = window.setTimeout(() => { later = true; scene.restyle(next); }, Number(next.after) * 1000);
+  };
+  const touched = (/** @type {PointerEvent} */ e) => {
+    if (!later) wait();
+    else if (e.target instanceof Element && e.target.closest('button')) timer = window.setTimeout(first, 600); // nothing moves from under a finger
+    else { dontTap(); first(); }
+  };
+  let on = true;
+  window.addEventListener('pointerdown', touched);
+  lockLook().catch(() => ({})).then((saved) => { if (on) { look = saved; first(); } });
+  return () => { on = false; clearTimeout(timer); window.removeEventListener('pointerdown', touched); };
+}
+
 /** Change how the lock screen looks, seeing it change. */
 export async function editLockScreen() {
   const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
-  let look = await lockLook().catch(() => /** @type {Record<string, string>} */ ({}));
+  const saved = await lockLook().catch(() => /** @type {Record<string, string>} */ ({}));
+  /** @type {Record<string, Record<string, string>>} */
+  const parts = { 1: partOf(saved, '1'), [LATER]: partOf(saved, LATER) };
+  let part = '1';
   const weather = h('div', { class: 'weather-line' });
   const screen = h('div', { class: 'screen lock center' });
   const scene = lockScene(screen, weather);
-  screen.append(h('div', { class: 'muted', style: { fontSize: '24px' } }, status.household || 'Grev Home'), scene.clock,
-    h('div', { class: 'members' }, ...status.members.map((m) => h('span', { class: 'member' }, avatar(m, true), m.name))));
+  screen.append(...lockLayout(scene.clock, h('div', { class: 'members' }, ...status.members.map((m) => h('span', { class: 'member' }, avatar(m, true), m.name)))));
   const behind = h('div', { class: 'lock-trial' }, screen);
   document.body.append(behind);
-  scene.restyle(look);
+  scene.restyle(parts[part]);
   api.weather().then((report) => {
     if (report) weather.textContent = `${report.now.icon}  ${Math.round(report.now.temperature)}°  ${report.now.summary}`;
     scene.weather(report);
   }).catch(() => {});
   const timer = setInterval(scene.tick, 1000);
   let changed = false;
-  chooseLook(screen, { name: 'Lock screen', look, size: '', own: choicesFor, only: ['text', 'font', 'align'] }, (next) => {
-    changed = true;
-    // Reset goes back to photos, even if they were turned off in Display.
-    look = next.behind ? next : { behind: 'photos', ...next };
-    scene.restyle(look);
+  chooseLook(screen, { name: 'Lock screen', look: { ...parts[part], part }, size: '', own: choicesFor, only: ['text', 'font', 'align'] }, ({ part: to = part, ...next }) => {
+    if (to !== part) part = to;
+    else {
+      changed = true;
+      const was = parts[LATER].after;
+      if (part === LATER && !was && Object.keys(next).length) next = { ...(Object.keys(parts[LATER]).length ? {} : SLIDESHOW), after: '60', ...next };
+      // Reset goes back to photos, even if they were turned off in Display.
+      parts[part] = part === LATER || next.behind ? next : { behind: 'photos', ...next };
+    }
+    scene.restyle(parts[part]);
+    return { ...parts[part], part };
   }, async () => {
     clearInterval(timer);
     scene.stop();
     behind.remove();
     if (!changed) return;
+    const look = { ...parts[1], ...Object.fromEntries(Object.entries(parts[LATER]).map(([what, v]) => [LATER + what, v])) };
     try { await api.saveLockScreen(look); toast('Lock screen saved'); } catch (e) { toast(/** @type {Error} */ (e).message); }
   });
 }

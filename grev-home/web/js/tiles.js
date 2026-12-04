@@ -6,7 +6,7 @@ import { startOfDay, addDays, sameDay, eventStart, eventEnd, eventColour, timeLa
 import { sky } from './sky.js';
 import { state } from './main.js';
 import { SCENERY_CHOICE } from './scenery.js';
-import { EVERY_CHOICE, ORDER_CHOICE, PHOTOS_CHOICE, slides } from './slides.js';
+import { EVERY_CHOICE, FIT_CHOICE, ORDER_CHOICE, PHOTOS_CHOICE, SWAP_CHOICE, slides } from './slides.js';
 import { LIVE, page } from './live.js';
 import { openViewer } from './views/photos.js';
 import { PERIODS, earns, leaderboard, nameOfChore, ownersOf, peopleFor, tickChore } from './chores.js';
@@ -359,8 +359,7 @@ export function launchTile(id, icon, title, subtitle, open) {
 
 /** @type {Choice[]} */
 const FRAME_SHOWN = [
-  PHOTOS_CHOICE, EVERY_CHOICE, ORDER_CHOICE,
-  ['fit', 'Fit', [['', 'Fill the tile'], ['whole', 'The whole photo']]],
+  PHOTOS_CHOICE, EVERY_CHOICE, SWAP_CHOICE, ORDER_CHOICE, FIT_CHOICE,
   ['over', 'Over the photo', [['', 'Nothing'], ['time', 'Time'], ['date', 'Time and date'], ['weather', 'Time, date and weather']]],
   ['sun', 'Sun and moon', [['', 'Hide'], ['on', 'Show']]],
 ];
@@ -377,7 +376,6 @@ export function frameTile(format) {
   const draw = () => {
     const { over } = own.look;
     photos.play(own.look, false);
-    el.dataset.fit = own.look.fit || '';
     el.classList.toggle('with-time', !!over);
     el.classList.toggle('with-sun', !!own.look.sun);
     scene.path(true);

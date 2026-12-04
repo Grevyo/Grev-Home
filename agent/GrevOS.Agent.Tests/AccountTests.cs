@@ -74,6 +74,9 @@ public sealed class AccountTests(AgentFixture agent) : IClassFixture<AgentFixtur
         var saved = JsonDocument.Parse((await Send(HttpMethod.Put, $"/api/members/{mine}/profile", session, profile)).Body).RootElement;
         Assert.Equal("New name", saved.GetProperty("name").GetString());
         Assert.Equal(10, saved.GetProperty("autoLock").GetInt32());
+        // Their own time-out, and only an admin sets someone else's.
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/members/{mine}/auto-lock", session, new { minutes = 15 })).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(HttpMethod.Put, $"/api/members/{other}/auto-lock", session, new { minutes = 15 })).Status);
         // Locking ends it.
         await Send(HttpMethod.Post, "/api/members/lock", session);
         Assert.Equal(HttpStatusCode.Forbidden, (await Send(HttpMethod.Put, $"/api/members/{mine}/profile", session, profile)).Status);

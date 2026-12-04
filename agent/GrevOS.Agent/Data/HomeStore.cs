@@ -19,7 +19,7 @@ public sealed record Place(string Name, double Latitude, double Longitude, strin
 public sealed class HomeStore
 {
     public const int DefaultAutoLock = 2;
-    public static readonly int[] AutoLockChoices = [1, 2, 5, 10, 30, 60];
+    public static readonly int[] AutoLockChoices = [1, 2, 3, 5, 10, 15, 30, 60, 120];
     public static readonly string[] Roles = ["admin", "adult", "child"];
 
     private readonly string _connectionString;
