@@ -97,8 +97,8 @@ export async function pickUpChore(c, day) {
   try { await api.pickChore(c.id, day, who); return true; } catch (e) { toast(/** @type {Error} */ (e).message); return false; }
 }
 
-/** Everyone's points, most first. @param {string} period @param {Date} day */
-export async function leaderboard(period, day) {
+/** Everyone's points, most first. @param {string} period @param {Date} day @param {(memberId: string) => void} [open] when someone's tapped */
+export async function leaderboard(period, day, open) {
   /** @type {{ memberId: string, points: number, chores: number }[]} */
   const points = await api.chorePoints(dayKey(day), period);
   const rows = (state.status ? state.status.members : []).map((m) => ({ m, ...(points.find((p) => p.memberId === m.grevId) || { points: 0, chores: 0 }) }))
@@ -106,7 +106,7 @@ export async function leaderboard(period, day) {
   const top = Math.max(1, ...rows.map((r) => r.points));
   return h('div', { class: 'leaderboard' }, ...rows.map((r) => {
     const place = rows.findIndex((x) => x.points === r.points);
-    return h('div', { class: 'leader' }, h('span', { class: 'rank' }, r.points ? ['🥇', '🥈', '🥉'][place] || `${place + 1}` : ''), avatar(r.m),
+    return h(open ? 'button' : 'div', { class: 'leader', ...(open ? { onClick: () => open(r.m.grevId) } : {}) }, h('span', { class: 'rank' }, r.points ? ['🥇', '🥈', '🥉'][place] || `${place + 1}` : ''), avatar(r.m),
       h('span', { class: 'leader-name' }, r.m.name, h('i', { style: { width: `${(r.points / top) * 100}%`, background: r.m.colour } })),
       h('b', null, String(r.points), h('small', null, `${r.chores} ${r.chores === 1 ? 'chore' : 'chores'}`)));
   }));

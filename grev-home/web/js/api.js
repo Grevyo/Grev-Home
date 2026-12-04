@@ -182,6 +182,10 @@ export const api = {
   chores: (day) => request('GET', `/api/chores?day=${day}`),
   /** @param {string} day @param {string} period day, week, month, year or all */
   chorePoints: (day, period) => request('GET', `/api/chores/points?day=${day}&period=${period}`),
+  /** What someone's points are for, newest first. @param {string} memberId @param {string} day @param {string} period */
+  choreEarned: (memberId, day, period) => request('GET', `/api/chores/points?day=${day}&period=${period}&memberId=${encodeURIComponent(memberId)}`),
+  /** @param {string} id @param {string} day @param {string} memberId */
+  removeEarned: (id, day, memberId) => request('DELETE', `/api/chores/${encodeURIComponent(id)}/points?day=${day}&memberId=${encodeURIComponent(memberId)}`),
   /** Chores made before, newest first. */
   choresMade: () => request('GET', '/api/chores/made'),
   /** Treats earned and not had yet. */

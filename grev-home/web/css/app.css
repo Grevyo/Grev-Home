@@ -508,12 +508,17 @@ button.small { min-height: 48px; padding: 0 16px; font-size: 20px; }
 .chore.done .text b { color: var(--muted); text-decoration: line-through; }
 .chore .points { color: var(--accent); font-size: 0.85em; font-weight: 600; }
 .who-did { display: flex; flex-direction: column; gap: 12px; font-size: 22px; }
-@media (min-width: 2000px) { .part-form, .chores-side .leaderboard, .sheet:has(.who-choices) { zoom: 1.5; } }
+@media (min-width: 2000px) { .part-form, .chores-side .leaderboard, .sheet:has(.who-choices, .earned) { zoom: 1.5; } }
 .who-choices .member.on { border-color: var(--accent); background: rgba(47, 199, 255, 0.16); }
 .who-choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; padding: 10px; }
 .who-choices .member { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px; height: auto; }
 .leaderboard { display: flex; flex-direction: column; gap: 12px; }
 .leader { display: flex; align-items: center; gap: 12px; font-size: 22px; }
+button.leader { width: 100%; height: auto; padding: 8px 4px; border: none; background: none; text-align: left; }
+.earned { max-height: 36vh; overflow-y: auto; }
+.earned .list-item { display: flex; align-items: center; gap: 16px; padding: 8px 0; }
+.earned .text { flex: 1; min-width: 0; }
+.earned small { display: block; color: var(--muted); }
 .leader .rank { width: 34px; text-align: center; font-size: 26px; flex: none; }
 .leader-name { flex: 1; min-width: 0; }
 .leader-name i { display: block; height: 8px; min-width: 4px; border-radius: 4px; margin-top: 5px; }
