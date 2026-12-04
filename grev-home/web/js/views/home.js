@@ -14,6 +14,10 @@ import { appIcon, homeApps, openApp, defaultBrowser } from '../apps.js';
 
 /** What the home page shows until someone changes it. */
 const STANDARD = ['clock', 'weather', 'agenda', 'chores', 'dinner'];
+/** Columns and rows, for tiles that haven't been resized. The screen is 8 across. @type {Record<string, string>} */
+const HOME_SIZES = { agenda: '4x4', chores: '4x2', dinner: '4x2' };
+const COLUMNS = 8;
+const ROWS = 8;
 
 /** A tile for a GrevStore app. @param {import('../apps.js').StoreApp} app */
 function appTile(app) {
@@ -35,6 +39,14 @@ function browserTile() {
     icon, h('div', { class: 'medium' }, 'Internet'), sub);
   return { el, set: (app) => { browser = app; if (app) { icon.replaceChildren(appIcon(app)); sub.textContent = app.name; } } };
 }
+
+/** Leaves things out of tiles there isn't room for them in. */
+const room = new ResizeObserver((all) => all.forEach(({ target, borderBoxSize: [{ inlineSize: width, blockSize: height }] }) => {
+  target.classList.toggle('short', height < 170);
+  target.classList.toggle('tall', height > 320);
+  target.classList.toggle('slim', width < 420);
+  target.classList.toggle('tiny', width < 220);
+}));
 
 /**
  * Every tile there is, made when it is first shown. GrevStore apps join once their list has loaded.
@@ -70,10 +82,11 @@ function tileSet(appsLoaded) {
         tile = makers[id]();
         tile.el.dataset.tile = id;
         made.set(id, tile);
+        room.observe(tile.el);
       }
       return tile.el;
     },
-    stop: () => made.forEach((tile) => tile.stop && tile.stop()),
+    stop: () => made.forEach((tile) => { room.unobserve(tile.el); if (tile.stop) tile.stop(); }),
   };
   api.store().then((data) => {
     internet.set(defaultBrowser(data));
@@ -99,40 +112,69 @@ function tilePage(root, page, title, standard) {
   const who = state.member;
   const owner = who ? who.grevId : 'family';
   const grid = h('div', { class: title ? 'tiles category-tiles' : 'tiles' });
-  /** @type {{ shown?: string[] | null, hidden?: string[] | null }} */
+  /** @type {{ shown?: string[] | null, hidden?: string[] | null, sizes?: Record<string, string> | null }} */
   let layout = {};
   const tiles = tileSet(() => { editButton.disabled = false; if (grid.isConnected) paintSaved(); });
   /** Tile ids on the page, in order. It can name an app that hasn't loaded yet or was removed. @type {string[]} */
   let shown = [];
+  /** The resized ones. @type {Record<string, string>} */
+  let sizes = {};
   let editing = false;
-  const paintSaved = () => { shown = [...arrange(layout, standard(tiles.apps))]; paint(); };
+  const paintSaved = () => { shown = [...arrange(layout, standard(tiles.apps))]; sizes = { ...layout.sizes }; paint(); };
+
+  /** @param {string} id @param {HTMLElement} el @returns {number[]} columns and rows */
+  const sizeOf = (id, el) => (sizes[id] || (!title && HOME_SIZES[id]) || (el.classList.contains('wide') ? '4x2' : '2x2')).split('x').map(Number);
+  /** @param {string} id @param {HTMLElement} el */
+  function fit(id, el) {
+    const [columns, rows] = sizeOf(id, el);
+    el.style.gridColumn = `span ${columns}`;
+    el.style.gridRow = `span ${rows}`;
+  }
+
+  /** A corner to pull, to make a tile bigger or smaller. @param {string} id @param {HTMLElement} el */
+  function corner(id, el) {
+    /** @type {{ x: number, y: number, from: number[] } | null} */
+    let pull = null;
+    const handle = h('span', { class: 'tile-size', 'aria-label': 'Resize' }, '⤡');
+    handle.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      handle.setPointerCapture(e.pointerId);
+      pull = { x: e.clientX, y: e.clientY, from: sizeOf(id, el) };
+    });
+    handle.addEventListener('pointermove', (e) => {
+      if (!pull) return;
+      const gap = parseFloat(getComputedStyle(grid).columnGap);
+      const row = parseFloat(getComputedStyle(grid).gridTemplateRows) + gap;
+      const columns = pull.from[0] + Math.round((e.clientX - pull.x) / ((grid.clientWidth + gap) / COLUMNS));
+      const rows = pull.from[1] + Math.round((e.clientY - pull.y) / row);
+      sizes[id] = `${Math.min(COLUMNS, Math.max(1, columns))}x${Math.min(ROWS, Math.max(1, rows))}`;
+      fit(id, el);
+    });
+    for (const end of ['pointerup', 'pointercancel']) handle.addEventListener(end, () => { pull = null; });
+    return handle;
+  }
 
   function paint() {
     const on = shown.filter(tiles.has);
     const off = editing ? tiles.ids().filter((id) => !on.includes(id)) : [];
     grid.classList.toggle('editing', editing);
     const scrolled = grid.scrollTop;
-    const draw = (/** @type {string[]} */ ids) => grid.replaceChildren(...ids.map((id) => {
+    grid.replaceChildren(...[...on, ...off].map((id) => {
       const el = tiles.get(id);
+      fit(id, el);
       const hidden = !on.includes(id);
       el.classList.toggle('tile-hidden', hidden);
-      el.querySelector('.tile-edit')?.remove();
+      el.querySelectorAll('.tile-edit, .tile-size').forEach((x) => x.remove());
       if (editing) {
         el.append(h('span', { class: 'tile-edit', onPointerdown: (/** @type {Event} */ e) => e.stopPropagation(), onClick: (/** @type {Event} */ e) => {
           e.stopPropagation();
           shown = hidden ? [...shown, id] : shown.filter((x) => x !== id);
           paint();
-        } }, hidden ? '＋ Add' : '✕ Remove'));
+        } }, hidden ? '＋' : '✕', h('span', null, hidden ? ' Add' : ' Remove')), hidden ? '' : corner(id, el));
       }
       return el;
     }));
-    // While editing, the tiles keep the height they have without the tiles that aren't on the page.
-    grid.style.gridAutoRows = '';
-    draw(on);
-    const height = getComputedStyle(grid).gridTemplateRows.split(' ')[0];
-    if (!editing) return;
-    if (on.length) grid.style.gridAutoRows = height;
-    draw([...on, ...off]);
     grid.scrollTop = scrolled;
   }
 
@@ -195,7 +237,7 @@ function tilePage(root, page, title, standard) {
   async function setEditing(on) {
     if (!on) {
       try {
-        ({ layout } = await api.saveLayout(page, owner, shown, tiles.ids().filter((id) => !shown.includes(id))));
+        ({ layout } = await api.saveLayout(page, owner, shown, tiles.ids().filter((id) => !shown.includes(id)), sizes));
         toast('Saved');
       } catch (e) { toast(/** @type {Error} */ (e).message); }
     }
@@ -203,7 +245,7 @@ function tilePage(root, page, title, standard) {
     editing = on;
     editButton.textContent = on ? '✓ Done' : '✏️ Edit';
     editButton.className = on ? 'primary' : '';
-    if (on) toast(`Hold and drag a tile to move it. ${who ? `This is ${who.name}'s page.` : 'This is the family page.'}`);
+    if (on) toast(`Drag a tile to move it, or its corner to resize it. ${who ? `This is ${who.name}'s page.` : 'This is the family page.'}`);
     barActions(...(on ? [
       h('button', { onClick: editSidePanel }, 'Side bar'),
       h('button', { class: 'ghost', onClick: async () => {

@@ -24,8 +24,8 @@ const ALERTS = [0, 10, 30, 60, 120, 1440]; // minutes before
 const PERSON_COLOURS = ['#14B8A6', '#F4713D', '#E055C8', '#A3C636', '#0E8FC4', '#F7D046', '#6A3BD6', '#D92D3A'];
 const HOUR = 64; // how tall an hour is in the day and week views
 
-/** @type {'agenda' | 'day' | 'week' | 'month' | 'year'} the view last used */
-let view = 'month';
+/** @type {'agenda' | 'day' | 'week' | 'month' | 'year'} */
+let view = 'week';
 
 /** Calendars left out of this screen: a source's id, "screen" (events made here) or "shifts". @returns {Set<string>} */
 function hiddenCalendars() {
@@ -40,6 +40,7 @@ export function renderCalendar(root) {
   const members = status.members;
   const format = status.timeFormat;
 
+  view = 'week';
   let anchor = startOfDay(new Date());
   /** @type {CalEvent[]} */
   let events = [];
@@ -50,13 +51,15 @@ export function renderCalendar(root) {
 
   const rangeLabel = h('span', { class: 'title' });
   const viewButtons = h('div', { class: 'segmented' });
+  const before = h('button', { onClick: () => move(-1) });
+  const after = h('button', { onClick: () => move(1) });
   const body = h('div', { class: 'calendar-body' });
   const toolbar = h('div', { class: 'topbar calendar-bar' },
     viewButtons,
     h('span', { class: 'spacer' }),
-    h('button', { onClick: () => move(-1), 'aria-label': 'Back' }, '‹'),
+    before,
     h('button', { onClick: () => { anchor = startOfDay(new Date()); refresh(); } }, 'Today'),
-    h('button', { onClick: () => move(1), 'aria-label': 'Forward' }, '›'),
+    after,
     h('button', { onClick: find, 'aria-label': 'Find an event' }, '🔍'),
     h('button', { onClick: openCalendars, 'aria-label': 'Calendars and colours' }, '🎨'),
     h('button', { class: 'primary', onClick: () => openEditor(null) }, '+ Add'));
@@ -108,6 +111,9 @@ export function renderCalendar(root) {
         view = /** @type {any} */ (id);
         refresh();
       } }, label)));
+    const step = { day: 'Day', week: 'Week', month: 'Month', year: 'Year', agenda: '2 weeks' }[view];
+    before.textContent = `‹ ${step}`;
+    after.textContent = `${step} ›`;
     const { from, to } = range();
     const last = addDays(to, -1);
     rangeLabel.textContent = view === 'year' ? String(anchor.getFullYear())
@@ -362,19 +368,46 @@ export function renderCalendar(root) {
     const last = e.allDay ? addDays(eventEnd(e), -1) : eventEnd(e);
     const link = e.url ? qrCanvas(e.url, 180) : null;
     const people = eventPeople(e, members);
-    /** Off sick, didn't go or can't go: for each person, or the whole family. @param {CalMember | null} who */
-    const absence = (who) => {
-      const id = who ? who.grevId : '';
-      const why = (e.absences || []).find((a) => a.memberId === id)?.why;
-      return h('div', { class: 'row absence' }, people.length > 1 && who ? h('b', null, who.name) : '',
-        ...Object.entries(ABSENCES).map(([key, [icon, label]]) => h('button', { class: key === why ? 'choice on' : 'choice', onClick: async () => {
-          try {
-            await api.setAbsence(e.id, e.start, who && who.grevId, key === why ? null : key);
-            closeOverlay();
-            refresh();
-          } catch (err) { toast(/** @type {Error} */ (err).message); }
-        } }, `${icon} ${label}`)));
+    // Off sick, didn't go or can't go. Choose who, then why. Once it's everyone, the event is crossed out.
+    const going = [
+      ...(people.length ? people : members).map((m) => ({ id: m.grevId, name: m.name, colour: m.colour })),
+      ...(e.sourceId ? [] : e.guests || []).map((g) => ({ id: `guest:${g.name}`, name: g.name, colour: g.colour || FAMILY_COLOUR })),
+    ];
+    const everyone = (e.absences || []).find((a) => !a.memberId);
+    /** @type {Record<string, string>} */
+    const away = Object.fromEntries(everyone ? going.map((p) => [p.id, everyone.why]) : (e.absences || []).map((a) => [a.memberId, a.why]));
+    let chosen = going.length === 1 ? [going[0].id] : /** @type {string[]} */ ([]);
+    const absences = h('div', { class: 'absences' });
+    /** @param {string} why */
+    const mark = async (why) => {
+      if (!chosen.length) { toast('Tap who it is first.'); return; }
+      const set = chosen.every((id) => away[id] === why) ? null : why;
+      try {
+        if (everyone) {
+          await api.setAbsence(e.id, e.start, null, null);
+          for (const id of Object.keys(away)) if (!chosen.includes(id)) await api.setAbsence(e.id, e.start, id, away[id]);
+          e.absences = null;
+        }
+        for (const id of chosen) {
+          await api.setAbsence(e.id, e.start, id, set);
+          if (set) away[id] = set; else delete away[id];
+        }
+        if (going.length > 1) chosen = [];
+      } catch (err) { toast(/** @type {Error} */ (err).message); }
+      paintAbsences();
+      refresh();
     };
+    const paintAbsences = () => absences.replaceChildren(
+      going.length > 1 ? h('p', { class: 'muted' }, 'Can’t someone make it? Tap who, then why.') : '',
+      going.length > 1 ? h('div', { class: 'choices' },
+        h('button', { class: chosen.length === going.length ? 'choice on' : 'choice', onClick: () => { chosen = chosen.length === going.length ? [] : going.map((p) => p.id); paintAbsences(); } }, 'Everyone'),
+        ...going.map((p) => h('button', { class: chosen.includes(p.id) ? 'choice on' : 'choice', onClick: () => {
+          chosen = chosen.includes(p.id) ? chosen.filter((id) => id !== p.id) : [...chosen, p.id];
+          paintAbsences();
+        } }, h('span', { class: 'dot', style: { background: p.colour } }), away[p.id] ? h('s', null, p.name) : p.name, away[p.id] ? ABSENCES[away[p.id]][0] : ''))) : '',
+      h('div', { class: 'choices' }, ...Object.entries(ABSENCES).map(([why, [icon, label]]) =>
+        h('button', { class: chosen.length && chosen.every((id) => away[id] === why) ? 'choice on' : 'choice', onClick: () => mark(why) }, `${icon} ${label}`))));
+    paintAbsences();
     const answers = /** @type {Record<string, string>} */ ({ yes: '✓', no: '✗', maybe: '?' });
     overlay.replaceChildren(h('div', { class: 'sheet' },
       h('div', { class: 'swatch', style: { background: eventColour(e, members) } }),
@@ -390,7 +423,7 @@ export function renderCalendar(root) {
       h('p', { class: 'muted' }, pattern ? `From ${eventWho(e, members)}’s work pattern, in their account settings.`
         : !e.sourceId ? `${eventWho(e, members)}${e.repeat ? ` · Repeats ${e.repeat === 'weekdays' ? 'Monday to Friday' : e.repeat === 'fortnightly' ? 'every 2 weeks' : e.repeat}` : ''}`
           : `From the “${e.sourceName}” calendar (${eventWho(e, members)}).${e.editable ? '' : ' It can’t be changed here.'}`),
-      ...(dayOff ? [] : (people.length ? people : [null]).map(absence)),
+      dayOff ? null : absences,
       h('div', { class: 'row' },
         pattern ? h('button', { onClick: async () => {
           try {

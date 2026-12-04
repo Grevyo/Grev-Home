@@ -7,6 +7,7 @@ import { h, toast } from './ui.js';
 import { state, go } from './main.js';
 import { openAssistant } from './assistant.js';
 import { openPanel } from './status-bar.js';
+import { openSide, sideButtons } from './side-panel.js';
 
 /**
  * @typedef {{ id: string, name: string, kind: 'browser' | 'web' | 'flatpak', icon: string, colour: string,
@@ -72,24 +73,31 @@ export async function closeApp(app) {
   changed();
 }
 
-/** The app's bar has Grev Home's buttons too: they minimise the app, then this opens what they're for. */
+/** The app's bars have Grev Home's buttons too: they minimise the app, then this opens what they're for. */
 async function watchApp() {
   if (watching) return;
   watching = true;
-  for (let i = 0, ran = false; ran || i < 20; i++) {
-    await sleep(700);
+  /** @type {string | null} */
+  let app = null;
+  let next = '';
+  for (let i = 0; app || i < 60; i++) {
+    await sleep(250);
     /** @type {AppSession | null} */
     const session = await api.appSession().catch(() => null);
-    if (!ran) { ran = !!session && session.state === 'running'; continue; }
-    if (session && session.next && state.screen !== 'lock') {
-      if (session.next === 'ask') openAssistant();
-      if (session.next === 'account') go('account');
-      if (session.next === 'notifications') openPanel();
-    }
-    if (!session || session.next || session.state !== 'running') break;
+    if (!session) continue; // the agent is busy or restarting
+    if (session.state === 'running') app = session.app;
+    if (app && (session.next || session.state !== 'running')) { next = session.next || ''; break; }
   }
   watching = false;
   changed();
+  if (!next || state.screen === 'lock') return;
+  if (next === 'ask') openAssistant();
+  if (next === 'account') go('account');
+  if (next === 'notifications') {
+    const from = await api.store().then((/** @type {StoreData} */ data) => data.apps.find((a) => a.id === app)).catch(() => null);
+    openPanel(from ? { name: from.name, open: () => openApp(from) } : null);
+  }
+  if (next.startsWith('side:')) openSide(next.slice(5));
 }
 
 /**
@@ -109,7 +117,7 @@ export async function openApp(app) {
     h('div', { class: 'swipe-hint' }, h('span', { class: 'swipe-arrow' }, '↑'), h('span', null, 'To come back, tap the Grev Home logo at the top or swipe up from the bottom edge')));
   document.body.append(splash);
   try {
-    const { request } = await api.openApp(app.id, state.member ? state.member.grevId : null);
+    const { request } = await api.openApp(app.id, state.member ? state.member.grevId : null, sideButtons(app));
     watchApp();
     // The kiosk's launcher answers within a second or two; the window takes a little longer to appear.
     for (let i = 0; i < 40; i++) {

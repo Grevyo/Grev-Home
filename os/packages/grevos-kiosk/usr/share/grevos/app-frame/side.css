@@ -1,0 +1,9 @@
+/* Like Grev Home's own side bar (.side-panel in app.css), measured as in bar.css. */
+* { font-family: "Noto Sans", sans-serif; border: none; border-radius: 0; min-height: 0; min-width: 0; }
+window#waybar { background-color: @bar; color: alpha(@text, 0.7); border-right: 1px solid @line; }
+.modules-left { margin-top: 0.8em; }
+.modules-right { margin-bottom: 0.8em; }
+label.module {
+  font-size: 0.8em; min-height: 4.4em; margin: 0.1em 0.5em; border: 1px solid transparent; border-radius: 0.9em;
+  background-repeat: no-repeat; background-size: 2.1em 2.1em; background-position: center 0.6em;
+}

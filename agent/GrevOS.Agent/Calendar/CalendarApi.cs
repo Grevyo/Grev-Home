@@ -72,8 +72,8 @@ public static partial class AgentHost
         calendar.MapPut("/absences", (AbsenceRequest request, HttpRequest http, CalendarService service, HomeStore store, MemberSessions sessions) =>
         {
             if (request.Why is not null && !CalendarService.AbsenceReasons.Contains(request.Why)) return Problem("Choose sick, didn't attend or can't attend.");
-            if (request.MemberId is not null && store.GetMember(request.MemberId) is null) return Problem("That family member was not found.");
-            if (ParseInstant(request.Start) is not { } start || service.GetEvents(start.AddDays(-1), start.AddDays(1), sessions.Who(http)).All(e => e.Id != request.EventId)) return Results.NotFound();
+            if (ParseInstant(request.Start) is not { } start || service.GetEvents(start.AddDays(-1), start.AddDays(1), sessions.Who(http)).FirstOrDefault(e => e.Id == request.EventId) is not { } ev) return Results.NotFound();
+            if (request.MemberId is { } who && store.GetMember(who) is null && ev.Guests?.Any(g => "guest:" + g.Name == who) != true) return Problem("That person was not found.");
             service.SetAbsence(request.EventId!, request.MemberId ?? "", request.Why);
             return Results.Ok(new { request.Why });
         });
