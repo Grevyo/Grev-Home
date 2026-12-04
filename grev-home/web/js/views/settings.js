@@ -334,7 +334,11 @@ export function renderSettings(root) {
               h('span', null, 'Newest'), h('span', null, info.latest ? `Grevbian ${info.latest.version}` : '—'),
               h('span', null, 'Status'), h('span', { class: u && u.state === 'failed' && !busy ? 'error-text' : '' }, statusLine)),
             info.available && info.latest.notes ? h('p', { class: 'muted small-text' }, info.latest.notes.slice(0, 400)) : '',
-            h('p', { class: 'muted small-text' }, 'Grevbian checks grev.dad every night and installs updates by itself.'),
+            h('div', { class: 'row' }, h('b', { class: 'medium-text' }, 'Install updates at night'), h('span', { class: 'spacer' }),
+              h('div', { class: 'segmented' }, ...[true, false].map((on) => h('button', { class: info.auto === on ? 'active' : '', onClick: async () => {
+                try { paint(await api.setAutoUpdate(on)); } catch (e) { toast(/** @type {Error} */ (e).message); }
+              } }, on ? 'On' : 'Off')))),
+            info.auto ? '' : h('p', { class: 'muted small-text' }, 'Grev Home tells you when an update is ready.'),
             h('div', { class: 'row' }, checkButton, h('span', { class: 'spacer' }), installButton));
           if (busy) poll(2000);
         };

@@ -91,6 +91,35 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
     }
 
     [Fact]
+    public async Task Chores_can_be_picked_up_and_changed_and_earn_treats_and_points_that_stay()
+    {
+        var member = await MemberIdAsync();
+        const string day = "2031-03-05"; // a Wednesday
+        async Task<JsonElement> Get(string path) => await Client.GetFromJsonAsync<JsonElement>(path);
+        async Task<JsonElement> Chore(string id) => (await Get($"/api/chores?day={day}")).EnumerateArray().Single(c => c.GetProperty("id").GetString() == id);
+        async Task<int> Points(string period, string on) => (await Get($"/api/chores/points?day={on}&period={period}")).EnumerateArray().Sum(p => p.GetProperty("points").GetInt32());
+        var id = (await PostAsync("/api/chores", new { title = "Wash up", points = 0, treat = "Pick the film", repeat = "once", day })).GetProperty("id").GetString()!;
+
+        await PostAsync($"/api/chores/{id}/pick", new { day, memberId = member });
+        Assert.True((await Chore(id)).GetProperty("picked").GetBoolean());
+        (await Client.PutAsJsonAsync($"/api/chores/{id}", new { title = "Wash and dry", points = 30, treat = "Pick the film", repeat = "once", day })).EnsureSuccessStatusCode();
+        await PostAsync($"/api/chores/{id}/toggle", new { day });
+        Assert.Equal((member, "Wash and dry"), ((await Chore(id)).GetProperty("doneBy").GetString(), (await Chore(id)).GetProperty("title").GetString()));
+
+        (await Client.DeleteAsync($"/api/chores/{id}")).EnsureSuccessStatusCode();
+        Assert.Equal((30, 0), (await Points("day", day), await Points("day", "2031-03-06")));
+        Assert.Equal((30, 0), (await Points("month", "2031-03-31"), await Points("month", "2031-04-01")));
+        Assert.Equal((30, 0), (await Points("year", "2031-12-31"), await Points("year", "2032-01-01")));
+
+        Assert.Equal("Pick the film", (await Get("/api/chores/treats")).EnumerateArray().Single().GetProperty("treat").GetString());
+        await PostAsync($"/api/chores/{id}/treat", new { day });
+        Assert.Empty((await Get("/api/chores/treats")).EnumerateArray());
+
+        var mine = (await PostAsync("/api/chores", new { title = "Homework", memberId = member, points = 1, repeat = "once", day })).GetProperty("id").GetString();
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync($"/api/chores/{mine}/pick", new { day, memberId = member })).StatusCode);
+    }
+
+    [Fact]
     public async Task Meal_plan_saves_changes_and_clears()
     {
         Assert.Equal(HttpStatusCode.OK, (await Client.PutAsJsonAsync("/api/meals", new { day = "2027-02-01", slot = "dinner", text = "Spaghetti" })).StatusCode);

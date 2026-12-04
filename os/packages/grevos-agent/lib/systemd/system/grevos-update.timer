@@ -3,6 +3,7 @@ Description=Install GrevOS updates every night
 Documentation=https://github.com/Grevyo/Grev-Home
 
 [Timer]
+Unit=grevos-update-nightly.service
 OnCalendar=*-*-* 03:30
 RandomizedDelaySec=1h
 Persistent=true

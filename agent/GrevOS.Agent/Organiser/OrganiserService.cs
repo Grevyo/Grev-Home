@@ -6,11 +6,17 @@ namespace GrevOS.Agent.Organiser;
 
 public sealed record FamilyList(string Id, string Name, string Icon, int Open, int Done, bool Private = false);
 public sealed record ListItem(string Id, string Text, bool Done, string? AddedBy, string? DoneBy, DateTimeOffset Created);
-public sealed record Chore(string Id, string Title, string? MemberId, int Points, string Repeat, int? Weekday, string? DueDay, IReadOnlyList<string>? Rota = null);
+public sealed record Chore(string Id, string Title, string? MemberId, int Points, string Repeat, int? Weekday, string? DueDay, IReadOnlyList<string>? Rota = null, string? Treat = null);
 /// <param name="Rota">Members who take turns (each day for a daily chore, each week for a weekly one); MemberId is whose turn it is.</param>
-public sealed record ChoreToday(string Id, string Title, string? MemberId, int Points, string Repeat, int? Weekday, bool Done, string? DoneBy, IReadOnlyList<string>? Rota = null);
+/// <param name="Treat">What it earns besides points, such as "Pick the film".</param>
+/// <param name="Picked">It's anyone's, and MemberId picked it up for the day.</param>
+/// <param name="DueDay">The day of a chore that's only done once.</param>
+public sealed record ChoreToday(string Id, string Title, string? MemberId, int Points, string Repeat, int? Weekday, bool Done, string? DoneBy, IReadOnlyList<string>? Rota = null,
+    string? Treat = null, bool Picked = false, string? DueDay = null);
 public sealed record MealEntry(string Day, string Slot, string Text);
 public sealed record PointsTotal(string MemberId, int Points, int Chores);
+/// <summary>A treat someone earned and hasn't had yet.</summary>
+public sealed record OwedTreat(string ChoreId, string Day, string Title, string Treat, string MemberId);
 /// <summary>Shared family lists, chores with points, and the meal plan. All local, in SQLite.</summary>
 public sealed class OrganiserService
 {
@@ -85,7 +91,14 @@ public sealed class OrganiserService
             """);
         if (!Query("SELECT name FROM pragma_table_info('chores')", r => r.GetString(0)).Contains("rota"))
             Execute("ALTER TABLE chores ADD COLUMN rota TEXT NULL");
-        using (var connection = Open()) Data.HomeStore.AddColumn(connection, "lists", "private_to", "TEXT NULL");
+        Execute("CREATE TABLE IF NOT EXISTS chore_picked (chore_id TEXT NOT NULL REFERENCES chores(id) ON DELETE CASCADE, day TEXT NOT NULL, member_id TEXT NOT NULL, PRIMARY KEY (chore_id, day))");
+        using (var connection = Open())
+        {
+            Data.HomeStore.AddColumn(connection, "lists", "private_to", "TEXT NULL");
+            Data.HomeStore.AddColumn(connection, "chores", "treat", "TEXT NULL");
+            Data.HomeStore.AddColumn(connection, "chores", "removed", "INTEGER NOT NULL DEFAULT 0"); // kept for the points it earned
+            Data.HomeStore.AddColumn(connection, "chore_done", "treat", "TEXT NULL"); // until they've had it
+        }
         if (Query("SELECT COUNT(*) FROM lists", r => r.GetInt32(0))[0] == 0)
         {
             AddList("Shopping", "🛒");
@@ -184,13 +197,18 @@ public sealed class OrganiserService
 
     // ---- chores -----------------------------------------------------------------------------------
 
-    public Chore AddChore(string title, string? memberId, int points, string repeat, int? weekday, string? dueDay, IReadOnlyList<string>? rota = null)
+    /// <summary>Adds a chore, or changes the one with this id.</summary>
+    public Chore AddChore(string title, string? memberId, int points, string repeat, int? weekday, string? dueDay, IReadOnlyList<string>? rota = null, string? treat = null, string? id = null)
     {
         var turns = rota is { Count: > 1 } ? rota : null;
-        var chore = new Chore(NewId(), title, turns is null ? memberId : null, points, repeat, repeat == "weekly" ? weekday : null, repeat == "once" ? dueDay : null, turns);
-        Execute("INSERT INTO chores(id, title, member_id, points, repeat, weekday, due_day, created, rota) VALUES($id, $title, $member, $points, $repeat, $weekday, $due, $now, $rota)",
+        var chore = new Chore(id ?? NewId(), title, turns is null ? memberId : null, points, repeat, repeat == "weekly" ? weekday : null, repeat == "once" ? dueDay : null, turns, treat);
+        Execute("""
+            INSERT INTO chores(id, title, member_id, points, repeat, weekday, due_day, created, rota, treat) VALUES($id, $title, $member, $points, $repeat, $weekday, $due, $now, $rota, $treat)
+            ON CONFLICT(id) DO UPDATE SET title = excluded.title, member_id = excluded.member_id, points = excluded.points,
+                repeat = excluded.repeat, weekday = excluded.weekday, due_day = excluded.due_day, rota = excluded.rota, treat = excluded.treat
+            """,
             ("$id", chore.Id), ("$title", chore.Title), ("$member", chore.MemberId), ("$points", chore.Points),
-            ("$repeat", chore.Repeat), ("$weekday", chore.Weekday), ("$due", chore.DueDay), ("$now", Now()), ("$rota", turns is null ? null : string.Join(',', turns)));
+            ("$repeat", chore.Repeat), ("$weekday", chore.Weekday), ("$due", chore.DueDay), ("$now", Now()), ("$rota", turns is null ? null : string.Join(',', turns)), ("$treat", treat));
         return chore;
     }
 
@@ -198,7 +216,8 @@ public sealed class OrganiserService
     public void KeepChore(string id, string title, string? memberId, int points, string repeat, DateOnly day) => Execute("""
         INSERT INTO chores(id, title, member_id, points, repeat, weekday, due_day, created) VALUES($id, $title, $member, $points, $repeat, $weekday, $due, $now)
         ON CONFLICT(id) DO UPDATE SET title = excluded.title, member_id = excluded.member_id, points = excluded.points,
-            repeat = excluded.repeat, weekday = excluded.weekday, due_day = excluded.due_day
+            repeat = excluded.repeat, weekday = excluded.weekday, due_day = excluded.due_day, removed = 0,
+            rota = CASE WHEN excluded.member_id IS NULL THEN rota END
         """, ("$id", id), ("$title", title), ("$member", memberId), ("$points", points), ("$repeat", repeat),
         ("$weekday", repeat == "weekly" ? (int)day.DayOfWeek : null), ("$due", repeat == "once" ? day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : null), ("$now", Now()));
 
@@ -206,29 +225,39 @@ public sealed class OrganiserService
     public static string WhoseTurn(IReadOnlyList<string> rota, string repeat, DateOnly day) =>
         rota[(repeat == "weekly" ? day.DayNumber / 7 : day.DayNumber) % rota.Count];
 
-    public bool RemoveChore(string id) => Execute("DELETE FROM chores WHERE id = $id", ("$id", id)) > 0;
+    /// <summary>Takes a chore off the chores page. The points it earned stay.</summary>
+    public bool RemoveChore(string id) => Execute("UPDATE chores SET removed = 1 WHERE id = $id AND removed = 0", ("$id", id)) > 0;
 
-    public bool ChoreExists(string id) => Query("SELECT 1 FROM chores WHERE id = $id", r => true, ("$id", id)).Count > 0;
+    public bool ChoreExists(string id) => Query("SELECT 1 FROM chores WHERE id = $id AND removed = 0", r => true, ("$id", id)).Count > 0;
 
     /// <summary>The chores due on a day, with whether (and by whom) they were done. Rota chores show whose turn it is.</summary>
     public IReadOnlyList<ChoreToday> GetChoresFor(DateOnly day)
     {
         var key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         return Query("""
-            SELECT c.id, c.title, c.member_id, c.points, c.repeat, c.weekday, d.chore_id IS NOT NULL, d.member_id, c.rota
-            FROM chores c LEFT JOIN chore_done d ON d.chore_id = c.id AND d.day = $day
-            WHERE c.repeat = 'daily' OR (c.repeat = 'weekly' AND c.weekday = $weekday) OR (c.repeat = 'once' AND c.due_day = $day)
+            SELECT c.id, c.title, c.member_id, c.points, c.repeat, c.weekday, d.chore_id IS NOT NULL, d.member_id, c.rota, c.treat, p.member_id, c.due_day
+            FROM chores c LEFT JOIN chore_done d ON d.chore_id = c.id AND d.day = $day LEFT JOIN chore_picked p ON p.chore_id = c.id AND p.day = $day
+            WHERE c.removed = 0 AND (c.repeat = 'daily' OR (c.repeat = 'weekly' AND c.weekday = $weekday) OR (c.repeat = 'once' AND c.due_day = $day))
             ORDER BY c.created
             """, r =>
             {
                 var rota = r.IsDBNull(8) ? null : r.GetString(8).Split(',', StringSplitOptions.RemoveEmptyEntries);
                 var repeat = r.GetString(4);
                 var member = rota is { Length: > 0 } ? WhoseTurn(rota, repeat, day) : NullableString(r, 2);
-                return new ChoreToday(r.GetString(0), r.GetString(1), member, r.GetInt32(3), repeat,
-                    r.IsDBNull(5) ? null : r.GetInt32(5), r.GetBoolean(6), NullableString(r, 7), rota);
+                var picked = member is null ? NullableString(r, 10) : null;
+                return new ChoreToday(r.GetString(0), r.GetString(1), member ?? picked, r.GetInt32(3), repeat,
+                    r.IsDBNull(5) ? null : r.GetInt32(5), r.GetBoolean(6), NullableString(r, 7), rota, NullableString(r, 9), picked is not null, NullableString(r, 11));
             },
             ("$day", key), ("$weekday", (int)day.DayOfWeek))
             .OrderBy(c => c.MemberId is null).ThenBy(c => c.MemberId, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Someone picks up a chore that's anyone's for a day, or puts it back.</summary>
+    public void PickChore(string id, DateOnly day, string? memberId)
+    {
+        var key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        Execute("DELETE FROM chore_picked WHERE chore_id = $id AND day = $day", ("$id", id), ("$day", key));
+        if (memberId is not null) Execute("INSERT INTO chore_picked(chore_id, day, member_id) VALUES($id, $day, $member)", ("$id", id), ("$day", key), ("$member", memberId));
     }
 
     /// <summary>Ticks a chore for a day (or un-ticks it). Points go to whoever did it (or whose job or turn it was).</summary>
@@ -238,8 +267,8 @@ public sealed class OrganiserService
         if (Execute("DELETE FROM chore_done WHERE chore_id = $id AND day = $day", ("$id", id), ("$day", key)) > 0) return false;
         var assigned = memberId ?? GetChoresFor(day).FirstOrDefault(c => c.Id == id)?.MemberId;
         Execute("""
-            INSERT INTO chore_done(chore_id, day, member_id, points, at)
-            SELECT id, $day, $member, points, $now FROM chores WHERE id = $id
+            INSERT INTO chore_done(chore_id, day, member_id, points, at, treat)
+            SELECT id, $day, $member, points, $now, treat FROM chores WHERE id = $id
             """, ("$id", id), ("$day", key), ("$member", assigned), ("$now", Now()));
         return true;
     }
@@ -249,6 +278,15 @@ public sealed class OrganiserService
         WHERE member_id IS NOT NULL AND day >= $from AND day <= $to GROUP BY member_id ORDER BY SUM(points) DESC
         """, r => new PointsTotal(r.GetString(0), r.GetInt32(1), r.GetInt32(2)),
         ("$from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), ("$to", to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+
+    /// <summary>Treats earned and not had yet, oldest first.</summary>
+    public IReadOnlyList<OwedTreat> GetTreats() => Query("""
+        SELECT d.chore_id, d.day, c.title, d.treat, d.member_id FROM chore_done d JOIN chores c ON c.id = d.chore_id
+        WHERE d.treat IS NOT NULL AND d.member_id IS NOT NULL ORDER BY d.day, d.at
+        """, r => new OwedTreat(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4)));
+
+    public bool GiveTreat(string choreId, DateOnly day) => Execute("UPDATE chore_done SET treat = NULL WHERE chore_id = $id AND day = $day AND treat IS NOT NULL",
+        ("$id", choreId), ("$day", day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))) > 0;
 
     // ---- meals ------------------------------------------------------------------------------------
 
@@ -297,7 +335,7 @@ public sealed class OrganiserService
             Execute("UPDATE chores SET rota = $rota, member_id = $member WHERE id = $id",
                 ("$id", id), ("$rota", left.Count > 1 ? string.Join(',', left) : null), ("$member", left.Count == 1 ? left[0] : null));
         }
-        Execute("UPDATE chores SET member_id = NULL WHERE member_id = $id; DELETE FROM chore_done WHERE member_id = $id; UPDATE list_items SET added_by = NULL WHERE added_by = $id; UPDATE list_items SET done_by = NULL WHERE done_by = $id;",
+        Execute("UPDATE chores SET member_id = NULL WHERE member_id = $id; DELETE FROM chore_done WHERE member_id = $id; DELETE FROM chore_picked WHERE member_id = $id; UPDATE list_items SET added_by = NULL WHERE added_by = $id; UPDATE list_items SET done_by = NULL WHERE done_by = $id;",
             ("$id", memberId));
     }
 }

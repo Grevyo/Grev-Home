@@ -11,6 +11,12 @@ import { clockTile, weatherTile, launchTile, agendaTile, choresTile, dinnerTile,
 import { openRecords } from './family.js';
 import { organiserScreen } from './organiser.js';
 import { appIcon, homeApps, openApp, defaultBrowser } from '../apps.js';
+import { chooseLook, dress } from '../tile-look.js';
+
+/**
+ * @typedef {{ el: HTMLElement, stop?: () => void, choices?: import('../tile-look.js').Choice[], restyle?: (look: Record<string, string>) => void, more?: () => void }} Tile
+ *   choices: its own, kept with its look and passed to restyle; more: opens any others
+ */
 
 /** What the home page shows until someone changes it. */
 const STANDARD = ['clock', 'weather', 'agenda', 'chores', 'dinner'];
@@ -55,7 +61,7 @@ const room = new ResizeObserver((all) => all.forEach(({ target, borderBoxSize: [
 function tileSet(appsLoaded) {
   const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
   const internet = browserTile();
-  /** @type {Record<string, () => { el: HTMLElement, stop?: () => void }>} */
+  /** @type {Record<string, () => Tile>} */
   const makers = {
     ...Object.fromEntries(Object.entries(FEATURES).map(([id, f]) => [id, () => launchTile(f.icon, f.name, f.about, f.open)])),
     clock: () => clockTile(status.timeFormat, state.member ? state.member.grevId : 'family'),
@@ -67,7 +73,7 @@ function tileSet(appsLoaded) {
     week: () => weekTile(() => openRecords('countdown')),
     browser: () => internet,
   };
-  /** @type {Map<string, { el: HTMLElement, stop?: () => void }>} */
+  /** @type {Map<string, Tile>} */
   const made = new Map();
   const set = {
     /** @type {string[]} */
@@ -84,7 +90,7 @@ function tileSet(appsLoaded) {
         made.set(id, tile);
         room.observe(tile.el);
       }
-      return tile.el;
+      return tile;
     },
     stop: () => made.forEach((tile) => { room.unobserve(tile.el); if (tile.stop) tile.stop(); }),
   };
@@ -112,15 +118,17 @@ function tilePage(root, page, title, standard) {
   const who = state.member;
   const owner = who ? who.grevId : 'family';
   const grid = h('div', { class: title ? 'tiles category-tiles' : 'tiles' });
-  /** @type {{ shown?: string[] | null, hidden?: string[] | null, sizes?: Record<string, string> | null }} */
+  /** @type {{ shown?: string[] | null, hidden?: string[] | null, sizes?: Record<string, string> | null, looks?: Record<string, Record<string, string>> | null }} */
   let layout = {};
   const tiles = tileSet(() => { editButton.disabled = false; if (grid.isConnected) paintSaved(); });
   /** Tile ids on the page, in order. It can name an app that hasn't loaded yet or was removed. @type {string[]} */
   let shown = [];
   /** The resized ones. @type {Record<string, string>} */
   let sizes = {};
+  /** The restyled ones. @type {Record<string, Record<string, string>>} */
+  let looks = {};
   let editing = false;
-  const paintSaved = () => { shown = [...arrange(layout, standard(tiles.apps))]; sizes = { ...layout.sizes }; paint(); };
+  const paintSaved = () => { shown = [...arrange(layout, standard(tiles.apps))]; sizes = { ...layout.sizes }; looks = { ...layout.looks }; paint(); };
 
   /** @param {string} id @param {HTMLElement} el @returns {number[]} columns and rows */
   const sizeOf = (id, el) => (sizes[id] || (!title && HOME_SIZES[id]) || (el.classList.contains('wide') ? '4x2' : '2x2')).split('x').map(Number);
@@ -161,8 +169,11 @@ function tilePage(root, page, title, standard) {
     grid.classList.toggle('editing', editing);
     const scrolled = grid.scrollTop;
     grid.replaceChildren(...[...on, ...off].map((id) => {
-      const el = tiles.get(id);
+      const tile = tiles.get(id);
+      const { el } = tile;
       fit(id, el);
+      dress(el, looks[id] || {});
+      if (tile.restyle) tile.restyle(looks[id] || {});
       const hidden = !on.includes(id);
       el.classList.toggle('tile-hidden', hidden);
       el.querySelectorAll('.tile-edit, .tile-size').forEach((x) => x.remove());
@@ -176,6 +187,19 @@ function tilePage(root, page, title, standard) {
       return el;
     }));
     grid.scrollTop = scrolled;
+  }
+
+  /** Tapped while editing: its size, colours and so on. @param {string} id */
+  function restyle(id) {
+    const { el, choices, restyle: tell, more } = tiles.get(id);
+    const name = el.querySelector('.label, .medium');
+    chooseLook(el, { name: id === 'clock' ? 'Clock' : (name && name.textContent) || 'Tile', look: looks[id] || {}, size: sizeOf(id, el).join('x'), more: choices || [], open: more }, (look, size) => {
+      looks[id] = look;
+      if (size !== sizeOf(id, el).join('x')) sizes[id] = size;
+      fit(id, el);
+      dress(el, look);
+      if (tell) tell(look);
+    });
   }
 
   async function load() {
@@ -224,7 +248,7 @@ function tilePage(root, page, title, standard) {
     if (drag.moved) {
       const order = [...grid.querySelectorAll('[data-tile]')].map((el) => /** @type {HTMLElement} */ (el).dataset.tile || '');
       shown = [...order.filter((id) => shown.includes(id)), ...shown.filter((id) => !order.includes(id))];
-    }
+    } else if (e.type === 'pointerup' && shown.includes(drag.el.dataset.tile || '')) restyle(drag.el.dataset.tile || '');
     drag = null;
   };
   grid.addEventListener('pointerup', drop);
@@ -237,7 +261,7 @@ function tilePage(root, page, title, standard) {
   async function setEditing(on) {
     if (!on) {
       try {
-        ({ layout } = await api.saveLayout(page, owner, shown, tiles.ids().filter((id) => !shown.includes(id)), sizes));
+        ({ layout } = await api.saveLayout(page, owner, shown, tiles.ids().filter((id) => !shown.includes(id)), sizes, looks));
         toast('Saved');
       } catch (e) { toast(/** @type {Error} */ (e).message); }
     }
@@ -245,7 +269,7 @@ function tilePage(root, page, title, standard) {
     editing = on;
     editButton.textContent = on ? '✓ Done' : '✏️ Edit';
     editButton.className = on ? 'primary' : '';
-    if (on) toast(`Drag a tile to move it, or its corner to resize it. ${who ? `This is ${who.name}'s page.` : 'This is the family page.'}`);
+    if (on) toast(`Tap a tile to change how it looks, or drag it to move it. ${who ? `This is ${who.name}'s page.` : 'This is the family page.'}`);
     barActions(...(on ? [
       h('button', { onClick: editSidePanel }, 'Side bar'),
       h('button', { class: 'ghost', onClick: async () => {

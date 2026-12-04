@@ -68,6 +68,15 @@ public sealed class UpdateApiTests(AgentFixture agent) : IClassFixture<AgentFixt
     }
 
     [Fact]
+    public async Task Updates_install_at_night_only_once_that_is_switched_on()
+    {
+        async Task<bool> Auto(bool on) => (await (await Client.PutAsJsonAsync("/api/updates/auto", new { on })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("auto").GetBoolean();
+        Assert.False((await Client.GetFromJsonAsync<JsonElement>("/api/updates")).GetProperty("auto").GetBoolean());
+        Assert.True(await Auto(true));
+        Assert.False(await Auto(false));
+    }
+
+    [Fact]
     public async Task Same_or_older_release_is_not_offered_and_offline_is_explained()
     {
         Installed("0.3.0");

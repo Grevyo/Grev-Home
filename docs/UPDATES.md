@@ -21,10 +21,12 @@ from USB to get a new version.
 
 ## When it runs
 
-- **Every night** at about 03:30 (`grevos-update.timer`, with up to an hour of random delay so devices
-  don't all update at once). If the device was off, it runs at the next start.
-- **When someone taps Update** in Grev Home → Settings → Updates. The GrevOS Agent runs without root
-  rights; a polkit rule lets it start `grevos-update.service` and nothing else.
+- **When someone taps Update now.** Grev Home says when a release is ready, and Settings → Updates has the button too.
+- **Every night** at about 03:30, once **Install updates at night** is switched on in Settings → Updates
+  (`grevos-update.timer`, with up to an hour of random delay so devices don't all update at once). If the device was
+  off, it runs at the next start.
+
+The GrevOS Agent runs without root rights; a polkit rule lets it start `grevos-update.service` and nothing else.
 
 ## On the device
 

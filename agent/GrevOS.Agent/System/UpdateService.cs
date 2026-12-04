@@ -17,7 +17,8 @@ public sealed record UpdateInfo(
     DateTimeOffset? CheckedAt,
     string? CheckError,
     UpdaterStatus? Updater,
-    bool Busy);
+    bool Busy,
+    bool Auto);
 
 /// <summary>
 /// Software updates. The agent itself cannot install anything (it runs unprivileged): it asks grev.dad
@@ -33,6 +34,15 @@ public sealed class UpdateService(AgentOptions options, IHttpClientFactory httpC
     private DateTimeOffset? checkedAt;
     private string? checkError;
 
+    /// <summary>While this file exists, grevos-update-nightly.service installs new releases at night.</summary>
+    private readonly string autoFile = Path.Combine(options.DataDirectory, "auto-update");
+
+    public UpdateInfo SetAuto(bool on)
+    {
+        if (on) File.WriteAllText(autoFile, ""); else File.Delete(autoFile);
+        return GetInfo();
+    }
+
     public string CurrentVersion => systemInfo.ReadGrevOSVersion();
 
     public UpdateInfo GetInfo()
@@ -43,7 +53,7 @@ public sealed class UpdateService(AgentOptions options, IHttpClientFactory httpC
             var current = CurrentVersion;
             return new UpdateInfo(current, latest,
                 latest is not null && DebianVersion.Compare(latest.Version, current) > 0,
-                checkedAt, checkError, updater, updater is not null && BusyStates.Contains(updater.State));
+                checkedAt, checkError, updater, updater is not null && BusyStates.Contains(updater.State), File.Exists(autoFile));
         }
     }
 

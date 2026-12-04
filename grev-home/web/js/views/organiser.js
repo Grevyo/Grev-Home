@@ -6,8 +6,11 @@ import { state, go, onBack } from '../main.js';
 import { startOfDay, addDays, startOfWeek, dayKey, sameDay, FAMILY_COLOUR } from '../cal.js';
 import { openRecords } from './family.js';
 import { openMade } from './made.js';
+import { PERIODS, earns, leaderboard, pickUpChore, tickChore } from '../chores.js';
+import { numberField } from '../pickers.js';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const TREATS = ['🍦 Ice cream', '🍬 Sweets', '🎬 Pick the film', '🎮 Extra screen time', '🌙 Stay up later', '💷 Pocket money'];
 const SLOTS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner']];
 const QUICK_ITEMS = ['Milk', 'Bread', 'Eggs', 'Butter', 'Cheese', 'Fruit', 'Veg', 'Pasta', 'Rice', 'Chicken', 'Toilet roll', 'Washing-up liquid'];
 const LIST_ICONS = ['📝', '🛒', '🎁', '🎉', '🧳', '🏠', '🐾', '📚'];
@@ -166,37 +169,34 @@ export function renderOrganiser(root) {
 
   let choreDay = startOfDay(new Date());
 
+  let period = 'week';
+
   async function paintChores() {
-    let chores, points;
-    try { [chores, points] = await Promise.all([api.chores(dayKey(choreDay)), api.chorePoints(dayKey(choreDay))]); } catch (e) { fail(e); return; }
+    const day = dayKey(choreDay);
+    /** @type {import('../chores.js').Chore[]} */
+    let chores;
+    let treats, board;
+    try { [chores, treats, board] = await Promise.all([api.chores(day), api.choreTreats(), leaderboard(period, choreDay)]); } catch (e) { fail(e); return; }
+    if (tab !== 'chores') return;
 
     const groups = [...members.map((m) => /** @type {string | null} */ (m.grevId)), null]
-      .map((id) => ({ id, list: chores.filter((/** @type {any} */ c) => c.memberId === id) }))
+      .map((id) => ({ id, list: chores.filter((c) => c.memberId === id) }))
       .filter((g) => g.list.length);
+    const repaint = (/** @type {boolean} */ changed) => { if (changed) paintChores(); };
 
-    /** @param {any} c */
-    const choreRow = (c) => h('button', { class: c.done ? 'chore done' : 'chore', 'data-id': c.id, onClick: async () => {
-      if (held) { held = false; return; }
-      try {
-        const result = await api.toggleChore(c.id, dayKey(choreDay), c.memberId ? null : (me ? me.grevId : null));
-        if (result.done) toast(`Nice one! +${c.points} ${c.points === 1 ? 'point' : 'points'}`);
-        paintChores();
-      } catch (e) { fail(e); }
-    } },
-      h('span', { class: 'tick' }, c.done ? '✓' : ''),
-      h('span', { class: 'text' }, c.title, h('small', null, `${c.repeat === 'daily' ? 'Every day' : c.repeat === 'weekly' ? `Every ${WEEKDAYS[c.weekday]}` : 'Just this once'}${c.rota ? ' · 🔄 taking turns' : ''}`)),
-      h('span', { class: 'points' }, `${c.points} pt`));
+    /** @param {import('../chores.js').Chore} c */
+    const choreRow = (c) => h('div', { class: 'chore-row' },
+      h('button', { class: c.done ? 'chore done' : 'chore', onClick: () => tickChore(c, day).then(repaint) },
+        h('span', { class: 'tick' }, c.done ? '✓' : ''),
+        h('span', { class: 'text' }, c.title, h('small', null, [c.done && !c.memberId && c.doneBy ? `Done by ${nameOf(c.doneBy)}` : '',
+          c.repeat === 'daily' ? 'Every day' : c.repeat === 'weekly' ? `Every ${WEEKDAYS[c.weekday || 0]}` : 'Just this once', c.rota ? '🔄 taking turns' : ''].filter(Boolean).join(' · '))),
+        h('span', { class: 'points' }, earns(c))),
+      !c.done && (c.picked || !c.memberId) ? h('button', { onClick: () => pickUpChore(c, day).then(repaint) }, c.picked ? 'Put back' : '🙋 I’ll do it') : '',
+      h('button', { class: 'ghost', 'aria-label': `Change ${c.title}`, onClick: () => paintChoreForm(c) }, '✏️'));
 
     const today = startOfDay(new Date());
     const dayLabel = sameDay(choreDay, today) ? 'Today' : sameDay(choreDay, addDays(today, -1)) ? 'Yesterday' : sameDay(choreDay, addDays(today, 1)) ? 'Tomorrow'
       : dateText(choreDay, { weekday: 'long', day: 'numeric', month: 'long' });
-
-    const board = h('div', { class: 'card points-card' }, h('h2', null, '🏆 This week'),
-      ...(points.length ? points.map((/** @type {any} */ p, /** @type {number} */ i) => {
-        const m = member(p.memberId);
-        return h('div', { class: 'list-item' }, h('span', { class: 'rank' }, ['🥇', '🥈', '🥉'][i] || `${i + 1}`),
-          m ? avatar(m) : null, h('span', { style: { flex: '1' } }, m ? m.name : 'Someone'), h('b', null, `${p.points} pts`));
-      }) : [h('p', { class: 'muted' }, 'No chores done yet this week.')]));
 
     body.replaceChildren(h('div', { class: 'chores-layout' },
       h('div', { class: 'chores-main' },
@@ -205,21 +205,35 @@ export function renderOrganiser(root) {
           h('span', null, dayLabel),
           h('button', { onClick: () => { choreDay = addDays(choreDay, 1); paintChores(); } }, '›'),
           h('span', { class: 'spacer' }),
-          h('button', { class: 'primary', onClick: () => paintChoreForm() }, '+ Add chore')),
+          h('button', { class: 'primary', onClick: () => paintChoreForm(null) }, '+ Add chore')),
         groups.length ? h('div', { class: 'chore-groups' }, ...groups.map((g) => {
           const m = member(g.id);
-          const left = g.list.filter((/** @type {any} */ c) => !c.done).length;
+          const left = g.list.filter((c) => !c.done).length;
           return h('div', { class: 'card chore-group', style: { borderTopColor: m ? m.colour : FAMILY_COLOUR } },
             h('div', { class: 'row' }, m ? avatar(m) : h('span', { class: 'avatar', style: { background: FAMILY_COLOUR } }, '🏠'),
               h('h2', null, m ? m.name : 'Anyone'), h('span', { class: 'spacer' }), h('span', { class: 'muted' }, left ? `${left} to do` : 'All done! 🎉')),
             ...g.list.map(choreRow));
         })) : h('div', { class: 'empty' }, h('div', { class: 'icon' }, '🧹'), h('p', null, 'No chores for this day.'))),
-      board));
+      h('div', { class: 'chores-main' },
+        h('div', { class: 'card' }, h('h2', null, '🏆 Leaderboard'),
+          h('div', { class: 'choices' }, ...PERIODS.map(([id, name]) => h('button', { class: id === period ? 'choice on' : 'choice', onClick: () => { period = id; paintChores(); } },
+            sameDay(choreDay, today) || id === 'all' ? name : name.replace('Today', 'Day').replace(/This (.)/, (_, c) => c.toUpperCase())))),
+          board,
+          h('button', { class: 'ghost', onClick: () => openRecords('reward') }, '🏆 Spend points on rewards')),
+        treats.length ? h('div', { class: 'card' }, h('h2', null, '🎁 Treats to give'), ...treats.map((/** @type {any} */ t) => h('div', { class: 'list-item' },
+          h('span', { class: 'text' }, t.treat, h('small', null, `${nameOf(t.memberId)} · ${t.title}`)),
+          h('button', { onClick: async () => { try { await api.giveTreat(t.choreId, t.day); paintChores(); } catch (e) { fail(e); } } }, '✓ Given')))) : '')));
   }
 
-  function paintChoreForm() {
-    const draft = { title: '', memberId: /** @type {string | null} */ (null), points: 1, repeat: 'daily', weekday: choreDay.getDay(), rota: /** @type {string[] | null} */ (null) };
-    const title = textField({ placeholder: 'Chore, e.g. Feed the cat', maxLength: 80, onChange: (v) => { draft.title = v; } });
+  /** @param {import('../chores.js').Chore | null} old the one to change */
+  function paintChoreForm(old) {
+    const draft = {
+      title: old ? old.title : '', memberId: old && !old.picked && !old.rota ? old.memberId : null, points: old ? old.points : 1, treat: (old && old.treat) || '',
+      repeat: old ? old.repeat : 'daily', weekday: old && old.weekday !== null ? old.weekday : choreDay.getDay(), rota: old && old.rota,
+    };
+    const title = textField({ value: draft.title, placeholder: 'Chore, e.g. Feed the cat', maxLength: 80, onChange: (v) => { draft.title = v; } });
+    const treat = textField({ value: draft.treat, placeholder: 'A treat, e.g. Ice cream', maxLength: 60, onChange: (v) => { draft.treat = v; paintForm(); } });
+    const points = numberField({ title: 'Points', value: draft.points, min: 0, max: 100, steps: [-5, -1, 1, 5], onChange: (n) => { draft.points = n || 0; } });
     const form = h('div', { class: 'editor' });
     /** @param {string} label @param {boolean} on @param {() => void} pick @param {string} [colour] */
     const choice = (label, on, pick, colour) => h('button', { class: on ? 'choice on' : 'choice', onClick: () => { pick(); paintForm(); } },
@@ -227,7 +241,7 @@ export function renderOrganiser(root) {
     const paintForm = () => form.replaceChildren(...[
       h('label', null, 'Chore'), title.el,
       h('label', null, 'Whose job'),
-      h('div', { class: 'choices' }, choice('Anyone', draft.memberId === null && !draft.rota, () => { draft.memberId = null; draft.rota = null; }, FAMILY_COLOUR),
+      h('div', { class: 'choices' }, choice('Anyone can pick it up', draft.memberId === null && !draft.rota, () => { draft.memberId = null; draft.rota = null; }, FAMILY_COLOUR),
         ...members.map((m) => choice(m.name, !draft.rota && draft.memberId === m.grevId, () => { draft.memberId = m.grevId; draft.rota = null; }, m.colour)),
         members.length > 1 ? choice('🔄 Take turns', !!draft.rota, () => { draft.rota = draft.rota || members.filter((m) => m.role === 'child').map((m) => m.grevId); draft.memberId = null; }) : null),
       draft.rota ? h('label', null, `Who takes turns (${draft.repeat === 'weekly' ? 'a week each' : 'a day each'})`) : null,
@@ -235,8 +249,10 @@ export function renderOrganiser(root) {
         const rota = draft.rota || [];
         draft.rota = rota.includes(m.grevId) ? rota.filter((x) => x !== m.grevId) : [...rota, m.grevId];
       }, m.colour))) : null,
-      h('label', null, 'Points'),
-      h('div', { class: 'choices' }, ...[1, 2, 3, 5, 10].map((p) => choice(`${p}`, draft.points === p, () => { draft.points = p; }))),
+      h('label', null, 'Points'), points,
+      h('label', null, 'Treat'),
+      h('div', { class: 'choices' }, choice('None', !draft.treat, () => { draft.treat = ''; treat.set(''); }),
+        ...TREATS.map((t) => choice(t, draft.treat === t, () => { draft.treat = t; treat.set(t); }))), treat.el,
       h('label', null, 'How often'),
       h('div', { class: 'choices' },
         choice('Every day', draft.repeat === 'daily', () => { draft.repeat = 'daily'; }),
@@ -244,36 +260,22 @@ export function renderOrganiser(root) {
         choice(`Just ${dayKey(choreDay) === dayKey(new Date()) ? 'today' : choreDay.toLocaleDateString('en-GB', { weekday: 'long' })}`, draft.repeat === 'once', () => { draft.repeat = 'once'; })),
       draft.repeat === 'weekly' ? h('div', { class: 'choices' }, ...[1, 2, 3, 4, 5, 6, 0].map((d) => choice(WEEKDAYS[d].slice(0, 3), draft.weekday === d, () => { draft.weekday = d; }))) : null,
       h('div', { class: 'row actions' },
-        h('button', { class: 'ghost', onClick: paintChores }, 'Cancel'), h('span', { class: 'spacer' }),
+        h('button', { class: 'ghost', onClick: paintChores }, 'Cancel'),
+        old ? h('button', { class: 'danger', onClick: async () => { try { await api.removeChore(old.id); toast('Chore removed. Its points stay.'); paintChores(); } catch (e) { fail(e); } } }, 'Remove') : null,
+        h('span', { class: 'spacer' }),
         h('button', { class: 'primary', onClick: async () => {
           if (!draft.title.trim()) { toast('Give the chore a name.'); return; }
           if (draft.rota && draft.rota.length < 2) { toast('Choose at least two people to take turns.'); return; }
+          const chore = { ...draft, day: dayKey(choreDay) };
           try {
-            await api.addChore({ title: draft.title, memberId: draft.memberId, points: draft.points, repeat: draft.repeat, weekday: draft.weekday, day: dayKey(choreDay), rota: draft.rota });
-            toast('Chore added');
+            await (old ? api.changeChore(old.id, chore) : api.addChore(chore));
+            toast(old ? 'Saved' : 'Chore added');
             paintChores();
           } catch (e) { fail(e); }
-        } }, 'Add chore')),
-      h('p', { class: 'muted' }, 'To remove a chore, press and hold it on the chores page.')].filter((x) => x !== null));
+        } }, old ? 'Save' : 'Add chore'))].filter((x) => x !== null));
     paintForm();
-    body.replaceChildren(h('div', { class: 'card editor-card' }, h('h2', null, 'New chore'), form));
+    body.replaceChildren(h('div', { class: 'card editor-card' }, h('h2', null, old ? 'Change chore' : 'New chore'), form));
   }
-
-  // Press and hold a chore to delete it.
-  let holdTimer = 0;
-  let held = false;
-  body.addEventListener('pointerdown', (e) => {
-    const target = /** @type {HTMLElement} */ (e.target).closest('.chore');
-    if (!target || tab !== 'chores') return;
-    held = false;
-    holdTimer = setTimeout(async () => {
-      held = true;
-      const id = target.getAttribute('data-id');
-      if (!id) return;
-      try { await api.removeChore(id); toast('Chore removed'); paintChores(); } catch (err) { fail(err); }
-    }, 1200);
-  });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach((type) => body.addEventListener(type, () => clearTimeout(holdTimer)));
 
   // ---- meals ------------------------------------------------------------------------------------
 
@@ -395,5 +397,4 @@ export function renderOrganiser(root) {
     body));
   onBack(() => { const open = !!body.querySelector('.editor-card'); if (open) paint(); return open; });
   paint();
-  return () => clearTimeout(holdTimer);
 }

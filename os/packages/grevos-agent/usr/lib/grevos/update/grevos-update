@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016 # dpkg-query formats are single-quoted on purpose
 # grevos-update: installs the newest GrevOS release.
 #
-# Run as root by grevos-update.service, which is started by the nightly grevos-update.timer and by
+# Run as root by grevos-update.service, which is started at night (grevos-update-nightly.service) and by
 # the Update button in Grev Home's Settings (the GrevOS Agent may start this one service, nothing else).
 #
 #   1. Ask grev.dad which release is newest (GREVOS_UPDATE_URL, default https://grev.dad/api/grevos/latest).
