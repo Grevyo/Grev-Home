@@ -20,7 +20,7 @@ if [ -f "$profile/Default/Preferences" ]; then
 fi
 
 # 0.3.7 ran in sway, which can outlive the update from it and keep the screen.
-pkill -KILL -u "$(id -u)" -x 'sway|chromium|app-launcher|kiosk-session|sound-level|screen-mode|internal-displa' && sleep 1
+pkill -KILL -u "$(id -u)" -x 'sway|chromium|app-launcher|kiosk-session|sound-level|screen-mode|remote-control|wayvnc|internal-displa' && sleep 1
 
 exec cage -d -s -- /usr/lib/grevos/kiosk/kiosk-session chromium \
     --kiosk \

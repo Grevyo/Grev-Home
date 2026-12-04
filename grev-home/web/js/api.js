@@ -260,6 +260,13 @@ export const api = {
   /** @param {string} id */
   removeCalendarSource: (id) => request('DELETE', `/api/calendar/sources/${encodeURIComponent(id)}`),
   store: () => request('GET', '/api/store'),
+  /** Apps on Flathub. @param {string} words @param {string} category @param {number} page */
+  findApps: (words, category, page) => request('GET', `/api/store/find?${new URLSearchParams({ q: words, category, page: String(page) })}`),
+  /** @param {string} id */
+  findApp: (id) => request('GET', `/api/store/find/${encodeURIComponent(id)}`),
+  remote: () => request('GET', '/api/remote'),
+  /** @param {boolean} on @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  setRemote: (on, approval) => request('POST', '/api/remote', { on, ...approval }),
   /** @param {string} id @param {{ adminGrevId: string, adminPin: string | null }} approval */
   installApp: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/install`, approval),
   /** @param {string} id @param {{ adminGrevId: string, adminPin: string | null }} approval */
@@ -445,9 +452,16 @@ export const api = {
   /** @param {string} page @param {string} owner */
   resetLayout: (page, owner) => request('DELETE', `/api/${page}/layout/${encodeURIComponent(owner)}`),
   // ---- radio ----
-  /** @param {string | null} q @param {string | null} country */
-  radioSearch: (q, country) => request('GET', `/api/radio/search?${new URLSearchParams({ ...(q ? { q } : {}), ...(country ? { country } : {}) })}`),
+  /** @param {Record<string, string | number>} search */
+  radioSearch: (search) => request('GET', `/api/radio/search?${new URLSearchParams(Object.entries(search).filter(([, v]) => v).map(([k, v]) => [k, String(v)]))}`),
+  /** The countries and languages with stations. */
+  radioPlaces: () => request('GET', '/api/radio/places'),
   radioFavourites: () => request('GET', '/api/radio/favourites'),
   /** @param {any[]} stations */
   saveRadioFavourites: (stations) => request('PUT', '/api/radio/favourites', stations),
+  tv: () => request('GET', '/api/tv'),
+  /** @param {string[]} ids */
+  saveTvFavourites: (ids) => request('PUT', '/api/tv/favourites', ids),
+  /** A live stream, through the agent. @param {string} url */
+  streamSrc: (url) => `/api/stream?t=${token}&u=${encodeURIComponent(url)}`,
 };

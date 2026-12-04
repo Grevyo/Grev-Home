@@ -39,8 +39,9 @@ export const FEATURES = {
   files: feature('🗂️', 'Files', 'For admins: USB sticks and files', () => go('files')),
   browser: feature('🌐', 'Internet', 'The browser', openBrowser),
   photos: feature('🖼️', 'Photos', 'Family photos and videos', () => go('photos')),
+  tv: feature('📺', 'TV', 'Free live TV channels', () => go('tv')),
   radio: feature('📻', 'Radio', 'Internet radio stations', () => go('radio')),
-  store: feature('🛍️', 'GrevStore', 'Add apps like Netflix', () => go('store')),
+  store: feature('🛍️', 'GrevStore', 'Add apps and games', () => go('store')),
 };
 
 /**

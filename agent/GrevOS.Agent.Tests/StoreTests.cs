@@ -133,6 +133,50 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
+    public async Task Any_app_on_Flathub_can_be_found_and_installed()
+    {
+        const string id = "com.example.Game";
+        agent.Feeds.Responses["https://flathub.org/api/v2/search"] = (HttpStatusCode.OK, $$"""
+            {"hits":[
+            {"app_id":"{{id}}","name":"A Game","summary":"Fun","description":"<p>Very &amp; fun</p>","main_categories":"game"},
+            {"app_id":"com.valvesoftware.SteamLink","name":"Steam Link","summary":"","main_categories":"game"},
+            {"app_id":"../odd","name":"Odd"}]}
+            """);
+        agent.Feeds.Responses[$"https://flathub.org/api/v2/appstream/{id}"] = (HttpStatusCode.OK, $$"""
+            {"id":"{{id}}","name":"A Game","summary":"Fun","description":"","categories":["Game"]}
+            """);
+        agent.Feeds.Responses[$"https://flathub.org/api/v2/summary/{id}"] = (HttpStatusCode.OK, "{\"download_size\":250000000}");
+        var found = (await Client.GetFromJsonAsync<JsonElement>("/api/store/find?q=game")).GetProperty("apps").EnumerateArray().ToList();
+        Assert.Equal([id, "steamlink"], found.Select(a => a.GetProperty("id").GetString())); // the catalogue's own entry, where it has one
+        Assert.Equal("Very & fun", found[0].GetProperty("description").GetString());
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client.PostAsJsonAsync($"/api/store/{id}/install", Approval("9999"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await Client.PostAsJsonAsync($"/api/store/{id}/install", Approval())).StatusCode);
+        Assert.Contains(agent.Commands.Calls, c => c.SequenceEqual(["start", "--no-block", $"grevos-store-install@{id}.service"]));
+        InstallerSays(id, "installed");
+        Assert.Equal("Games", (await App(id)).GetProperty("category").GetString());
+        Assert.Equal("250 MB", (await App(id)).GetProperty("size").GetString());
+        Assert.Equal(HttpStatusCode.Accepted, (await Client.PostAsJsonAsync($"/api/store/{id}/remove", Approval())).StatusCode);
+        InstallerSays(id, "removed");
+        Assert.DoesNotContain((await Client.GetFromJsonAsync<JsonElement>("/api/store")).GetProperty("apps").EnumerateArray(), a => a.GetProperty("id").GetString() == id);
+    }
+
+    [Fact]
+    public async Task Remote_control_is_off_until_an_admin_switches_it_on()
+    {
+        var file = Path.Combine(agent.SysRoot, "run", "grevos-apps", "remote.json");
+        Assert.Equal("null", File.ReadAllText(file));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client.PostAsJsonAsync("/api/remote", new { on = true, adminGrevId = adminId, adminPin = "9999" })).StatusCode);
+        var on = await (await Client.PostAsJsonAsync("/api/remote", new { on = true, adminGrevId = adminId, adminPin = "1234" })).Content.ReadFromJsonAsync<JsonElement>();
+        var password = on.GetProperty("password").GetString()!;
+        Assert.Equal(10, password.Length);
+        Assert.Contains(password, File.ReadAllText(file));
+        Assert.Equal(JsonValueKind.Null, (await Client.GetFromJsonAsync<JsonElement>("/api/remote")).GetProperty("password").ValueKind);
+        (await Client.PostAsJsonAsync("/api/remote", new { on = false, adminGrevId = adminId, adminPin = "1234" })).EnsureSuccessStatusCode();
+        Assert.Equal("null", File.ReadAllText(file));
+    }
+
+    [Fact]
     public async Task Firefox_is_the_default_browser_until_another_installed_browser_is_chosen()
     {
         var store = await Client.GetFromJsonAsync<JsonElement>("/api/store");
@@ -170,11 +214,11 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     [Fact]
     public async Task Apps_outside_the_catalogue_are_refused()
     {
-        foreach (var id in new[] { "org.evil.App", "steam", "..%2Fetc", "BRAVE" })
+        foreach (var id in new[] { "org.evil.App", "notanapp", "..%2Fetc", "BRAVE" })
         {
             Assert.Equal(HttpStatusCode.NotFound, (await Client.PostAsJsonAsync($"/api/store/{id}/install", Approval())).StatusCode);
         }
-        Assert.Equal(HttpStatusCode.Conflict, (await Client.PostAsync("/api/apps/steam/open", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Client.PostAsync("/api/apps/notanapp/open", null)).StatusCode);
         Assert.Empty(agent.Commands.Calls);
     }
 

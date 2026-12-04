@@ -1,5 +1,5 @@
 [Unit]
-Description=Install the newest GrevOS release at night, unless that's switched off
+Description=Install the newest GrevOS release and app updates at night, unless that's switched off
 Documentation=https://github.com/Grevyo/Grev-Home
 # Settings → Updates in Grev Home makes this file.
 ConditionPathExists=!/var/lib/grevos/manual-updates
@@ -7,3 +7,5 @@ ConditionPathExists=!/var/lib/grevos/manual-updates
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/systemctl start --no-block grevos-update.service
+# GrevStore's Flathub apps
+ExecStart=-/usr/bin/flatpak update --system --noninteractive -y

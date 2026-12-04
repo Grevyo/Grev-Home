@@ -142,17 +142,17 @@ make_side() {
     : > "$frame/side.css"
     [ -n "${GREVOS_APP_NEXT:-}" ] && [ -s "${GREVOS_APP_SIDE:-}" ] || return 0
     local icons=/usr/share/grev-home/assets/apps
-    jq --argjson scale "$scale" --argjson room "$(((height - 40) / 92))" --arg pictures "$(cd "$icons" 2>/dev/null && ls)" '
+    jq --argjson scale "$scale" --argjson room "$(((height - 40) / 92))" --arg pictures "$(ls -d "$icons"/*.png /var/lib/grevos-store/icons/*.png 2>/dev/null)" '
         def plain: @html | gsub("[{]"; "{{") | gsub("[}]"; "}}");
         def ends: .id == "settings" or .id == "lock";
         def open: .id | startswith("open:");
         ($pictures | split("
 ")) as $pictures
-        | [.[] | select(.id | test("^[a-z0-9:-]+$"))] as $all
+        | [.[] | select(.id | test("^[A-Za-z0-9:._-]+$"))] as $all
         | ([$all[] | select(open)][:3]) as $open
         | ([$all[] | select(ends)]) as $ends
         | ([$all[] | select((ends or open) | not)][:([$room - ($open | length) - ($ends | length), 1] | max)]) as $rest
-        | [($rest + $open + $ends) | to_entries[] | .value + {module: "custom/side\(.key)", picture: ((.value.id | split(":")[-1]) + ".png" | if IN($pictures[]) then . else null end)}] as $items
+        | [($rest + $open + $ends) | to_entries[] | .value + {module: "custom/side\(.key)", picture: ("/" + (.value.id | split(":")[-1]) + ".png" | . as $file | first($pictures[] | select(endswith($file))) // null)}] as $items
         | {name: "side", layer: "top", position: "left", width: (124 / $scale), spacing: 0,
            "modules-left": ([$items[] | select((ends or open) | not) | .module] + (if $open == [] then [] else ["custom/line"] end) + [$items[] | select(open) | .module]),
            "custom/line": {format: " ", tooltip: false}, "modules-right": [$items[] | select(ends) | .module],
@@ -169,8 +169,8 @@ make_side() {
     mv "$frame/side.new" "$frame/side.json"
     {
         cat "$share/side.css"
-        jq -r --arg icons "$icons" '.items[] | (.module | sub("/"; "-")) as $id
-            | (if .picture then "#\($id) { background-image: url(\"\($icons)/\(.picture)\"); \(if .id | startswith("open:") then "background-position: center; min-height: 3.5em;" else "" end) }" else empty end),
+        jq -r '.items[] | (.module | sub("/"; "-")) as $id
+            | (if .picture then "#\($id) { background-image: url(\"\(.picture)\"); \(if .id | startswith("open:") then "background-position: center; min-height: 3.5em;" else "" end) }" else empty end),
               (if .active then "#\($id) { color: @text; border-color: #2fc7ff; background-color: rgba(47, 199, 255, 0.14); }" else empty end)' "$frame/side.json"
     } > "$frame/side.css"
 }

@@ -116,7 +116,7 @@ Each one is a tile on its category's page, and can be added to Home (Edit on the
 | Today | The day at a glance from everything below; after 7pm, tomorrow. Read aloud; the assistant answers "good morning" |
 | Calendar | Family calendar, events made on the screen, [connected accounts](CALENDARS.md) (iCloud, Google, Outlook) and iCal links. Birthdays, countdowns, reminders and days off school show on it too |
 | Internet | The default browser (Firefox at first; another from GrevStore can be made the default) |
-| GrevStore apps | Web apps (YouTube, Netflix, Facebook…) and Firefox open signed in as whoever unlocked: each member keeps their own sign-ins, "Family" has shared ones. Flathub apps share one set. Removing a member deletes theirs |
+| GrevStore apps | Web apps (YouTube, Netflix, Facebook…) and Firefox open signed in as whoever unlocked: each member keeps their own sign-ins, "Family" has shared ones. Flathub apps share one set, except Discord, which each member has their own of. Removing a member deletes theirs |
 | Lists | Shopping by aisle with one-tap "the usual" from what the family adds most, to-dos |
 | Meals | A week planner that checks each meal against Home supplies and says what needs doing, building meals, recipes from other websites, step-by-step cooking with timers, packed lunches, and a saved YouTube Kitchen video of the meal |
 | Chores | Chores with points, rewards bought with points (a grown-up approves) |
@@ -132,7 +132,7 @@ Each one is a tile on its category's page, and can be added to Home (Edit on the
 | Files | For admins: family files and read-only USB sticks |
 | Birthdays | Each member's birthday (Settings → Family): a countdown a fortnight before, "Happy birthday" and confetti on the day, and the assistant knows ages |
 | Weather | Current, hourly and weekly weather; tips (umbrella, frost, sun cream, drying day) on Today and the lock screen, tomorrow's in the evening, and an alert when rain is on the way |
-| Radio, YouTube Kitchen, Smart home, GrevStore, Emergency, Settings | |
+| Radio, TV, YouTube Kitchen, Smart home, GrevStore, Emergency, Settings | |
 
 ### Planned apps
 

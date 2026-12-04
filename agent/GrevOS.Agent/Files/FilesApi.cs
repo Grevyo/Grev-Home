@@ -7,7 +7,7 @@ using GrevOS.Agent.Servers;
 public static partial class AgentHost
 {
     /// <summary>Video and photo elements can't send headers, so these GET paths also take the tokens in the query (t=, u=).</summary>
-    internal static readonly string[] QueryTokenPaths = ["/api/media/local", "/api/media/pictures", "/api/files/raw", "/api/photos"];
+    internal static readonly string[] QueryTokenPaths = ["/api/media/local", "/api/media/pictures", "/api/files/raw", "/api/photos", "/api/stream"];
 
     private static void MapFilesApi(RouteGroupBuilder api)
     {

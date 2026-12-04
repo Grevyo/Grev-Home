@@ -58,7 +58,7 @@ public static partial class AgentHost
         try { return JsonSerializer.Deserialize<HomeLayout>(json, JsonOptions.Default); } catch (JsonException) { return null; }
     }
 
-    [GeneratedRegex(@"^[a-z0-9][a-z0-9:-]{0,59}$")]
+    [GeneratedRegex(@"^[a-z0-9][A-Za-z0-9:._-]{0,119}$")]
     private static partial Regex TileIdPattern();
 
     [GeneratedRegex("^[#A-Za-z0-9]{1,20}$")]

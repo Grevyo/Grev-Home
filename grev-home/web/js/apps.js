@@ -13,15 +13,19 @@ import { openSide, sideButtons } from './side-panel.js';
  * @typedef {{ id: string, name: string, kind: 'browser' | 'web' | 'flatpak', icon: string, colour: string,
  *   category: string, size: string | null, summary: string, description: string,
  *   state: 'available' | 'installing' | 'installed' | 'removing' | 'failed', onHome: boolean, builtIn: boolean,
- *   message: string | null, isBrowser: boolean, isDefaultBrowser: boolean }} StoreApp
+ *   message: string | null, isBrowser: boolean, isDefaultBrowser: boolean, flatpak: string | null, own: boolean }} StoreApp
  * @typedef {{ state: 'idle' | 'running' | 'failed', app: string | null, message: string | null, request: string | null, next: string | null,
  *   open: { app: string, profile: string }[] | null }} AppSession
  * @typedef {{ apps: StoreApp[], home: string[], defaultBrowser: string, session: AppSession | null }} StoreData
  */
 
-/** The app's own icon, or an emoji on its colour if there isn't one. @param {{ id: string, icon: string, colour: string }} app @param {boolean} [big] */
+/** The Flathub apps whose icons come with Grev Home. */
+const ICONS = ['brave', 'chrome', 'chromium', 'discord', 'freetube', 'gcompris', 'librewolf', 'tuxpaint'];
+
+/** The app's own icon, or an emoji on its colour if there isn't one. @param {StoreApp} app @param {boolean} [big] */
 export function appIcon(app, big) {
-  const el = h('span', { class: big ? 'app-icon big' : 'app-icon' }, h('img', { src: `/assets/apps/${app.id}.png`, alt: '', onError: () => {
+  const src = app.flatpak && !ICONS.includes(app.id) ? `https://dl.flathub.org/repo/appstream/x86_64/icons/128x128/${app.flatpak}.png` : `/assets/apps/${app.id}.png`;
+  const el = h('span', { class: big ? 'app-icon big' : 'app-icon' }, h('img', { src, alt: '', onError: () => {
     el.style.background = app.colour;
     el.replaceChildren(app.icon);
   } }));
@@ -51,7 +55,7 @@ let watching = false;
 export function openApps(data, owner) {
   const me = owner.toLowerCase();
   return ((data.session && data.session.open) || [])
-    .map(({ app, profile }) => data.apps.find((a) => a.id === app && (profile === me || a.kind === 'flatpak')))
+    .map(({ app, profile }) => data.apps.find((a) => a.id === app && (profile === me || (a.kind === 'flatpak' && !a.own))))
     .filter(/** @returns {a is StoreApp} */ (a) => !!a);
 }
 
@@ -98,7 +102,7 @@ async function watchApp() {
 
 /**
  * Opens an app full screen, signed in as whoever unlocked: web apps (YouTube, Facebook, Netflix…) and Firefox keep
- * each person's sign-ins apart, and "Family" has its own shared ones. Flathub apps share one set for everyone.
+ * each person's sign-ins apart, and "Family" has its own shared ones. Most Flathub apps share one set for everyone.
  * @param {StoreApp} app
  */
 export async function openApp(app) {

@@ -65,10 +65,11 @@ check "apps get a frame with a Home button and a keyboard" sh -c 'test -x /usr/l
 check "the frame's settings are valid" sh -c 'jq -e . /usr/share/grevos/app-frame/bar.json >/dev/null && test -s /usr/share/grevos/app-frame/sway.conf && test -s /usr/share/grevos/app-frame/panel.css'
 check "install and remove units are installed" sh -c 'test -f /lib/systemd/system/grevos-store-install@.service && test -f /lib/systemd/system/grevos-store-remove@.service'
 check "polkit lets the agent start only the GrevStore units" grep -q 'grevos-store-(install|remove)@' /usr/share/polkit-1/rules.d/50-grevos-agent.rules
-check "the app installer refuses apps outside the catalogue" sh -c '/usr/lib/grevos/store/grevos-store install steam; test $? = 2'
+check "the app installer refuses apps outside the catalogue" sh -c '/usr/lib/grevos/store/grevos-store install notanapp; test $? = 2'
 check "the app installer refuses web apps (nothing to install)" sh -c '/usr/lib/grevos/store/grevos-store install netflix; test $? = 2'
 check "the app installer refuses odd ids" sh -c '/usr/lib/grevos/store/grevos-store install ../../etc; test $? = 2'
 curl -fs -H "X-GrevOS-Token: $token" -o /tmp/store.json http://127.0.0.1:8470/api/store
+check "apps on Flathub have an id the installer takes" sh -c '/usr/lib/grevos/store/grevos-store remove org.example.NotAnApp && jq -e ".state == \"removed\"" /var/lib/grevos-store/org.example.NotAnApp.json'
 check "the agent lists the catalogue" jq -e '[.apps[].id] | index("netflix") != null and index("firefox") != null' /tmp/store.json
 
 # The launcher, as the kiosk user, with a stand-in for Firefox (there is no screen here).
@@ -92,7 +93,7 @@ check "the launcher starts and reports Grev Home showing" sh -c "jq -e '.state =
 request r1 open netflix
 check "opening Netflix starts Firefox on Netflix" sh -c "jq -e '.state == \"running\" and .app == \"netflix\"' $fake/status/apps.json >/dev/null && grep -q 'https://www.netflix.com/' $fake/args"
 check "Firefox gets a Netflix profile that plays protected video" grep -q 'media.eme.enabled", true' /home/grevhome/.local/share/grevos-apps/netflix/firefox/user.js
-request r2 open steam
+request r2 open notanapp
 check "the launcher refuses apps outside the catalogue and keeps Netflix open" sh -c "jq -e '.state == \"running\" and .app == \"netflix\" and (.message | length > 0)' $fake/status/apps.json >/dev/null"
 request r2b open netflix gh-0a1b2c3d4e5f
 check "Netflix reopens with one member's own sign-ins" sh -c "jq -e '.state == \"running\" and .app == \"netflix\"' $fake/status/apps.json >/dev/null && grep -q 'netflix/people/gh-0a1b2c3d4e5f/firefox' $fake/args"
@@ -106,6 +107,33 @@ check "an admin's terminal opens over Grev Home" sh -c "jq -e '.state == \"runni
 request r3 close
 check "closing the app shows Grev Home again" sh -c "jq -e '.state == \"idle\"' $fake/status/apps.json >/dev/null && ! kill -0 \$(cat $fake/pid) 2>/dev/null"
 kill "$launcher" 2>/dev/null || true
+
+step "Remote control and live TV"
+mkdir -p "$fake/run"
+chown grevhome "$fake/run"
+chmod 0700 "$fake/run"
+echo '{"username":"grev","password":"smoketest1"}' > "$fake/requests/remote.json"
+screen() { # program: in the kiosk's compositor, without a real screen
+    runuser -u grevhome -- env HOME=/home/grevhome XDG_RUNTIME_DIR="$fake/run" GREVOS_REMOTE_REQUEST="$fake/requests/remote.json" \
+        WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman cage -- "$@"
+}
+screen /usr/lib/grevos/kiosk/remote-control >/tmp/remote.log 2>&1 &
+remote=$!
+for _ in $(seq 1 30); do (exec 3<>/dev/tcp/127.0.0.1/5900) 2>/dev/null && break; sleep 1; done
+# Answers a VNC viewer, and only offers encrypted sign-ins (129 and 5: RSA-AES)
+offered="$(exec 3<>/dev/tcp/127.0.0.1/5900; head -c 12 <&3 >/dev/null; printf 'RFB 003.008\n' >&3; timeout 5 head -c 3 <&3 | od -An -tu1 | xargs)"
+echo "Sign-ins offered: $offered"
+check "a VNC viewer can sign in, encrypted" test "$offered" = "2 129 5"
+echo null > "$fake/requests/remote.new"
+mv "$fake/requests/remote.new" "$fake/requests/remote.json"
+sleep 7
+check "switching remote control off stops it" sh -c '! pgrep -x wayvnc'
+kill "$remote" 2>/dev/null || true
+pkill -u grevhome -x cage || true
+printf '%s' '<body><script>document.body.append("live TV: " + document.createElement("video").canPlayType("application/vnd.apple.mpegurl"))</script>' > "$fake/tv.html"
+chromium --headless --no-sandbox --disable-gpu --dump-dom "file://$fake/tv.html" > /tmp/tv.txt 2>/dev/null || true
+cat /tmp/tv.txt
+check "Chromium plays live TV" grep -qE 'live TV: (maybe|probably)' /tmp/tv.txt
 
 echo
 echo "All GrevOS smoke tests passed."

@@ -74,12 +74,13 @@ opens the catalogue; added apps get their own tile (under Apps) and open full sc
 |---|---|---|---|
 | Built in | Firefox ESR (Grevbian's browser) | Already installed; only added to the home screen | A normal Firefox window |
 | Web app | Netflix, YouTube, BBC iPlayer, Disney+, Prime Video, Spotify | Nothing to install | Firefox in kiosk mode, one profile per app (sign-ins stay separate; Widevine is on so Netflix plays) |
-| Flathub app | Brave, FreeTube, Tux Paint, GCompris | `grevos-store-install@<id>.service` (root) runs `flatpak install` from Flathub | `flatpak run` |
+| Flathub app | Discord, Steam Link, Moonlight, RetroArch, Brave, and anything else on Flathub | `grevos-store-install@<id>.service` (root) runs `flatpak install` from Flathub | `flatpak run` |
 
 **Trust.** The catalogue is `store/catalogue.json`, shipped in the grevos-agent package as
-`/usr/share/grevos/store/catalogue.json`. It is the only list of apps that can be added. The agent (user
-`grevos`) can only start the two `grevos-store-*@<id>` units (polkit), and the root script accepts only ids
-whose catalogue entry is a Flathub app. Adding and removing need an admin's PIN; opening an added app does not.
+`/usr/share/grevos/store/catalogue.json`. Beyond it, GrevStore searches Flathub, and any app there can be added by
+its Flathub id. The agent (user `grevos`) can only start the two `grevos-store-*@<id>` units (polkit), and the root
+script accepts only catalogue apps from Flathub and Flathub ids, always from Flathub itself. Adding and removing need
+an admin's PIN; opening an added app does not. Apps update at night with Grevbian, unless night updates are off.
 
 **Opening apps.** The agent can't start programs in the kiosk, so it writes a request to
 `/run/grevos-apps/request.json` (only it can write there). The launcher inside the kiosk session

@@ -5,8 +5,8 @@
 #   grevos-store remove <id>     run by grevos-store-remove@<id>.service
 #
 # Runs as root. The GrevOS Agent may start those two units and nothing else (its polkit rule), and this script
-# only accepts apps in the GrevStore catalogue that ships with GrevOS: the id picks a catalogue entry, and the
-# entry names the Flathub app. Nothing else can be installed this way. Progress goes to
+# only accepts apps in the GrevStore catalogue that ships with GrevOS (the entry names the Flathub app), or the id of an
+# app on Flathub itself. Nothing else can be installed this way. Progress goes to
 # /var/lib/grevos-store/<id>.json for Grev Home.
 set -euo pipefail
 
@@ -16,11 +16,13 @@ catalogue="/usr/share/grevos/store/catalogue.json"
 state_dir=/var/lib/grevos-store
 flathub_url="https://dl.flathub.org/repo/flathub.flatpakrepo"
 
-if ! [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]]; then echo "grevos-store: not a GrevStore app: $id" >&2; exit 2; fi
+flathub_app='^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$'
+if ! [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,39}$ || ( "$id" =~ $flathub_app && "${#id}" -le 100 ) ]]; then echo "grevos-store: not a GrevStore app: $id" >&2; exit 2; fi
 case "$action" in install|remove) ;; *) echo "usage: grevos-store install|remove <id>" >&2; exit 2 ;; esac
 
 ref="$(jq -r --arg id "$id" 'first(.apps[] | select(.id == $id and .kind == "flatpak") | .flatpak) // empty' "$catalogue")"
 name="$(jq -r --arg id "$id" 'first(.apps[] | select(.id == $id) | .name) // empty' "$catalogue")"
+if [ -z "$ref" ] && [[ "$id" =~ $flathub_app ]]; then ref="$id" name="the app"; fi
 if ! [[ "$ref" =~ ^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+$ ]]; then
     echo "grevos-store: $id is not a Flathub app in GrevStore" >&2
     exit 2
@@ -66,6 +68,12 @@ case "$action" in
             fail "$name could not be installed. Check the internet connection and try again."
         fi
         installed || fail "$name could not be installed."
+        # Its icon, for the side bar when it's open.
+        mkdir -p "$state_dir/icons"
+        for size in 128x128 256x256 512x512; do
+            icon="/var/lib/flatpak/exports/share/icons/hicolor/$size/apps/$ref.png"
+            if [ -f "$icon" ]; then install -m 0644 "$icon" "$state_dir/icons/$id.png"; break; fi
+        done
         write_status installed "$name is installed."
         ;;
     remove)
@@ -77,6 +85,8 @@ case "$action" in
         # What the app kept in the kiosk user's home (sign-ins, settings) goes too.
         home="$(getent passwd grevhome | cut -d: -f6 || true)"
         if [ -n "$home" ] && [ -d "$home/.var/app/$ref" ]; then rm -rf "${home:?}/.var/app/$ref"; fi
+        if [ -n "$home" ]; then rm -rf "${home:?}/.local/share/grevos-apps/$id"; fi # everyone's own
+        rm -f "$state_dir/icons/$id.png"
         write_status removed "$name was removed."
         ;;
 esac

@@ -1,14 +1,17 @@
 // @ts-check
-// GrevStore: add apps to Grev Home - websites like Netflix (full screen in Firefox) and apps from Flathub. Only
-// apps in the GrevStore catalogue can be added, and an admin approves adding and removing.
+// GrevStore: add apps to Grev Home - websites like Netflix (full screen in Firefox), and any app on Flathub, the app
+// store for Linux. An admin approves adding and removing.
 import { api } from '../api.js';
-import { h, toast } from '../ui.js';
+import { h, toast, openKeyboard } from '../ui.js';
 import { onBack } from '../main.js';
 import { adminApproval } from '../admin.js';
 import { appIcon, openApp } from '../apps.js';
 
 /** @typedef {import('../apps.js').StoreApp} StoreApp */
 /** @typedef {import('../apps.js').StoreData} StoreData */
+
+/** Flathub's categories (FlathubService.cs). @type {[string, string][]} */
+const MORE = [['', '🔥 Popular'], ['game', '🎮 Games'], ['audiovideo', '🎵 Music and video'], ['graphics', '🎨 Photos and art'], ['education', '🎓 Learning'], ['network', '🌐 Internet'], ['office', '📄 Office'], ['utility', '🧰 Tools']];
 
 /** @param {StoreApp} app */
 function where(app) {
@@ -39,7 +42,19 @@ export function renderStore(root, startWith) {
   let busy = false;
 
   const title = h('span', { class: 'title' }, 'GrevStore');
-  onBack(() => { const was = detail; detail = null; if (was) paint(); return !!was; });
+  /** What's being looked at on Flathub. @type {{ words: string, category: string, page: number, apps: StoreApp[], busy: boolean, last: boolean } | null} */
+  let more = null;
+  /** The app found there that was opened. @type {StoreApp | null} */
+  let found = null;
+  let scrolled = 0;
+  onBack(() => {
+    if (!detail && !more) return false;
+    const back = detail ? scrolled : 0;
+    if (detail) detail = null; else more = null;
+    paint();
+    body.scrollTop = back;
+    return true;
+  });
   const body = h('div', { class: 'store-body' }, h('p', { class: 'muted' }, 'Loading…'));
 
   async function load() {
@@ -49,6 +64,31 @@ export function renderStore(root, startWith) {
     paint();
     // Follow installs as they happen.
     if (data && data.apps.some((a) => a.state === 'installing' || a.state === 'removing')) timer = setTimeout(load, 1500);
+  }
+
+  /** @param {string} words @param {string} category @param {boolean} [next] the next page */
+  async function browse(words, category, next) {
+    /** @type {NonNullable<typeof more>} */
+    const looking = more = next && more ? { ...more, page: more.page + 1, busy: true } : { words, category, page: 1, apps: [], busy: true, last: false };
+    paint();
+    try {
+      const r = await api.findApps(words, category, looking.page);
+      looking.apps = [...looking.apps, ...r.apps.filter((/** @type {StoreApp} */ a) => !looking.apps.some((x) => x.id === a.id))];
+      looking.last = r.apps.length < 20; // some are left out of each page
+      if (r.error) toast(r.error);
+    } catch (e) { toast(/** @type {Error} */ (e).message); }
+    looking.busy = false;
+    if (!stopped && more === looking && !detail) paint();
+  }
+
+  /** @param {StoreApp} app */
+  function openProduct(app) {
+    scrolled = body.scrollTop;
+    detail = app.id;
+    found = app;
+    paint();
+    body.scrollTop = 0;
+    if (app.flatpak && !app.size) api.findApp(app.flatpak).then((full) => { if (detail === app.id) { found = full; paint(); } }).catch(() => {});
   }
 
   /** @param {StoreApp} app @param {'install' | 'remove'} what */
@@ -75,9 +115,9 @@ export function renderStore(root, startWith) {
 
   function paint() {
     if (!data) return;
-    const app = detail ? data.apps.find((a) => a.id === detail) : null;
+    const app = detail ? data.apps.find((a) => a.id === detail) || (found && found.id === detail ? found : null) : null;
     title.textContent = app ? app.name : 'GrevStore';
-    body.replaceChildren(...(app ? productPage(app) : catalogue(data.apps)));
+    body.replaceChildren(...(app ? productPage(app) : more ? flathub(more) : catalogue(data.apps)));
   }
 
   /** @param {StoreApp} app */
@@ -97,17 +137,32 @@ export function renderStore(root, startWith) {
     await load();
   }
 
+  /** @param {StoreApp} a */
+  const card = (a) => h('button', { class: 'store-card', onClick: () => openProduct(a) },
+    appIcon(a),
+    h('div', { class: 'store-card-text' }, h('div', { class: 'name' }, a.name), h('div', { class: 'small muted' }, a.summary), badge(a)));
+
+  const searchBar = () => h('div', { class: 'choices filters' },
+    h('button', { class: more && more.words ? 'choice on' : 'choice', onClick: () => openKeyboard({ title: 'Find any app or game', value: more ? more.words : '', maxLength: 60, onDone: (v) => { if (v.trim()) browse(v.trim(), ''); } }) }, '🔍 ', (more && more.words) || 'Search'),
+    ...MORE.map(([id, name]) => h('button', { class: more && !more.words && more.category === id ? 'choice on' : 'choice', onClick: () => browse('', id) }, name)));
+
+  /** @param {NonNullable<typeof more>} looking */
+  function flathub(looking) {
+    const now = (/** @type {StoreApp} */ a) => (data && data.apps.find((x) => x.id === a.id)) || a;
+    return [searchBar(),
+      h('div', { class: 'store-grid' }, ...looking.apps.map((a) => card(now(a)))),
+      looking.busy ? h('p', { class: 'muted' }, 'Looking for apps…') : looking.apps.length ? '' : h('p', { class: 'muted' }, 'No apps found.'),
+      looking.busy || looking.last ? '' : h('button', { class: 'more', onClick: () => browse(looking.words, looking.category, true) }, 'More apps')];
+  }
+
   /** @param {StoreApp[]} apps */
   function catalogue(apps) {
     const categories = [...new Set(apps.map((a) => a.category))];
     return [
-      h('p', { class: 'muted store-intro' }, 'Add apps to Grev Home. They open full screen; tap anything on the side bar to come back.'),
+      searchBar(),
       ...categories.flatMap((category) => [
         h('div', { class: 'label store-label' }, category),
-        h('div', { class: 'store-grid' }, ...apps.filter((a) => a.category === category).map((a) =>
-          h('button', { class: 'store-card', onClick: () => { detail = a.id; paint(); } },
-            appIcon(a),
-            h('div', { class: 'store-card-text' }, h('div', { class: 'name' }, a.name), h('div', { class: 'small muted' }, a.summary), badge(a))))),
+        h('div', { class: 'store-grid' }, ...apps.filter((a) => a.category === category).map(card)),
       ]),
     ];
   }

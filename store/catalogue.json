@@ -80,14 +80,15 @@
     {
       "id": "discord",
       "name": "Discord",
-      "kind": "web",
-      "url": "https://discord.com/app",
-      "microphone": true,
+      "kind": "flatpak",
+      "flatpak": "com.discordapp.Discord",
+      "own": true,
       "icon": "🎮",
       "colour": "#5865F2",
       "category": "Talk",
-      "summary": "Messages and voice chat",
-      "description": "Opens Discord full screen in Firefox. Each family member signs in with their own account, kept separate from everyone else's. Discord may use the microphone for voice chat."
+      "size": "about 250 MB",
+      "summary": "Messages, voice and video chat",
+      "description": "The official Discord app for Linux. Each family member signs in with their own account, kept separate from everyone else's."
     },
     {
       "id": "claude",
@@ -198,6 +199,102 @@
       "size": "about 700 MB",
       "summary": "Learning games for ages 2 to 10",
       "description": "More than 100 learning games: reading, maths, clocks, puzzles and more. Downloaded from Flathub."
+    },
+    {
+      "id": "steamlink",
+      "name": "Steam Link",
+      "kind": "flatpak",
+      "flatpak": "com.valvesoftware.SteamLink",
+      "icon": "🎮",
+      "colour": "#1B2838",
+      "category": "Play",
+      "size": "about 45 MB",
+      "summary": "Play your PC's Steam games here",
+      "description": "Streams the games on your gaming PC to this screen. Open Steam on the PC, on the same network, and pair with the code it shows. Pair a controller in Settings → Bluetooth."
+    },
+    {
+      "id": "moonlight",
+      "name": "Moonlight",
+      "kind": "flatpak",
+      "flatpak": "com.moonlight_stream.Moonlight",
+      "icon": "🌙",
+      "colour": "#3C6FF0",
+      "category": "Play",
+      "size": "about 10 MB",
+      "summary": "Stream games from your PC",
+      "description": "Fast, sharp game streaming from a PC that has Sunshine on it. Pair a controller in Settings → Bluetooth."
+    },
+    {
+      "id": "steam",
+      "name": "Steam",
+      "kind": "flatpak",
+      "flatpak": "com.valvesoftware.Steam",
+      "icon": "♨️",
+      "colour": "#171A21",
+      "category": "Play",
+      "size": "about 40 MB, and more when it first opens",
+      "summary": "Buy and play games on this screen",
+      "description": "The official Steam app. Small games run well here; for big ones, use Steam Link to play them from your PC."
+    },
+    {
+      "id": "retroarch",
+      "name": "RetroArch",
+      "kind": "flatpak",
+      "flatpak": "org.libretro.RetroArch",
+      "icon": "👾",
+      "colour": "#6B6B6B",
+      "category": "Play",
+      "size": "about 420 MB",
+      "summary": "Old consoles, all in one app",
+      "description": "Plays games from dozens of old consoles and arcades, by touch or with a controller. Plug in a USB stick with your own games on it, and open them from there (under media)."
+    },
+    {
+      "id": "dolphin",
+      "name": "Dolphin",
+      "kind": "flatpak",
+      "flatpak": "org.DolphinEmu.dolphin-emu",
+      "icon": "🐬",
+      "colour": "#2A9FD6",
+      "category": "Play",
+      "size": "about 25 MB",
+      "summary": "GameCube and Wii emulator",
+      "description": "Best with a controller: pair one in Settings → Bluetooth. Plug in a USB stick with your own games on it, and open them from there (under media)."
+    },
+    {
+      "id": "ppsspp",
+      "name": "PPSSPP",
+      "kind": "flatpak",
+      "flatpak": "org.ppsspp.PPSSPP",
+      "icon": "🕹️",
+      "colour": "#0090C8",
+      "category": "Play",
+      "size": "about 40 MB",
+      "summary": "PSP emulator",
+      "description": "Works by touch or with a controller. Plug in a USB stick with your own games on it, and open them from there (under media)."
+    },
+    {
+      "id": "mgba",
+      "name": "mGBA",
+      "kind": "flatpak",
+      "flatpak": "io.mgba.mGBA",
+      "icon": "🎲",
+      "colour": "#7A4FBF",
+      "category": "Play",
+      "size": "about 5 MB",
+      "summary": "Game Boy Advance emulator",
+      "description": "Plays Game Boy, Game Boy Color and Game Boy Advance games. Plug in a USB stick with your own games on it, and open them from there (under media)."
+    },
+    {
+      "id": "remmina",
+      "name": "Remmina",
+      "kind": "flatpak",
+      "flatpak": "org.remmina.Remmina",
+      "icon": "🖥️",
+      "colour": "#3E7CB1",
+      "category": "Connect",
+      "size": "about 15 MB",
+      "summary": "Control your computers from here",
+      "description": "See and control another computer at home from this screen, with VNC (such as UltraVNC) or Windows Remote Desktop."
     }
   ]
 }

@@ -10,6 +10,16 @@ public static partial class AgentHost
         api.MapGet("/store", (StoreService store, AppSessionService session) =>
             Results.Ok(new { apps = store.List(), home = store.ReadOrder(), defaultBrowser = store.DefaultBrowser(), session = session.Status() }));
 
+        api.MapGet("/store/find", async (string? q, string? category, int? page, StoreService store, FlathubService flathub, CancellationToken ct) =>
+        {
+            if (q is { Length: > 80 }) return Problem("Search for a shorter name.");
+            var (apps, error) = await flathub.SearchAsync(q, category, Math.Clamp(page ?? 1, 1, 50), ct);
+            return Results.Ok(new { apps = apps.Select(store.Describe), error });
+        });
+
+        api.MapGet("/store/find/{id}", async (string id, StoreService store, FlathubService flathub, CancellationToken ct) =>
+            await flathub.FindAsync(id, ct) is { } app ? Results.Ok(store.Describe(app)) : Results.NotFound());
+
         // Which browser the home screen's Internet tile opens (Firefox until another is chosen).
         api.MapPost("/store/{id}/default-browser", (string id, AdminApproval request, HomeStore home, StoreService store) =>
         {
@@ -19,10 +29,16 @@ public static partial class AgentHost
             return error is null ? Results.Ok(new { defaultBrowser = store.DefaultBrowser() }) : Problem(error, StatusCodes.Status409Conflict);
         });
 
-        api.MapPost("/store/{id}/install", async (string id, AdminApproval request, HomeStore home, StoreService store, CancellationToken ct) =>
+        api.MapPost("/store/{id}/install", async (string id, AdminApproval request, HomeStore home, StoreService store, FlathubService flathub, CancellationToken ct) =>
         {
-            if (store.Find(id) is null) return Results.NotFound();
+            var known = store.Find(id) is not null;
+            if (!known && !FlathubService.IdPattern().IsMatch(id)) return Results.NotFound();
             if (!IsAdminApproved(home, request.AdminGrevId, request.AdminPin)) return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            if (!known)
+            {
+                if (await flathub.FindAsync(id, ct) is not { } found) return Problem("Flathub doesn't have that app, or can't be reached right now.", StatusCodes.Status404NotFound);
+                store.Remember(found);
+            }
             var error = await store.InstallAsync(id, ct);
             return error is null ? Results.Json(store.Get(id), statusCode: StatusCodes.Status202Accepted) : Problem(error, StatusCodes.Status409Conflict);
         });
