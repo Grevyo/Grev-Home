@@ -126,7 +126,7 @@ export function clockTile(format) {
 /** @type {Choice[]} */
 const WEATHER_SHOWN = [
   ['show', 'Show', [['', 'Everything'], ['now', 'Just now'], ['days', 'Just the days ahead']]],
-  ['line', 'The next 12 hours', [['', 'Show'], ['off', 'Hide']]],
+  ['hours', 'The next 12 hours', [['', 'Show'], ['off', 'Hide']]],
   ['sky', 'Sky', [['', 'Show'], ['off', 'Hide']]],
   SCENERY_CHOICE,
 ];
@@ -163,7 +163,7 @@ export function weatherTile(open) {
         h('span', { class: 'big' }, `${Math.round(report.now.temperature)}°`),
         h('div', null, h('div', { class: 'medium' }, report.now.summary),
           h('div', { class: 'small' }, `Feels ${Math.round(report.now.feelsLike)}° · ${report.place.split(',')[0]}${report.stale ? ' · offline' : ''}`))),
-      own.look.line || own.look.show === 'days' ? '' : hoursAhead(report.hours || []),
+      own.look.hours || own.look.show === 'days' ? '' : hoursAhead(report.hours || []),
       own.look.show === 'now' ? '' : h('div', { class: 'forecast' }, ...report.days.slice(0, 4).map((/** @type {any} */ d) =>
         h('div', null, new Date(d.date).toLocaleDateString('en-GB', { weekday: 'short' }), h('b', null, d.icon), `${Math.round(d.max)}° / ${Math.round(d.min)}°`))));
   };
@@ -185,7 +185,7 @@ export function weatherTile(open) {
 /** @type {Choice[]} */
 const AGENDA_SHOWN = [
   ['days', 'Show', [['', 'Today and tomorrow'], ['1', 'Just today'], ['3', 'Three days'], ['7', 'A week']]],
-  ['line', 'The day as a line', [['', 'Show'], ['off', 'Hide']]],
+  ['day', 'The day as a line', [['', 'Show'], ['off', 'Hide']]],
 ];
 /** The day from 6 in the morning to midnight, with what's on and where it's up to. @param {import('./cal.js').CalEvent[]} events @param {import('./cal.js').CalMember[]} members */
 function dayLine(events, members) {
@@ -220,7 +220,7 @@ export function agendaTile(members, format, open) {
       };
       const lines = Array.from({ length: days }, (_, i) => addDays(today, i)).flatMap((day, i) =>
         group(day, ['Today', 'Tomorrow'][i] || day.toLocaleDateString('en-GB', { weekday: 'long' })));
-      body.replaceChildren(own.look.line ? '' : dayLine(all, members), ...(lines.length ? lines : [h('div', { class: 'medium' }, 'Nothing coming up'), h('div', { class: 'small' }, 'Tap to add something to the family calendar.')]));
+      body.replaceChildren(own.look.day ? '' : dayLine(all, members), ...(lines.length ? lines : [h('div', { class: 'medium' }, 'Nothing coming up'), h('div', { class: 'small' }, 'Tap to add something to the family calendar.')]));
     } catch (e) {
       body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message));
     }
@@ -396,7 +396,7 @@ export function frameTile(format) {
 }
 
 /** @type {Choice[]} */
-const NOTES_SHOWN = [['count', 'How many notes', [['', 'Three'], ['1', 'Just the newest'], ['6', 'Six']]], ['paper', 'Notes', [['', 'Pinned up'], ['plain', 'Plain']]]];
+const NOTES_SHOWN = [['count', 'How many notes', [['', 'Three'], ['1', 'Just the newest'], ['6', 'Six']]], ['pins', 'Notes', [['', 'Pinned up'], ['plain', 'Plain']]]];
 /** The newest notes on the message board. @param {() => void} open */
 export function notesTile(open) {
   const body = h('div', { class: 'agenda-tile' });
@@ -406,7 +406,7 @@ export function notesTile(open) {
       const today = dayKey(new Date());
       const notes = records.map((/** @type {any} */ x) => x.record).filter((/** @type {any} */ n) => !n.date || n.date >= today).slice(0, Number(own.look.count || 3));
       body.replaceChildren(...(notes.length
-        ? own.look.paper ? notes.map((/** @type {any} */ n) => h('div', { class: 'mini-note', style: { borderColor: n.extra.colour || '#F7D046' } }, `${n.pinned ? '📌 ' : ''}${n.title}`))
+        ? own.look.pins ? notes.map((/** @type {any} */ n) => h('div', { class: 'mini-note', style: { borderColor: n.extra.colour || '#F7D046' } }, `${n.pinned ? '📌 ' : ''}${n.title}`))
           : [h('div', { class: 'pinned-notes' }, ...notes.map((/** @type {any} */ n) => h('div', { class: 'pinned-note', style: { background: n.extra.colour || '#F7D046' } }, n.title)))]
         : [h('div', { class: 'medium' }, 'No notes'), h('div', { class: 'small' }, 'Tap to leave one for the family.')]));
     } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
