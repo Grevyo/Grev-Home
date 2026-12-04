@@ -8,7 +8,7 @@ import { h, avatar, askPin, toast, formatTime, formatDate } from '../ui.js';
 import { state, unlockAs, recentSession } from '../main.js';
 import { isNightTime } from '../appearance.js';
 import { mediaSrc } from './photos.js';
-import { startOfDay, addDays, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
+import { ABSENCES, startOfDay, addDays, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
 
 const NIGHT_BRIGHTNESS = 8;
 
@@ -113,9 +113,12 @@ export function renderLock(root) {
     ...status.members.map((m) => {
       const waiting = forMember(m.grevId).length;
       const shift = working.find((e) => e.memberId === m.grevId);
+      const school = !!shift && shift.eventId.startsWith('school:');
+      const away = shift && (shift.absences || []).find((a) => !a.memberId || a.memberId === m.grevId);
       return h('button', { class: 'member', onClick: () => tryUnlock(m) },
         h('span', { class: 'member-pic' }, avatar(m, true), waiting ? h('span', { class: 'member-mail', title: `${waiting} message${waiting === 1 ? '' : 's'}` }, '💌') : ''), m.name,
-        shift ? h('span', { class: 'muted small-text' }, `${shift.eventId.startsWith('school:') ? '🏫 At school' : '💼 Working'} until ${formatTime(eventEnd(shift), status.timeFormat)}`) : '');
+        shift ? h('span', { class: 'muted small-text' }, away ? (away.why === 'sick' ? '🤒 Off sick' : `${ABSENCES[away.why][0]} Not at ${school ? 'school' : 'work'}`)
+          : `${school ? '🏫 At school' : '💼 Working'} until ${formatTime(eventEnd(shift), status.timeFormat)}`) : '');
     }),
     h('button', { class: 'member', onClick: () => unlockAs(null) },
       h('span', { class: 'avatar big', style: { background: 'linear-gradient(135deg,#2fc7ff,#8b5cf6)' } }, '🏠'), 'Family'));

@@ -206,7 +206,7 @@ public static partial class AgentHost
         if (saved is { Details.Kind: "chore", PrivateTo: null })
         {
             var day = DateOnly.FromDateTime(saved.AllDay ? saved.Start : saved.Start.ToLocalTime());
-            organiser.KeepChore(saved.Id, saved.Title, saved.MemberId, saved.Details.Points ?? 1, saved.Repeat, day);
+            organiser.KeepChore(saved.Id, saved.Title, saved.MemberId, saved.Details.People, saved.Details.Points ?? 1, saved.Repeat, day);
         }
         else organiser.RemoveChore(saved.Id, keepPoints: true);
         return saved;

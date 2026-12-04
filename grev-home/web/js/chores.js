@@ -7,8 +7,9 @@ import { dayKey } from './cal.js';
 import { numberField } from './pickers.js';
 
 /** @typedef {{ id: string, title: string, memberId: string | null, points: number, repeat: string, days: number[] | null, dueDay: string | null, rota: string[] | null,
- *   treat: string | null, category: string | null, for: 'child' | 'adult' | null, share: 'each' | 'split' | 'choose' | null }} MadeChore */
-/** @typedef {MadeChore & { done: boolean, doneBy: string[], pickers: string[] }} Chore a chore on a day */
+ *   treat: string | null, category: string | null, for: 'child' | 'adult' | null, share: 'each' | 'split' | 'choose' | null,
+ *   times: number | null, anytime: boolean, people: string[] | null }} MadeChore */
+/** @typedef {MadeChore & { done: boolean, doneBy: string[], pickers: string[], doneBefore: number }} Chore a chore on a day */
 
 /** @type {[string, string][]} */
 export const PERIODS = [['day', 'Today'], ['week', 'This week'], ['month', 'This month'], ['year', 'This year'], ['all', 'All time']];
@@ -18,6 +19,9 @@ export const earns = (c) => [c.points ? `${c.points} ${c.points === 1 ? 'pt' : '
 
 /** Whose job it is, or who picked it up; null for anyone's. @param {Chore} c */
 export const ownerOf = (c) => c.memberId || (c.share ? null : c.pickers[0] || null);
+
+/** Everyone whose job it is; [null] for anyone's. @param {Chore} c @returns {(string | null)[]} */
+export const ownersOf = (c) => c.people || [ownerOf(c)];
 
 /** Whoever it's for. @param {'child' | 'adult' | null} only */
 export const peopleFor = (only) => (state.status ? state.status.members : []).filter((m) => !only || (m.role === 'child') === (only === 'child'));
