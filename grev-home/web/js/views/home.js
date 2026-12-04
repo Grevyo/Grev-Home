@@ -278,7 +278,7 @@ function tilePage(root, page, title, standard) {
     clearTimeout(holding);
     if (!el || editing) return;
     const { clientX: x, clientY: y } = e;
-    const move = (/** @type {PointerEvent} */ m) => { if (Math.hypot(m.clientX - x, m.clientY - y) > 15) stop(); };
+    const move = (/** @type {PointerEvent} */ m) => { if (Math.hypot(m.clientX - x, m.clientY - y) > 40) stop(); };
     const stop = () => {
       clearTimeout(holding);
       window.removeEventListener('pointermove', move);
