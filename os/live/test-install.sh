@@ -166,7 +166,7 @@ check "GrevStore opens Firefox over Grev Home" "$open_firefox"
 sleep 15 # let Firefox draw its window
 picture grevos-firefox
 check "Firefox is in a frame with a Home button and a keyboard" 'pgrep -u grevhome -x sway && pgrep -u grevhome -x waybar && pgrep -u grevhome -x squeekboard'
-check "Grev Home's side bar is beside it" '[ "$(pgrep -c -u grevhome -x waybar)" = 2 ]'
+check "Grev Home's side bar is beside it" "echo '$password' | sudo -S -p '' sh -c 'grep -q \"Bar configured (width: 124, height: 800)\" /run/user/*/grevos-frame.*/bars.log'"
 check "Firefox is still open, and the launcher knows" 'pgrep -u grevhome -f "firefox-esr --no-remote" && jq -e ".state == \"running\" and .app == \"firefox\"" /run/grevos-kiosk/apps.json'
 osk_visible="echo '$password' | sudo -S -p '' -u grevhome env XDG_RUNTIME_DIR=/run/user/\$(id -u grevhome) busctl --user get-property sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 Visible"
 check "the on-screen keyboard opens by itself for a text box" "$osk_visible | grep -q true"
