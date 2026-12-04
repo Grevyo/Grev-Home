@@ -720,7 +720,8 @@ public sealed class CalendarService
             }
         }
 
-        var colours = GetPeople().ToDictionary(p => p.Name, p => p.Colour, StringComparer.OrdinalIgnoreCase);
+        // SQLite only ignores the case of plain letters, so Zoë and ZOË can both be saved.
+        var colours = GetPeople().DistinctBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(p => p.Name, p => p.Colour, StringComparer.OrdinalIgnoreCase);
         var local = GetLocalEvents(viewer).ToDictionary(e => e.Id);
         foreach (var o in Ics.Occurrences(local.Values.Select(ToItem).ToList(), fromUtc, toUtc))
         {

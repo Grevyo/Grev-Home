@@ -108,6 +108,8 @@ public sealed class AccountTests(AgentFixture agent) : IClassFixture<AgentFixtur
         var id = Id((await Send(HttpMethod.Post, "/api/calendar/events", null, new { title = "Babysitting", start = "2027-06-01T15:00:00Z", end = "2027-06-01T17:00:00Z", details = new { guests = new[] { "Grandmma" } } })).Body);
         async Task<JsonElement> Guest() => JsonDocument.Parse((await Send(HttpMethod.Get, "/api/calendar/events?from=2027-06-01T00:00:00Z&to=2027-06-02T00:00:00Z", null)).Body)
             .RootElement.EnumerateArray().Single(e => e.GetProperty("eventId").GetString() == id).GetProperty("guests")[0];
+        await Save(Person("Zoë", "#14B8A6"));
+        await Save(Person("ZOË", "#14B8A6"));
         Assert.Equal("#14B8A6", (await Guest()).GetProperty("colour").GetString());
 
         // A new name is on their events too.
