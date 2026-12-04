@@ -126,7 +126,6 @@ stop_shown() {
 stop_profile() { # profile
     local id
     for id in "${opened[@]}"; do [ "${who[$id]}" != "$1" ] || stop_app "$id"; done
-    write_status
 }
 
 # Firefox settings for GrevStore: play protected video (Netflix needs Widevine), and no first-run pages,
@@ -241,8 +240,8 @@ forget_app() { # id: a removed web app's sign-ins and history
     local id="$1"
     [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || return 0
     stop_app "$id"
-    write_status
     rm -rf "${data:?}/$id"
+    write_status
     log "Forgot what $id kept"
 }
 
@@ -270,6 +269,7 @@ forget_member() { # profile: a removed family member's sign-ins in every app
     rm -rf "${data:?}"/*/people/"$profile"
     log "Forgot the sign-ins of $profile"
     prune_people
+    write_status # only now is it done
 }
 
 wait_for_request() {
