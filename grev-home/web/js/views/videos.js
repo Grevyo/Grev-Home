@@ -49,6 +49,7 @@ export function renderVideos(root) {
     /** @type {Video[]} */
     let videos;
     try { videos = await api.videos(); } catch (e) { body.replaceChildren(h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); return; }
+    if (!body.isConnected) return; // another page was opened meanwhile
     const asked = open && videos.find((v) => v.id === open);
     if (asked) { play(asked); return; }
     const grid = h('div', { class: 'video-grid' },
