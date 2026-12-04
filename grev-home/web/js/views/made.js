@@ -6,8 +6,8 @@ import { state } from '../main.js';
 
 /** @typedef {{ name: string, itemId: string | null, quantity: number, unit: string, left: number }} MadeIngredient */
 
-/** @param {{ id: string, title: string }} recipe */
-export async function openMade(recipe) {
+/** @param {{ id: string, title: string }} recipe @param {{ day: string, slot: string }} [meal] the planned one it was @param {() => void} [saved] */
+export async function openMade(recipe, meal, saved) {
   /** @type {MadeIngredient[]} */
   let things;
   try { things = await api.madeMeal(recipe.id); } catch (e) { toast(/** @type {Error} */ (e).message); return; }
@@ -45,8 +45,9 @@ export async function openMade(recipe) {
       h('span', { class: 'spacer' }),
       h('button', { class: 'primary', onClick: async () => {
         try {
-          const { added } = await api.saveMadeMeal({ left: things.filter((t) => t.itemId).map((t) => ({ itemId: t.itemId, left: t.left })), gone: [...gone], memberId: state.member ? state.member.grevId : null });
+          const { added } = await api.saveMadeMeal({ left: things.filter((t) => t.itemId).map((t) => ({ itemId: t.itemId, left: t.left })), gone: [...gone], memberId: state.member ? state.member.grevId : null, day: meal?.day, slot: meal?.slot });
           close();
+          if (saved) saved();
           toast(added.length ? `On the shopping list: ${added.join(', ')}` : 'Home supplies updated');
         } catch (e) { toast(/** @type {Error} */ (e).message); }
       } }, 'Save'))));

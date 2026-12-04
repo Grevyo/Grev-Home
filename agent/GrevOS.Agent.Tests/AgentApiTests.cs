@@ -64,6 +64,9 @@ public sealed class AgentFixture : IAsyncLifetime
             services.AddHttpClient(GrevOS.Agent.Kitchen.VideoService.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => Feeds)
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            services.AddHttpClient(GrevOS.Agent.Kitchen.RecipeFinder.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => Feeds)
+                .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
             services.AddHttpClient(UpdateService.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => Feeds)
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan);

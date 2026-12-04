@@ -6,7 +6,6 @@ import { h, toast, textField, avatar, dateText } from '../ui.js';
 import { dateField, numberField, timeField } from '../pickers.js';
 import { state, go } from '../main.js';
 import { adminApproval } from '../admin.js';
-import { openMade } from './made.js';
 
 /**
  * @typedef {{ id: string, kind: string, title: string, body: string | null, date: string | null, repeat: string, amount: number | null,
@@ -88,16 +87,6 @@ export const KINDS = {
     date: 'Next collection', dateRequired: true, repeat: true,
     extra: [{ key: 'colour', label: 'Bin colour', kind: 'colour', options: ['#2F6FED', '#3EE08F', '#6B4423', '#9AA4B2', '#1F1F1F', '#8B5CF6', '#F7D046'] }],
     empty: 'Add your bins and how often they are collected. The lock screen reminds you the evening before.',
-  },
-  recipe: {
-    name: 'Recipes', icon: '📖', blurb: 'Family favourites for the meal plan', add: '+ Recipe', titleLabel: 'Recipe, e.g. Spag bol',
-    body: 'Ingredients, one per line (e.g. 500g mince)',
-    extra: [
-      { key: 'emoji', label: 'Picture', kind: 'choice', options: ['🍝', '🍛', '🥘', '🍲', '🍕', '🌮', '🥗', '🍔', '🍳', '🍰'] },
-      { key: 'serves', label: 'Serves', kind: 'number', max: 2 }, { key: 'time', label: 'Time, e.g. 40 min', max: 20 },
-      { key: 'method', label: 'Method', max: 4000 }, { key: 'link', label: 'Web page (optional)', max: 200 },
-    ],
-    empty: 'Save the meals your family likes. Plan one in Meals and its ingredients can go on the shopping list.',
   },
   bill: {
     name: 'Bills', icon: '💷', blurb: 'Bills and subscriptions', add: '+ Bill', titleLabel: 'Bill, e.g. Council tax', amount: 'Amount (£)', money: true,
@@ -369,7 +358,7 @@ export function renderRecords(root) {
       paint();
       fields.push(h('label', null, info.member), people);
     }
-    if (info.body) fields.push(textField({ value: data.body || '', placeholder: info.body, maxLength: kind === 'recipe' ? 3000 : 1000, multiline: true, onChange: (v) => { data.body = v || null; } }).el);
+    if (info.body) fields.push(textField({ value: data.body || '', placeholder: info.body, maxLength: 1000, multiline: true, onChange: (v) => { data.body = v || null; } }).el);
     if (info.pin) {
       const pin = h('button', { class: data.pinned ? 'choice on' : 'choice', onClick: () => { data.pinned = !data.pinned; pin.className = data.pinned ? 'choice on' : 'choice'; } }, '📌 Pin to the top');
       fields.push(pin);
@@ -394,7 +383,6 @@ export function renderRecords(root) {
       ...fields,
       h('div', { class: 'row actions' },
         h('button', { class: 'primary', onClick: save }, 'Save'),
-        record && kind === 'recipe' ? h('button', { onClick: () => { close(); openMade(record); } }, '✅ Made it') : null,
         record ? h('button', { class: 'danger', onClick: async () => { await api.removeRecord(record.id); close(); toast('Removed'); load(); } }, kind === 'note' ? 'Take down' : 'Delete') : null,
         h('button', { class: 'ghost', onClick: close }, 'Cancel'))));
     document.body.append(layer);
@@ -448,7 +436,7 @@ export function renderEmergency(root) {
 
 /** The family hub: every household tool in one place. @param {HTMLElement} root */
 export function renderHub(root) {
-  const order = ['note', 'reminder', 'alarm', 'countdown', 'bin', 'bag', 'contact', 'info', 'recipe', 'reward', 'plant', 'parcel', 'bill', 'medication'];
+  const order = ['note', 'reminder', 'alarm', 'countdown', 'bin', 'bag', 'contact', 'info', 'reward', 'plant', 'parcel', 'bill', 'medication'];
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
       h('span', { class: 'title' }, 'Family hub'),
@@ -456,6 +444,8 @@ export function renderHub(root) {
     h('div', { class: 'tiles hub-tiles' },
       h('button', { class: 'tile launch emergency-tile', onClick: () => go('emergency') },
         h('span', { class: 'icon' }, '🚨'), h('div', { class: 'medium' }, 'Emergency'), h('div', { class: 'small' }, 'Who to call, what to know')),
+      h('button', { class: 'tile launch', onClick: () => go('meals', 'ours') },
+        h('span', { class: 'icon' }, '📖'), h('div', { class: 'medium' }, 'Recipes'), h('div', { class: 'small' }, 'Your family’s meals')),
       ...order.map((k) => {
       const info = KINDS[k];
       return h('button', { class: 'tile launch', onClick: () => openRecords(k) },

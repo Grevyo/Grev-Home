@@ -1,14 +1,10 @@
 // @ts-check
-// Organiser app: shared family lists, chores with points, and the week's meal plan.
+// Organiser app: shared family lists, and chores with points.
 import { api } from '../api.js';
-import { h, toast, openKeyboard, dateText } from '../ui.js';
+import { h, toast, openKeyboard } from '../ui.js';
 import { state, go, onBack } from '../main.js';
-import { startOfDay, addDays, startOfWeek, dayKey, sameDay } from '../cal.js';
-import { openRecords } from './family.js';
-import { openMade } from './made.js';
 import { choresPart } from './chores.js';
 
-const SLOTS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner']];
 const QUICK_ITEMS = ['Milk', 'Bread', 'Eggs', 'Butter', 'Cheese', 'Fruit', 'Veg', 'Pasta', 'Rice', 'Chicken', 'Toilet roll', 'Washing-up liquid'];
 const LIST_ICONS = ['📝', '🛒', '🎁', '🎉', '🧳', '🏠', '🐾', '📚'];
 
@@ -38,7 +34,7 @@ export function renderOrganiser(root) {
   const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
   const members = status.members;
   const me = state.member;
-  /** @type {'lists' | 'chores' | 'meals'} */
+  /** @type {'lists' | 'chores'} */
   let tab = /** @type {any} */ (state.part) || 'lists';
 
   const tabs = h('div', { class: 'segmented' });
@@ -54,12 +50,11 @@ export function renderOrganiser(root) {
   const paintChores = choresPart(body, () => tab === 'chores' && body.isConnected);
 
   function paint() {
-    tabs.replaceChildren(...[['lists', '🛒 Lists'], ['chores', '✅ Chores'], ['meals', '🍽️ Meals']].map(([id, label]) =>
+    tabs.replaceChildren(...[['lists', '🛒 Lists'], ['chores', '✅ Chores']].map(([id, label]) =>
       h('button', { class: tab === id ? 'active' : '', onClick: () => { tab = /** @type {any} */ (id); state.part = id; paint(); } }, label)));
     body.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
     if (tab === 'lists') paintLists();
-    else if (tab === 'chores') paintChores();
-    else paintMeals();
+    else paintChores();
   }
 
   // ---- lists ------------------------------------------------------------------------------------
@@ -162,121 +157,6 @@ export function renderOrganiser(root) {
       const icon = LIST_ICONS[Math.floor(Math.random() * LIST_ICONS.length)];
       try { const created = await api.addList(name, icon, isPrivate); currentList = created.id; paintLists(); } catch (e) { fail(e); }
     } });
-  }
-
-  // ---- meals ------------------------------------------------------------------------------------
-
-  let mealWeek = startOfWeek(new Date());
-
-  /** @type {any[]} the family's recipes */
-  let recipes = [];
-  /** @param {string} text */
-  const findRecipe = (text) => recipes.find((r) => r.title.toLowerCase() === text.trim().toLowerCase()) || null;
-
-  async function paintMeals() {
-    let meals;
-    try { [meals, recipes] = await Promise.all([api.meals(dayKey(mealWeek), 7), api.records('recipe').then((r) => r.records.map((/** @type {any} */ x) => x.record || x))]); } catch (e) { fail(e); return; }
-    /** @param {string} day @param {string} slot */
-    const textOf = (day, slot) => (meals.find((/** @type {any} */ m) => m.day === day && m.slot === slot) || { text: '' }).text;
-
-    const grid = h('div', { class: 'meal-grid' },
-      h('div'), ...SLOTS.map(([, label]) => h('div', { class: 'meal-head' }, label)),
-      ...Array.from({ length: 7 }, (_, i) => {
-        const day = addDays(mealWeek, i);
-        const key = dayKey(day);
-        return [
-          h('div', { class: sameDay(day, new Date()) ? 'meal-day today' : 'meal-day' },
-            h('b', null, day.toLocaleDateString('en-GB', { weekday: 'short' })), dateText(day, { day: 'numeric', month: 'short' })),
-          ...SLOTS.map(([slot]) => {
-            const text = textOf(key, slot);
-            const recipe = text ? findRecipe(text) : null;
-            return h('button', { class: text ? 'meal' : 'meal empty-meal', onClick: () => mealSheet(day, key, slot, text) },
-              recipe ? `${recipe.extra.emoji || '📖'} ${text}` : text || '+');
-          }),
-        ];
-      }).flat());
-
-    body.replaceChildren(
-      h('div', { class: 'stepper' },
-        h('button', { onClick: () => { mealWeek = addDays(mealWeek, -7); paintMeals(); } }, '‹'),
-        h('span', null, `Week of ${dateText(mealWeek, { day: 'numeric', month: 'long' })}`),
-        h('button', { onClick: () => { mealWeek = addDays(mealWeek, 7); paintMeals(); } }, '›'),
-        h('button', { onClick: () => { mealWeek = startOfWeek(new Date()); paintMeals(); } }, 'This week'),
-        h('span', { class: 'spacer' }),
-        h('button', { onClick: () => openRecords('recipe') }, `📖 Recipes (${recipes.length})`)),
-      h('div', { class: 'row meal-actions' },
-        h('button', { onClick: ideasSheet }, '💡 What can we make?'),
-        h('button', { onClick: async () => {
-          if (!recipes.length) { toast('Add some recipes first.'); return; }
-          try { const r = await api.fillMeals(dayKey(mealWeek), 'dinner'); toast(r.added.length ? `Planned ${r.added.length} ${r.added.length === 1 ? 'dinner' : 'dinners'}` : 'Every dinner is planned already'); paintMeals(); } catch (e) { fail(e); }
-        } }, '🎲 Fill empty dinners'),
-        h('span', { class: 'spacer' }),
-        h('button', { class: 'primary', onClick: weekShopping }, '🛒 Add ingredients to shopping')),
-      grid,
-      h('p', { class: 'muted' }, 'Tap a meal to plan it, or pick one of your recipes. Meals with a recipe put their ingredients on the shopping list.'));
-  }
-
-  async function ideasSheet() {
-    /** @type {{ id: string, title: string, emoji: string | null, have: number, of: number, missing: string[], usesUp: string[] }[]} */
-    let ideas;
-    try { ideas = await api.mealIdeas(); } catch (e) { fail(e); return; }
-    const layer = h('div', { class: 'assistant-layer centre' });
-    const close = () => layer.remove();
-    const today = startOfDay(new Date());
-    layer.append(h('div', { class: 'sheet meal-sheet' },
-      h('h2', null, '💡 What can we make?'),
-      h('p', { class: 'muted' }, 'Your recipes, by how much of each is already in Home supplies. Ones that use up food near its date come first.'),
-      ideas.length === 0 ? h('p', null, 'Add recipes (with their ingredients) in Recipes, and Grev suggests what to make from what you have.') : '',
-      ...ideas.map((i) => h('div', { class: 'idea' },
-        h('div', { class: 'idea-text' },
-          h('div', { class: 'medium' }, `${i.emoji || '📖'} ${i.title}`),
-          h('div', { class: i.missing.length ? 'muted' : 'ok-text' }, i.missing.length ? `Have ${i.have} of ${i.of} · need ${i.missing.slice(0, 4).join(', ')}${i.missing.length > 4 ? '…' : ''}` : `You have everything (${i.of} ingredients)`),
-          i.usesUp.length ? h('div', { class: 'warn-text' }, `⏳ Uses up ${i.usesUp.join(', ')}`) : ''),
-        h('button', { onClick: async () => {
-          close();
-          try { await api.setMeal(dayKey(today), 'dinner', i.title); toast(`${i.title} for dinner tonight`); mealWeek = startOfWeek(new Date()); paintMeals(); } catch (e) { fail(e); }
-        } }, 'Tonight'),
-        h('button', { onClick: () => { close(); openMade(i); } }, '✅ Made it'))),
-      h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: close }, 'Close'))));
-    layer.addEventListener('pointerdown', (e) => { if (e.target === layer) close(); });
-    document.body.append(layer);
-  }
-
-  async function weekShopping() {
-    try {
-      const r = await api.mealShopping(dayKey(mealWeek), 7, me ? me.grevId : null);
-      const parts = [];
-      parts.push(r.added.length ? `Added ${r.added.length} to the shopping list` : 'Nothing new for the shopping list');
-      if (r.have.length) parts.push(`already have ${r.have.slice(0, 3).join(', ')}${r.have.length > 3 ? '…' : ''}`);
-      if (r.noRecipe.length) parts.push(`${r.noRecipe.length} ${r.noRecipe.length === 1 ? 'meal has' : 'meals have'} no recipe`);
-      toast(parts.join(' · '));
-    } catch (e) { fail(e); }
-  }
-
-  /** Plan a meal: type one, or pick a recipe; see the recipe of a planned one. @param {Date} day @param {string} key @param {string} slot @param {string} text */
-  function mealSheet(day, key, slot, text) {
-    const layer = h('div', { class: 'assistant-layer centre' });
-    const close = () => layer.remove();
-    const set = async (/** @type {string} */ v) => { close(); try { await api.setMeal(key, slot, v); paintMeals(); } catch (e) { fail(e); } };
-    const when = `${slot[0].toUpperCase()}${slot.slice(1)} on ${day.toLocaleDateString('en-GB', { weekday: 'long' })}`;
-    const recipe = text ? findRecipe(text) : null;
-    layer.append(h('div', { class: 'sheet meal-sheet' },
-      h('h2', null, text ? `${when}: ${text}` : when),
-      recipe ? h('div', { class: 'recipe-view' },
-        h('div', { class: 'muted' }, [recipe.extra.serves ? `Serves ${recipe.extra.serves}` : '', recipe.extra.time || ''].filter(Boolean).join(' · ')),
-        h('div', { class: 'label' }, 'Ingredients'),
-        h('ul', null, ...(recipe.body || '').split('\n').filter((/** @type {string} */ l) => l.trim()).map((/** @type {string} */ l) => h('li', null, l))),
-        recipe.extra.method ? h('div', { class: 'label' }, 'Method') : '',
-        recipe.extra.method ? h('p', { class: 'recipe-method' }, recipe.extra.method) : '') : '',
-      recipes.length ? h('div', { class: 'label' }, 'Your recipes') : '',
-      recipes.length ? h('div', { class: 'choices' }, ...recipes.map((r) => h('button', { class: r.title === text ? 'choice on' : 'choice', onClick: () => set(r.title) }, `${r.extra.emoji || '📖'} ${r.title}`))) : '',
-      h('div', { class: 'row actions' },
-        h('button', { class: 'primary', onClick: () => { close(); openKeyboard({ value: text, title: when, maxLength: 120, onDone: (v) => set(v) }); } }, text ? '✏️ Type something else' : '⌨️ Type a meal'),
-        recipe ? h('button', { onClick: () => { close(); openMade(recipe); } }, '✅ Made it') : '',
-        text ? h('button', { class: 'danger', onClick: () => set('') }, 'Clear') : '',
-        h('button', { class: 'ghost', onClick: close }, 'Cancel'))));
-    layer.addEventListener('pointerdown', (e) => { if (e.target === layer) close(); });
-    document.body.append(layer);
   }
 
   root.append(h('div', { class: 'screen' },

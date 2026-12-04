@@ -300,15 +300,17 @@ const DINNER_SHOWN = [
 const DISHES = [[/pizza/, '🍕'], [/burger/, '🍔'], [/fish|salmon|cod|tuna|prawn/, '🐟'], [/spag|pasta|lasagne|bolog|macaroni|carbonara/, '🍝'], [/curry|korma|masala|dhal|dal/, '🍛'],
   [/taco|fajita|burrito|wrap/, '🌮'], [/noodle|ramen|stir/, '🍜'], [/sushi/, '🍣'], [/soup|stew|casserole|chilli|hotpot/, '🍲'], [/salad/, '🥗'], [/hot ?dog|sausage|bangers/, '🌭'], [/egg|omelette|fry.?up/, '🍳'],
   [/pie|quiche/, '🥧'], [/roast|chicken|turkey|nugget/, '🍗'], [/steak|beef|lamb|pork|gammon|chop/, '🥩'], [/rice|risotto|paella/, '🍚'], [/chips|takeaway/, '🍟'], [/sandwich|toastie|toast/, '🥪'], [/potato|mash/, '🥔'], [/pancake|waffle/, '🥞']];
+/** @param {string} dish */
+export const dishIcon = (dish) => (DISHES.find(([name]) => name.test(dish.toLowerCase())) || ['', '🍽️'])[1];
 /** Dinner on a plate, steaming when it's nearly time. @param {string} dish */
-const plate = (dish) => h('span', { class: new Date().getHours() >= 16 && new Date().getHours() < 20 ? 'plate hot' : 'plate' }, (DISHES.find(([name]) => name.test(dish.toLowerCase())) || ['', '🍽️'])[1]);
+const plate = (dish) => h('span', { class: new Date().getHours() >= 16 && new Date().getHours() < 20 ? 'plate hot' : 'plate' }, dishIcon(dish));
 /** Tonight's dinner from the meal plan. @param {() => void} open */
 export function dinnerTile(open) {
   const body = h('div', { class: 'agenda-tile' });
   const load = async () => {
     try {
       const { show } = own.look;
-      const meals = await api.meals(dayKey(new Date()), show === 'days' ? 4 : 1);
+      const { meals } = await api.mealPlan(dayKey(new Date()), show === 'days' ? 4 : 1);
       const listed = show ? meals.filter((/** @type {any} */ m) => show === 'day' || m.slot === 'dinner') : [];
       if (listed.length) {
         body.replaceChildren(...listed.map((/** @type {any} */ m) => h('div', { class: 'agenda-line' }, h('span', { class: 'when' },
@@ -316,8 +318,9 @@ export function dinnerTile(open) {
         return;
       }
       const dinner = meals.find((/** @type {any} */ m) => m.slot === 'dinner');
+      const missing = dinner ? [...new Set(dinner.needs.filter((/** @type {any} */ n) => n.state === 'out' || n.state === 'short').map((/** @type {any} */ n) => n.name))] : [];
       body.replaceChildren(h('div', { class: 'ring-row' }, dinner && !own.look.plate ? plate(dinner.text) : '', h('div', null,
-        h('div', { class: 'medium' }, dinner ? dinner.text : 'Not planned'), h('div', { class: 'small' }, dinner ? 'Dinner tonight' : 'Tap to plan the week'))));
+        h('div', { class: 'medium' }, dinner ? dinner.text : 'Not planned'), h('div', { class: 'small' }, missing.length ? `⚠️ Needs ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}` : dinner ? 'Dinner tonight' : 'Tap to plan the week'))));
     } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
   };
   const own = ownLook(load);

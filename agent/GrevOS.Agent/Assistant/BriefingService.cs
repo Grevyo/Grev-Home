@@ -154,8 +154,14 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
         var meal = organiser.GetMeals(day, 1).FirstOrDefault(m => m.Slot == "dinner");
         if (meal is not null)
         {
-            items.Add(new BriefingItem("dinner", "🍽️", $"Dinner: {meal.Text}", Go: "organiser"));
+            items.Add(new BriefingItem("dinner", "🍽️", $"Dinner: {meal.Text}", Go: "meals"));
             said.Add($"Dinner {(tomorrow ? "tomorrow" : "tonight")} is {meal.Text}.");
+            var missing = meals.Plan(day, 1, DateOnly.FromDateTime(now)).First(m => m.Slot == "dinner").Needs.Where(n => n.State is "out" or "short").Select(n => n.Name).Distinct().ToList();
+            if (missing.Count > 0)
+            {
+                items.Add(new BriefingItem("dinner", "🛒", $"Dinner still needs: {Join(missing)}", Go: "meals"));
+                said.Add($"You still need {Join(missing.Select(n => n.ToLower(En)))} for it.");
+            }
             // Frozen food needs a night in the fridge: say so the evening before, or first thing on the day.
             var frozen = tomorrow || now.Hour < 10 ? meals.ToDefrost(meal.Text) : [];
             if (frozen.Count > 0)
