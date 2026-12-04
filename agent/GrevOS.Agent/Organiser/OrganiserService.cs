@@ -169,7 +169,15 @@ public sealed class OrganiserService
                 DROP TABLE chore_done_old;
                 COMMIT;
                 """);
-        using (var connection = Open()) Data.HomeStore.AddColumn(connection, "chore_done", "extra", "INTEGER NOT NULL DEFAULT 0"); // how many of the points a streak earned
+        // How many of the points a streak earned. In 0.3.18 they were only in the total.
+        if (!Query("SELECT name FROM pragma_table_info('chore_done')", r => r.GetString(0)).Contains("extra"))
+            Execute("""
+                BEGIN;
+                ALTER TABLE chore_done ADD COLUMN extra INTEGER NOT NULL DEFAULT 0;
+                UPDATE chore_done SET extra = MAX(0, points - (SELECT c.points FROM chores c WHERE c.id = chore_id))
+                    WHERE chore_id IN (SELECT id FROM chores WHERE routine IS NOT NULL);
+                COMMIT;
+                """);
         if (Query("SELECT COUNT(*) FROM lists", r => r.GetInt32(0))[0] == 0)
         {
             AddList("Shopping", "🛒");
