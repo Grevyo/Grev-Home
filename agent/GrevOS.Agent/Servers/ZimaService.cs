@@ -147,16 +147,20 @@ public sealed partial class ZimaService(HomeStore store, IHttpClientFactory http
 
         var waiting = new Queue<(FileEntry Entry, string To)>([(chosen, toFolder)]);
         var all = new List<(FileEntry Entry, string To)>();
+        var folders = new List<string>();
         while (waiting.TryDequeue(out var next))
         {
             if (next.Entry.Kind != "folder") { all.Add(next); continue; }
             if (FilesService.CheckName(next.Entry.Name) is not { } name) continue;
             var (inside, error) = await ListAsync(root, next.Entry.Path, ct);
             if (error is not null) return (0, error);
+            if (files.Resolve(FilesService.Family, $"{next.To}/{name}".TrimStart('/')) is { } folder) folders.Add(folder);
             foreach (var entry in inside!) waiting.Enqueue((entry, $"{next.To}/{name}".TrimStart('/')));
         }
         if (FilesService.Free(to) is { } free && all.Sum(f => f.Entry.Size) > free - 512L * 1024 * 1024) return (0, "There isn't enough space on this device for that.");
         var copied = 0;
+        try { foreach (var folder in folders) Directory.CreateDirectory(folder); } // empty ones too
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return (0, $"Copying stopped: {ex.Message}"); }
         foreach (var (entry, folder) in all)
         {
             using var response = await OpenAsync(root, entry.Path, false, null, ct);
@@ -224,6 +228,7 @@ public sealed partial class ZimaService(HomeStore store, IHttpClientFactory http
             if ((int)response.StatusCode >= 500) response.EnsureSuccessStatusCode(); // starting up, or broken: it hasn't signed anyone out
             var data = (await ReadAsync(response, CancellationToken.None))?["data"];
             if (Word(data?["access_token"]) is not { } access) return null;
+            if (store.GetSetting("zima.refresh") != refresh) return _access; // signed in again, or disconnected, in the meantime
             if (Word(data?["refresh_token"]) is { } next) store.SetSetting("zima.refresh", next);
             return _access = access;
         }
