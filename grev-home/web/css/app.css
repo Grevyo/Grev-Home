@@ -356,6 +356,13 @@ input[type=range] { width: 100%; height: 60px; accent-color: var(--accent); }
 .chip-event .about { display: flex; flex-direction: column; }
 .calendar-bar button { flex: none; padding: 0 18px; white-space: nowrap; }
 .calendar-bar .segmented { flex: none; }
+/* The arrows stay in the middle. */
+.calendar-bar { display: grid; grid-template-columns: 1fr auto 1fr; }
+.calendar-bar > div { display: flex; gap: 12px; }
+.calendar-bar > :last-child { justify-content: flex-end; }
+.calendar-people .filter { margin-left: auto; }
+.calendar-filters[hidden] { display: none; }
+.calendar-filters .blend { margin-left: auto; }
 .chip-event.maybe { opacity: 0.65; }
 .missed { opacity: 0.6; text-decoration: line-through; }
 .absences { display: flex; flex-direction: column; gap: 12px; }
@@ -368,14 +375,22 @@ input[type=range] { width: 100%; height: 60px; accent-color: var(--accent); }
 .all-day .chip-event { flex: 1 1 260px; }
 .timeline.week .chip-event { font-size: 15px; padding: 2px 5px; border-radius: 8px; min-width: 0; line-height: 1.15; overflow-wrap: anywhere; }
 .timeline.week .all-day .chip-event { min-height: 30px; }
-.timeline.week .about small { order: 1; white-space: nowrap; }
+.timeline.week .about small { order: 1; }
 .timeline-body { position: relative; }
 .timeline .slot { position: absolute; left: 0; right: 0; padding: 4px 8px; border-top: 1px solid var(--line); font-size: 17px; color: var(--muted); }
 .day-events { position: absolute; inset: 0 0 0 var(--gutter); display: grid; }
 .day-column { position: relative; border-left: 1px solid var(--line); padding-left: 2px; }
 .day-column.pressed { transform: none; filter: none; box-shadow: none; }
 .day-column.today { background: rgba(47, 199, 255, 0.07); }
-.day-events .chip-event { position: absolute; min-height: 0; overflow: clip; }
+/* Their text is as big as there's room for, and goes onto more lines. */
+.day-events > * > :is(.chip-event, .blend) { position: absolute; min-height: 0; overflow: clip; container-type: size; }
+.day-events .about, .blend-names button { font-size: clamp(15px, min(11cqi, 34cqb), 23px); line-height: 1.15; }
+.day-events .about small, .blend-names small { font-size: 0.88em; }
+.blend-names small { display: block; }
+.blend { border-radius: 8px; color: #fff; }
+.blend i { position: absolute; left: 0; right: 0; }
+.blend-names { position: absolute; inset: 0; display: grid; justify-items: start; align-items: start; }
+.blend-names button { position: sticky; top: calc(var(--head, 0px) + 4px); width: calc(100% - 6px); min-height: 0; margin: 2px 3px; padding: 2px 6px; border: none; border-radius: 7px; color: inherit; text-align: left; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); overflow-wrap: anywhere; }
 .day-events .about { position: sticky; top: calc(var(--head, 0px) + 6px); }
 .now { position: absolute; left: 0; right: 0; z-index: 2; border-top: 3px solid var(--danger); pointer-events: none; }
 .now b { position: absolute; left: 0; top: -16px; padding: 2px 8px; border-radius: 8px; background: var(--danger); color: #fff; font-size: 17px; white-space: nowrap; }
@@ -394,7 +409,7 @@ input[type=range] { width: 100%; height: 60px; accent-color: var(--accent); }
 /* A form in parts (folds in ui.js) fills the screen: the parts on the left, the open one on the right. */
 .part-form { max-width: 1500px; flex: 1 0 auto; max-height: 100%; min-height: 0; }
 /* The whole screen is the form's until it's done. */
-.screen:has(.part-form) > :is(.calendar-bar, .calendar-people) { display: none; }
+.screen:has(.part-form) > :is(.calendar-bar, .calendar-people, .calendar-filters) { display: none; }
 .part-form .event-form { flex: 1; min-height: 0; }
 .folds { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 34%) minmax(0, 1fr); gap: 20px; }
 .fold-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }

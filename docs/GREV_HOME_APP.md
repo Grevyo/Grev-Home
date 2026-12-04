@@ -19,7 +19,7 @@ The resting screen.
 - Running timers stay visible.
 - Unlock per member (tap your avatar, then PIN if you set one) or open **family mode** for shared things.
 - Everything is shared with the Family account unless a member marks it private (events, lists, notes, their own calendar links). Private items only show after that member unlocks.
-- Each member is an admin, an adult or a child (Settings → Admin, which only admins see). Their routines (account settings, or set by an admin) put when they work or are at school on the calendar and the lock screen.
+- Each member is an admin, an adult or a child (Settings → Admin, which only admins see). Their routines (account settings, or set by an admin) put when they work or are at school on the calendar and the lock screen. Where work and school overlap, the calendar blends them into one checked block; its Filter button turns that off, or hides work, school or any kind of event.
 - The bar along the top of every page has the time, Wi-Fi, the battery when it isn't charging, and notifications. Tap those for the notifications, volume and brightness. ← and → go back and forward through the pages.
 - Tap your name in that bar for account settings: name, colour, birthday, a 4, 6 or 8 digit PIN or a password, and how long without a touch before the screen locks. Locking sooner, with Lock or the power button, shows the lock screen, and their picture opens without the PIN until that time is up.
 
