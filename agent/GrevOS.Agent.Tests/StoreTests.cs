@@ -322,7 +322,7 @@ public sealed class EdgeSwipeTests
             detector.Feed(Ms(start + i * step), Syn, 0, 0);
         }
         detector.Feed(Ms(start + heights.Length * step), Abs, Slot, slot);
-        detector.Feed(Ms(start + heights.Length * step), Abs, TrackingId, -1);
+        if (detector.Feed(Ms(start + heights.Length * step), Abs, TrackingId, -1)) seen++;
         return seen;
     }
 
@@ -360,7 +360,8 @@ public sealed class EdgeSwipeTests
         Assert.Equal(0, Swipe(detector, 0, [500, 990]));
         detector.Feed(Ms(1000), Abs, TrackingId, 8); // still at 990, so no height is sent
         detector.Feed(Ms(1000), Syn, 0, 0);
-        Assert.True(detector.Feed(Ms(1050), Abs, MtY, 800));
+        Assert.False(detector.Feed(Ms(1050), Abs, MtY, 800)); // not until it lifts
+        Assert.True(detector.Feed(Ms(1100), Abs, TrackingId, -1));
     }
 
     [Fact]
@@ -408,7 +409,7 @@ public sealed class EdgeSwipeTests
         {
             if (detector.Feed(Ms(t), Abs, AbsY, y)) seen++;
         }
-        detector.Feed(Ms(120), Key, BtnTouch, 0);
+        if (detector.Feed(Ms(120), Key, BtnTouch, 0)) seen++;
         Assert.Equal(1, seen);
     }
 

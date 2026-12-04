@@ -191,13 +191,15 @@ public sealed class EdgeSwipeDetector
         if (multiTouch && type == EvAbs && code == AbsMtSlot) { slot = value; return false; }
         if (multiTouch && type == EvAbs && code == AbsMtTrackingId)
         {
-            if (value >= 0) Begin(time); else Current().Down = false;
+            if (value < 0) return Lift();
+            Begin(time);
             return false;
         }
         if (!multiTouch && type == EvKey && code == BtnTouch)
         {
             slot = 0;
-            if (value == 1) Begin(time); else if (value == 0) Current().Down = false;
+            if (value == 0) return Lift();
+            if (value == 1) Begin(time);
             return false;
         }
         if (type != EvAbs || code != (multiTouch ? AbsMtPositionY : AbsY)) return false;
@@ -211,9 +213,17 @@ public sealed class EdgeSwipeDetector
             return false;
         }
         if (!finger.FromEdge || finger.Done || time - finger.Since > Limit) return false;
-        if (finger.StartY.Value - value < distance) return false;
-        finger.Done = true;
-        return true;
+        finger.Done = finger.StartY.Value - value >= distance;
+        return false;
+    }
+
+    /// <summary>A swipe counts when the finger lifts: an app minimised under a finger never hears that it lifted, and ignores the next tap.</summary>
+    private bool Lift()
+    {
+        var finger = Current();
+        var swiped = finger.Down && finger.Done;
+        finger.Down = false;
+        return swiped;
     }
 
     private void Start(Finger finger, int y)
