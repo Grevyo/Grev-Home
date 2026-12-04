@@ -2,17 +2,17 @@
 // Calendar app: day, week, month, year and list views, search, and a touch editor for events made on the screen.
 // Events from connected accounts can be changed here too; ones from calendar links are read-only.
 import { api } from '../api.js';
-import { h, toast, textField, formatTime, closeOverlay, dateText, openKeyboard, moreColours } from '../ui.js';
+import { h, toast, textField, formatTime, closeOverlay, dateText, openKeyboard, colourPicker } from '../ui.js';
 import { qrCanvas } from '../qr.js';
 import { state, onBack } from '../main.js';
 import { dateField, numberField, timeField } from '../pickers.js';
 import { timeOn, shiftMinutes, hoursOn, allHours } from './work.js';
 import {
   startOfDay, addDays, startOfWeek, dayKey, parseDay, sameDay, eventStart, eventsOnDay,
-  eventColour, personColour, eventWho, eventEnd, timeLabel, loadEvents, duration, FAMILY_COLOUR, EVENT_KINDS, ABSENCES, eventPeople,
+  eventColour, personColour, eventWho, eventEnd, timeLabel, loadEvents, duration, FAMILY_COLOUR, EVENT_KINDS, ABSENCES, eventPeople, PEOPLE_GROUPS, guestColour,
 } from '../cal.js';
 
-/** @typedef {import('../cal.js').CalEvent} CalEvent @typedef {import('../cal.js').CalMember} CalMember */
+/** @typedef {import('../cal.js').CalEvent} CalEvent @typedef {import('../cal.js').CalMember} CalMember @typedef {{ name: string, colour: string, group: string }} SavedPerson */
 
 const LENGTHS = [15, 30, 45, 60, 90, 120, 180, 240];
 const REPEATS = [[null, 'Never'], ['daily', 'Every day'], ['weekdays', 'Monday to Friday'], ['weekly', 'Every week'], ['fortnightly', 'Every 2 weeks'], ['monthly', 'Every month'], ['yearly', 'Every year']];
@@ -20,6 +20,8 @@ const REPEATS = [[null, 'Never'], ['daily', 'Every day'], ['weekdays', 'Monday t
 const VIEWS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year'], ['agenda', 'List']];
 const CHORE_REPEATS = ['daily', 'weekly'];
 const ALERTS = [0, 10, 30, 60, 120, 1440]; // minutes before
+/** What new people start with, until they're all used. */
+const PERSON_COLOURS = ['#14B8A6', '#F4713D', '#E055C8', '#A3C636', '#0E8FC4', '#F7D046', '#6A3BD6', '#D92D3A'];
 const HOUR = 64; // how tall an hour is in the day and week views
 
 /** @type {'agenda' | 'day' | 'week' | 'month' | 'year'} the view last used */
@@ -29,6 +31,7 @@ let view = 'month';
 function hiddenCalendars() {
   try { return new Set(JSON.parse(localStorage.getItem('calendar-hidden') || '[]')); } catch { return new Set(); }
 }
+const sameName = (/** @type {string} */ a, /** @type {string} */ b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const calendarOf = (/** @type {CalEvent} */ e) => e.sourceId || (e.shift || e.eventId.startsWith('off:') ? 'shifts' : 'screen');
 
 /** @param {HTMLElement} root */
@@ -131,11 +134,16 @@ export function renderCalendar(root) {
     return `${name} · ${dateText(day, { day: 'numeric', month: 'long' })}`;
   }
 
-  /** The colour of the event, with a stripe for whose it is when that's different. @param {CalEvent} e */
+  /** The colour of the event, with a stripe for whose it is when that's different, and one on the right for someone from outside the household. @param {CalEvent} e */
   function painted(e) {
     const colour = eventColour(e, members);
     const person = personColour(e, members);
-    return person === colour ? { background: colour } : { background: colour, borderLeft: `6px solid ${person}` };
+    const guest = guestColour(e);
+    return {
+      background: colour,
+      ...(person === colour ? {} : { borderLeft: `6px solid ${person}` }),
+      ...(!guest || guest === colour || guest === person ? {} : { borderRight: `6px solid ${guest}` }),
+    };
   }
 
   /** @param {CalEvent} e @param {Date} day @param {object} [place] */
@@ -333,9 +341,9 @@ export function renderCalendar(root) {
         };
         return row(s.id, s.name,
           h('button', { class: 'round', 'aria-label': `Colour of ${s.name}`, style: { background: eventColour(s, members) }, onClick: () => { choosing = choosing === s.id ? '' : s.id; paint(); } }),
-          choosing === s.id ? h('div', { class: 'choices swatches' },
-            ...moreColours.map((c) => h('button', { class: s.colour === c.toLowerCase() || s.colour === c ? 'choice on' : 'choice', 'aria-label': c, style: { background: c }, onClick: () => pick(c) })),
-            h('button', { class: s.colour ? 'choice wide' : 'choice wide on', onClick: () => pick(null) }, `${eventWho(s, members)}’s colour`)) : '');
+          choosing === s.id ? h('div', { class: 'calendar-colour' },
+            h('button', { class: s.colour ? 'choice' : 'choice on', onClick: () => pick(null) }, `${eventWho(s, members)}’s colour`),
+            colourPicker(s.colour, pick)) : '');
       }));
     paint();
     overlay.replaceChildren(h('div', { class: 'sheet' }, h('h2', null, 'Calendars'),
@@ -429,6 +437,9 @@ export function renderCalendar(root) {
     };
     /** @type {{ id: string, name: string, memberId: string | null, canEdit: boolean }[]} */
     let sources = [];
+    /** @type {SavedPerson[]} */
+    let saved = [];
+    try { saved = await api.calendarPeople(); } catch { /* the family can still be chosen */ }
     if (!existing) {
       try { sources = (await api.calendarSources()).filter((/** @type {any} */ s) => s.canEdit); } catch { /* this screen's own calendar still works */ }
     }
@@ -462,9 +473,9 @@ export function renderCalendar(root) {
     }
 
     const title = textField({ value: draft.title, placeholder: 'What is it?', maxLength: 120, onChange: (v) => { draft.title = v; } });
-    const place = textField({ value: draft.location, placeholder: 'Where (optional)', maxLength: 200, onChange: (v) => { draft.location = v; } });
-    const notes = textField({ value: draft.notes, placeholder: 'Notes (optional)', maxLength: 2000, multiline: true, onChange: (v) => { draft.notes = v; } });
-    const form = h('div', { class: 'editor' });
+    const place = textField({ value: draft.location, placeholder: 'Where (optional)', maxLength: 200, onChange: (v) => { draft.location = v; paint(); } });
+    const notes = textField({ value: draft.notes, placeholder: 'Notes (optional)', maxLength: 2000, multiline: true, onChange: (v) => { draft.notes = v; paint(); } });
+    const form = h('div', { class: 'editor event-form' });
 
     /** @param {string} label @param {boolean} on @param {() => void} pick @param {string} [colour] */
     const choice = (label, on, pick, colour) => h('button', { class: on ? 'choice on' : 'choice', onClick: () => { pick(); paint(); } },
@@ -484,15 +495,19 @@ export function renderCalendar(root) {
       draft.minutes = hours ? shiftMinutes(hours) : 480;
     };
 
-    const typeChoices = () => (existing && (draft.source || draft.shift) ? [] : [h('label', null, 'What kind'), h('div', { class: 'choices' },
-      choice('📅 Event', !draft.kind && !draft.shift, () => { draft.kind = null; draft.shift = false; }),
-      ...(draft.source ? [] : Object.entries(EVENT_KINDS).map(([id, [icon, name]]) => choice(`${icon} ${name}`, draft.kind === id && !draft.shift, () => {
-        Object.assign(draft, { kind: id, shift: false });
-        if (id === 'birthday' || id === 'trip') { draft.allDay = true; draft.start = startOfDay(draft.start); }
-        if (id === 'birthday') draft.repeat = 'yearly';
-        if (id === 'chore') { draft.until = null; if (draft.repeat && !CHORE_REPEATS.includes(draft.repeat)) draft.repeat = null; }
-      }))),
-      !existing && workers.length ? choice('💼 Work shift', draft.shift, () => startShift(workers.find((m) => m.grevId === draft.people[0]) || workers[0])) : '')]);
+    const kindPart = () => {
+      if (existing && (draft.source || draft.shift)) return '';
+      const [icon, name] = draft.shift ? ['💼', 'Work shift'] : EVENT_KINDS[draft.kind || ''] || ['📅', 'Event'];
+      return part('kind', icon, 'What kind', name, h('div', { class: 'choices' },
+        choice('📅 Event', !draft.kind && !draft.shift, () => { draft.kind = null; draft.shift = false; }),
+        ...(draft.source ? [] : Object.entries(EVENT_KINDS).map(([id, [symbol, label]]) => choice(`${symbol} ${label}`, draft.kind === id && !draft.shift, () => {
+          Object.assign(draft, { kind: id, shift: false });
+          if (id === 'birthday' || id === 'trip') { draft.allDay = true; draft.start = startOfDay(draft.start); }
+          if (id === 'birthday') draft.repeat = 'yearly';
+          if (id === 'chore') { draft.until = null; if (draft.repeat && !CHORE_REPEATS.includes(draft.repeat)) draft.repeat = null; }
+        }))),
+        !existing && workers.length ? choice('💼 Work shift', draft.shift, () => startShift(workers.find((m) => m.grevId === draft.people[0]) || workers[0])) : ''));
+    };
 
     const dateRow = () => dateField({ title: 'Date', value: dayKey(draft.start), onChange: (v) => {
       const to = parseDay(v || dayKey(draft.start));
@@ -520,74 +535,141 @@ export function renderCalendar(root) {
       h('span', { class: 'spacer' }),
       h('button', { class: 'primary', onClick: save }, existing ? 'Save' : add));
 
+    /** Which part of the form is open. */
+    let open = '';
+    /** One part of the form: its name and what's chosen, which opens when tapped.
+     * @param {string} id @param {string} icon @param {string} name @param {string | Node} chosen @param {(Node | string | null)[]} content */
+    const part = (id, icon, name, chosen, ...content) => h('div', { class: open === id ? 'fold open' : 'fold' },
+      h('button', { class: 'fold-head', 'aria-expanded': String(open === id), onClick: () => {
+        open = open === id ? '' : id;
+        paint();
+        const shown = form.querySelector('.fold.open');
+        if (shown) shown.scrollIntoView({ block: 'nearest' });
+      } }, h('span', null, icon), h('b', null, name), h('span', { class: 'chosen' }, chosen), h('span', null, open === id ? '▴' : '▾')),
+      open === id ? h('div', { class: 'fold-body' }, ...content) : null);
+
+    const when = () => {
+      const end = draft.allDay ? addDays(draft.start, draft.days - 1) : new Date(draft.start.getTime() + draft.minutes * 60000);
+      const date = (/** @type {Date} */ d) => dateText(d, { weekday: 'short', day: 'numeric', month: 'short' });
+      const last = sameDay(end, draft.start) ? '' : date(end);
+      return draft.allDay ? `${date(draft.start)}${last && ` – ${last}`}, all day`
+        : `${date(draft.start)}, ${formatTime(draft.start, format)}${draft.minutes ? ` – ${last && `${last}, `}${formatTime(end, format)}` : ''}`;
+    };
+
     const paintShift = () => {
       const worker = workers.find((m) => m.grevId === draft.people[0]);
       const usual = worker && worker.work ? allHours(worker.work) : [];
       form.replaceChildren(
-        ...typeChoices(),
-        h('label', null, 'Who'),
-        h('div', { class: 'choices' }, ...workers.map((m) => choice(m.name, draft.people[0] === m.grevId, () => startShift(m), m.colour))),
-        h('label', null, 'Date'), dateRow(),
-        ...(worker && usual.length > 1 ? [h('label', null, 'Usual hours'), h('div', { class: 'choices' }, ...usual.map((w) =>
-          choice(`${formatTime(timeOn(draft.start, w.start), format)} – ${formatTime(timeOn(draft.start, w.end), format)}`,
-            draft.start.getTime() === timeOn(draft.start, w.start).getTime() && draft.minutes === shiftMinutes(w), () => startShift(worker, w))))] : []),
-        timeRows(),
+        kindPart(),
+        part('people', '👥', 'Who', worker ? worker.name : '',
+          h('div', { class: 'choices' }, ...workers.map((m) => choice(m.name, draft.people[0] === m.grevId, () => startShift(m), m.colour)))),
+        part('when', '🕒', 'When', when(), dateRow(),
+          ...(worker && usual.length > 1 ? [h('label', null, 'Usual hours'), h('div', { class: 'choices' }, ...usual.map((w) =>
+            choice(`${formatTime(timeOn(draft.start, w.start), format)} – ${formatTime(timeOn(draft.start, w.end), format)}`,
+              draft.start.getTime() === timeOn(draft.start, w.start).getTime() && draft.minutes === shiftMinutes(w), () => startShift(worker, w))))] : []),
+          timeRows()),
         actions('Add shift'));
+    };
+
+    /** Tapping someone changes them instead of choosing them. */
+    let changing = false;
+
+    /** Adds or changes someone who isn't on this screen. @param {SavedPerson | null} person */
+    const personSheet = (person) => {
+      const next = person ? { ...person } : { name: '', group: 'family', colour: PERSON_COLOURS.find((c) => !saved.some((p) => p.colour === c)) || PERSON_COLOURS[0] };
+      const layer = h('div', { class: 'assistant-layer centre' });
+      const name = textField({ value: next.name, placeholder: 'Name', maxLength: 40, onChange: (v) => { next.name = v; } });
+      const groups = h('div', { class: 'choices' });
+      const paintGroups = () => groups.replaceChildren(...Object.entries(PEOPLE_GROUPS).map(([id, label]) =>
+        h('button', { class: next.group === id ? 'choice on' : 'choice', onClick: () => { next.group = id; paintGroups(); } }, label)));
+      paintGroups();
+      /** @param {() => Promise<void>} change */
+      const finish = async (change) => {
+        try { await change(); saved = await api.calendarPeople(); layer.remove(); changing = false; paint(); } catch (e) { toast(/** @type {Error} */ (e).message); }
+      };
+      layer.append(h('div', { class: 'sheet person-sheet' }, h('h2', null, person ? person.name : 'Add someone'), name.el, groups,
+        colourPicker(next.colour, (c) => { next.colour = c; }),
+        h('div', { class: 'row' },
+          person ? h('button', { class: 'danger', onClick: () => finish(async () => { await api.removePerson(person.name); }) }, 'Remove') : '',
+          h('span', { class: 'spacer' }),
+          h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Cancel'),
+          h('button', { class: 'primary', onClick: () => finish(async () => {
+            const now = await api.savePerson(next, person && person.name);
+            draft.guests = person ? draft.guests.map((g) => (sameName(g, person.name) ? now.name : g)) : [...draft.guests.filter((g) => !sameName(g, now.name)), now.name];
+          }) }, 'Save'))));
+      document.body.append(layer);
+    };
+
+    /** Everyone from outside the household, by where they're from. */
+    const otherPeople = () => {
+      const others = draft.guests.filter((g) => !saved.some((p) => sameName(p.name, g)));
+      const going = (/** @type {string} */ name) => draft.guests.some((g) => sameName(g, name));
+      return [
+        ...Object.entries(PEOPLE_GROUPS).flatMap(([id, label]) => {
+          const group = saved.filter((p) => p.group === id);
+          return group.length ? [h('label', null, label), h('div', { class: 'choices' }, ...group.map((p) => (changing
+            ? h('button', { class: 'choice', onClick: () => personSheet(p) }, h('span', { class: 'dot', style: { background: p.colour } }), `${p.name} ✏️`)
+            : choice(p.name, going(p.name), () => { draft.guests = going(p.name) ? draft.guests.filter((g) => !sameName(g, p.name)) : [...draft.guests, p.name]; }, p.colour))))] : [];
+        }),
+        others.length ? h('div', { class: 'choices' }, ...others.map((name) => choice(`${name}  ✕`, true, () => { draft.guests = draft.guests.filter((g) => g !== name); }))) : null,
+        h('div', { class: 'row' },
+          h('button', { onClick: () => personSheet(null) }, '＋ Add someone'),
+          saved.length ? h('button', { class: 'ghost', onClick: () => { changing = !changing; paint(); } }, changing ? 'Done changing' : '✏️ Change people') : ''),
+      ];
     };
 
     const paint = () => {
       if (draft.shift) { paintShift(); return; }
       const chore = draft.kind === 'chore';
       const repeats = REPEATS.filter(([id]) => !id || (chore ? CHORE_REPEATS.includes(id) : !draft.source || !['weekdays', 'fortnightly'].includes(id)));
+      const source = sources.find((s) => s.id === draft.source);
+      const family = draft.people.length ? members.filter((m) => draft.people.includes(m.grevId)).map((m) => m.name) : [chore ? 'Anyone' : 'Everyone'];
+      const alert = (/** @type {number} */ m) => (m ? `${duration(m)} before` : 'When it starts');
       form.replaceChildren(
-        ...typeChoices(),
-        h('label', null, 'Name'), title.el,
-        ...(sources.length && !draft.kind ? [h('label', null, 'Calendar'), h('div', { class: 'choices' },
-          choice('This screen', draft.source === null, () => { draft.source = null; }),
-          ...sources.map((s) => choice(s.name, draft.source === s.id, () => { draft.source = s.id; if (draft.repeat === 'weekdays' || draft.repeat === 'fortnightly') draft.repeat = null; }, eventColour(/** @type {any} */ (s), members))))] : []),
-        ...(draft.source ? [] : [h('label', null, chore ? 'Whose job' : 'Who’s going'),
+        title.el,
+        kindPart(),
+        part('when', '🕒', 'When', when(),
+          h('div', { class: 'choices' },
+            choice('At a time', !draft.allDay, () => { if (draft.allDay) draft.start = timeOn(draft.start, '09:00'); draft.allDay = false; }),
+            choice('All day', draft.allDay, () => { draft.allDay = true; draft.start = startOfDay(draft.start); })),
+          draft.allDay
+            ? h('div', { class: 'times' },
+              h('div', null, h('label', null, 'First day'), dateRow()),
+              h('div', null, h('label', null, 'Last day'), dateField({ title: 'Last day', value: dayKey(addDays(draft.start, draft.days - 1)), onChange: (v) => {
+                draft.days = Math.min(366, Math.max(1, Math.round((parseDay(v || dayKey(draft.start)).getTime() - draft.start.getTime()) / 86400000) + 1));
+                paint();
+              } }).el))
+            : h('div', null, dateRow(), timeRows(),
+              h('div', { class: 'choices' }, ...LENGTHS.map((m) =>
+                choice(m < 60 ? `${m} min` : `${m / 60} h`.replace('1.5 h', '1½ h'), draft.minutes === m, () => { draft.minutes = m; }))))),
+        draft.source ? '' : part('people', '👥', chore ? 'Whose job' : 'People', [...family, ...(chore ? [] : draft.guests)].join(', '),
           h('div', { class: 'choices' },
             choice(chore ? 'Anyone' : 'Everyone', !draft.people.length, () => { draft.people = []; }, FAMILY_COLOUR),
-            ...members.map((m) => choice(m.name, draft.people.includes(m.grevId), () => { draft.people = chore && !draft.people.includes(m.grevId) ? [m.grevId] : toggled(draft.people, m.grevId); }, m.colour)))]),
-        ...(draft.source || chore ? [] : [h('label', null, 'Guests'), h('div', { class: 'choices' },
-          ...draft.guests.map((name) => choice(`👤 ${name}  ✕`, true, () => { draft.guests = draft.guests.filter((g) => g !== name); })),
-          h('button', { class: 'choice', onClick: () => openKeyboard({ title: 'Guest’s name', maxLength: 60, onDone: (v) => {
-            if (v.trim() && !draft.guests.includes(v.trim())) draft.guests.push(v.trim());
-            paint();
-          } }) }, '＋ Add a guest'))]),
-        ...(chore ? [h('label', null, 'Points'), numberField({ title: 'Points', value: draft.points, min: 1, max: 20, onChange: (n) => { draft.points = n || 1; } })] : []),
-        h('label', null, 'When'),
-        h('div', { class: 'choices' },
-          choice('At a time', !draft.allDay, () => { if (draft.allDay) draft.start = timeOn(draft.start, '09:00'); draft.allDay = false; }),
-          choice('All day', draft.allDay, () => { draft.allDay = true; draft.start = startOfDay(draft.start); })),
-        draft.allDay
-          ? h('div', { class: 'times' },
-            h('div', null, h('label', null, 'First day'), dateRow()),
-            h('div', null, h('label', null, 'Last day'), dateField({ title: 'Last day', value: dayKey(addDays(draft.start, draft.days - 1)), onChange: (v) => {
-              draft.days = Math.min(366, Math.max(1, Math.round((parseDay(v || dayKey(draft.start)).getTime() - draft.start.getTime()) / 86400000) + 1));
-              paint();
-            } }).el))
-          : h('div', null, dateRow(), timeRows(),
-            h('div', { class: 'choices' }, ...LENGTHS.map((m) =>
-              choice(m < 60 ? `${m} min` : `${m / 60} h`.replace('1.5 h', '1½ h'), draft.minutes === m, () => { draft.minutes = m; })))),
-        ...(existing && draft.source ? [] : [h('label', null, 'Repeat'),
-          h('div', { class: 'choices' }, ...repeats.map(([id, label]) => choice(/** @type {string} */ (label), draft.repeat === id, () => { draft.repeat = id; })))]),
-        ...(draft.repeat && !draft.source && !chore ? [h('label', null, 'Repeats until'),
-          dateField({ title: 'Repeats until', value: draft.until, optional: true, onChange: (v) => { draft.until = v; } }).el] : []),
-        ...(draft.source || draft.allDay ? [] : [h('label', null, 'Remind us'), h('div', { class: 'choices' },
-          choice('No', draft.alerts.includes(-1), () => { draft.alerts = [-1]; }),
-          ...ALERTS.map((m) => choice(m ? `${duration(m)} before` : 'When it starts', draft.alerts.includes(m), () => {
-            draft.alerts = toggled(draft.alerts.filter((a) => a >= 0), m);
-            if (!draft.alerts.length) draft.alerts = [-1];
-          })))]),
-        h('label', null, 'Place'), place.el,
-        ...(existing && draft.source ? [] : [h('label', null, 'Notes'), notes.el]),
-        ...(state.member && !draft.source ? [h('label', null, 'Who can see it'), h('div', { class: 'choices' },
+            ...members.map((m) => choice(m.name, draft.people.includes(m.grevId), () => { draft.people = chore && !draft.people.includes(m.grevId) ? [m.grevId] : toggled(draft.people, m.grevId); }, m.colour))),
+          ...(chore ? [] : otherPeople())),
+        chore ? part('points', '⭐', 'Points', String(draft.points), numberField({ title: 'Points', value: draft.points, min: 1, max: 20, onChange: (n) => { draft.points = n || 1; paint(); } })) : '',
+        existing && draft.source ? '' : part('repeat', '🔁', 'Repeat', String((REPEATS.find(([id]) => id === draft.repeat) || REPEATS[0])[1]),
+          h('div', { class: 'choices' }, ...repeats.map(([id, label]) => choice(/** @type {string} */ (label), draft.repeat === id, () => { draft.repeat = id; }))),
+          ...(draft.repeat && !draft.source && !chore ? [h('label', null, 'Repeats until'),
+            dateField({ title: 'Repeats until', value: draft.until, optional: true, onChange: (v) => { draft.until = v; } }).el] : [])),
+        draft.source || draft.allDay ? '' : part('alerts', '🔔', 'Remind us', draft.alerts.includes(-1) ? 'No' : [...draft.alerts].sort((a, b) => a - b).map(alert).join(', '),
+          h('div', { class: 'choices' },
+            choice('No', draft.alerts.includes(-1), () => { draft.alerts = [-1]; }),
+            ...ALERTS.map((m) => choice(alert(m), draft.alerts.includes(m), () => {
+              draft.alerts = toggled(draft.alerts.filter((a) => a >= 0), m);
+              if (!draft.alerts.length) draft.alerts = [-1];
+            })))),
+        part('place', '📍', existing && draft.source ? 'Place' : 'Place and notes', [draft.location, draft.notes].filter(Boolean).join(' · '),
+          place.el, existing && draft.source ? null : notes.el),
+        sources.length && !draft.kind ? part('calendar', '📅', 'Calendar', source ? source.name : 'This screen', h('div', { class: 'choices' },
+          choice('This screen', draft.source === null, () => { draft.source = null; }),
+          ...sources.map((s) => choice(s.name, draft.source === s.id, () => { draft.source = s.id; if (draft.repeat === 'weekdays' || draft.repeat === 'fortnightly') draft.repeat = null; }, eventColour(/** @type {any} */ (s), members))))) : '',
+        state.member && !draft.source ? part('private', '🔒', 'Who can see it', draft.private ? 'Only me' : 'Everyone', h('div', { class: 'choices' },
           choice('Everyone', !draft.private, () => { draft.private = false; }),
-          choice('🔒 Only me', draft.private, () => { draft.private = true; }))] : []),
-        ...(draft.source ? [] : [h('label', null, 'Colour'), h('div', { class: 'choices swatches' },
-          h('button', { class: draft.colour ? 'choice wide' : 'choice wide on', onClick: () => { draft.colour = null; paint(); } }, 'Whoever it’s for'),
-          ...moreColours.map((c) => h('button', { class: draft.colour === c ? 'choice on' : 'choice', 'aria-label': c, style: { background: c }, onClick: () => { draft.colour = c; paint(); } })))]),
+          choice('🔒 Only me', draft.private, () => { draft.private = true; }))) : '',
+        draft.source ? '' : part('colour', '🎨', 'Colour', draft.colour ? h('span', { class: 'dot', style: { background: draft.colour } }) : 'Whoever it’s for',
+          h('div', { class: 'choices' }, choice('Whoever it’s for', !draft.colour, () => { draft.colour = null; })),
+          colourPicker(draft.colour, (c) => { draft.colour = c; paint(); })),
         actions('Add to calendar'));
     };
 

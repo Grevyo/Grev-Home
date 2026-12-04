@@ -224,7 +224,7 @@ public sealed record CalendarItem(
 }
 
 /// <param name="Answer">yes, no, maybe, or null without one.</param>
-public sealed record EventGuest(string Name, string? Answer);
+public sealed record EventGuest(string Name, string? Answer, string? Colour = null);
 
 /// <summary>One occurrence on the calendar, with the item it came from.</summary>
 public sealed record Occurrence(CalendarItem Item, CalTime Start, CalTime End)

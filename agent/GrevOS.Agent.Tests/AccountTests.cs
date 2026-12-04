@@ -99,6 +99,29 @@ public sealed class AccountTests(AgentFixture agent) : IClassFixture<AgentFixtur
     }
 
     [Fact]
+    public async Task People_are_kept_to_choose_again_with_their_colour()
+    {
+        object Person(string name, string colour, string? was = null) => new { name, colour, group = "family", was };
+        async Task<HttpStatusCode> Save(object person) => (await Send(HttpMethod.Put, "/api/calendar/people", null, person)).Status;
+        Assert.Equal(HttpStatusCode.OK, await Save(Person("Grandmma", "#14B8A6")));
+        Assert.Equal(HttpStatusCode.BadRequest, await Save(Person("grandmma", "#14B8A6")));
+        var id = Id((await Send(HttpMethod.Post, "/api/calendar/events", null, new { title = "Babysitting", start = "2027-06-01T15:00:00Z", end = "2027-06-01T17:00:00Z", details = new { guests = new[] { "Grandmma" } } })).Body);
+        async Task<JsonElement> Guest() => JsonDocument.Parse((await Send(HttpMethod.Get, "/api/calendar/events?from=2027-06-01T00:00:00Z&to=2027-06-02T00:00:00Z", null)).Body)
+            .RootElement.EnumerateArray().Single(e => e.GetProperty("eventId").GetString() == id).GetProperty("guests")[0];
+        Assert.Equal("#14B8A6", (await Guest()).GetProperty("colour").GetString());
+
+        // A new name is on their events too.
+        Assert.Equal(HttpStatusCode.OK, await Save(Person("Grandma", "#1F9D55", "Grandmma")));
+        Assert.Equal("Grandma", (await Guest()).GetProperty("name").GetString());
+        Assert.Equal("#1F9D55", (await Guest()).GetProperty("colour").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, await Save(Person("X", "#1F9D55", "Grandmma")));
+
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Delete, "/api/calendar/people?name=Grandma", null)).Status);
+        Assert.Equal("Grandma", (await Guest()).GetProperty("name").GetString());
+        await Send(HttpMethod.Delete, $"/api/calendar/events/{id}", null);
+    }
+
+    [Fact]
     public async Task A_chore_on_the_calendar_is_on_the_chores_page_until_either_is_removed()
     {
         var who = await AddMember("Cleaner");
