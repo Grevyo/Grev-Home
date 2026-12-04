@@ -212,8 +212,18 @@ export const api = {
   meals: (from, days) => request('GET', `/api/meals?from=${from}&days=${days}`),
   /** @param {string} day @param {string} slot @param {string} text */
   setMeal: (day, slot, text) => request('PUT', '/api/meals', { day, slot, text }),
-  /** @param {string} from @param {number} days @param {string | null} memberId */
-  mealShopping: (from, days, memberId) => request('POST', '/api/meals/shopping', { from, days, memberId }),
+  /** The meals planned from a day, with what each needs. @param {string} from @param {number} days */
+  mealPlan: (from, days) => request('GET', `/api/meals/plan?from=${from}&days=${days}`),
+  /** What there is of some ingredients. @param {string[]} lines */
+  checkMeal: (lines) => request('POST', '/api/meals/check', { lines }),
+  /** Puts ingredients on the shopping list. @param {string[]} lines @param {string | null} memberId */
+  needMeal: (lines, memberId) => request('POST', '/api/meals/need', { lines, memberId }),
+  /** Puts ingredients in home supplies. @param {string[]} lines @param {string | null} memberId */
+  gotMeal: (lines, memberId) => request('POST', '/api/meals/got', { lines, memberId }),
+  /** @param {string} words */
+  findRecipes: (words) => request('GET', `/api/recipes/search?q=${encodeURIComponent(words)}`),
+  /** @param {string} link */
+  readRecipe: (link) => request('GET', `/api/recipes/read?url=${encodeURIComponent(link)}`),
   mealIdeas: () => request('GET', '/api/meals/ideas'),
   /** @param {string} from @param {string} slot */
   fillMeals: (from, slot) => request('POST', '/api/meals/fill', { from, slot }),

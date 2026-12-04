@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using GrevOS.Agent.Family;
 using GrevOS.Agent.Kitchen;
 using GrevOS.Agent.Organiser;
@@ -7,11 +6,10 @@ using GrevOS.Agent.Organiser;
 namespace GrevOS.Agent.Kitchen
 {
     /// <summary>
-    /// Joins up meals, recipes, the shopping list and home supplies: the week's planned meals put their recipes'
-    /// ingredients on the shopping list (leaving out what is already in the house), and ticked shopping is put away
-    /// into home supplies.
+    /// Joins up meals, recipes, the shopping list and home supplies: planned meals say what they still need, and ticked
+    /// shopping is put away into home supplies.
     /// </summary>
-    public sealed partial class MealShopping(OrganiserService organiser, RecordsService records, InventoryService inventory)
+    public sealed class MealShopping(OrganiserService organiser, RecordsService records, InventoryService inventory)
     {
         /// <summary>The recipe a planned meal names ("Spag bol" finds the recipe "Spag bol"), or null.</summary>
         public FamilyRecord? RecipeFor(string meal)
@@ -23,16 +21,7 @@ namespace GrevOS.Agent.Kitchen
                    ?? recipes.FirstOrDefault(r => wanted.Contains(InventoryService.Normalise(r.Title), StringComparison.Ordinal) && r.Title.Length >= 4);
         }
 
-        /// <summary>One ingredient line without the amount: "2 tins of chopped tomatoes" → "chopped tomatoes".</summary>
-        public static string IngredientName(string line)
-        {
-            var text = line.Trim().TrimStart('-', '•', '*', ' ');
-            text = AmountPattern().Replace(text, "");
-            text = text.Split(',', '(')[0].Trim();
-            return text.Length == 0 ? line.Trim() : char.ToUpperInvariant(text[0]) + text[1..];
-        }
-
-        public static IEnumerable<string> Ingredients(FamilyRecord recipe) =>
+        public static IEnumerable<string> Lines(FamilyRecord recipe) =>
             (recipe.Body ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(l => l.Length > 0 && !l.EndsWith(':'));
 
@@ -42,43 +31,82 @@ namespace GrevOS.Agent.Kitchen
         /// </summary>
         public IReadOnlyList<StockItem> ToDefrost(string meal)
         {
-            var names = RecipeFor(meal) is { } recipe ? Ingredients(recipe).Select(IngredientName) : [meal];
-            return names.Select(inventory.Find)
+            var stock = inventory.List();
+            var names = RecipeFor(meal) is { } recipe ? Lines(recipe).Select(Ingredients.Name) : [meal];
+            return names.Select(n => Ingredients.Find(n, stock))
                 .OfType<StockItem>()
                 .Where(i => i.Location == "freezer" && i.Quantity > 0)
                 .DistinctBy(i => i.Id).ToList();
         }
 
         /// <summary>
-        /// Adds the ingredients of the planned meals' recipes to the shopping list. Things in home supplies (with some
-        /// left) are left off. Returns what was added, what the house already has, and meals that have no recipe.
+        /// What each ingredient of a recipe is like at home. What earlier meals will use is in <paramref name="used"/>, and this
+        /// one's is added to it: two meals can't have the same 500g of mince.
         /// </summary>
-        public MealShoppingResult AddWeek(DateOnly from, int days, string? memberId)
+        private static List<MealNeed> Check(IEnumerable<string> lines, IReadOnlyList<StockItem> stock, HashSet<string> shopping, Dictionary<string, double> used)
         {
-            var added = new List<string>();
-            var have = new List<string>();
-            var noRecipe = new List<string>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var meal in organiser.GetMeals(from, days))
+            var needs = new List<MealNeed>();
+            foreach (var line in lines)
             {
-                if (RecipeFor(meal.Text) is not { } recipe)
-                {
-                    if (!noRecipe.Contains(meal.Text, StringComparer.OrdinalIgnoreCase)) noRecipe.Add(meal.Text);
-                    continue;
-                }
-                foreach (var line in Ingredients(recipe))
-                {
-                    var name = IngredientName(line);
-                    if (!seen.Add(InventoryService.Normalise(name))) continue;
-                    if (inventory.Find(name) is { Quantity: > 0 } item && !(item.Min is { } min && item.Quantity <= min))
-                    {
-                        have.Add(item.Name);
-                        continue;
-                    }
-                    if (organiser.AddToListByName(null, name, memberId).Added) added.Add(name);
-                }
+                var name = Ingredients.Name(line);
+                var listed = shopping.Contains(InventoryService.Normalise(name));
+                if (Ingredients.Always(name)) { needs.Add(new MealNeed(line, name, "have", null, "", false)); continue; }
+                if (Ingredients.Find(name, stock) is not { } item) { needs.Add(new MealNeed(line, name, "unknown", null, "", listed)); continue; }
+                // One of something may be a whole bag of them.
+                var amount = item.Unit.Length > 0 || item.Quantity > 1 ? Ingredients.Amount(line, item.Unit) : 0;
+                var left = item.Quantity - used.GetValueOrDefault(item.Id);
+                used[item.Id] = used.GetValueOrDefault(item.Id) + amount;
+                var state = item.Quantity <= 0 ? "out" : amount > left + 1e-6 ? "short" : item.Min is { } min && item.Quantity <= min ? "low" : "have";
+                needs.Add(new MealNeed(line, name, state, Math.Max(0, Math.Round(left, 2)), item.Unit, listed || shopping.Contains(InventoryService.Normalise(item.Name))));
             }
-            return new MealShoppingResult(added, have, noRecipe);
+            return needs;
+        }
+
+        private HashSet<string> Shopping() => organiser.ShoppingList().Select(t => InventoryService.Normalise(Ingredients.Name(t))).ToHashSet(StringComparer.Ordinal);
+
+        public IReadOnlyList<MealNeed> Check(IEnumerable<string> lines) => Check(lines.Where(l => !string.IsNullOrWhiteSpace(l)), inventory.List(), Shopping(), []);
+
+        /// <summary>The planned meals, and from today on what each still needs.</summary>
+        public IReadOnlyList<PlannedMeal> Plan(DateOnly from, int days, DateOnly today)
+        {
+            var (stock, shopping, used) = (inventory.List(), Shopping(), new Dictionary<string, double>());
+            var start = from < today ? from : today;
+            var meals = new List<PlannedMeal>();
+            foreach (var meal in organiser.GetMeals(start, from.DayNumber - start.DayNumber + days).OrderBy(m => m.Day, StringComparer.Ordinal).ThenBy(m => Array.IndexOf(OrganiserService.MealSlots, m.Slot)))
+            {
+                var day = DateOnly.ParseExact(meal.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                var recipe = RecipeFor(meal.Text);
+                var ahead = day >= today && !meal.Made;
+                var needs = ahead && recipe is not null ? Check(Lines(recipe), stock, shopping, used) : [];
+                if (day < from) continue;
+                meals.Add(new PlannedMeal(meal.Day, meal.Slot, meal.Text, meal.Made, recipe?.Id, recipe?.Extra.GetValueOrDefault("emoji"), recipe?.Extra.GetValueOrDefault("photo"), needs,
+                    ahead ? ToDefrost(meal.Text).Select(i => i.Name).ToList() : []));
+            }
+            return meals;
+        }
+
+        /// <summary>Food that's near its date, that nothing planned uses in time, and a recipe that would.</summary>
+        public IReadOnlyList<UseUp> UseUp(DateOnly today)
+        {
+            var stock = inventory.List();
+            var planned = organiser.GetMeals(today, 5).Select(m => (m.Day, Uses: RecipeFor(m.Text) is { } r ? Lines(r).Select(l => Ingredients.Find(Ingredients.Name(l), stock)?.Id).ToHashSet() : [])).ToList();
+            var ideas = Ideas(today);
+            return inventory.Expiring(4, today).Where(i => Ingredients.IsFood(i) && !planned.Any(p => p.Uses.Contains(i.Id) && string.CompareOrdinal(p.Day, i.Expires) <= 0))
+                .Select(i => new UseUp(i.Name, i.Expires!, ideas.FirstOrDefault(idea => idea.UsesUp.Contains(i.Name))?.Title)).ToList();
+        }
+
+        /// <summary>"We've got that": as much as the recipe needs goes in home supplies.</summary>
+        public void Got(string line, string? memberId)
+        {
+            var name = Ingredients.Name(line);
+            if (Ingredients.Find(name, inventory.List()) is { } item)
+            {
+                inventory.Adjust(item.Id, Ingredients.Amount(line, item.Unit) is > 0 and var more ? more : item.WhenBought(1), "counted", memberId);
+                return;
+            }
+            var unit = Ingredients.Unit(line);
+            inventory.Save(new StockItem("", name, InventoryService.GuessLocation(name) is var place && Ingredients.NotFood.Contains(place) ? "cupboard" : place,
+                Ingredients.Amount(line, unit) is > 0 and var n ? n : 1, unit, null, null, null, null, null, null, DateTimeOffset.UtcNow), memberId);
         }
 
         /// <summary>
@@ -88,17 +116,19 @@ namespace GrevOS.Agent.Kitchen
         public IReadOnlyList<MealIdea> Ideas(DateOnly today)
         {
             var soon = inventory.Expiring(3, today).Select(i => InventoryService.Normalise(i.Name)).ToHashSet();
+            var stock = inventory.List();
             var ideas = new List<MealIdea>();
             foreach (var recipe in records.List("recipe"))
             {
-                var names = Ingredients(recipe).Select(IngredientName).ToList();
+                var names = Lines(recipe).Select(Ingredients.Name).ToList();
                 if (names.Count == 0) continue;
                 var have = new List<string>();
                 var missing = new List<string>();
                 var usesUp = new List<string>();
                 foreach (var name in names)
                 {
-                    if (inventory.Find(name) is { Quantity: > 0 } item)
+                    if (Ingredients.Always(name)) have.Add(name);
+                    else if (Ingredients.Find(name, stock) is { Quantity: > 0 } item)
                     {
                         have.Add(name);
                         if (soon.Contains(InventoryService.Normalise(item.Name))) usesUp.Add(item.Name);
@@ -135,11 +165,12 @@ namespace GrevOS.Agent.Kitchen
         }
 
         /// <summary>A recipe's ingredients, with what's in the house and how much is probably left after making it.</summary>
-        public IReadOnlyList<MadeIngredient> Making(FamilyRecord recipe) => Ingredients(recipe)
-            .Select(line => (Line: line, Name: IngredientName(line), Item: inventory.Find(IngredientName(line))))
+        public IReadOnlyList<MadeIngredient> Making(FamilyRecord recipe) => Lines(recipe)
+            .Select(line => (Line: line, Name: Ingredients.Name(line), Item: Ingredients.Find(Ingredients.Name(line), inventory.List())))
+            .Where(i => !Ingredients.Always(i.Name))
             .GroupBy(i => i.Item?.Id ?? i.Name) // a recipe can use the same thing twice
             .Select(same => same.First() is { Item: { } item }
-                ? new MadeIngredient(item.Name, item.Id, item.Quantity, item.Unit, Math.Max(0, Math.Round(item.Quantity - same.Sum(i => Amount(i.Line, item.Unit)), 3)))
+                ? new MadeIngredient(item.Name, item.Id, item.Quantity, item.Unit, Math.Max(0, Math.Round(item.Quantity - same.Sum(i => Ingredients.Amount(i.Line, item.Unit)), 3)))
                 : new MadeIngredient(same.First().Name, null, 0, "", 0)).ToList();
 
         /// <summary>After making a meal: saves what's left, and puts what's used up on the shopping list. Returns what went on it.</summary>
@@ -159,7 +190,7 @@ namespace GrevOS.Agent.Kitchen
 
         /// <summary>Puts several things away at once: "Milk, 6 eggs, bread".</summary>
         public IReadOnlyList<string> AddSeveral(IEnumerable<string> things, string? location, string? memberId) =>
-            things.Select(t => inventory.Bought(IngredientName(t), Counted(t), location, memberId).Name).ToList();
+            things.Select(t => inventory.Bought(Ingredients.Name(t), Counted(t), location, memberId).Name).ToList();
 
         /// <summary>Ticked items on the shopping list go into home supplies (one each) and off the list.</summary>
         public IReadOnlyList<string> PutAway(string listId, string? memberId)
@@ -167,7 +198,7 @@ namespace GrevOS.Agent.Kitchen
             var put = new List<string>();
             foreach (var item in organiser.GetItems(listId).Where(i => i.Done))
             {
-                var name = IngredientName(item.Text);
+                var name = Ingredients.Name(item.Text);
                 inventory.Bought(name, Counted(item.Text), null, memberId);
                 organiser.RemoveItem(listId, item.Id);
                 put.Add(name);
@@ -175,24 +206,19 @@ namespace GrevOS.Agent.Kitchen
             return put;
         }
 
-        private static double Counted(string text) => Amount(text, "") is > 0 and var n ? n : 1;
-
-        /// <summary>How much a line says, counted as the item is: "2 tins of tomatoes" is 2, and "500g mince" is 500 of something kept in g. 0 when they don't match.</summary>
-        public static double Amount(string line, string unit)
-        {
-            if (NumberPattern().Match(line) is not { Success: true } m || !double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var n)) return 0;
-            static string Short(string u) => u.ToLowerInvariant() switch { "gram" or "grams" => "g", "litre" or "litres" or "liter" or "liters" => "l", var other => other };
-            var (said, kept) = (Short(m.Groups[2].Value), Short(unit.Trim()));
-            if (said.Length > 0) return said == kept ? n : 0;
-            return kept is "g" or "kg" or "ml" or "l" || n > 100 ? 0 : n;
-        }
-
-        [GeneratedRegex(@"^\s*(?:[\d½¼¾⅓⅔]+(?:[./]\d+)?\s*(?:-|to)?\s*[\d./]*\s*)?(?:(?:x|g|kg|grams?|ml|l|litres?|liters?|tbsp|tsp|tablespoons?|teaspoons?|cups?|tins?|cans?|packs?|packets?|jars?|bags?|bunch(?:es)?|cloves?|handfuls?|pinch(?:es)?|slices?|large|medium|small)\b\.?\s*)*(?:of\s+)?", RegexOptions.IgnoreCase)]
-        private static partial Regex AmountPattern();
-
-        [GeneratedRegex(@"^[\s•*-]*(\d+(?:\.\d+)?)(?![\d/.])\s*(?:(g|kg|grams?|ml|l|litres?|liters?|tbsp|tsp|tablespoons?|teaspoons?|cups?|cloves?|handfuls?|pinch(?:es)?|slices?)\b)?", RegexOptions.IgnoreCase)]
-        private static partial Regex NumberPattern();
+        private static double Counted(string text) => Ingredients.Amount(text, "") is > 0 and var n ? n : 1;
     }
+
+    /// <param name="State">"have", "low" (running low), "short" (not enough), "out", or "unknown" (not in home supplies).</param>
+    /// <param name="Left">How much there is for this meal.</param>
+    /// <param name="Listed">It's on the shopping list.</param>
+    public sealed record MealNeed(string Line, string Name, string State, double? Left, string Unit, bool Listed);
+
+    /// <param name="Defrost">What has to come out of the freezer.</param>
+    public sealed record PlannedMeal(string Day, string Slot, string Text, bool Made, string? RecipeId, string? Emoji, string? Photo, IReadOnlyList<MealNeed> Needs, IReadOnlyList<string> Defrost);
+
+    /// <param name="Recipe">One of the family's that uses it.</param>
+    public sealed record UseUp(string Name, string Expires, string? Recipe);
 
     /// <param name="ItemId">Null when it isn't in home supplies.</param>
     public sealed record MadeIngredient(string Name, string? ItemId, double Quantity, string Unit, double Left);
@@ -200,18 +226,44 @@ namespace GrevOS.Agent.Kitchen
     public sealed record MadeLeft(string? ItemId, double Left);
 
     public sealed record MealIdea(string Id, string Title, string? Emoji, int Have, int Of, IReadOnlyList<string> Missing, IReadOnlyList<string> UsesUp);
-
-    public sealed record MealShoppingResult(IReadOnlyList<string> Added, IReadOnlyList<string> Have, IReadOnlyList<string> NoRecipe);
 }
 
 public static partial class AgentHost
 {
     private static void MapMealShoppingApi(RouteGroupBuilder api)
     {
-        api.MapPost("/meals/shopping", (MealShoppingRequest request, MealShopping meals) =>
+        api.MapGet("/meals/plan", (string? from, int? days, MealShopping meals) =>
         {
-            if (!DateOnly.TryParseExact(request.From, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from)) return Problem("Choose the week.");
-            return Results.Ok(meals.AddWeek(from, Math.Clamp(request.Days ?? 7, 1, 14), request.MemberId));
+            if (ParseDayOrToday(from) is not { } day) return Problem("Day must look like 2026-12-02.");
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            return Results.Ok(new { meals = meals.Plan(day, Math.Clamp(days ?? 7, 1, 31), today), useUp = meals.UseUp(today) });
+        });
+
+        // What there is of some ingredients, for a recipe that isn't planned.
+        api.MapPost("/meals/check", (MealLinesRequest request, MealShopping meals) =>
+            request.Lines is { Length: <= 100 } lines ? Results.Ok(meals.Check(lines)) : Problem("That's too many ingredients."));
+
+        api.MapPost("/meals/need", (MealLinesRequest request, MealShopping meals, OrganiserService organiser) =>
+        {
+            if (request.Lines is not { Length: > 0 and <= 1000 } lines || lines.Any(l => string.IsNullOrWhiteSpace(l) || l.Length > 300)) return Problem("Choose what you need.");
+            return Results.Ok(new { added = lines.Select(Ingredients.Name).Where(n => organiser.AddToListByName(null, n, request.MemberId).Added).ToList() });
+        });
+
+        api.MapPost("/meals/got", (MealLinesRequest request, MealShopping meals) =>
+        {
+            if (request.Lines is not { Length: > 0 and <= 100 } lines || lines.Any(l => string.IsNullOrWhiteSpace(l) || l.Length > 300)) return Problem("Choose what you've got.");
+            foreach (var line in lines) meals.Got(line, request.MemberId);
+            return Results.Ok(new { saved = true });
+        });
+
+        // Recipes on other websites.
+        api.MapGet("/recipes/search", async (string? q, RecipeFinder finder, CancellationToken ct) =>
+            q?.Trim() is { Length: >= 2 and <= 80 } words ? Results.Ok(await finder.SearchAsync(words, ct)) : Problem("Type what you'd like to make."));
+
+        api.MapGet("/recipes/read", async (string? url, RecipeFinder finder, CancellationToken ct) =>
+        {
+            var (recipe, error) = await finder.ReadAsync(url ?? "", ct);
+            return recipe is null ? Problem(error!) : Results.Ok(recipe);
         });
 
         api.MapGet("/meals/ideas", (MealShopping meals) => Results.Ok(meals.Ideas(DateOnly.FromDateTime(DateTime.Now))));
@@ -228,11 +280,12 @@ public static partial class AgentHost
         api.MapGet("/meals/made/{recipeId}", (string recipeId, MealShopping meals, RecordsService records) =>
             records.List("recipe").FirstOrDefault(r => r.Id == recipeId) is { } recipe ? Results.Ok(meals.Making(recipe)) : Results.NotFound());
 
-        api.MapPost("/meals/made", (MadeRequest request, MealShopping meals) =>
+        api.MapPost("/meals/made", (MadeRequest request, MealShopping meals, OrganiserService organiser) =>
         {
             var (left, gone) = (request.Left ?? [], request.Gone ?? []);
             if (left.Length + gone.Length > 100 || left.Any(l => l is null || l.Left is not (>= 0 and <= 100000)) || gone.Any(g => string.IsNullOrWhiteSpace(g) || g.Length > 120))
                 return Problem("The amounts aren't right.");
+            if (request.Slot is { } slot && DateOnly.TryParseExact(request.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) organiser.MealMade(day, slot);
             return Results.Ok(new { added = meals.Made(left, gone, request.MemberId) });
         });
 
@@ -246,7 +299,7 @@ public static partial class AgentHost
     }
 }
 
-public sealed record MadeRequest(MadeLeft[]? Left, string[]? Gone, string? MemberId);
+public sealed record MadeRequest(MadeLeft[]? Left, string[]? Gone, string? MemberId, string? Day, string? Slot);
+public sealed record MealLinesRequest(string[]? Lines, string? MemberId);
 public sealed record SeveralRequest(string? Text, string? Location, string? MemberId);
 public sealed record MealFillRequest(string? From, string? Slot);
-public sealed record MealShoppingRequest(string? From, int? Days, string? MemberId);

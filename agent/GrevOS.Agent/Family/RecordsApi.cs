@@ -32,13 +32,15 @@ public static partial class AgentHost
             return error is not null ? Problem(error) : Results.Ok(records.Save(record!));
         });
 
-        api.MapPut("/records/item/{id}", (string id, RecordRequest request, HttpRequest http, RecordsService records, HomeStore store, MemberSessions sessions) =>
+        api.MapPut("/records/item/{id}", (string id, RecordRequest request, HttpRequest http, RecordsService records, OrganiserService organiser, HomeStore store, MemberSessions sessions) =>
         {
             if (records.Get(id) is not { } existing || !RecordsService.VisibleTo(existing, sessions.Who(http))) return Results.NotFound();
             if (RecordKinds.IsProtected(existing.Kind) && !records.IsUnlocked(http.Headers[UnlockHeader]))
                 return Problem("Locked. An admin needs to unlock this with their PIN.", StatusCodes.Status403Forbidden);
             var (record, error) = ValidateRecord(existing.Kind, request, id, store, sessions.Who(http));
-            return error is not null ? Problem(error) : Results.Ok(records.Save(record! with { Done = request.Done ?? existing.Done }));
+            if (error is not null) return Problem(error);
+            if (existing.Kind == "recipe" && existing.Title != record!.Title) organiser.RenameMeal(existing.Title, record.Title);
+            return Results.Ok(records.Save(record! with { Done = request.Done ?? existing.Done }));
         });
 
         api.MapDelete("/records/item/{id}", (string id, HttpRequest http, RecordsService records, MemberSessions sessions) =>
@@ -147,7 +149,8 @@ public static partial class AgentHost
         {
             if (!allowed.Contains(key)) return (null, $"Unknown field: {key}.");
             if (string.IsNullOrWhiteSpace(value)) continue;
-            if (value.Length > (key == "method" ? 4000 : 200)) return (null, key == "method" ? "Keep the method to 4000 characters or fewer." : "Keep each field to 200 characters or fewer.");
+            var most = key switch { "method" => 10000, "link" or "photo" => 600, _ => 200 };
+            if (value.Length > most) return (null, $"Keep the {(key == "method" ? "steps" : key)} to {most} characters or fewer.");
             extra[key] = value.Trim();
         }
         if (extra.ContainsKey("private"))

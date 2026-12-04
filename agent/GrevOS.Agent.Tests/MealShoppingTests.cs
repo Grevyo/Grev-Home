@@ -14,7 +14,14 @@ public sealed class MealShoppingTests(AgentFixture agent) : IClassFixture<AgentF
     [InlineData("1 large onion, chopped", "Onion")]
     [InlineData("- Spaghetti", "Spaghetti")]
     [InlineData("3 cloves garlic", "Garlic")]
-    public void Ingredient_names_lose_their_amounts(string line, string name) => Assert.Equal(name, MealShopping.IngredientName(line));
+    [InlineData("2 x 400g tins chopped tomatoes", "Chopped tomatoes")]
+    [InlineData("900g/2lb beef mince", "Beef mince")]
+    [InlineData("350g / 12oz Fresh Lasagne Sheets", "Fresh Lasagne Sheets")]
+    [InlineData("1x 690g/1.5lb jar of Tomato Passata (Pureed Tomatoes in US)", "Tomato Passata")]
+    [InlineData("1 tbsp oil (whichever you have in - vegetable, rapeseed)", "Oil")]
+    [InlineData("½ tsp freshly ground black pepper, or to taste", "Black pepper")]
+    [InlineData("Apples", "Apples")]
+    public void Ingredient_names_lose_their_amounts(string line, string name) => Assert.Equal(name, Ingredients.Name(line));
 
     [Theory]
     [InlineData("2 tins of chopped tomatoes", "tins", 2)]
@@ -23,7 +30,25 @@ public sealed class MealShoppingTests(AgentFixture agent) : IClassFixture<AgentF
     [InlineData("1/2 onion", "", 0)]
     [InlineData("Spaghetti", "packs", 0)]
     [InlineData("2 eggs", "g", 0)]
-    public void How_much_a_recipe_uses(string line, string unit, double amount) => Assert.Equal(amount, MealShopping.Amount(line, unit));
+    [InlineData("0.5kg mince", "g", 500)]
+    [InlineData("2 tbsp olive oil", "ml", 30)]
+    [InlineData("2 garlic cloves", "", 0)]
+    public void How_much_a_recipe_uses(string line, string unit, double amount) => Assert.Equal(amount, Ingredients.Amount(line, unit));
+
+    [Theory]
+    [InlineData("Semi-skimmed milk", "Milk")]
+    [InlineData("Coconut milk", null)]
+    [InlineData("Chicken stock", null)]
+    [InlineData("Chicken breasts", "Chicken")]
+    [InlineData("Chopped tomatoes", "Tinned tomatoes")]
+    [InlineData("Oil", null)] // not toilet roll
+    [InlineData("Minced beef", "Beef mince")]
+    [InlineData("Wipes", null)]
+    public void Ingredients_are_found_in_home_supplies(string name, string? item)
+    {
+        StockItem Made(string n, string location) => new(n, n, location, 1, "", null, null, null, null, null, null, default);
+        Assert.Equal(item, Ingredients.Find(name, [Made("Milk", "fridge"), Made("Chicken", "fridge"), Made("Tinned tomatoes", "cupboard"), Made("Toilet roll", "toiletries"), Made("Baby wipes", "baby"), Made("Beef mince", "freezer")])?.Name);
+    }
 
     [Fact]
     public async Task Different_kinds_of_the_same_thing_stay_apart()
@@ -87,11 +112,11 @@ public sealed class MealShoppingTests(AgentFixture agent) : IClassFixture<AgentF
         (await Client.PutAsJsonAsync("/api/meals", new { day = monday, slot = "dinner", text = "Spag bol" })).EnsureSuccessStatusCode();
         (await Client.PutAsJsonAsync("/api/meals", new { day = monday, slot = "lunch", text = "Beans on toast" })).EnsureSuccessStatusCode();
 
-        var result = await (await Client.PostAsJsonAsync("/api/meals/shopping", new { from = monday, days = 1 })).Content.ReadFromJsonAsync<JsonElement>();
-        var added = result.GetProperty("added").EnumerateArray().Select(e => e.GetString()).ToList();
-        Assert.Equal(["Beef mince", "Onion", "Chopped tomatoes"], added);
-        Assert.Contains("Spaghetti", result.GetProperty("have").EnumerateArray().Select(e => e.GetString()));
-        Assert.Contains("Beans on toast", result.GetProperty("noRecipe").EnumerateArray().Select(e => e.GetString()));
+        var plan = (await Client.GetFromJsonAsync<JsonElement>($"/api/meals/plan?from={monday}&days=1")).GetProperty("meals");
+        Assert.Equal(("Beans on toast", 0), (plan[0].GetProperty("text").GetString(), plan[0].GetProperty("needs").GetArrayLength()));
+        var missing = plan[1].GetProperty("needs").EnumerateArray().Where(n => n.GetProperty("state").GetString() != "have").Select(n => n.GetProperty("line").GetString()).ToArray();
+        var result = await (await Client.PostAsJsonAsync("/api/meals/need", new { lines = missing })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(["Beef mince", "Onion", "Chopped tomatoes"], result.GetProperty("added").EnumerateArray().Select(e => e.GetString()));
 
         // Tick two and put them away: they go into home supplies and off the list.
         var lists = await Client.GetFromJsonAsync<JsonElement>("/api/lists");
@@ -177,5 +202,56 @@ public sealed class MealIdeasTests(AgentFixture agent) : IClassFixture<AgentFixt
         var meals = await client.GetFromJsonAsync<JsonElement>($"/api/meals?from={monday}&days=7");
         Assert.Contains(meals.EnumerateArray(), m => m.GetProperty("text").GetString() == "Takeaway");
         Assert.All(meals.EnumerateArray().Where(m => m.GetProperty("text").GetString() != "Takeaway"), m => Assert.Contains(m.GetProperty("text").GetString(), new[] { "Omelette", "Fish pie" }));
+    }
+}
+
+public sealed class MealPlanTests(AgentFixture agent) : IClassFixture<AgentFixture>
+{
+    private static string Day(int ahead) => DateOnly.FromDateTime(DateTime.Now).AddDays(ahead).ToString("yyyy-MM-dd");
+
+    [Fact]
+    public async Task Planned_meals_say_what_they_still_need()
+    {
+        var client = agent.Client;
+        foreach (var stock in new object[] { new { name = "Mince", location = "fridge", quantity = 700, unit = "g" }, new { name = "Butter", location = "fridge", quantity = 1, min = 1 }, new { name = "Cheese", location = "fridge", quantity = 0 } })
+            (await client.PostAsJsonAsync("/api/inventory", stock)).EnsureSuccessStatusCode();
+        var recipe = await (await client.PostAsJsonAsync("/api/records/recipe", new { title = "Cottage pie", body = "500g mince\nButter\n100g cheese\nPotatoes\nSalt and pepper" })).Content.ReadFromJsonAsync<JsonElement>();
+        foreach (var ahead in new[] { 0, 1 }) (await client.PutAsJsonAsync("/api/meals", new { day = Day(ahead), slot = "dinner", text = "Cottage pie" })).EnsureSuccessStatusCode();
+
+        async Task<List<string>> States(int meal)
+        {
+            var plan = await client.GetFromJsonAsync<JsonElement>($"/api/meals/plan?from={Day(0)}&days=3");
+            return plan.GetProperty("meals")[meal].GetProperty("needs").EnumerateArray().Select(n => n.GetProperty("state").GetString()!).ToList();
+        }
+        Assert.Equal(["have", "low", "out", "unknown", "have"], await States(0));
+        Assert.Equal(["short", "low", "out", "unknown", "have"], await States(1)); // the first has used 500g
+
+        (await client.PostAsJsonAsync("/api/meals/got", new { lines = new[] { "100g cheese", "Potatoes" } })).EnsureSuccessStatusCode();
+        var needed = await (await client.PostAsJsonAsync("/api/meals/need", new { lines = new[] { "500g mince" } })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Mince", needed.GetProperty("added")[0].GetString());
+        Assert.Equal(["have", "low", "have", "have", "have"], await States(0));
+
+        // Cooked, so tomorrow's can have it all; and it keeps its recipe when that's renamed.
+        (await client.PostAsJsonAsync("/api/meals/made", new { left = Array.Empty<object>(), gone = Array.Empty<string>(), day = Day(0), slot = "dinner" })).EnsureSuccessStatusCode();
+        (await client.PutAsJsonAsync($"/api/records/item/{recipe.GetProperty("id").GetString()}", new { title = "Nan's pie", body = "500g mince" })).EnsureSuccessStatusCode();
+        Assert.Empty(await States(0));
+        Assert.Equal(["have"], await States(1));
+    }
+
+    [Fact]
+    public async Task Recipes_come_from_web_pages()
+    {
+        const string page = """
+            <script type="application/ld+json">{"@graph":[{"@type":"WebPage"},{"@type":["Recipe"],"name":"Mac &amp;amp; cheese","recipeYield":["4","4 people"],"prepTime":"PT10M","cookTime":"PT1H","image":[{"url":"https://food.test/mac.jpg"}],
+            "recipeIngredient":["300g macaroni ((dried))","100g cheese"],"recipeInstructions":[{"@type":"HowToSection","itemListElement":[{"@type":"HowToStep","text":"Boil the <b>pasta</b>."},{"@type":"HowToStep","text":"Add the
+            cheese."}]}]}]}</script>
+            """;
+        agent.Feeds.Responses["https://food.test/mac"] = (System.Net.HttpStatusCode.OK, page);
+        agent.Feeds.Responses["https://food.test/none"] = (System.Net.HttpStatusCode.OK, "<p>Hello</p>");
+        var r = await agent.Client.GetFromJsonAsync<JsonElement>("/api/recipes/read?url=food.test/mac");
+        Assert.Equal(("Mac & cheese", "4", "1 hr 10 min", "https://food.test/mac.jpg"), (r.GetProperty("title").GetString(), r.GetProperty("serves").GetString(), r.GetProperty("time").GetString(), r.GetProperty("photo").GetString()));
+        Assert.Equal(["300g macaroni (dried)", "100g cheese"], r.GetProperty("ingredients").EnumerateArray().Select(i => i.GetString()));
+        Assert.Equal(["Boil the pasta.", "Add the cheese."], r.GetProperty("steps").EnumerateArray().Select(i => i.GetString()));
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await agent.Client.GetAsync("/api/recipes/read?url=https://food.test/none")).StatusCode);
     }
 }

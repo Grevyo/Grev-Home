@@ -47,7 +47,7 @@ public sealed record ChoreToday : Chore
     /// <summary>For a routine, how many times in a row it's been done.</summary>
     public int Streak { get; init; }
 }
-public sealed record MealEntry(string Day, string Slot, string Text);
+public sealed record MealEntry(string Day, string Slot, string Text, bool Made = false);
 public sealed record PointsTotal(string MemberId, int Points, int Chores);
 /// <summary>What some of someone's points are for.</summary>
 public sealed record EarnedPoints(string ChoreId, string Day, string Title, int Points);
@@ -148,6 +148,7 @@ public sealed class OrganiserService
         using (var connection = Open())
         {
             Data.HomeStore.AddColumn(connection, "lists", "private_to", "TEXT NULL");
+            Data.HomeStore.AddColumn(connection, "meals", "made", "INTEGER NOT NULL DEFAULT 0");
             Data.HomeStore.AddColumn(connection, "chores", "treat", "TEXT NULL");
             Data.HomeStore.AddColumn(connection, "chores", "removed", "INTEGER NOT NULL DEFAULT 0"); // kept for the points it earned
             foreach (var column in new[] { "days", "category", "audience", "share" }) Data.HomeStore.AddColumn(connection, "chores", column, "TEXT NULL");
@@ -565,8 +566,8 @@ public sealed class OrganiserService
     // ---- meals ------------------------------------------------------------------------------------
 
     public IReadOnlyList<MealEntry> GetMeals(DateOnly from, int days) => Query(
-        "SELECT day, slot, text FROM meals WHERE day >= $from AND day < $to ORDER BY day",
-        r => new MealEntry(r.GetString(0), r.GetString(1), r.GetString(2)),
+        "SELECT day, slot, text, made FROM meals WHERE day >= $from AND day < $to ORDER BY day",
+        r => new MealEntry(r.GetString(0), r.GetString(1), r.GetString(2), r.GetInt32(3) != 0),
         ("$from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
         ("$to", from.AddDays(days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
 
@@ -574,9 +575,15 @@ public sealed class OrganiserService
     {
         var key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         if (string.IsNullOrWhiteSpace(text)) Execute("DELETE FROM meals WHERE day = $day AND slot = $slot", ("$day", key), ("$slot", slot));
-        else Execute("INSERT INTO meals(day, slot, text) VALUES($day, $slot, $text) ON CONFLICT(day, slot) DO UPDATE SET text = excluded.text",
+        else Execute("INSERT INTO meals(day, slot, text) VALUES($day, $slot, $text) ON CONFLICT(day, slot) DO UPDATE SET text = excluded.text, made = 0",
             ("$day", key), ("$slot", slot), ("$text", text.Trim()));
     }
+
+    /// <summary>It's been cooked, so it needs nothing more.</summary>
+    public void MealMade(DateOnly day, string slot) => Execute("UPDATE meals SET made = 1 WHERE day = $day AND slot = $slot", ("$day", DayKey(day)), ("$slot", slot));
+
+    /// <summary>A recipe has a new name, so the meals planned with it do too.</summary>
+    public void RenameMeal(string from, string to) => Execute("UPDATE meals SET text = $to WHERE text = $from COLLATE NOCASE", ("$from", from), ("$to", to));
 
     /// <summary>A member was removed: their chores become family chores; history keeps no name.</summary>
     /// <summary>
@@ -590,15 +597,20 @@ public sealed class OrganiserService
         // A list asked for by name may be the member's own private one; everyday shopping always goes on the shared list.
         var lists = GetLists(string.IsNullOrWhiteSpace(listName) ? null : viewer);
         var wanted = string.IsNullOrWhiteSpace(listName) ? "Shopping" : listName.Trim();
-        var list = lists.FirstOrDefault(l => string.Equals(l.Name, wanted, StringComparison.OrdinalIgnoreCase))
-                   ?? lists.FirstOrDefault(l => l.Name.Contains(wanted, StringComparison.OrdinalIgnoreCase) || wanted.Contains(l.Name, StringComparison.OrdinalIgnoreCase))
-                   ?? (string.IsNullOrWhiteSpace(listName) ? lists.FirstOrDefault(l => l.Icon == "🛒") : null)
+        var list = FindList(lists, wanted) ?? (string.IsNullOrWhiteSpace(listName) ? lists.FirstOrDefault(l => l.Icon == "🛒") : null)
                    ?? AddList(wanted.Length > 40 ? wanted[..40] : wanted, string.IsNullOrWhiteSpace(listName) ? "🛒" : "📝");
         var clean = text.Trim();
         if (GetItems(list.Id).Any(i => !i.Done && string.Equals(i.Text, clean, StringComparison.OrdinalIgnoreCase))) return (list, false);
         AddItem(list.Id, clean, memberId);
         return (list, true);
     }
+
+    private static FamilyList? FindList(IReadOnlyList<FamilyList> lists, string wanted) => lists.FirstOrDefault(l => string.Equals(l.Name, wanted, StringComparison.OrdinalIgnoreCase))
+        ?? lists.FirstOrDefault(l => l.Name.Contains(wanted, StringComparison.OrdinalIgnoreCase) || wanted.Contains(l.Name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>What's still to buy.</summary>
+    public IEnumerable<string> ShoppingList() => GetLists() is var lists && (FindList(lists, "Shopping") ?? lists.FirstOrDefault(l => l.Icon == "🛒")) is { } list
+        ? GetItems(list.Id).Where(i => !i.Done).Select(i => i.Text) : [];
 
     public void ForgetMember(string memberId)
     {

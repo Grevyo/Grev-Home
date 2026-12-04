@@ -44,7 +44,7 @@ public static class RecordKinds
         ["reward"] = ["emoji"],
         ["plant"] = ["everyDays", "where"],
         ["parcel"] = ["carrier", "tracking"],
-        ["recipe"] = ["emoji", "serves", "time", "method", "link"],
+        ["recipe"] = ["emoji", "serves", "time", "method", "link", "photo"],
         ["bin"] = ["colour"],
         ["reminder"] = ["time", "emoji"],
         ["bag"] = ["days", "emoji"],

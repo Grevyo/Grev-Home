@@ -97,7 +97,7 @@ function tileSet(appsLoaded) {
     weather: () => weatherTile(() => go('weather')),
     agenda: () => agendaTile(status.members, status.timeFormat, () => go('calendar')),
     chores: () => choresTile(status.members, () => organiserScreen('chores')),
-    dinner: () => dinnerTile(() => organiserScreen('meals')),
+    dinner: () => dinnerTile(() => go('meals')),
     notes: () => notesTile(() => openRecords('note')),
     week: () => weekTile(() => openRecords('countdown')),
     frame: () => frameTile(status.timeFormat),

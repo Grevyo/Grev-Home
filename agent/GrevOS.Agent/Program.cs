@@ -97,6 +97,13 @@ public static partial class AgentHost
         builder.Services.AddSingleton<HouseholdCommands>();
         builder.Services.AddTransient<GrevOS.Agent.Assistant.BriefingService>();
         builder.Services.AddSingleton<MealShopping>();
+        builder.Services.AddHttpClient(RecipeFinder.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.MaxResponseContentBufferSize = 8 * 1024 * 1024;
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
+        });
+        builder.Services.AddSingleton<RecipeFinder>();
         builder.Services.AddHttpClient(AiAgentService.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(120); // local models on small machines can be slow

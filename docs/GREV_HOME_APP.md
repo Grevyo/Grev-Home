@@ -117,7 +117,8 @@ Each one is a tile on its category's page, and can be added to Home (Edit on the
 | Calendar | Family calendar, events made on the screen, [connected accounts](CALENDARS.md) (iCloud, Google, Outlook) and iCal links |
 | Internet | The default browser (Firefox at first; another from GrevStore can be made the default) |
 | GrevStore apps | Web apps (YouTube, Netflix, Facebook…) and Firefox open signed in as whoever unlocked: each member keeps their own sign-ins, "Family" has shared ones. Flathub apps share one set. Removing a member deletes theirs |
-| Lists and meals | Shopping by aisle with one-tap "the usual" from what the family adds most, to-dos, a week of meals from family recipes, ingredients onto the shopping list |
+| Lists | Shopping by aisle with one-tap "the usual" from what the family adds most, to-dos |
+| Meals | A week planner that checks each meal against Home supplies and says what needs doing, building meals, recipes from other websites, step-by-step cooking with timers |
 | Chores | Chores with points, rewards bought with points (a grown-up approves) |
 | Home supplies | Fridge, freezer, cupboards, toiletries, baby, cleaning, medicine and more: what's low, what to use soon |
 | Timers | Named cooking and family timers, and a stopwatch; the assistant sets, checks and stops them ("pasta timer for 8 minutes", "how long is left?") |
