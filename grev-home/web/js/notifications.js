@@ -1,5 +1,8 @@
 // @ts-check
-// What has been shown as a banner lately, for the list under the top bar.
+// What has been shown as a banner lately, for the list under the top bar (and over an open app).
+import { api } from './api.js';
+import { dateText, formatTime } from './ui.js';
+import { state } from './main.js';
 
 /** @typedef {{ at: number, icon: string, title: string, detail: string, isPrivate: boolean, seen: boolean }} Notification */
 const KEY = 'notifications';
@@ -12,6 +15,18 @@ function save() {
   list = list.slice(0, 30);
   localStorage.setItem(KEY, JSON.stringify(list.filter((n) => !n.isPrivate))); // private ones are never kept
   changed();
+  shareNotifications();
+}
+
+/** When it was shown: the time today, or the day. @param {Notification} n */
+export function shownAt(n) {
+  const at = new Date(n.at);
+  return at.toDateString() === new Date().toDateString() ? formatTime(at, state.status ? state.status.timeFormat : '24h') : dateText(at, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/** For the panel over an app, which can't see this page's. */
+export function shareNotifications() {
+  api.shareNotifications(list.map((n) => ({ icon: n.icon, title: n.title, detail: n.detail, when: shownAt(n) }))).catch(() => {});
 }
 
 /** @param {() => void} fn */

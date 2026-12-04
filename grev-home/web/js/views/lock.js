@@ -115,7 +115,7 @@ export function renderLock(root) {
       const shift = working.find((e) => e.memberId === m.grevId);
       return h('button', { class: 'member', onClick: () => tryUnlock(m) },
         h('span', { class: 'member-pic' }, avatar(m, true), waiting ? h('span', { class: 'member-mail', title: `${waiting} message${waiting === 1 ? '' : 's'}` }, '💌') : ''), m.name,
-        shift ? h('span', { class: 'muted small-text' }, `💼 Working until ${formatTime(eventEnd(shift), status.timeFormat)}`) : '');
+        shift ? h('span', { class: 'muted small-text' }, `${shift.eventId.startsWith('school:') ? '🏫 At school' : '💼 Working'} until ${formatTime(eventEnd(shift), status.timeFormat)}`) : '');
     }),
     h('button', { class: 'member', onClick: () => unlockAs(null) },
       h('span', { class: 'avatar big', style: { background: 'linear-gradient(135deg,#2fc7ff,#8b5cf6)' } }, '🏠'), 'Family'));

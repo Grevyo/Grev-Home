@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace GrevOS.Agent.Data;
 
-/// <summary>When someone works: their usual hours, and the days they work them on.</summary>
+/// <summary>When someone works or is at school: their usual hours, and the days they work them on.</summary>
 /// <param name="Start">HH:mm on the household's clock.</param>
 /// <param name="End">HH:mm; at or before the start means the next day (a night shift).</param>
 /// <param name="Kind">none (only shifts added by hand), weekly (the same days each week) or rotating.</param>

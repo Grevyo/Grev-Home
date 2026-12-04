@@ -65,16 +65,16 @@ export async function openSide(id) {
   if (id !== 'browser' && !id.startsWith('app:')) { state.side = id; paint(); }
 }
 
-/** Closes an app once its ✕ has been held, so it can't be closed by accident. @param {import('./apps.js').StoreApp} app */
-function closeButton(app) {
+/** An open app: tap to go back to it, or hold to close it. @param {import('./apps.js').StoreApp} app */
+function openAppButton(app) {
   let timer = 0;
-  const button = h('button', { class: 'close-app', 'aria-label': `Hold to close ${app.name}` }, '✕');
-  const stop = () => { clearTimeout(timer); timer = 0; button.classList.remove('holding'); };
+  const button = h('button', { 'aria-label': `${app.name}. Hold to close.`, onClick: () => openApp(app) }, appIcon(app));
+  const stop = () => { clearTimeout(timer); button.classList.remove('holding'); };
   button.addEventListener('pointerdown', () => {
     button.classList.add('holding');
-    timer = window.setTimeout(() => { stop(); open = open.filter((a) => a !== app); paint(); closeApp(app); }, 700);
+    timer = window.setTimeout(() => { stop(); open = open.filter((a) => a !== app); paint(); closeApp(app); toast(`${app.name} closed`); }, 1500);
   });
-  button.addEventListener('pointerup', () => { if (timer) toast(`Hold ✕ to close ${app.name}`); stop(); });
+  button.addEventListener('pointerup', stop);
   button.addEventListener('pointerleave', stop);
   button.addEventListener('pointercancel', stop);
   button.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -92,9 +92,7 @@ function paint() {
   panel.replaceChildren(h('div', { class: 'side-list' },
     button('home', { icon: '🏡', name: 'Home', open: () => go('home') }),
     ...shown.filter((id) => Object.hasOwn(all, id)).map((id) => button(id, all[id]))),
-    ...(open.length ? [h('hr'), h('div', { class: 'side-list open-apps' }, ...open.map((app) => h('div', { class: 'open-app' },
-      h('button', { 'aria-label': app.name, onClick: () => openApp(app) }, appIcon(app)),
-      closeButton(app))))] : []),
+    ...(open.length ? [h('hr'), h('div', { class: 'side-list open-apps' }, ...open.map(openAppButton))] : []),
     h('span', { class: 'spacer' }),
     button('settings', { icon: '⚙️', name: 'Settings', open: () => go('settings') }),
     button('lock', { icon: '🔒', name: 'Lock', open: lock }));

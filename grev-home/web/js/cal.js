@@ -87,6 +87,21 @@ export function personColour(e, members) {
   return first ? first.colour : guestColour(e) || FAMILY_COLOUR;
 }
 
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/** Monday first, as days of the week are chosen. */
+export const WEEK = [1, 2, 3, 4, 5, 6, 0];
+export const shortDay = (/** @type {number} */ d) => WEEKDAYS[d].slice(0, 3);
+
+/** "Every Monday, Saturday". @param {number[]} days 0 Sunday to 6 Saturday */
+export function daysText(days) {
+  const key = [...days].sort().join('');
+  return key.length === 7 ? 'Every day' : key === '12345' ? 'Monday to Friday' : key === '06' ? 'Weekends'
+    : `Every ${WEEK.filter((d) => days.includes(d)).map((d) => (days.length > 2 ? shortDay(d) : WEEKDAYS[d])).join(', ')}`;
+}
+
+/** How an event repeats on days of the week, or null. @param {string | null} repeat @returns {number[] | null} */
+export const repeatDays = (repeat) => (repeat && repeat.startsWith('days:') ? repeat.slice(5).split(',').filter(Boolean).map(Number) : null);
+
 /** "10 minutes", "2 hours" or "1 day". @param {number} minutes */
 export function duration(minutes) {
   const [n, unit] = minutes >= 1440 && minutes % 1440 === 0 ? [minutes / 1440, 'day'] : minutes >= 60 && minutes % 60 === 0 ? [minutes / 60, 'hour'] : [minutes, 'minute'];

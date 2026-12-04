@@ -100,20 +100,31 @@ public sealed class CalendarService
 {
     public const string HttpClientName = "calendar";
     public const long MaxFeedBytes = 5 * 1024 * 1024;
-    public static readonly string[] RepeatOptions = ["daily", "weekdays", "weekly", "fortnightly", "monthly", "yearly"];
+    private static readonly string[] RepeatOptions = ["daily", "weekdays", "weekly", "fortnightly", "monthly", "yearly"];
+
+    /// <summary>Whether events can repeat like that. "days:1,6" is every Monday and Saturday.</summary>
+    public static bool CanRepeat(string repeat) => RepeatOptions.Contains(repeat) || RepeatDays(repeat) is { Count: > 0 };
+
+    /// <summary>The days of the week something repeats on, 0 Sunday to 6 Saturday; null when it repeats in another way.</summary>
+    public static List<int>? RepeatDays(string? repeat) => repeat == "weekdays" ? [1, 2, 3, 4, 5]
+        : repeat?.StartsWith("days:", StringComparison.Ordinal) == true && repeat[5..].Split(',') is var days && days.All(d => d is [>= '0' and <= '6']) ? [.. days.Select(d => d[0] - '0').Distinct()]
+        : null;
+
     public static readonly string[] EventKinds = ["appointment", "birthday", "party", "visitors", "out", "school", "sport", "trip", "chore"];
 
     private readonly string _connectionString;
     private readonly string _feedDirectory;
     private readonly Data.HomeStore _store;
+    private readonly Family.SchoolService _school;
     private readonly IHttpClientFactory _http;
     private readonly ILogger<CalendarService> _log;
     private readonly Dictionary<string, (DateTime Written, List<CalendarItem> Items)> _feedCache = [];
     private readonly Lock _cacheLock = new();
 
-    public CalendarService(AgentOptions options, Data.HomeStore store, IHttpClientFactory http, ILogger<CalendarService> log)
+    public CalendarService(AgentOptions options, Data.HomeStore store, Family.SchoolService school, IHttpClientFactory http, ILogger<CalendarService> log)
     {
         _store = store;
+        _school = school;
         _http = http;
         _log = log;
         Directory.CreateDirectory(options.DataDirectory);
@@ -392,11 +403,11 @@ public sealed class CalendarService
         var rule = ev.Repeat switch
         {
             "daily" => RecurrenceRule.Simple(Frequency.Daily),
-            "weekdays" => RecurrenceRule.Simple(Frequency.Daily) with { ByDay = [.. Enumerable.Range(1, 5).Select(d => (0, (DayOfWeek)d))] },
             "fortnightly" => RecurrenceRule.Simple(Frequency.Weekly) with { Interval = 2 },
             "weekly" => RecurrenceRule.Simple(Frequency.Weekly),
             "monthly" => RecurrenceRule.Simple(Frequency.Monthly),
             "yearly" => RecurrenceRule.Simple(Frequency.Yearly),
+            _ when RepeatDays(ev.Repeat) is { } days => RecurrenceRule.Simple(Frequency.Daily) with { ByDay = [.. days.Select(d => (0, (DayOfWeek)d))] },
             _ => null,
         };
         if (rule is not null && ev.Details?.Until is { } until) rule = rule with { Until = CalTime.Day(ParseStored(until)) };
@@ -699,11 +710,11 @@ public sealed class CalendarService
         var events = new List<CalendarEvent>();
 
         var members = _store.GetMembers();
+        // From the day before, for a night shift that is still going.
+        var (first, last) = (DateOnly.FromDateTime(fromUtc.ToLocalTime()).AddDays(-1), DateOnly.FromDateTime(toUtc.ToLocalTime()));
         CalendarEvent AtWork(CalendarEvent e) => e with { Title = $"{members.FirstOrDefault(m => m.GrevId == e.MemberId)?.Name ?? "Someone"} working", Shift = true };
         foreach (var member in members.Where(m => m.Work is not null))
         {
-            // From the day before, for a night shift that is still going.
-            var (first, last) = (DateOnly.FromDateTime(fromUtc.ToLocalTime()).AddDays(-1), DateOnly.FromDateTime(toUtc.ToLocalTime()));
             for (var day = first; day <= last; day = day.AddDays(1))
             {
                 if (!member.Work!.IsOff(day) || !member.Work.WorksOn(day)) continue;
@@ -719,6 +730,23 @@ public sealed class CalendarService
                 var shift = new Occurrence(item, item.Start, item.End);
                 if (shift.EndUtc > fromUtc && shift.StartUtc < toUtc)
                     events.Add(AtWork(ToEvent(shift, $"{item.Uid}:{Stamp(shift.Start)}", item.Uid, member.GrevId, null, null, null, editable: false)));
+            }
+        }
+
+        if (members.Any(m => m.School is not null))
+        {
+            var holidays = _school.Breaks(first).Select(b => (b.From, b.To)).ToList();
+            foreach (var member in members.Where(m => m.School is not null))
+            {
+                foreach (var (start, end) in member.School!.Shifts(first, last))
+                {
+                    var day = start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    if (holidays.Any(h => string.CompareOrdinal(h.From, day) <= 0 && string.CompareOrdinal(day, h.To) <= 0)) continue;
+                    var item = new CalendarItem("school:" + member.GrevId, $"{member.Name} at school", new CalTime(start, TimeZoneInfo.Local, false), new CalTime(end, TimeZoneInfo.Local, false), null, null, null, [], null, false);
+                    var lessons = new Occurrence(item, item.Start, item.End);
+                    if (lessons.EndUtc > fromUtc && lessons.StartUtc < toUtc)
+                        events.Add(ToEvent(lessons, $"{item.Uid}:{Stamp(lessons.Start)}", item.Uid, member.GrevId, null, null, null, editable: false) with { Shift = true });
+                }
             }
         }
 

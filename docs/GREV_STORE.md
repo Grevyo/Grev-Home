@@ -90,12 +90,13 @@ covers Grev Home, and Grev Home shows again when it closes or is minimised.
 **The frame.** cage can't draw anything over an app, so apps open inside a small window manager (`app-frame`: sway in
 a cage window, one for each open app) with a bar along the top like Grev Home's own: the **Grev Home logo** minimises the
 app, web apps have **Back** and **Forward**, and **Keyboard** shows or hides the on-screen keyboard (squeekboard), which
-also opens when a text box is tapped. The other buttons minimise the app and open what they're for in Grev Home. If the frame can't start, the
+also opens when a text box is tapped. Tapping the time shows the notifications, volume and brightness over the app. The
+other buttons minimise the app and open what they're for in Grev Home. The frame's window only opens once its bars are ready. If the frame can't start, the
 app opens without it.
 
 **Coming back.** Tap the **Grev Home logo** in the bar, or **swipe up from the bottom edge** (the agent watches
 the touchscreen), or **tap the power button** (which also locks and turns the screen off). The app is minimised:
-it keeps running, with its sound, and is on the side bar under the pinned things, to go back to or close. Only whoever's
+it keeps running, with its sound, and is on the side bar under the pinned things, to go back to. Holding its icon for a second and a half closes it. Only whoever's
 sign-ins it has sees it there. The terminal and the calendar sign-in page close instead.
 
 **Sound.** Apps play through PipeWire, which the kiosk session now runs.

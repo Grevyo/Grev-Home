@@ -185,7 +185,7 @@ public static partial class AgentHost
         if (service.GetSources(viewer).All(s => s.Id != sourceId)) return Results.NotFound();
         var (ev, error) = ValidateEvent(request, "", store, viewer);
         if (error is not null) return Problem(error);
-        if (ev!.Repeat is "weekdays" or "fortnightly") return Problem("Only events on this screen's calendar can repeat like that.");
+        if (ev!.Repeat == "fortnightly" || CalendarService.RepeatDays(ev.Repeat) is not null) return Problem("Only events on this screen's calendar can repeat like that.");
         await change(new RemoteEvent(ev.Title, ev.AllDay, ev.Start, ev.End, ev.Location, ev.Repeat, ev.Notes));
         return Results.Ok(new { saved = true });
     });
@@ -208,7 +208,7 @@ public static partial class AgentHost
             var day = DateOnly.FromDateTime(saved.AllDay ? saved.Start : saved.Start.ToLocalTime());
             organiser.KeepChore(saved.Id, saved.Title, saved.MemberId, saved.Details.Points ?? 1, saved.Repeat, day);
         }
-        else organiser.RemoveChore(saved.Id);
+        else organiser.RemoveChore(saved.Id, keepPoints: true);
         return saved;
     }
 
@@ -232,7 +232,7 @@ public static partial class AgentHost
         var title = request.Title.Trim();
         if (title.Length > 120) return (null, "The event name must be 120 characters or fewer.");
         if (request.MemberId is not null && store.GetMember(request.MemberId) is null) return (null, "That family member was not found.");
-        if (request.Repeat is not null && !CalendarService.RepeatOptions.Contains(request.Repeat)) return (null, "That isn't a way to repeat.");
+        if (request.Repeat is not null && !CalendarService.CanRepeat(request.Repeat)) return (null, "That isn't a way to repeat.");
         if (request.Details is { } details && DetailsProblem(details, request, store) is { } detailsError) return (null, detailsError);
         if (request.Shift && (request.MemberId is null || request.AllDay || request.Private || request.Repeat is not null)) return (null, "Choose who is working, and the hours.");
         if (request.Colour is not null && ValidateColour(request.Colour) is { } colourError) return (null, colourError);

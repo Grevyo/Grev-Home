@@ -107,7 +107,12 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
         await PostAsync($"/api/chores/{id}/toggle", new { day });
         Assert.Equal((member, "Wash and dry"), ((await Chore(id)).GetProperty("doneBy")[0].GetString(), (await Chore(id)).GetProperty("title").GetString()));
 
-        (await Client.DeleteAsync($"/api/chores/{id}")).EnsureSuccessStatusCode();
+        // Points stay if they're kept; a one-off's go with it otherwise.
+        (await Client.DeleteAsync($"/api/chores/{id}?keepPoints=true")).EnsureSuccessStatusCode();
+        var mistake = (await PostAsync("/api/chores", new { title = "Mistake", memberId = member, points = 5, repeat = "once", day })).GetProperty("id").GetString();
+        await PostAsync($"/api/chores/{mistake}/toggle", new { day });
+        Assert.Equal(35, await Points("day", day));
+        (await Client.DeleteAsync($"/api/chores/{mistake}")).EnsureSuccessStatusCode();
         Assert.Equal((30, 0), (await Points("day", day), await Points("day", "2031-03-06")));
         Assert.Equal((30, 0), (await Points("month", "2031-03-31"), await Points("month", "2031-04-01")));
         Assert.Equal((30, 0), (await Points("year", "2031-12-31"), await Points("year", "2032-01-01")));

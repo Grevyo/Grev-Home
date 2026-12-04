@@ -270,10 +270,11 @@ public sealed class OrganiserService
     public void KeepChore(string id, string title, string? memberId, int points, string? repeat, DateOnly day)
     {
         var old = ReadChores("id = $id", ("$id", id)).FirstOrDefault() ?? new Chore(id, "", 0, "");
+        var days = Calendar.CalendarService.RepeatDays(repeat);
         SaveChore(old with
         {
-            Title = title, MemberId = memberId, Points = points, Repeat = repeat switch { null => "once", "weekdays" => "weekly", _ => repeat },
-            Days = repeat == "weekdays" ? [1, 2, 3, 4, 5] : [(int)day.DayOfWeek], DueDay = DayKey(day), Rota = memberId is null ? old.Rota : null,
+            Title = title, MemberId = memberId, Points = points, Repeat = days is null ? repeat ?? "once" : "weekly",
+            Days = days ?? [(int)day.DayOfWeek], DueDay = DayKey(day), Rota = memberId is null ? old.Rota : null,
         });
     }
 
@@ -287,8 +288,14 @@ public sealed class OrganiserService
         _ => day.DayNumber,
     } % rota.Count];
 
-    /// <summary>Takes a chore off the chores page. The points it earned stay.</summary>
-    public bool RemoveChore(string id) => Execute("UPDATE chores SET removed = 1 WHERE id = $id AND removed = 0", ("$id", id)) > 0;
+    /// <summary>Takes a chore off the chores page. What it earned stays if it repeats, unless that's said.</summary>
+    public bool RemoveChore(string id, bool? keepPoints = null)
+    {
+        if (ReadChores("id = $id AND removed = 0", ("$id", id)).FirstOrDefault() is not { } chore) return false;
+        Execute("UPDATE chores SET removed = 1 WHERE id = $id", ("$id", id));
+        if (!(keepPoints ?? chore.Repeat is not ("once" or "anytime"))) Execute("DELETE FROM chore_done WHERE chore_id = $id", ("$id", id));
+        return true;
+    }
 
     public bool ChoreExists(string id) => Query("SELECT 1 FROM chores WHERE id = $id AND removed = 0", r => true, ("$id", id)).Count > 0;
 

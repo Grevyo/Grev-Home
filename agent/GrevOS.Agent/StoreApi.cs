@@ -54,6 +54,14 @@ public static partial class AgentHost
             return error is null ? Results.Json(new { request }, statusCode: StatusCodes.Status202Accepted) : Problem(error, StatusCodes.Status409Conflict);
         });
 
+        api.MapPut("/apps/notifications", (IReadOnlyList<AppNotification> notifications, AppSessionService session) =>
+        {
+            if (notifications.Count > 30 || notifications.Any(n => n is null || n.Icon is not { Length: <= 20 } || n.Title is not { Length: <= 500 } || n.Detail is { Length: > 500 } || n.When is { Length: > 40 }))
+                return Problem("Those notifications don't look right.");
+            session.Notify(notifications);
+            return Results.Ok(new { saved = true });
+        });
+
         // A terminal on the screen, for an admin (their PIN): runs as the kiosk user; "su - grev" for admin rights.
         api.MapPost("/apps/terminal", (AdminApproval request, AppSessionService session, HomeStore home) =>
         {

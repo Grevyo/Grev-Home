@@ -1,7 +1,7 @@
 // @ts-check
 // Built-in front page tiles. Each returns { el, stop } so timers end when the page changes.
 import { api } from './api.js';
-import { h, formatTime, dateText, colourPicker } from './ui.js';
+import { h, formatTime, dateText } from './ui.js';
 import { startOfDay, addDays, sameDay, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from './cal.js';
 import { sky } from './sky.js';
 import { state } from './main.js';
@@ -36,25 +36,33 @@ function inWords(now) {
   return fives % 12 ? `${PAST[fives]} ${hour.toLowerCase()}` : `${hour} o’clock`;
 }
 
-/** How a clock tile can look. @type {[string, string, [string, string][]][]} */
-const CLOCK_STYLES = [
-  ['face', 'Clock', [['digital', 'Digital'], ['cards', 'Cards'], ['analogue', 'Hands'], ['words', 'Words']]],
-  ['font', 'Lettering', [['thin', 'Thin'], ['bold', 'Bold'], ['serif', 'Classic'], ['mono', 'Typewriter']]],
-  ['align', 'Position', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']]],
-  ['seconds', 'Seconds', [['on', 'Show'], ['off', 'Hide']]],
-  ['date', 'Date', [['long', 'Friday 4 December'], ['short', 'Fri 4 Dec'], ['off', 'Hide']]],
-  ['part', 'Time of day', [['on', 'Show'], ['off', 'Hide']]],
-  ['sun', 'Sunrise and sunset', [['on', 'Show'], ['off', 'Hide']]],
-  ['back', 'Background', [['sky', 'Sky'], ['plain', 'Plain'], ['colour', 'Colour']]],
+/** @typedef {import('./tile-look.js').Choice} Choice */
+/** A tile's own choices: what's chosen, and drawing it again when that changes. @param {() => void} draw */
+function ownLook(draw) {
+  const own = {
+    /** @type {Record<string, string>} */
+    look: {},
+    /** @param {Record<string, string>} next */
+    restyle(next) {
+      const changed = JSON.stringify(next) !== JSON.stringify(own.look);
+      own.look = { ...next };
+      if (changed) draw();
+    },
+  };
+  return own;
+}
+
+/** @type {Choice[]} */
+const CLOCK_SHOWN = [
+  ['face', 'Clock', [['', 'Digital'], ['cards', 'Cards'], ['analogue', 'Hands'], ['words', 'Words']]],
+  ['seconds', 'Seconds', [['', 'Hide'], ['on', 'Show']]],
+  ['date', 'Date', [['', 'Friday 4 December'], ['short', 'Fri 4 Dec'], ['off', 'Hide']]],
+  ['part', 'Time of day', [['', 'Show'], ['off', 'Hide']]],
+  ['sun', 'Sunrise and sunset', [['', 'Show'], ['off', 'Hide']]],
+  ['sky', 'Sky', [['', 'Show'], ['off', 'Hide']]],
 ];
-/** @type {Record<string, string>} */
-const CLOCK = { face: 'digital', font: 'thin', align: 'left', seconds: 'off', date: 'long', part: 'on', sun: 'on', back: 'sky', ink: '', paper: '#2355C4' };
-/** The time, with the sun or moon crossing the sky behind it. Tap to change how it looks.
- * @param {string} format @param {string} owner whose clock it is, as each person has their own style */
-export function clockTile(format, owner) {
-  const key = `clock-${owner}`;
-  let style = CLOCK;
-  try { style = { ...CLOCK, ...JSON.parse(localStorage.getItem(key) || '{}') }; } catch { /* the usual look */ }
+/** The time, with the sun or moon crossing the sky behind it. @param {string} format */
+export function clockTile(format) {
   /** @type {any} */
   let report = null;
   const scene = sky();
@@ -62,27 +70,24 @@ export function clockTile(format, owner) {
   const time = h('div', { class: 'big' });
   const date = h('div', { class: 'medium' });
   const sun = h('div', { class: 'sun-times' });
-  const at = (/** @type {string} */ t) => formatTime(new Date(t), format);
   const tick = () => {
     const now = new Date();
     const hour = now.getHours();
-    part.textContent = style.part === 'off' ? '' : hour < 5 || hour >= 21 ? 'Night' : hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening';
-    const seconds = style.seconds === 'on';
+    part.textContent = own.look.part ? '' : hour < 5 || hour >= 21 ? 'Night' : hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening';
+    const seconds = !!own.look.seconds;
     const text = formatTime(now, format).replace(/:\d\d/, (m) => (seconds ? `${m}:${String(now.getSeconds()).padStart(2, '0')}` : m));
-    time.replaceChildren(...(style.face === 'analogue' ? [analogueClock(now, seconds)] : style.face === 'words' ? [inWords(now)]
-      : style.face === 'cards' ? [...text].map((c) => (/\d/.test(c) ? h('span', { class: 'card-digit' }, c) : c)) : [text]));
+    time.replaceChildren(...(own.look.face === 'analogue' ? [analogueClock(now, seconds)] : own.look.face === 'words' ? [inWords(now)]
+      : own.look.face === 'cards' ? [...text].map((c) => (/\d/.test(c) ? h('span', { class: 'card-digit' }, c) : c)) : [text]));
     // How wide the time is, so it fills the tile.
-    time.style.setProperty('--letters', String(style.face === 'words' ? 12 : text.length * (style.face === 'cards' ? 1.35 : 1)));
-    date.textContent = style.date === 'off' ? '' : dateText(now, style.date === 'short' ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'long', day: 'numeric', month: 'long' });
+    time.style.setProperty('--letters', String(own.look.face === 'words' ? 12 : text.length * (own.look.face === 'cards' ? 1.35 : 1)));
+    date.textContent = own.look.date === 'off' ? '' : dateText(now, own.look.date === 'short' ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'long', day: 'numeric', month: 'long' });
   };
   const paint = () => {
-    el.classList.toggle('with-sky', style.back === 'sky');
-    for (const [what] of CLOCK_STYLES) el.dataset[what] = style[what];
-    el.style.background = style.back === 'colour' ? style.paper : '';
-    for (const line of [part, time, date, sun]) line.style.color = style.ink || (style.back === 'colour' ? '#fff' : '');
-    const today = report && report.days[0];
-    const times = style.sun === 'on' && today && today.sunrise && today.sunset;
-    sun.replaceChildren(...(times ? [h('span', null, `🌅 ${at(today.sunrise)}`), h('span', null, `${at(today.sunset)} 🌇`)] : []));
+    el.classList.toggle('with-sky', !own.look.sky);
+    el.dataset.face = own.look.face || '';
+    const ends = own.look.sun ? null : scene.ends(report);
+    sun.replaceChildren(...(ends ? ends.map(([name, at]) => h('span', null, name, h('b', null, formatTime(new Date(at), format)))) : []));
+    scene.path(!!ends);
     scene.paint(report, false);
     tick();
   };
@@ -90,58 +95,47 @@ export function clockTile(format, owner) {
     report = await api.weather().catch(() => report);
     paint();
   };
-  const choose = () => {
-    const layer = h('div', { class: 'assistant-layer centre' });
-    const options = h('div', { class: 'clock-options' });
-    /** @param {Record<string, string>} change */
-    const set = (change) => {
-      style = { ...style, ...change };
-      localStorage.setItem(key, JSON.stringify(style));
-      draw();
-      paint();
-    };
-    const draw = () => options.replaceChildren(
-      ...CLOCK_STYLES.map(([what, name, choices]) => h('div', null, h('p', { class: 'muted' }, name),
-        h('div', { class: 'choices' }, ...choices.map(([value, label]) => h('button', { class: style[what] === value ? 'choice on' : 'choice', onClick: () => set({ [what]: value }) }, label))))),
-      style.back === 'colour' ? h('div', { class: 'all' }, h('p', { class: 'muted' }, 'Background colour'), colourPicker(style.paper, (c) => set({ paper: c }))) : '',
-      h('div', { class: 'all' }, h('p', { class: 'muted' }, 'Text colour'),
-        h('div', { class: 'choices' }, h('button', { class: style.ink ? 'choice' : 'choice on', onClick: () => set({ ink: '' }) }, 'Standard')), colourPicker(style.ink, (c) => set({ ink: c }))));
-    draw();
-    layer.append(h('div', { class: 'sheet clock-sheet' }, h('h2', null, 'Clock'), options,
-      h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: () => set(CLOCK) }, '↺ Reset'), h('span', { class: 'spacer' }),
-        h('button', { class: 'primary', onClick: () => layer.remove() }, 'Done'))));
-    document.body.append(layer);
-  };
-  const el = h('button', { class: 'tile wide clock-tile', onClick: choose }, scene.el, part, time, date, sun);
+  const own = ownLook(() => paint());
+  const el = h('div', { class: 'tile wide clock-tile' }, scene.el, part, time, date, sun);
   paint();
   load();
-  const timers = [setInterval(tick, 1000), setInterval(() => scene.paint(report, false), 60 * 1000), setInterval(load, 10 * 60 * 1000)];
-  return { el, stop: () => timers.forEach(clearInterval), more: choose };
+  const timers = [setInterval(tick, 1000), setInterval(paint, 60 * 1000), setInterval(load, 10 * 60 * 1000)];
+  return { el, stop: () => timers.forEach(clearInterval), choices: CLOCK_SHOWN, restyle: own.restyle };
 }
 
+/** @type {Choice[]} */
+const WEATHER_SHOWN = [
+  ['show', 'Show', [['', 'Everything'], ['now', 'Just now'], ['days', 'Just the days ahead']]],
+  ['sky', 'Sky', [['', 'Show'], ['off', 'Hide']]],
+];
 /** @param {() => void} [open] */
 export function weatherTile(open) {
   const scene = sky();
   const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', flex: '1' } }, h('div', { class: 'small' }, 'Loading weather…'));
   /** @type {any} */
   let latest = null;
+  const draw = () => {
+    const report = latest;
+    el.classList.toggle('with-sky', !!report && !own.look.sky);
+    if (!report) {
+      body.replaceChildren(h('div', { class: 'medium' }, 'No location set'), h('div', { class: 'small' }, 'Choose your town in Settings → Location.'));
+      return;
+    }
+    scene.paint(report, true);
+    body.replaceChildren(
+      own.look.show === 'days' ? '' : h('div', { class: 'row', style: { gap: '14px' } },
+        h('span', { class: 'icon' }, report.now.icon),
+        h('span', { class: 'big' }, `${Math.round(report.now.temperature)}°`),
+        h('div', null, h('div', { class: 'medium' }, report.now.summary),
+          h('div', { class: 'small' }, `Feels ${Math.round(report.now.feelsLike)}° · ${report.place.split(',')[0]}${report.stale ? ' · offline' : ''}`))),
+      own.look.show === 'now' ? '' : h('div', { class: 'forecast' }, ...report.days.slice(0, 4).map((/** @type {any} */ d) =>
+        h('div', null, new Date(d.date).toLocaleDateString('en-GB', { weekday: 'short' }), h('b', null, d.icon), `${Math.round(d.max)}° / ${Math.round(d.min)}°`))));
+  };
+  const own = ownLook(() => { if (latest) draw(); });
   const load = async () => {
     try {
-      const report = latest = await api.weather();
-      el.classList.toggle('with-sky', !!report);
-      if (report) scene.paint(report, true);
-      if (!report) {
-        body.replaceChildren(h('div', { class: 'medium' }, 'No location set'), h('div', { class: 'small' }, 'Choose your town in Settings → Location.'));
-        return;
-      }
-      body.replaceChildren(
-        h('div', { class: 'row', style: { gap: '14px' } },
-          h('span', { class: 'icon' }, report.now.icon),
-          h('span', { class: 'big' }, `${Math.round(report.now.temperature)}°`),
-          h('div', null, h('div', { class: 'medium' }, report.now.summary),
-            h('div', { class: 'small' }, `Feels ${Math.round(report.now.feelsLike)}° · ${report.place.split(',')[0]}${report.stale ? ' · offline' : ''}`))),
-        h('div', { class: 'forecast' }, ...report.days.slice(0, 4).map((/** @type {any} */ d) =>
-          h('div', null, new Date(d.date).toLocaleDateString('en-GB', { weekday: 'short' }), h('b', null, d.icon), `${Math.round(d.max)}° / ${Math.round(d.min)}°`))));
+      latest = await api.weather();
+      draw();
     } catch (e) {
       body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message));
     }
@@ -149,9 +143,11 @@ export function weatherTile(open) {
   const el = h(open ? 'button' : 'div', { class: 'tile wide', onClick: open }, scene.el, h('div', { class: 'label' }, 'Weather'), body);
   load();
   const timers = [setInterval(() => latest && scene.paint(latest, true), 60 * 1000), setInterval(load, 10 * 60 * 1000)];
-  return { el, stop: () => timers.forEach(clearInterval) };
+  return { el, stop: () => timers.forEach(clearInterval), choices: WEATHER_SHOWN, restyle: own.restyle };
 }
 
+/** @type {Choice[]} */
+const AGENDA_SHOWN = [['days', 'Show', [['', 'Today and tomorrow'], ['1', 'Just today'], ['3', 'Three days'], ['7', 'A week']]]];
 /**
  * "Coming up": what is left today and what is on tomorrow. Tap to open the calendar.
  * @param {import('./cal.js').CalMember[]} members @param {string} format @param {() => void} open
@@ -160,9 +156,10 @@ export function agendaTile(members, format, open) {
   const body = h('div', { class: 'agenda-tile' }, h('div', { class: 'small' }, 'Loading…'));
   const load = async () => {
     const today = startOfDay(new Date());
+    const days = Number(own.look.days || 2);
     try {
       const now = Date.now();
-      const events = (await loadEvents(today, addDays(today, 2))).filter((e) => eventEnd(e).getTime() > now || e.allDay);
+      const events = (await loadEvents(today, addDays(today, days))).filter((e) => eventEnd(e).getTime() > now || e.allDay);
       /** @param {Date} day @param {string} label */
       const group = (day, label) => {
         const list = events.filter((e) => sameDay(eventStart(e), day) || (eventStart(e) < day && eventEnd(e) > day)).slice(0, 4);
@@ -170,18 +167,20 @@ export function agendaTile(members, format, open) {
           h('span', { class: 'dot', style: { background: eventColour(e, members) } }),
           h('span', { class: 'when' }, timeLabel(e, format, day)), h('span', { class: 'what' }, e.title)))] : [];
       };
-      const lines = [...group(today, 'Today'), ...group(addDays(today, 1), 'Tomorrow')];
+      const lines = Array.from({ length: days }, (_, i) => addDays(today, i)).flatMap((day, i) =>
+        group(day, ['Today', 'Tomorrow'][i] || day.toLocaleDateString('en-GB', { weekday: 'long' })));
       body.replaceChildren(...(lines.length ? lines : [h('div', { class: 'medium' }, 'Nothing coming up'), h('div', { class: 'small' }, 'Tap to add something to the family calendar.')]));
     } catch (e) {
       body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message));
     }
   };
+  const own = ownLook(load);
   load();
   const timer = setInterval(load, 5 * 60 * 1000);
-  return { el: h('button', { class: 'tile wide', onClick: open }, h('div', { class: 'label' }, 'Coming up'), body), stop: () => clearInterval(timer) };
+  return { el: h('button', { class: 'tile wide', onClick: open }, h('div', { class: 'label' }, 'Coming up'), body), stop: () => clearInterval(timer), choices: AGENDA_SHOWN, restyle: own.restyle };
 }
 
-/** How the chores tile can show them. @type {import('./tile-look.js').Choice[]} */
+/** How the chores tile can show them. @type {Choice[]} */
 const CHORES_SHOWN = [
   ['show', 'Show', [['', 'Who has what left'], ['list', 'A list to tick off'], ['mine', 'A list of mine'], ['leaders', 'Leaderboard'], ['both', 'List and leaderboard']]],
   ['period', 'Leaderboard for', [['', 'This week'], ['day', 'Today'], ['month', 'This month'], ['year', 'This year'], ['all', 'All time']]],
@@ -193,8 +192,6 @@ const CHORES_SHOWN = [
 export function choresTile(members, open) {
   const body = h('div', { class: 'agenda-tile' }, h('div', { class: 'small' }, 'Loading…'));
   const label = h('div', { class: 'label' }, 'Chores');
-  /** @type {Record<string, string>} */
-  let look = {};
   let asked = 0;
   const people = [...members.map((m) => ({ id: /** @type {string | null} */ (m.grevId), name: m.name, colour: m.colour })), { id: null, name: 'Anyone', colour: '#7b8bc4' }];
   /** @param {import('./chores.js').Chore[]} chores @param {string} day */
@@ -205,8 +202,8 @@ export function choresTile(members, open) {
   const load = async () => {
     const turn = ++asked;
     const day = dayKey(new Date());
-    const show = look.show || '';
-    const period = look.period || 'week';
+    const show = own.look.show || '';
+    const period = own.look.period || 'week';
     const withList = show !== 'leaders';
     try {
       /** @type {[import('./chores.js').Chore[], HTMLElement | string]} */
@@ -225,32 +222,39 @@ export function choresTile(members, open) {
         board]);
     } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
   };
+  const own = ownLook(load);
   load();
   const timer = setInterval(load, 60 * 1000);
   return {
     el: h('div', { class: 'tile chores-tile', role: 'button', onClick: open }, label, body), stop: () => clearInterval(timer), choices: CHORES_SHOWN,
-    restyle: (/** @type {Record<string, string>} */ next) => {
-      const changed = next.show !== look.show || next.period !== look.period;
-      look = next;
-      if (changed) load();
-    },
+    restyle: own.restyle,
   };
 }
 
+/** @type {Choice[]} */
+const DINNER_SHOWN = [['show', 'Show', [['', 'Tonight'], ['day', 'All of today’s meals'], ['days', 'The next few dinners']]]];
 /** Tonight's dinner from the meal plan. @param {() => void} open */
 export function dinnerTile(open) {
   const body = h('div', { class: 'agenda-tile' });
   const load = async () => {
     try {
-      const meals = await api.meals(dayKey(new Date()), 1);
+      const { show } = own.look;
+      const meals = await api.meals(dayKey(new Date()), show === 'days' ? 4 : 1);
+      const listed = show ? meals.filter((/** @type {any} */ m) => show === 'day' || m.slot === 'dinner') : [];
+      if (listed.length) {
+        body.replaceChildren(...listed.map((/** @type {any} */ m) => h('div', { class: 'agenda-line' }, h('span', { class: 'when' },
+          show === 'day' ? m.slot[0].toUpperCase() + m.slot.slice(1) : new Date(`${m.day}T12:00`).toLocaleDateString('en-GB', { weekday: 'short' })), h('span', { class: 'what' }, m.text))));
+        return;
+      }
       const dinner = meals.find((/** @type {any} */ m) => m.slot === 'dinner');
       body.replaceChildren(h('div', { class: 'medium' }, dinner ? dinner.text : 'Not planned'),
         h('div', { class: 'small' }, dinner ? 'Dinner tonight' : 'Tap to plan the week'));
     } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
   };
+  const own = ownLook(load);
   load();
   const timer = setInterval(load, 10 * 60 * 1000);
-  return { el: h('button', { class: 'tile', onClick: open }, h('div', { class: 'label' }, 'Dinner'), body), stop: () => clearInterval(timer) };
+  return { el: h('button', { class: 'tile', onClick: open }, h('div', { class: 'label' }, 'Dinner'), body), stop: () => clearInterval(timer), choices: DINNER_SHOWN, restyle: own.restyle };
 }
 
 /**
@@ -264,6 +268,8 @@ export function launchTile(icon, title, subtitle, open) {
   };
 }
 
+/** @type {Choice[]} */
+const NOTES_SHOWN = [['count', 'How many notes', [['', 'Three'], ['1', 'Just the newest'], ['6', 'Six']]]];
 /** The newest notes on the message board. @param {() => void} open */
 export function notesTile(open) {
   const body = h('div', { class: 'agenda-tile' });
@@ -271,17 +277,20 @@ export function notesTile(open) {
     try {
       const { records } = await api.records('note');
       const today = dayKey(new Date());
-      const notes = records.map((/** @type {any} */ x) => x.record).filter((/** @type {any} */ n) => !n.date || n.date >= today).slice(0, 3);
+      const notes = records.map((/** @type {any} */ x) => x.record).filter((/** @type {any} */ n) => !n.date || n.date >= today).slice(0, Number(own.look.count || 3));
       body.replaceChildren(...(notes.length
         ? notes.map((/** @type {any} */ n) => h('div', { class: 'mini-note', style: { borderColor: n.extra.colour || '#F7D046' } }, `${n.pinned ? '📌 ' : ''}${n.title}`))
         : [h('div', { class: 'medium' }, 'No notes'), h('div', { class: 'small' }, 'Tap to leave one for the family.')]));
     } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
   };
+  const own = ownLook(load);
   load();
   const timer = setInterval(load, 2 * 60 * 1000);
-  return { el: h('button', { class: 'tile', onClick: open }, h('div', { class: 'label' }, 'Message board'), body), stop: () => clearInterval(timer) };
+  return { el: h('button', { class: 'tile', onClick: open }, h('div', { class: 'label' }, 'Message board'), body), stop: () => clearInterval(timer), choices: NOTES_SHOWN, restyle: own.restyle };
 }
 
+/** @type {Choice[]} */
+const WEEK_SHOWN = [['count', 'How many', [['', 'Four'], ['2', 'Two'], ['8', 'Eight']]]];
 /** Birthdays and countdowns, plants to water and parcels due this week. @param {() => void} open */
 export function weekTile(open) {
   const body = h('div', { class: 'agenda-tile' });
@@ -295,11 +304,12 @@ export function weekTile(open) {
         const what = r.kind === 'plant' ? `💧 Water the ${r.title.toLowerCase()}` : r.kind === 'parcel' ? `📦 ${r.title}` : r.kind === 'bill' ? `💷 ${r.title}` : `${r.extra.emoji || '🎉'} ${r.title}`;
         return h('div', { class: 'agenda-line' }, h('span', { class: 'when' }, when), h('span', { class: 'what' }, what));
       };
-      body.replaceChildren(...(items.length ? items.slice(0, 4).map(line)
+      body.replaceChildren(...(items.length ? items.slice(0, Number(own.look.count || 4)).map(line)
         : [h('div', { class: 'medium' }, 'Nothing due'), h('div', { class: 'small' }, 'Birthdays, plants and parcels show here.')]));
     } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
   };
+  const own = ownLook(load);
   load();
   const timer = setInterval(load, 10 * 60 * 1000);
-  return { el: h('button', { class: 'tile wide', onClick: open }, h('div', { class: 'label' }, 'Next two weeks'), body), stop: () => clearInterval(timer) };
+  return { el: h('button', { class: 'tile wide', onClick: open }, h('div', { class: 'label' }, 'Next two weeks'), body), stop: () => clearInterval(timer), choices: WEEK_SHOWN, restyle: own.restyle };
 }

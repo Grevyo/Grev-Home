@@ -255,6 +255,15 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
+    public async Task Notifications_are_kept_for_the_panel_over_an_app()
+    {
+        var sent = new[] { new { icon = "📅", title = "Dentist", detail = "High Street", when = "14:05" } };
+        (await Client.PutAsJsonAsync("/api/apps/notifications", sent)).EnsureSuccessStatusCode();
+        Assert.Contains("Dentist", File.ReadAllText(Path.Combine(Path.GetDirectoryName(RequestFile)!, "notifications.json")));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PutAsJsonAsync("/api/apps/notifications", new[] { new { icon = "📅" } })).StatusCode);
+    }
+
+    [Fact]
     public async Task A_swipe_minimises_an_open_app_but_does_nothing_on_grev_home()
     {
         var session = agent.Services.GetRequiredService<AppSessionService>();

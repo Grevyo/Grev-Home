@@ -293,16 +293,23 @@ public static partial class AgentHost
             return store.SetProfile(grevId, request.Name!, request.Colour!, request.AutoLock) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
         });
 
-        api.MapPut("/members/{grevId}/work", (string grevId, WorkPattern request, HttpRequest http, HomeStore store, MemberSessions sessions) =>
+        // When someone works or is at school: their own, or anyone's for an admin.
+        foreach (var routine in new[] { "work", "school" })
         {
-            if (sessions.Who(http) != grevId) return Problem("Lock the screen and unlock as yourself first.", StatusCodes.Status403Forbidden);
-            if (request.Problem() is { } error) return Problem(error);
-            return store.SetWork(grevId, request with
-            {
-                DaysOff = store.GetMember(grevId)?.Work?.DaysOff,
-                More = request.More?.Select(m => m with { DaysOff = null, More = null }).ToArray(),
-            }) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
-        });
+            var school = routine == "school";
+            IResult Save(string grevId, WorkPattern? pattern, HttpRequest http, HomeStore store, MemberSessions sessions) =>
+                sessions.Who(http) is not { } who || (who != grevId && store.GetMember(who) is not { IsAdmin: true })
+                    ? Problem("Lock the screen and unlock as yourself first.", StatusCodes.Status403Forbidden)
+                    : store.SetWork(grevId, pattern, school) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
+
+            api.MapPut($"/members/{{grevId}}/{routine}", (string grevId, WorkPattern request, HttpRequest http, HomeStore store, MemberSessions sessions) =>
+                request.Problem() is { } error ? Problem(error) : Save(grevId, request with
+                {
+                    DaysOff = school ? null : store.GetMember(grevId)?.Work?.DaysOff,
+                    More = request.More?.Select(m => m with { DaysOff = null, More = null }).ToArray(),
+                }, http, store, sessions));
+            api.MapDelete($"/members/{{grevId}}/{routine}", (string grevId, HttpRequest http, HomeStore store, MemberSessions sessions) => Save(grevId, null, http, store, sessions));
+        }
 
         // From the calendar, so like other shared events anyone in the family can change it.
         api.MapPut("/members/{grevId}/day-off", (string grevId, DayOffRequest request, HomeStore store) =>
@@ -312,10 +319,6 @@ public static partial class AgentHost
             store.SetWork(grevId, work.WithDayOff(request.Day, request.Off));
             return Results.Ok(store.GetMember(grevId));
         });
-
-        api.MapDelete("/members/{grevId}/work", (string grevId, HttpRequest http, HomeStore store, MemberSessions sessions) =>
-            sessions.Who(http) != grevId ? Problem("Lock the screen and unlock as yourself first.", StatusCodes.Status403Forbidden)
-            : store.SetWork(grevId, null) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound());
 
         api.MapPut("/members/{grevId}/pin", (string grevId, PinRequest request, HttpRequest http, HomeStore store, MemberSessions sessions) =>
         {

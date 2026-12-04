@@ -243,6 +243,23 @@ public sealed class AccountTests(AgentFixture agent) : IClassFixture<AgentFixtur
     }
 
     [Fact]
+    public async Task An_admin_can_set_school_times_which_leave_out_holidays()
+    {
+        var id = await AddMember("Pupil");
+        var admin = (await agent.Client.GetFromJsonAsync<JsonElement>("/api/status")).GetProperty("members")[0].GetProperty("grevId").GetString()!;
+        var times = new { start = "08:45", end = "15:15", kind = "weekly", days = new[] { 1, 2, 3, 4, 5 } };
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(HttpMethod.Put, $"/api/members/{id}/school", await Unlock(await AddMember("Other")), times)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Put, $"/api/members/{id}/school", await Unlock(admin, "1234"), times)).Status);
+        var holiday = Id((await Send(HttpMethod.Post, "/api/school/breaks", null, new { title = "Training day", from = "2028-05-09", to = "2028-05-10" })).Body);
+        var days = await Shifts(id, "2028-05-06", "2028-05-14");
+        Assert.Equal(["Mon 8 08:45", "Thu 11 08:45", "Fri 12 08:45"], days.Select(s => s.Start));
+        Assert.Equal("Pupil at school", days[0].Title);
+        await Send(HttpMethod.Delete, $"/api/school/breaks/{holiday}", null);
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Delete, $"/api/members/{id}/school", await Unlock(id))).Status);
+        Assert.Empty(await Shifts(id, "2028-05-06", "2028-05-14"));
+    }
+
+    [Fact]
     public async Task Fridays_can_finish_earlier_than_the_rest_of_the_week()
     {
         var id = await AddMember("Early");

@@ -95,12 +95,10 @@ p { font-size: 22px; margin: 0; line-height: 1.4; }
 .side-panel { width: 124px; flex: none; height: 100%; padding: 20px 10px; background: rgba(0, 0, 0, 0.22); border-right: 1px solid var(--line); }
 .side-panel button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 84px; flex: none; padding: 6px 0; font-size: 18px; color: var(--muted); background: transparent; border-color: transparent; }
 .side-panel hr { flex: none; width: 64px; margin: 4px auto; border: none; border-top: 2px solid var(--line); }
-.open-app { display: flex; flex: none; }
 .side-panel .icon .app-icon, .side-edit .app-icon { width: 38px; height: 38px; border-radius: 10px; font-size: 24px; }
-.open-app .app-icon { width: 52px; height: 52px; border-radius: 14px; font-size: 30px; }
-.side-panel .open-app button { flex: 1; min-height: 66px; }
-.side-panel .open-app .close-app { flex: none; width: 40px; padding: 0; touch-action: none; }
-.side-panel .close-app.holding { color: #fff; background: linear-gradient(var(--danger), var(--danger)) bottom / 100% 0 no-repeat; animation: hold 0.7s linear forwards; }
+.open-apps .app-icon { width: 52px; height: 52px; border-radius: 14px; font-size: 30px; }
+.side-panel .open-apps button { flex: none; min-height: 66px; touch-action: pan-y; }
+.side-panel .open-apps .holding { background: linear-gradient(var(--danger), var(--danger)) bottom / 100% 0 no-repeat; animation: hold 1.3s 0.2s linear forwards; }
 @keyframes hold { to { background-size: 100% 100%; } }
 .side-panel .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 1.1; }
 .side-panel .icon { font-size: 32px; line-height: 1.1; }
@@ -154,6 +152,8 @@ p { font-size: 22px; margin: 0; line-height: 1.4; }
 .tile .icon { font-size: 48px; }
 .tile.launch { justify-content: flex-end; }
 .tile.launch .icon { font-size: 58px; }
+.tile.launch[data-show='name'] .small, .tile.launch[data-show='icon'] :is(.small, .medium) { display: none; }
+.tile.launch[data-show='icon'] { align-items: center; justify-content: center; }
 .tile.soon { opacity: 0.6; }
 /* Small tiles (views/home.js says which are) leave things out. */
 .tile.short { padding: 10px 18px; gap: 4px 14px; flex-direction: row; align-items: center; justify-content: flex-start; }
@@ -175,6 +175,13 @@ p { font-size: 22px; margin: 0; line-height: 1.4; }
 .tile.with-sky .forecast b { color: #fff; }
 .with-sky .forecast { padding: 8px; border-radius: 16px; background: rgba(6, 16, 46, 0.32); }
 .sky i { position: absolute; display: block; }
+/* The way the sun or moon goes, and the glow where it rises and sets. */
+.sky svg { display: none; position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: rgba(255, 255, 255, 0.28); }
+.sky path { vector-effect: non-scaling-stroke; stroke-width: 2px; }
+.sky .gone { stroke: rgba(255, 214, 110, 0.75); stroke-width: 3px; }
+.with-way svg { display: block; }
+.with-way::before { content: ''; position: absolute; inset: 0; opacity: calc(0.35 + var(--low, 0) * 0.65);
+  background: radial-gradient(ellipse 32% 46% at 4% 96%, rgba(255, 158, 84, 0.75), transparent), radial-gradient(ellipse 32% 46% at 96% 96%, rgba(255, 110, 92, 0.7), transparent); }
 .sky .stars { inset: 0; transition: opacity 2s; background:
   radial-gradient(circle, #fff 1px, transparent 2px) 10px 14px / 97px 83px, radial-gradient(circle, rgba(255, 255, 255, 0.7) 1px, transparent 1.6px) 55px 40px / 71px 109px; }
 .sky .orb { width: 68px; height: 68px; margin: -34px 0 0 -34px; border-radius: 50%; background: radial-gradient(circle at 40% 40%, #fffbe0, #ffd34d); box-shadow: 0 0 50px 16px rgba(255, 214, 90, 0.5); }
@@ -201,24 +208,16 @@ p { font-size: 22px; margin: 0; line-height: 1.4; }
 .clock-tile[data-face='words'] .big { white-space: normal; }
 .clock-tile.short .big { font-size: clamp(26px, min(66cqh, 150cqw / var(--letters, 5)), 420px); }
 .clock-tile.short.slim .medium { display: none; }
-.clock-tile[data-align='center'] { align-items: center; text-align: center; justify-content: center; }
-.clock-tile[data-align='right'] { align-items: flex-end; text-align: right; }
-.clock-tile.short[data-align] { align-items: center; }
 .clock-tile .sun-times { align-self: stretch; }
 .clock-tile :is(.label, .medium, .sun-times):empty { display: none; }
-.clock-tile[data-font='bold'] .big { font-weight: 800; }
-.clock-tile[data-font='serif'] .big { font-family: 'Noto Serif', 'DejaVu Serif', Georgia, serif; font-weight: 400; }
-.clock-tile[data-font='mono'] .big { font-family: 'Noto Sans Mono', 'DejaVu Sans Mono', monospace; font-weight: 400; }
 .card-digit { display: inline-block; margin: 0 0.04em; padding: 0 0.12em; border-radius: 0.14em; color: inherit; background: linear-gradient(rgba(6, 16, 46, 0.75) 49%, rgba(0, 0, 0, 0.9) 50%, rgba(6, 16, 46, 0.6) 51%); }
 .clock-tile.with-sky .big { margin-top: auto; }
 .clock-tile .big:has(svg) { flex: 1 1 0; min-height: 0; }
 .analogue { height: 100%; max-width: 100%; display: block; }
 .analogue .dial { fill: rgba(6, 16, 46, 0.6); stroke: currentColor; stroke-width: 2; }
-.sun-times { display: flex; justify-content: space-between; font-size: 22px; }
-.sheet.clock-sheet { width: min(860px, 94vw); max-height: 92vh; margin-right: 24px; }
-.clock-options { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 24px; overflow-y: auto; padding: 2px; }
-.clock-options .all { grid-column: 1 / -1; display: grid; gap: 10px; }
-.clock-options p { margin-bottom: 8px; }
+.clock-tile[data-look-align='center'] { justify-content: center; }
+.sun-times { display: flex; justify-content: space-between; font-size: 18px; opacity: 0.92; }
+.sun-times b { margin-left: 8px; font-size: 22px; }
 html.theme-contrast .sky { display: none; }
 /* How a tile was made to look (tile-look.js). */
 .tile[data-look-text='small'] { zoom: 0.8; }
@@ -392,13 +391,18 @@ input[type=range] { width: 100%; height: 60px; accent-color: var(--accent); }
 .more-hours h3 { margin: 0; }
 .editor-card { max-width: 1100px; width: 100%; margin: 0 auto; }
 .editor { display: flex; flex-direction: column; gap: 12px; }
-.event-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-.event-form > :not(.fold), .fold.open { grid-column: 1 / -1; }
-.fold { border: 1px solid var(--line); border-radius: 18px; }
-.fold.open { border-color: var(--accent); }
-.fold-head { width: 100%; display: flex; align-items: center; gap: 14px; border: none; background: none; text-align: left; }
-.fold-head .chosen { flex: 1; min-width: 0; text-align: right; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.fold-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 18px 18px; }
+/* A form in parts (folds in ui.js) fills the screen: the parts on the left, the open one on the right. */
+.part-form { max-width: 1500px; flex: 1 0 auto; max-height: 100%; min-height: 0; }
+/* The whole screen is the form's until it's done. */
+.screen:has(.part-form) > :is(.calendar-bar, .calendar-people) { display: none; }
+.part-form .event-form { flex: 1; min-height: 0; }
+.folds { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 34%) minmax(0, 1fr); gap: 20px; }
+.fold-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+.fold { flex: none; display: flex; align-items: center; gap: 14px; text-align: left; min-height: 64px; padding: 8px 16px; }
+.fold.on { border-color: var(--accent); background: rgba(47, 199, 255, 0.14); }
+.fold-name { min-width: 0; display: flex; flex-direction: column; }
+.fold .chosen { color: var(--muted); font-size: 18px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fold-open { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; padding: 4px; }
 .person-sheet { max-height: 92vh; overflow-y: auto; }
 .calendar-colour { flex-basis: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .calendar-colour .colours { width: 100%; }
@@ -411,11 +415,14 @@ input[type=range] { width: 100%; height: 60px; accent-color: var(--accent); }
 .stepper span { font-size: 24px; min-width: 300px; text-align: center; }
 .stepper .time { font-size: 30px; }
 .stepper .typed { font-size: 26px; border-color: var(--accent); background: rgba(47, 199, 255, 0.1); }
-.times { display: flex; flex-wrap: wrap; gap: 10px 40px; margin: 10px 0; }
+.times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; margin: 10px 0; }
 .picker { flex-wrap: nowrap; }
 .picker button { padding: 0 16px; white-space: nowrap; }
 .picker .typed { min-width: 130px; }
-.picker.empty .clear { display: none; }
+.picker.unset .clear { display: none; }
+.times .typed { flex: 1; min-width: 0; white-space: normal; padding: 4px 8px; }
+.calendar-people { margin-bottom: 4px; }
+.choice.off { opacity: 0.45; }
 .times > div { display: flex; flex-direction: column; gap: 10px; }
 .keypad-layer { z-index: 55; }
 .sheet.keypad { width: auto; }
@@ -486,7 +493,7 @@ button.small { min-height: 48px; padding: 0 16px; font-size: 20px; }
 .chore.done .text b { color: var(--muted); text-decoration: line-through; }
 .chore .points { color: var(--accent); font-size: 0.85em; font-weight: 600; }
 .who-did { display: flex; flex-direction: column; gap: 12px; font-size: 22px; }
-@media (min-width: 2000px) { .chore-form, .chores-side .leaderboard, .sheet:has(.who-choices) { zoom: 1.5; } }
+@media (min-width: 2000px) { .part-form, .chores-side .leaderboard, .sheet:has(.who-choices) { zoom: 1.5; } }
 .who-choices .member.on { border-color: var(--accent); background: rgba(47, 199, 255, 0.16); }
 .who-choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; padding: 10px; }
 .who-choices .member { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px; height: auto; }
@@ -590,11 +597,6 @@ body.timer-ringing #app::after { content: '⏰'; position: fixed; top: 18px; lef
 .progress { height: 12px; border-radius: 6px; background: rgba(255, 255, 255, 0.08); overflow: hidden; position: relative; }
 .progress i { position: absolute; inset: 0 auto 0 0; width: 35%; border-radius: 6px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); animation: progress 1.4s ease-in-out infinite; }
 @keyframes progress { from { left: -35%; } to { left: 100%; } }
-.app-splash { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; background: var(--bg); }
-.app-splash h1 { margin: 0; font-size: 44px; font-weight: 500; }
-.swipe-hint { position: absolute; bottom: 40px; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 24px; color: var(--muted); }
-.swipe-arrow { font-size: 48px; color: var(--accent); animation: swipe 1.2s ease-in-out infinite; }
-@keyframes swipe { from { transform: translateY(18px); opacity: 0.3; } to { transform: translateY(-12px); opacity: 1; } }
 
 /* ---- Ask Grev (assistant) ---- */
 .assistant-layer { position: fixed; inset: 0; z-index: 45; background: rgba(3, 6, 16, 0.55); display: flex; justify-content: flex-end; }
@@ -1079,4 +1081,3 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .big-temp.good { color: #4ade80; } .big-temp.warm { color: #fbbf24; } .big-temp.bad { color: #f87171; }
 .health-stop { display: grid; grid-template-columns: 240px 220px 1fr; gap: 12px; font-size: 19px; padding: 6px 0; border-top: 1px solid var(--line); }
 .health-stop .ok { color: #4ade80; } .health-stop .bad { color: #f87171; }
-.app-splash-who { font-size: 22px; color: var(--muted); margin: -8px 0 0; }

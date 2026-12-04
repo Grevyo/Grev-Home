@@ -27,10 +27,10 @@ export function dress(el, look) {
 
 /**
  * Opens a tile's choices, beside the tile so it can be seen changing.
- * @param {HTMLElement} el @param {{ name: string, look: Record<string, string>, size: string, more: Choice[], open?: () => void }} tile
- *   more: the tile's own choices; open: opens the rest of them @param {(look: Record<string, string>, size: string) => void} change
+ * @param {HTMLElement} el @param {{ name: string, look: Record<string, string>, size: string, own: Choice[] }} tile own: the tile's own choices
+ * @param {(look: Record<string, string>, size: string) => void} change
  */
-export function chooseLook(el, { name, look, size, more, open }, change) {
+export function chooseLook(el, { name, look, size, own }, change) {
   const box = el.getBoundingClientRect();
   const layer = h('div', { class: 'assistant-layer look-layer', onClick: (/** @type {Event} */ e) => { if (e.target === layer) layer.remove(); } });
   if (box.left + box.width / 2 > innerWidth / 2) layer.classList.add('on-left');
@@ -52,8 +52,7 @@ export function chooseLook(el, { name, look, size, more, open }, change) {
     look[what] ? h('button', { class: 'choice', onClick: () => set({ ...look, [what]: '' }) }, '↺ Standard') : '', colourPicker(look[what] || null, (c) => set({ ...look, [what]: c })));
   const draw = () => {
     const top = options.scrollTop;
-    options.replaceChildren(...more.map(choiceRow),
-      open ? h('button', { onClick: () => { layer.remove(); open(); } }, 'More choices for this tile') : '',
+    options.replaceChildren(...own.map(choiceRow),
       row('Size', SIZES, size, (v) => set(look, v)), ...LOOKS.map(choiceRow),
       ['colour', 'fade'].includes(look.back) ? colour('paper', 'Background colour') : '',
       ['thin', 'thick', 'dashed', 'glow'].includes(look.edge) ? colour('line', 'Outline colour') : '', colour('ink', 'Text colour'));

@@ -14,14 +14,16 @@ import { appIcon, homeApps, openApp, defaultBrowser } from '../apps.js';
 import { chooseLook, dress } from '../tile-look.js';
 
 /**
- * @typedef {{ el: HTMLElement, stop?: () => void, choices?: import('../tile-look.js').Choice[], restyle?: (look: Record<string, string>) => void, more?: () => void }} Tile
- *   choices: its own, kept with its look and passed to restyle; more: opens any others
+ * @typedef {{ el: HTMLElement, stop?: () => void, choices?: import('../tile-look.js').Choice[], restyle?: (look: Record<string, string>) => void }} Tile
+ *   choices: its own, kept with its look and passed to restyle
  */
 
 /** What the home page shows until someone changes it. */
 const STANDARD = ['clock', 'weather', 'agenda', 'chores', 'dinner'];
 /** Columns and rows, for tiles that haven't been resized. The screen is 8 across. @type {Record<string, string>} */
 const HOME_SIZES = { agenda: '4x4', chores: '4x2', dinner: '4x2' };
+/** What tiles that only open something can show. @type {import('../tile-look.js').Choice[]} */
+const OPENER_SHOWN = [['show', 'Show', [['', 'Everything'], ['name', 'Icon and name'], ['icon', 'Just the icon']]]];
 const COLUMNS = 8;
 const ROWS = 8;
 
@@ -46,6 +48,23 @@ function browserTile() {
   return { el, set: (app) => { browser = app; if (app) { icon.replaceChildren(appIcon(app)); sub.textContent = app.name; } } };
 }
 
+/** Passes on a tile's own choices. @param {Tile} tile @param {Record<string, string>} look */
+function tell(tile, look) {
+  if (tile.restyle) tile.restyle(look);
+  else tile.el.dataset.show = look.show || '';
+}
+
+/** How the clock looked when its style was kept apart from the page's. @param {string} owner @returns {Record<string, string>} */
+function oldClock(owner) {
+  /** @type {Record<string, string>} */
+  const usual = { face: 'digital', font: 'thin', align: 'left', seconds: 'off', date: 'long', part: 'on', sun: 'on', back: 'sky' };
+  try {
+    const old = Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem(`clock-${owner}`) || '{}')).filter(([what, v]) => v && v !== usual[what]));
+    if (old.back === 'plain') { delete old.back; old.sky = 'off'; }
+    return old;
+  } catch { return {}; }
+}
+
 /** Leaves things out of tiles there isn't room for them in. */
 const room = new ResizeObserver((all) => all.forEach(({ target, borderBoxSize: [{ inlineSize: width, blockSize: height }] }) => {
   target.classList.toggle('short', height < 170);
@@ -64,7 +83,7 @@ function tileSet(appsLoaded) {
   /** @type {Record<string, () => Tile>} */
   const makers = {
     ...Object.fromEntries(Object.entries(FEATURES).map(([id, f]) => [id, () => launchTile(f.icon, f.name, f.about, f.open)])),
-    clock: () => clockTile(status.timeFormat, state.member ? state.member.grevId : 'family'),
+    clock: () => clockTile(status.timeFormat),
     weather: () => weatherTile(() => go('weather')),
     agenda: () => agendaTile(status.members, status.timeFormat, () => go('calendar')),
     chores: () => choresTile(status.members, () => organiserScreen('chores')),
@@ -128,7 +147,7 @@ function tilePage(root, page, title, standard) {
   /** The restyled ones. @type {Record<string, Record<string, string>>} */
   let looks = {};
   let editing = false;
-  const paintSaved = () => { shown = [...arrange(layout, standard(tiles.apps))]; sizes = { ...layout.sizes }; looks = { ...layout.looks }; paint(); };
+  const paintSaved = () => { shown = [...arrange(layout, standard(tiles.apps))]; sizes = { ...layout.sizes }; looks = { ...layout.looks, clock: { ...oldClock(owner), ...(layout.looks || {}).clock } }; paint(); };
 
   /** @param {string} id @param {HTMLElement} el @returns {number[]} columns and rows */
   const sizeOf = (id, el) => (sizes[id] || (!title && HOME_SIZES[id]) || (el.classList.contains('wide') ? '4x2' : '2x2')).split('x').map(Number);
@@ -173,7 +192,7 @@ function tilePage(root, page, title, standard) {
       const { el } = tile;
       fit(id, el);
       dress(el, looks[id] || {});
-      if (tile.restyle) tile.restyle(looks[id] || {});
+      tell(tile, looks[id] || {});
       const hidden = !on.includes(id);
       el.classList.toggle('tile-hidden', hidden);
       el.querySelectorAll('.tile-edit, .tile-size').forEach((x) => x.remove());
@@ -191,14 +210,15 @@ function tilePage(root, page, title, standard) {
 
   /** Tapped while editing: its size, colours and so on. @param {string} id */
   function restyle(id) {
-    const { el, choices, restyle: tell, more } = tiles.get(id);
+    const tile = tiles.get(id);
+    const { el } = tile;
     const name = el.querySelector('.label, .medium');
-    chooseLook(el, { name: id === 'clock' ? 'Clock' : (name && name.textContent) || 'Tile', look: looks[id] || {}, size: sizeOf(id, el).join('x'), more: choices || [], open: more }, (look, size) => {
+    chooseLook(el, { name: id === 'clock' ? 'Clock' : (name && name.textContent) || 'Tile', look: looks[id] || {}, size: sizeOf(id, el).join('x'), own: tile.choices || OPENER_SHOWN }, (look, size) => {
       looks[id] = look;
       if (size !== sizeOf(id, el).join('x')) sizes[id] = size;
       fit(id, el);
       dress(el, look);
-      if (tell) tell(look);
+      tell(tile, look);
     });
   }
 
@@ -262,6 +282,7 @@ function tilePage(root, page, title, standard) {
     if (!on) {
       try {
         ({ layout } = await api.saveLayout(page, owner, shown, tiles.ids().filter((id) => !shown.includes(id)), sizes, looks));
+        localStorage.removeItem(`clock-${owner}`);
         toast('Saved');
       } catch (e) { toast(/** @type {Error} */ (e).message); }
     }

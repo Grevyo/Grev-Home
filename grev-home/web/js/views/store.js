@@ -101,7 +101,7 @@ export function renderStore(root, startWith) {
   function catalogue(apps) {
     const categories = [...new Set(apps.map((a) => a.category))];
     return [
-      h('p', { class: 'muted store-intro' }, 'Add apps to Grev Home. They open full screen; swipe up from the bottom edge to come back.'),
+      h('p', { class: 'muted store-intro' }, 'Add apps to Grev Home. They open full screen; tap anything on the side bar to come back.'),
       ...categories.flatMap((category) => [
         h('div', { class: 'label store-label' }, category),
         h('div', { class: 'store-grid' }, ...apps.filter((a) => a.category === category).map((a) =>

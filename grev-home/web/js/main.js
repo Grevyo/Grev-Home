@@ -39,7 +39,7 @@ import { offerUpdate } from './update-prompt.js';
 /**
  * Shared app state.
  * @typedef {{ grevId: string, name: string, colour: string, hasPin: boolean, isAdmin: boolean, birthday?: string | null,
- *   pinKind: string | null, autoLock: number, role: 'admin' | 'adult' | 'child', work: import('./views/work.js').Work | null }} Member
+ *   pinKind: string | null, autoLock: number, role: 'admin' | 'adult' | 'child', work: import('./views/work.js').Work | null, school: import('./views/work.js').Work | null }} Member
  * @typedef {{ installer?: boolean, setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string, dateFormat: string, familyAutoLock: number, aiButton: string,
  *   appearance?: import('./appearance.js').Appearance }} Status
  */

@@ -3,14 +3,13 @@
 import { api } from '../api.js';
 import { h, toast, avatar, textField, dateText, folds } from '../ui.js';
 import { state } from '../main.js';
-import { startOfDay, addDays, dayKey, sameDay, FAMILY_COLOUR } from '../cal.js';
+import { startOfDay, addDays, dayKey, sameDay, FAMILY_COLOUR, WEEK, daysText, shortDay } from '../cal.js';
 import { dateField, numberField } from '../pickers.js';
 import { PERIODS, earns, leaderboard, ownerOf, peopleFor, pickUpChore, tickChore } from '../chores.js';
 import { openRecords } from './family.js';
 
 /** @typedef {import('../chores.js').Chore} Chore @typedef {import('../chores.js').MadeChore} MadeChore */
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const TREATS = ['🍦 Ice cream', '🍬 Sweets', '🎬 Pick the film', '🎮 Extra screen time', '🌙 Stay up later', '💷 Pocket money'];
 const CATEGORIES = ['🍽️ Kitchen', '🧽 Cleaning', '🧺 Laundry', '🛏️ Bedrooms', '🛁 Bathroom', '🌳 Garden', '🐾 Pets', '🛒 Shopping', '🏫 School', '🚗 Car', '🔧 Jobs'];
 /** @type {[string, string][]} */
@@ -24,12 +23,7 @@ const ONLY = [[null, 'Everyone'], ['child', 'Children only'], ['adult', 'Adults 
 
 /** @param {Pick<MadeChore, 'repeat' | 'days' | 'dueDay'>} c */
 function howOften({ repeat, days, dueDay }) {
-  const list = days || [];
-  if (repeat === 'weekly') {
-    const key = [...list].sort().join('');
-    return list.length === 7 ? 'Every day' : key === '12345' ? 'Monday to Friday' : key === '06' ? 'Weekends'
-      : `Every ${[1, 2, 3, 4, 5, 6, 0].filter((d) => list.includes(d)).map((d) => (list.length > 2 ? WEEKDAYS[d].slice(0, 3) : WEEKDAYS[d])).join(', ')}`;
-  }
+  if (repeat === 'weekly') return daysText(days || []);
   return repeat === 'once' && dueDay ? dateText(new Date(`${dueDay}T12:00`), { weekday: 'short', day: 'numeric', month: 'short' })
     : (REPEATS.find(([id]) => id === repeat) || REPEATS[0])[1];
 }
@@ -104,6 +98,19 @@ export function choresPart(body, showing) {
           h('button', { onClick: async () => { try { await api.giveTreat(t.choreId, t.day, t.memberId); paint(); } catch (e) { fail(e); } } }, '✓ Given')))) : '')));
   }
 
+  /** Its points go too, unless it repeats and they're worth keeping. @param {Chore} chore */
+  function remove(chore) {
+    const finish = async (/** @type {boolean} */ keepPoints) => {
+      layer.remove();
+      try { await api.removeChore(chore.id, keepPoints); toast(keepPoints ? 'Chore removed. Its points stay.' : 'Chore and its points removed'); paint(); } catch (e) { fail(e); }
+    };
+    const layer = h('div', { class: 'assistant-layer centre' }, h('div', { class: 'sheet' }, h('h2', null, `Remove “${chore.title}”?`),
+      h('p', { class: 'muted' }, 'What about the points it has earned?'),
+      h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Cancel'), h('span', { class: 'spacer' }),
+        h('button', { onClick: () => finish(true) }, 'Keep the points'), h('button', { class: 'danger', onClick: () => finish(false) }, 'Remove them too'))));
+    if (['once', 'anytime'].includes(chore.repeat)) finish(false); else document.body.append(layer);
+  }
+
   /** @param {Chore | null} old the one to change @param {MadeChore | null} from what to fill the form in with */
   async function paintForm(old, from) {
     /** @param {MadeChore | null} c */
@@ -116,7 +123,7 @@ export function choresPart(body, showing) {
     const made = old ? [] : await api.choresMade().catch(() => []);
     if (!showing()) return;
     const form = h('div', { class: 'editor event-form' });
-    const part = folds(form, () => draw());
+    const part = folds(form, () => draw(), made.length && !from ? 'again' : 'who');
     /** @param {string} label @param {boolean} on @param {() => void} pick @param {string} [colour] */
     const choice = (label, on, pick, colour) => h('button', { class: on ? 'choice on' : 'choice', onClick: () => { pick(); draw(); } },
       colour ? h('span', { class: 'dot', style: { background: colour } }) : null, label);
@@ -133,11 +140,10 @@ export function choresPart(body, showing) {
       const who = draft.rota ? `Taking turns: ${draft.rota.map(nameOf).join(', ')}` : draft.memberId ? nameOf(draft.memberId)
         : `${draft.for === 'child' ? 'Any child' : draft.for === 'adult' ? 'Any adult' : 'Anyone'}${draft.share ? ', several people' : ''}`;
       const turn = draft.repeat === 'weekly' ? 'a week' : draft.repeat === 'fortnightly' ? '2 weeks' : draft.repeat === 'monthly' ? 'a month' : draft.repeat === 'yearly' ? 'a year' : 'a day';
-      form.replaceChildren(
-        textField({ value: draft.title, placeholder: 'Chore, e.g. Feed the cat', maxLength: 80, onChange: (v) => { draft.title = v; } }).el,
+      part.show(textField({ value: draft.title, placeholder: 'Chore, e.g. Feed the cat', maxLength: 80, onChange: (v) => { draft.title = v; } }).el, [
         made.length ? part('again', '🔁', 'Use one you’ve made before', '', ...[...new Set(made.map((c) => c.category || ''))].sort().flatMap((group) => [
           h('label', null, group || 'No category'),
-          choices(...made.filter((c) => (c.category || '') === group).map((c) => h('button', { class: 'choice', onClick: () => { draft = filled(c); part.close(); draw(); } },
+          choices(...made.filter((c) => (c.category || '') === group).map((c) => h('button', { class: 'choice', onClick: () => { draft = filled(c); part.open('who'); draw(); } },
             c.title, h('small', { class: 'muted' }, earns(c)))))])) : '',
         part('who', '👥', 'Who', who,
           h('label', null, 'Who it’s for'), choices(...ONLY.map(([id, label]) => choice(label, draft.for === id, () => { draft.for = /** @type {any} */ (id); }))),
@@ -161,7 +167,7 @@ export function choresPart(body, showing) {
         part('often', '📅', 'How often', howOften({ repeat: draft.repeat, days: draft.days, dueDay: draft.day }),
           choices(...REPEATS.map(([id, label]) => choice(label, draft.repeat === id, () => { draft.repeat = id; }))),
           draft.repeat === 'anytime' ? h('p', { class: 'muted' }, 'It stays on the list until it’s done.') : null,
-          draft.repeat === 'weekly' ? choices(...[1, 2, 3, 4, 5, 6, 0].map((d) => choice(WEEKDAYS[d].slice(0, 3), draft.days.includes(d), () => {
+          draft.repeat === 'weekly' ? choices(...WEEK.map((d) => choice(shortDay(d), draft.days.includes(d), () => {
             draft.days = draft.days.includes(d) ? draft.days.filter((x) => x !== d) : [...draft.days, d];
           }))) : null,
           ...(DATED.includes(draft.repeat) ? [h('label', null, draft.repeat === 'once' ? 'Day' : 'First day'),
@@ -170,9 +176,10 @@ export function choresPart(body, showing) {
           choices(choice('None', !draft.category, () => { draft.category = ''; }),
             ...[...new Set([...CATEGORIES, ...made.map((c) => c.category || ''), draft.category])].filter(Boolean).map((c) => choice(c, draft.category === c, () => { draft.category = c; }))),
           own('category', 'Another category')),
+      ],
         h('div', { class: 'row actions' },
           h('button', { class: 'ghost', onClick: paint }, 'Cancel'),
-          old ? h('button', { class: 'danger', onClick: async () => { try { await api.removeChore(old.id); toast('Chore removed. Its points stay.'); paint(); } catch (e) { fail(e); } } }, 'Remove') : null,
+          old ? h('button', { class: 'danger', onClick: () => remove(old) }, 'Remove') : null,
           h('span', { class: 'spacer' }),
           h('button', { class: 'primary', onClick: save }, old ? 'Save' : 'Add chore')));
     };
@@ -187,7 +194,7 @@ export function choresPart(body, showing) {
       } catch (e) { fail(e); }
     }
     draw();
-    body.replaceChildren(h('div', { class: 'card editor-card chore-form' }, h('h2', null, old ? 'Change chore' : 'New chore'), form));
+    body.replaceChildren(h('div', { class: 'card editor-card part-form' }, h('h2', null, old ? 'Change chore' : 'New chore'), form));
   }
 
   return paint;

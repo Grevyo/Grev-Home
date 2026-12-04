@@ -93,8 +93,8 @@ export const api = {
   lockMember: (session) => request('POST', '/api/members/lock', {}, { 'X-GrevOS-Member': session }),
   /** @param {string} id @param {{ name: string, colour: string, autoLock: number }} profile */
   saveProfile: (id, profile) => request('PUT', `/api/members/${encodeURIComponent(id)}/profile`, profile),
-  /** @param {string} id @param {import('./views/work.js').Work | null} work null removes it */
-  saveWork: (id, work) => (work ? request('PUT', `/api/members/${encodeURIComponent(id)}/work`, work) : request('DELETE', `/api/members/${encodeURIComponent(id)}/work`)),
+  /** @param {string} id @param {'work' | 'school'} routine @param {import('./views/work.js').Work | null} times null removes it */
+  saveRoutine: (id, routine, times) => request(times ? 'PUT' : 'DELETE', `/api/members/${encodeURIComponent(id)}/${routine}`, times || undefined),
   /** For an admin. @param {string} id @param {{ name: string, colour: string, role: string, pin: string | null, adminGrevId: string, adminPin: string | null }} member without a pin theirs stays, and '' removes it */
   editMember: (id, member) => request('PUT', `/api/members/${encodeURIComponent(id)}`, member),
   /** @param {string} id @param {string | null} current @param {string | null} pin null removes it */
@@ -194,8 +194,8 @@ export const api = {
   changeChore: (id, body) => request('PUT', `/api/chores/${encodeURIComponent(id)}`, body),
   /** @param {object} body */
   addChore: (body) => request('POST', '/api/chores', body),
-  /** @param {string} id */
-  removeChore: (id) => request('DELETE', `/api/chores/${encodeURIComponent(id)}`),
+  /** @param {string} id @param {boolean} keepPoints the ones it earned */
+  removeChore: (id, keepPoints) => request('DELETE', `/api/chores/${encodeURIComponent(id)}?keepPoints=${keepPoints}`),
   /** @param {string} id @param {string} day @param {string[]} members everyone who did it @param {number[] | null} points what each gets, when they choose */
   toggleChore: (id, day, members, points) => request('POST', `/api/chores/${encodeURIComponent(id)}/toggle`, { day, members, points }),
   /** @param {string} from @param {number} days */
@@ -253,6 +253,8 @@ export const api = {
   closeApp: (id) => request('POST', `/api/apps/${id}/close`, {}),
   /** @param {{ adminGrevId: string, adminPin: string | null }} approval */
   openTerminal: (approval) => request('POST', '/api/apps/terminal', approval),
+  /** What apps show in their notifications. @param {{ icon: string, title: string, detail: string, when: string }[]} list */
+  shareNotifications: (list) => request('PUT', '/api/apps/notifications', list),
   appSession: () => request('GET', '/api/apps/session'),
   /** @param {string} [location] */
   inventory: (location) => request('GET', location ? `/api/inventory?location=${encodeURIComponent(location)}` : '/api/inventory'),

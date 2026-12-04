@@ -80,21 +80,27 @@ export function colourPicker(current, pick) {
 }
 
 /**
- * For a form in parts that open when tapped, one at a time.
- * @param {HTMLElement} form @param {() => void} paint draws the form again
+ * For a form in parts: they're listed down the left, and the one that's open is beside them, so nothing moves.
+ * @param {HTMLElement} form @param {() => void} paint draws the form again @param {string} open the part that's open first
  */
-export function folds(form, paint) {
-  let open = '';
+export function folds(form, paint, open) {
+  /** @type {(Node | string | null)[]} */
+  let shown = [];
   /** One part: its name and what's chosen. @param {string} id @param {string} icon @param {string} name @param {string | Node} chosen @param {(Node | string | null)[]} content */
-  const part = (id, icon, name, chosen, ...content) => h('div', { class: open === id ? 'fold open' : 'fold' },
-    h('button', { class: 'fold-head', 'aria-expanded': String(open === id), onClick: () => {
-      open = open === id ? '' : id;
-      paint();
-      const shown = form.querySelector('.fold.open');
-      if (shown) shown.scrollIntoView({ block: 'nearest' });
-    } }, h('span', null, icon), h('b', null, name), h('span', { class: 'chosen' }, chosen), h('span', null, open === id ? '▴' : '▾')),
-    open === id ? h('div', { class: 'fold-body' }, ...content) : null);
-  part.close = () => { open = ''; };
+  const part = (id, icon, name, chosen, ...content) => {
+    if (open === id) shown = content;
+    return h('button', { class: open === id ? 'fold on' : 'fold', onClick: () => { open = id; paint(); } },
+      h('span', null, icon), h('span', { class: 'fold-name' }, h('b', null, name), h('span', { class: 'chosen' }, chosen)));
+  };
+  /** Opens a part the next time the form is drawn. @param {string} id */
+  part.open = (id) => { open = id; };
+  /** Draws the form. @param {Node | string} top @param {(Node | string)[]} parts @param {Node} bottom */
+  part.show = (top, parts, bottom) => {
+    if (!parts.some((x) => x instanceof Element && x.classList.contains('on'))) { open = ''; shown = []; }
+    const scrolled = form.querySelector('.fold-list')?.scrollTop || 0;
+    form.replaceChildren(top, h('div', { class: 'folds' }, h('div', { class: 'fold-list' }, ...parts), h('div', { class: 'fold-open' }, ...shown)), bottom);
+    /** @type {Element} */ (form.querySelector('.fold-list')).scrollTop = scrolled;
+  };
   return part;
 }
 
