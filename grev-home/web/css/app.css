@@ -96,7 +96,8 @@ p { font-size: 22px; margin: 0; line-height: 1.4; }
 .side-panel button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 84px; flex: none; padding: 6px 0; font-size: 18px; color: var(--muted); background: transparent; border-color: transparent; }
 .side-panel hr { flex: none; width: 64px; margin: 4px auto; border: none; border-top: 2px solid var(--line); }
 .open-app { display: flex; flex: none; }
-.side-panel .app-icon { width: 52px; height: 52px; border-radius: 14px; font-size: 30px; }
+.side-panel .icon .app-icon, .side-edit .app-icon { width: 38px; height: 38px; border-radius: 10px; font-size: 24px; }
+.open-app .app-icon { width: 52px; height: 52px; border-radius: 14px; font-size: 30px; }
 .side-panel .open-app button { flex: 1; min-height: 66px; }
 .side-panel .open-app .close-app { flex: none; width: 40px; padding: 0; }
 .side-panel .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 1.1; }
@@ -154,6 +155,42 @@ p { font-size: 22px; margin: 0; line-height: 1.4; }
 .tile.launch { justify-content: flex-end; }
 .tile.launch .icon { font-size: 58px; }
 .tile.soon { opacity: 0.6; }
+/* The sky behind the clock and weather tiles (sky.js). */
+.sky { display: none; position: absolute; inset: 0; overflow: hidden; }
+.with-sky .sky { display: block; }
+.with-sky > :not(.sky, .tile-edit) { position: relative; }
+.tile.with-sky { color: #fff; text-shadow: 0 1px 6px rgba(0, 10, 40, 0.55); }
+.tile.with-sky :is(.label, .small, .forecast div) { color: rgba(255, 255, 255, 0.88); }
+.tile.with-sky .forecast b { color: #fff; }
+.with-sky .forecast { padding: 8px; border-radius: 16px; background: rgba(6, 16, 46, 0.32); }
+.sky i { position: absolute; display: block; }
+.sky .stars { inset: 0; transition: opacity 2s; background:
+  radial-gradient(circle, #fff 1px, transparent 2px) 10px 14px / 97px 83px, radial-gradient(circle, rgba(255, 255, 255, 0.7) 1px, transparent 1.6px) 55px 40px / 71px 109px; }
+.sky .orb { width: 68px; height: 68px; margin: -34px 0 0 -34px; border-radius: 50%; background: radial-gradient(circle at 40% 40%, #fffbe0, #ffd34d); box-shadow: 0 0 50px 16px rgba(255, 214, 90, 0.5); }
+.sky .orb.moon { background: radial-gradient(circle at 30% 35%, #dfe6f5 0 10%, transparent 11%), radial-gradient(circle at 62% 60%, #cdd6ea 0 14%, transparent 15%), #f1f4fb; box-shadow: 0 0 36px 6px rgba(200, 215, 255, 0.35); }
+.sky .cloud { left: 0; width: 150px; height: 46px; border-radius: 46px; background: #dfe8f4; opacity: 0.42; animation: drift 90s linear infinite; }
+.sky .cloud::before, .sky .cloud::after { content: ''; position: absolute; border-radius: 50%; background: inherit; }
+.sky .cloud::before { width: 74px; height: 74px; left: 24px; top: -34px; }
+.sky .cloud::after { width: 54px; height: 54px; right: 22px; top: -20px; }
+.sky:is([data-weather='rain'], [data-weather='storm']) .cloud { background: #8b98ae; }
+@keyframes drift { from { transform: translateX(-250px); } to { transform: translateX(1100px); } }
+.sky :is(.rain, .snow) { inset: -120px 0 0; animation: fall 0.7s linear infinite; }
+.sky .rain { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='120' stroke='%23cfe4ff' stroke-opacity='.6' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M12 8l-3 20M48 46l-3 20M78 18l-3 20M28 86l-3 20M66 94l-3 20'/%3E%3C/svg%3E"); }
+.sky .snow { animation-duration: 9s; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='110' height='120' fill='%23fff' fill-opacity='.85'%3E%3Ccircle cx='14' cy='18' r='3'/%3E%3Ccircle cx='62' cy='44' r='4'/%3E%3Ccircle cx='96' cy='12' r='2.5'/%3E%3Ccircle cx='32' cy='88' r='3.5'/%3E%3Ccircle cx='84' cy='98' r='3'/%3E%3C/svg%3E"); }
+@keyframes fall { to { transform: translateY(120px); } }
+.sky .fog { inset: 0 -50%; background: repeating-linear-gradient(transparent 0, rgba(225, 232, 242, 0.4) 34px, transparent 70px); animation: fog 16s ease-in-out infinite alternate; }
+@keyframes fog { from { transform: translateX(-8%); } to { transform: translate(8%, 12px); } }
+.sky .lightning { inset: 0; background: #eef4ff; opacity: 0; animation: lightning 9s infinite; }
+@keyframes lightning { 0%, 93%, 95%, 100% { opacity: 0; } 94% { opacity: 0.55; } 96% { opacity: 0.3; } }
+.clock-tile .big { font-size: 84px; }
+.clock-tile.with-sky .big { margin-top: auto; }
+.clock-tile .big:has(svg) { flex: 1 1 0; min-height: 0; }
+.analogue { height: 100%; max-width: 100%; display: block; }
+.analogue .dial { fill: rgba(6, 16, 46, 0.6); stroke: currentColor; stroke-width: 2; }
+.sun-times { display: flex; justify-content: space-between; font-size: 22px; }
+.clock-options { display: grid; gap: 20px; }
+.clock-options p { margin-bottom: 8px; }
+html.theme-contrast .sky { display: none; }
 .forecast { display: flex; gap: 16px; margin-top: auto; }
 .forecast div { flex: 1; text-align: center; font-size: 18px; color: var(--muted); }
 .forecast b { display: block; font-size: 30px; color: var(--text); font-weight: 400; }
@@ -419,6 +456,8 @@ body.timer-ringing #app::after { content: '⏰'; position: fixed; top: 18px; lef
 
 /* ---- GrevStore ---- */
 .app-icon { width: 72px; height: 72px; border-radius: 20px; display: inline-flex; align-items: center; justify-content: center; font-size: 42px; flex: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }
+.app-icon:has(img) { box-shadow: none; }
+.app-icon img { width: 100%; height: 100%; }
 .app-icon.big { width: 120px; height: 120px; border-radius: 30px; font-size: 70px; }
 .tile.app-tile .app-icon { width: 58px; height: 58px; border-radius: 16px; font-size: 34px; flex: none; }
 .store-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-right: 6px; }
@@ -712,6 +751,7 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 @keyframes reminder-in { from { transform: translateY(-30px); opacity: 0; } to { transform: none; opacity: 1; } }
 .hub-tiles { grid-auto-rows: minmax(190px, auto); }
 .tile.launch .icon { line-height: 1.1; }
+.tile.launch .icon .app-icon { width: 64px; height: 64px; display: flex; }
 .meal-actions { flex-wrap: wrap; }
 .idea { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
 .idea-text { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 19px; }

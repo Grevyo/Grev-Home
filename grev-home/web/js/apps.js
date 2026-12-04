@@ -18,9 +18,13 @@ import { openPanel } from './status-bar.js';
  * @typedef {{ apps: StoreApp[], home: string[], defaultBrowser: string, session: AppSession | null }} StoreData
  */
 
-/** The app's icon on its colour. @param {{ icon: string, colour: string }} app @param {boolean} [big] */
+/** The app's own icon, or an emoji on its colour if there isn't one. @param {{ id: string, icon: string, colour: string }} app @param {boolean} [big] */
 export function appIcon(app, big) {
-  return h('span', { class: big ? 'app-icon big' : 'app-icon', style: { background: app.colour } }, app.icon);
+  const el = h('span', { class: big ? 'app-icon big' : 'app-icon' }, h('img', { src: `/assets/apps/${app.id}.png`, alt: '', onError: () => {
+    el.style.background = app.colour;
+    el.replaceChildren(app.icon);
+  } }));
+  return el;
 }
 
 /**

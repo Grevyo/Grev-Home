@@ -29,11 +29,11 @@ function appTile(app) {
 function browserTile() {
   /** @type {import('../apps.js').StoreApp | null} */
   let browser = null;
-  const icon = h('span', { class: 'icon' }, '🦊');
+  const icon = h('span', { class: 'icon' });
   const sub = h('div', { class: 'small' }, 'Firefox');
   const el = h('button', { class: 'tile launch', onClick: () => (browser ? openApp(browser) : go('store')) },
     icon, h('div', { class: 'medium' }, 'Internet'), sub);
-  return { el, set: (app) => { browser = app; if (app) { icon.textContent = app.icon; sub.textContent = app.name; } } };
+  return { el, set: (app) => { browser = app; if (app) { icon.replaceChildren(appIcon(app)); sub.textContent = app.name; } } };
 }
 
 /**
@@ -46,7 +46,7 @@ function tileSet(appsLoaded) {
   /** @type {Record<string, () => { el: HTMLElement, stop?: () => void }>} */
   const makers = {
     ...Object.fromEntries(Object.entries(FEATURES).map(([id, f]) => [id, () => launchTile(f.icon, f.name, f.about, f.open)])),
-    clock: () => clockTile(status.timeFormat),
+    clock: () => clockTile(status.timeFormat, state.member ? state.member.grevId : 'family'),
     weather: () => weatherTile(() => go('weather')),
     agenda: () => agendaTile(status.members, status.timeFormat, () => go('calendar')),
     chores: () => choresTile(status.members, () => organiserScreen('chores')),
