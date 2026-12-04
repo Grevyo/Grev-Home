@@ -240,7 +240,7 @@ export function renderStock(root) {
     /** @param {boolean} another whether to stay here for the next one */
     async function save(another) {
       if (!data.name) { toast('Choose or type what it is.'); return; }
-      const have = item ? null : rows.map((r) => r.item).find((i) => i.location === data.location && i.name.toLowerCase() === data.name.toLowerCase());
+      const have = item ? null : rows.map((r) => r.item).find((i) => i.location === data.location && i.name.toLowerCase() === data.name.toLowerCase() && (!data.unit || i.unit === data.unit));
       const sent = { ...data, frozenOn: data.frozenOn || (!item && data.location === 'freezer' ? today() : null), memberId: me() };
       try {
         if (item) await api.saveStock(item.id, sent);
