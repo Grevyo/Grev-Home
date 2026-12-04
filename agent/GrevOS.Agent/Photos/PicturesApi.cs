@@ -20,6 +20,28 @@ public static partial class AgentHost
     private static PictureChoice? ReadPictures(HomeStore store, string id) =>
         TileLookPattern().IsMatch(id) && store.GetSetting($"pictures.{id}") is { } json ? JsonSerializer.Deserialize<PictureChoice>(json, JsonOptions.Default) : null;
 
+    private static string KeepPictures(HomeStore store, PictureChoice choice)
+    {
+        var json = JsonSerializer.Serialize(choice, JsonOptions.Default);
+        var id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json)))[..16];
+        store.SetSetting($"pictures.{id}", json);
+        return id;
+    }
+
+    /// <summary>How the lock screen was set up before 0.3.20, until its look is changed.</summary>
+    private static Dictionary<string, string> OldLockScreen(HomeStore store)
+    {
+        bool Off(string what) => store.GetSetting($"standby.{what}") == "off";
+        var look = new Dictionary<string, string>();
+        if (Off("local") && Off("immich")) look["behind"] = "plain";
+        else if (Off("immich")) look["photos"] = KeepPictures(store, new PictureChoice("local", null, null, null));
+        else if (Off("local")) look["photos"] = KeepPictures(store, new PictureChoice("immich", null, store.GetSetting("photos.album"), null));
+        if (Off("videos")) look["videos"] = "off";
+        if (Off("shuffle")) look["order"] = "set";
+        if (store.GetSetting("standby.seconds") is { } seconds and not "30") look["every"] = seconds;
+        return look;
+    }
+
     private static void MapPicturesApi(RouteGroupBuilder api)
     {
         // The same choice always has the same id, so it can be kept with a tile's look.
@@ -28,10 +50,7 @@ public static partial class AgentHost
             if (request.From is not ("local" or "immich" or "server") || new[] { request.Root, request.Album, request.Photo }.Any(x => x?.Length > 1000)) return Problem("Choose an album or a photo.");
             // Everyone can see what's chosen, so an admin chooses what to show from the server.
             if (request.From == "server" && !records.IsUnlocked(http.Headers[UnlockHeader].ToString())) return Problem("An admin needs to unlock the server's photos with their PIN.", StatusCodes.Status403Forbidden);
-            var json = JsonSerializer.Serialize(request, JsonOptions.Default);
-            var id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json)))[..16];
-            store.SetSetting($"pictures.{id}", json);
-            return Results.Ok(new { id });
+            return Results.Ok(new { id = KeepPictures(store, request) });
         });
 
         // "all": everything on this device, and from Immich when it's connected.
@@ -68,7 +87,7 @@ public static partial class AgentHost
         });
 
         // How the lock screen looks.
-        api.MapGet("/lock-screen", (HomeStore store) => Results.Ok(store.GetSetting("lock.look") is { } json ? JsonSerializer.Deserialize<Dictionary<string, string>>(json) : []));
+        api.MapGet("/lock-screen", (HomeStore store) => Results.Ok(store.GetSetting("lock.look") is { } json ? JsonSerializer.Deserialize<Dictionary<string, string>>(json) : OldLockScreen(store)));
         api.MapPut("/lock-screen", (Dictionary<string, string> look, HomeStore store) =>
         {
             if (look.Count > 30 || look.Any(c => !TileLookPattern().IsMatch(c.Key) || c.Value is null || !TileLookPattern().IsMatch(c.Value))) return Problem("That lock screen doesn't look right.");
