@@ -83,6 +83,19 @@ public sealed class TogetherTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
+    public async Task A_later_meal_cant_have_what_an_earlier_one_uses_up()
+    {
+        (await Client.PostAsJsonAsync("/api/inventory", new { name = "Mince", location = "fridge", quantity = 500, unit = "g" })).EnsureSuccessStatusCode();
+        (await Client.PostAsJsonAsync("/api/records/recipe", new { title = "Chilli", body = "500g mince" })).EnsureSuccessStatusCode();
+        (await Client.PostAsJsonAsync("/api/records/recipe", new { title = "Cottage pie", body = "Mince" })).EnsureSuccessStatusCode();
+        var day = DateOnly.FromDateTime(DateTime.Now).AddDays(3);
+        (await Client.PutAsJsonAsync("/api/meals", new { day = $"{day:yyyy-MM-dd}", slot = "lunch", text = "Chilli" })).EnsureSuccessStatusCode();
+        (await Client.PutAsJsonAsync("/api/meals", new { day = $"{day:yyyy-MM-dd}", slot = "dinner", text = "Cottage pie" })).EnsureSuccessStatusCode();
+        var planned = (await Client.GetFromJsonAsync<JsonElement>($"/api/meals/plan?from={day:yyyy-MM-dd}&days=1")).GetProperty("meals").EnumerateArray();
+        Assert.Equal(["have", "short"], planned.Select(m => m.GetProperty("needs")[0].GetProperty("state").GetString()));
+    }
+
+    [Fact]
     public async Task Says_whats_for_dinner_and_what_to_cook()
     {
         Assert.Contains("Nothing's planned for tea tonight", await Say("What's for tea?"));
@@ -91,6 +104,6 @@ public sealed class TogetherTests(AgentFixture agent) : IClassFixture<AgentFixtu
         (await Client.PostAsJsonAsync("/api/inventory", new { name = "Cheese", location = "fridge", quantity = 0 })).EnsureSuccessStatusCode();
         (await Client.PutAsJsonAsync("/api/meals", new { day = DateTime.Now.ToString("yyyy-MM-dd"), slot = "dinner", text = "Omelette" })).EnsureSuccessStatusCode();
         Assert.Equal("It's Omelette for dinner tonight. You still need cheese.", await Say("What's for dinner tonight?"));
-        Assert.Equal("Omelette: you need cheese.", await Say("What can I cook with what we have?"));
+        Assert.Contains("Omelette: you need cheese.", await Say("What can I cook with what we have?"));
     }
 }

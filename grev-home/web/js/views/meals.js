@@ -333,9 +333,9 @@ export function renderMeals(root) {
         h('p', { class: 'muted' }, [at ? `For ${placeName(at)}` : '', recipe.serves ? `Serves ${recipe.serves}` : '', recipe.time, recipe.site ? `From ${recipe.site}` : ''].filter(Boolean).join(' · ')),
         planned ? h('button', { class: 'primary', onClick: act(async () => put((await keep(recipe)).title, planned)) }, `Have it for ${placeName(planned)}`) : '',
         h('button', { class: planned ? '' : 'primary', onClick: () => cook(recipe, meal) }, '👩‍🍳 Start cooking'),
-        video ? h('button', { onClick: () => { state.part = recipe.id ? `recipe:${recipe.id}` : tab; go('videos', video?.id); } }, '▶️ Watch the video') : '',
+        video ? h('button', { onClick: () => { state.part = recipe.id ? ['recipe', recipe.id, ...(at ? [at.day, at.slot] : [])].join(':') : tab; go('videos', video?.id); } }, '▶️ Watch the video') : '',
         planned || at ? '' : h('button', { onClick: act(async () => { holding = await keep(recipe); show('plan'); }) }, '📅 Put it in the plan'),
-        recipe.id ? h('button', { onClick: () => form(recipe) }, '✏️ Edit') : h('button', { onClick: act(async () => { const saved = await keep(recipe); toast('Saved to Our meals'); openRecipe(saved); }) }, '💾 Save to Our meals'),
+        recipe.id ? h('button', { onClick: () => form(recipe, null, '', meal) }, '✏️ Edit') : h('button', { onClick: act(async () => { const saved = await keep(recipe); toast('Saved to Our meals'); openRecipe(saved); }) }, '💾 Save to Our meals'),
         recipe.id && !(meal && meal.made) ? h('button', { onClick: () => openMade(/** @type {any} */ (recipe), at, () => paint()) }, '✅ Made it') : '',
         ...(at ? [h('button', { onClick: () => { place = at; show('ours'); } }, '🔄 Have something else'), h('button', { class: 'danger', onClick: clear(at) }, 'Take it off')] : []),
         h('button', { class: 'ghost', onClick: () => paint() }, 'Close')),
@@ -375,9 +375,9 @@ export function renderMeals(root) {
 
   // ---- building a meal --------------------------------------------------------------------------
 
-  /** @param {Recipe | null} recipe the one to change @param {Place | null} [at] where a new one goes @param {string} [title] */
-  async function form(recipe, at = place, title = '') {
-    const cancel = () => { if (recipe) openRecipe(recipe); else paint(); };
+  /** @param {Recipe | null} recipe the one to change @param {Place | null} [at] where a new one goes @param {string} [title] @param {Meal} [meal] the planned one it's for */
+  async function form(recipe, at = place, title = '', meal) {
+    const cancel = () => { if (recipe) openRecipe(recipe, meal); else paint(); };
     opening('Opening…', cancel);
     const stock = await load(() => api.inventory());
     if (!stock) return;
@@ -422,7 +422,7 @@ export function renderMeals(root) {
           if (same && same.id !== data.id) { toast('You have a meal called that already.'); return; }
           const saved = await keep(data);
           toast('Saved');
-          if (at && !recipe) put(saved.title, at); else openRecipe(saved);
+          if (at && !recipe) put(saved.title, at); else openRecipe(saved, meal);
         }) }, 'Save')));
     };
     draw();
@@ -439,10 +439,16 @@ export function renderMeals(root) {
     return true;
   });
   // Back from a recipe's video.
-  const opened = tab.startsWith('recipe:') ? tab.slice(7) : '';
-  if (!opened) { paint(); return; }
-  tab = 'ours';
-  load(loadOurs).then(() => { const r = ours.find((x) => x.id === opened); if (r) openRecipe(r); else paint(); });
+  const [opened, id, day, slot] = tab.split(':');
+  if (opened !== 'recipe') { paint(); return; }
+  tab = day ? 'plan' : 'ours';
+  load(async () => {
+    await loadOurs();
+    const meal = day && (await api.mealPlan(day, 1)).meals.find((/** @type {Meal} */ m) => m.slot === slot);
+    const r = ours.find((x) => x.id === id);
+    if (r) openRecipe(r, meal || undefined); else paint();
+    return true;
+  });
 }
 
 /** True while something's being cooked, so the screen doesn't lock in the middle of it. */

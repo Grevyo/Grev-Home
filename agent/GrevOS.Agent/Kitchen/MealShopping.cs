@@ -56,7 +56,7 @@ namespace GrevOS.Agent.Kitchen
                 var amount = item.Unit.Length > 0 || item.Quantity > 1 ? Ingredients.Amount(line, item.Unit) : 0;
                 var left = item.Quantity - used.GetValueOrDefault(item.Id);
                 used[item.Id] = used.GetValueOrDefault(item.Id) + amount;
-                var state = item.Quantity <= 0 ? "out" : amount > left + 1e-6 ? "short" : item.Min is { } min && item.Quantity <= min ? "low" : "have";
+                var state = item.Quantity <= 0 ? "out" : left <= 1e-6 || amount > left + 1e-6 ? "short" : item.Min is { } min && item.Quantity <= min ? "low" : "have";
                 needs.Add(new MealNeed(line, name, state, Math.Max(0, Math.Round(left, 2)), item.Unit, listed || shopping.Contains(InventoryService.Normalise(item.Name))));
             }
             return needs;
