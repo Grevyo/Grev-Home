@@ -300,6 +300,16 @@ public static partial class AgentHost
             return store.SetProfile(grevId, request.Name!, request.Colour!, request.AutoLock) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
         });
 
+        // Admins can set how long everyone's screen stays unlocked.
+        api.MapPut("/members/{grevId}/auto-lock", (string grevId, AutoLockRequest request, HttpRequest http, HomeStore store, MemberSessions sessions) =>
+        {
+            if (sessions.Who(http) is not { } who || (who != grevId && store.GetMember(who) is not { IsAdmin: true })) return Problem("An admin needs to unlock first.", StatusCodes.Status403Forbidden);
+            if (ValidateAutoLock(request.Minutes) is { } error) return Problem(error);
+            if (store.GetMember(grevId) is not { } member) return Results.NotFound();
+            store.SetProfile(grevId, member.Name, member.Colour, request.Minutes);
+            return Results.Ok(store.GetMember(grevId));
+        });
+
         // When someone works or is at school: their own, or anyone's for an admin.
         foreach (var routine in new[] { "work", "school" })
         {

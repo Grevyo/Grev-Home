@@ -3,10 +3,11 @@
 import { api, setMemberSession } from '../api.js';
 import { h, toast, avatar, textField, choosePin, colourPicker, dateText, formatTime } from '../ui.js';
 import { dateField } from '../pickers.js';
-import { state, go, refreshStatus } from '../main.js';
+import { state, go, refreshStatus, resetIdle } from '../main.js';
 import { wifiCard } from './wifi.js';
 import { connectCalendar } from './calendar-connect.js';
 import { adminApproval } from '../admin.js';
+import { LOCK_TIMES } from './account.js';
 import { aiSettings } from './ai-settings.js';
 import { grevDadCard } from './grevdad.js';
 import { smartHomeSettings } from './smarthome.js';
@@ -170,7 +171,29 @@ export function renderSettings(root) {
                 show();
               } catch (e) { toast(/** @type {Error} */ (e).message); }
             } }, 'Add')));
-        return [list, addCard, h('div', { class: 'card', style: { alignItems: 'flex-start' } },
+        /** @param {string | HTMLElement} picture @param {string} who @param {number} now @param {(minutes: number) => Promise<any>} set */
+        const timeOut = (picture, who, now, set) => {
+          const at = LOCK_TIMES.findIndex(([minutes]) => minutes === now);
+          const step = (/** @type {number} */ by, /** @type {string} */ sign) => h('button', { disabled: !LOCK_TIMES[at + by], 'aria-label': by < 0 ? 'Sooner' : 'Later', onClick: async () => {
+            try {
+              await set(LOCK_TIMES[at + by][0]);
+              const latest = await refreshStatus();
+              if (state.member && latest) state.member = latest.members.find((/** @type {import('../main.js').Member} */ m) => m.grevId === state.member?.grevId) || null;
+              resetIdle();
+              timeOuts.replaceWith(timeOuts = timeOutCard());
+            } catch (e) { toast(/** @type {Error} */ (e).message); }
+          } }, sign);
+          return h('div', { class: 'list-item' }, picture, h('span', { style: { flex: '1' } }, who), step(-1, '−'), h('b', { class: 'time-out' }, LOCK_TIMES[at] ? LOCK_TIMES[at][1] : `${now} minutes`), step(1, '+'));
+        };
+        const timeOutCard = () => {
+          const latest = /** @type {NonNullable<typeof state.status>} */ (state.status);
+          return h('div', { class: 'card' }, h('h2', null, 'Time-outs'),
+            h('p', { class: 'muted' }, 'How long each person can leave the screen before it locks. It stays on while an app is open.'),
+            timeOut('🏠', 'Family', latest.familyAutoLock, api.setFamilyAutoLock),
+            ...latest.members.map((m) => timeOut(avatar(m), m.name, m.autoLock, (minutes) => api.setAutoLock(m.grevId, minutes))));
+        };
+        let timeOuts = timeOutCard();
+        return [list, timeOuts, addCard, h('div', { class: 'card', style: { alignItems: 'flex-start' } },
             h('h3', null, '⌨️  Terminal'),
             h('p', { class: 'muted' }, 'Opens a terminal over Grev Home, for fixing things by hand. Type "su - grev" and the admin password from installing GrevOS for admin rights (sudo). Type "exit" or tap the Grev Home logo at the top to close it.'),
             h('button', { class: 'primary', onClick: async () => {

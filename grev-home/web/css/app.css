@@ -171,7 +171,7 @@ img { -webkit-user-drag: none; }
 /* The sky behind the clock and weather tiles (sky.js). */
 .sky { display: none; position: absolute; inset: 0; overflow: hidden; }
 .with-sky .sky { display: block; }
-.with-sky > :not(.sky, .tile-edit, .tile-size) { position: relative; }
+.with-sky > :not(.sky, .tile-edit, .tile-size, .tile-move) { position: relative; }
 .tile.with-sky { color: #fff; text-shadow: 0 1px 6px rgba(0, 10, 40, 0.55); }
 .tile.with-sky :is(.label, .small, .forecast div) { color: rgba(255, 255, 255, 0.88); }
 .tile.with-sky .forecast b { color: #fff; }
@@ -288,8 +288,8 @@ html.theme-contrast .sky { display: none; }
 .tile[data-look-back='clear'] { background: none !important; }
 .tile[data-look-back='colour'] { background: var(--tile-paper) !important; }
 .tile[data-look-back='fade'] { background: linear-gradient(150deg, var(--tile-paper), color-mix(in srgb, var(--tile-paper) 35%, #060e28)) !important; }
-.tile:is([data-look-back='colour'], [data-look-back='fade']):not([data-look-ink]) :is(*, .small, .label):not(.tile-edit, .tile-edit *, .tile-size) { color: #fff; }
-.tile[data-look-ink] :not(.tile-edit, .tile-edit *, .tile-size) { color: var(--tile-ink) !important; }
+.tile:is([data-look-back='colour'], [data-look-back='fade']):not([data-look-ink]) :is(*, .small, .label):not(.tile-edit, .tile-edit *, .tile-size, .tile-move) { color: #fff; }
+.tile[data-look-ink] :not(.tile-edit, .tile-edit *, .tile-size, .tile-move) { color: var(--tile-ink) !important; }
 .assistant-layer.look-layer { justify-content: center; align-items: center; padding: 20px; }
 .sheet.look-sheet { margin: 0; width: min(1200px, 100%); height: min(860px, 100%); max-height: 100%; display: flex; flex-direction: column; }
 .look-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); gap: 24px; }
@@ -821,8 +821,8 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .photo-frame img.show, .photo-frame video.show { opacity: 1; }
 .lock .photo-frame::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.1) 40%, rgba(0, 0, 0, 0.6)); }
 .lock.photos { color: #fff; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6); }
-:is(.lock.photos, .lock.with-scene) :is(.date, .hint, .weather-tip) { color: rgba(255, 255, 255, 0.88); }
-.lock.with-scene { color: #fff; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6); }
+:is(.lock.photos, .lock.with-scene, .lock.with-colour) :is(.date, .hint, .weather-tip) { color: rgba(255, 255, 255, 0.88); }
+:is(.lock.with-scene, .lock.with-colour) { color: #fff; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6); }
 .lock[data-dim='bright'] .photo-frame::after { opacity: 0.35; }
 .lock[data-dim='dark'] .photo-frame::after { background: rgba(0, 0, 0, 0.62); }
 /* The sun or moon, over photos or with the whole sky (lock-scene.js, tiles.js). */
@@ -833,8 +833,14 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .lock .sky { z-index: 0; }
 .lock .sky .skyline { height: 34%; }
 .lock .sky .orb { scale: 1.5; }
-.lock.no-plans .lock-upcoming { display: none; }
-.lock-middle { width: 100%; }
+.lock[data-dim='full'] .photo-frame::after, .lock.no-plans .lock-upcoming, .lock.no-notes .lock-notes, .lock.no-home .lock-home, .lock.no-people .lock-people, .lock.no-hint .hint { display: none; }
+.lock-home { font-size: 24px; }
+.lock-people { display: flex; flex-direction: column; gap: 20px; align-items: center; }
+.lock-middle { width: 100%; margin: auto 0; }
+.lock[data-place='top'] .lock-middle { margin-top: 0; }
+.lock[data-place='bottom'] .lock-middle { margin-bottom: 0; }
+.lock[data-place='off'] .lock-clock :is(.time, .date) { display: none; }
+.lock-clock[data-look-ink], .lock-clock[data-look-ink] * { color: var(--tile-ink) !important; }
 .lock-clock[data-look-text='large'] { zoom: 1.5; }
 .lock-clock[data-look-text='huge'] { zoom: 2.2; }
 .lock-clock { display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -844,7 +850,12 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .lock-trial { position: fixed; inset: 0; z-index: -1; opacity: 0; pointer-events: none; }
 /* A tile of photos. */
 .photo-tile:not(.showing) .photo-frame, .photo-tile.showing .no-photos, .photo-tile:not(.with-time) .photo-words { display: none; }
-.photo-tile[data-fit='whole'] .photo-frame img { object-fit: contain; }
+.photo-frame[data-fit='whole'] img { object-fit: contain; }
+.photo-frame[data-swap='cut'] img { transition: none; }
+.photo-frame[data-swap='drift'] img { animation: drift 40s ease-in-out infinite alternate; }
+.photo-frame[data-swap='slide'] img { opacity: 1; transform: translateX(100%); transition: transform 1.2s ease; }
+.photo-frame[data-swap='slide'] img.show { transform: none; }
+@keyframes drift { to { scale: 1.15; } }
 .photo-tile > :is(.no-photos, .photo-words) { position: relative; }
 .photo-tile.showing { color: #fff; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.75); justify-content: flex-end; }
 
@@ -872,7 +883,7 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 
 /* ---- Home screen editing ---- */
 .tiles.editing .tile { touch-action: pan-y; outline: 2px dashed var(--line); outline-offset: 3px; }
-.tiles.editing .tile > :not(.tile-edit, .tile-size) { pointer-events: none; }
+.tiles.editing .tile > :not(.tile-edit, .tile-size, .tile-move) { pointer-events: none; }
 .tiles.editing .tile.pressed { transform: none; filter: none; }
 .tiles.editing .sky i { animation-play-state: paused; }
 .tiles.editing .tile.dragging { z-index: 20; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5); opacity: 0.92; outline-color: var(--accent); transition: none; }
@@ -888,7 +899,14 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .add-choice.on .tick { color: var(--ok); }
 .tile-edit { position: absolute; top: 10px; right: 10px; z-index: 3; font-size: 18px; padding: 8px 14px; border-radius: 999px; background: var(--panel-solid); border: 1px solid var(--line); color: var(--text); }
 .tile.slim .tile-edit span { display: none; }
-.tile-size { position: absolute; right: 0; bottom: 0; z-index: 3; width: 56px; height: 56px; display: grid; place-items: center; font-size: 26px; touch-action: none; border-radius: 22px 0 0 0; background: var(--panel-solid); border: 1px solid var(--line); color: var(--text); }
+.tile-size, .tile-move { position: absolute; right: 0; bottom: 0; z-index: 3; width: 56px; height: 56px; display: grid; place-items: center; font-size: 26px; touch-action: none; border-radius: 22px 0 0 0; background: var(--panel-solid); border: 1px solid var(--line); color: var(--text); }
+
+.tile-move { right: auto; left: 0; width: 64px; height: 64px; border-radius: 0 22px 0 0; }
+.time-out { min-width: 150px; text-align: center; }
+/* Nothing behind a tile's choices moves, or is drawn. */
+body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
+.look-options { overscroll-behavior: contain; }
+.look-preview * { animation-play-state: paused !important; }
 
 /* ---- Radio ---- */
 .radio-body { display: flex; flex-direction: column; gap: 12px; }
@@ -958,6 +976,8 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .photo-badge { bottom: 8px; left: 8px; }
 .photo-check { top: 8px; right: 8px; background: var(--accent); }
 .album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.album-choice { display: flex; flex-direction: column; gap: 8px; }
+.album-choice .album-card { flex: 1; }
 .album-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; height: auto; padding: 12px; border-radius: 22px; text-align: left; }
 .album-cover { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 14px; background: rgba(0, 0, 0, 0.3); }
 .album-cover.icon { display: flex; align-items: center; justify-content: center; font-size: 64px; }

@@ -203,13 +203,13 @@ function tilePage(root, page, title, standard) {
       fit(id, el);
       dress(el, looks[id] || {});
       tell(tile, looks[id] || {});
-      el.querySelectorAll('.tile-edit, .tile-size').forEach((x) => x.remove());
+      el.querySelectorAll('.tile-edit, .tile-size, .tile-move').forEach((x) => x.remove());
       if (editing) {
         el.append(h('span', { class: 'tile-edit', onPointerdown: (/** @type {Event} */ e) => e.stopPropagation(), onClick: (/** @type {Event} */ e) => {
           e.stopPropagation();
           shown = shown.filter((x) => x !== id);
           paint();
-        } }, '✕', h('span', null, ' Remove')), corner(id, el));
+        } }, '✕', h('span', null, ' Remove')), corner(id, el), mover(el));
       }
       return el;
     }), editing ? h('button', { class: 'tile add-tile', onClick: addTiles }, h('span', { class: 'icon' }, '＋'), h('div', { class: 'medium' }, 'Add tiles')) : '');
@@ -271,46 +271,45 @@ function tilePage(root, page, title, standard) {
   }
   load().catch(() => {});
 
-  // ---- drag and drop (edit mode): hold a tile, then move it. A finger that moves straight away scrolls. ----
-  /** @type {{ el: HTMLElement, id: number, startX: number, startY: number, held: boolean, moved: boolean, x: number, y: number, swapX: number, swapY: number } | null} */
-  let drag = null;
+  // Held still, a tile opens its choices.
   let holding = 0;
-  const follow = () => { if (drag) drag.el.style.transform = `translate(${drag.x - drag.startX}px, ${drag.y - drag.startY}px)`; };
   grid.addEventListener('pointerdown', (e) => {
     const el = /** @type {HTMLElement | null} */ (e.target instanceof Element ? e.target.closest('[data-tile]') : null);
-    if (!el || drag) return;
     clearTimeout(holding);
+    if (!el || editing) return;
     const { clientX: x, clientY: y } = e;
-    if (!editing) { // held still, it opens its choices
-      const move = (/** @type {PointerEvent} */ m) => { if (Math.hypot(m.clientX - x, m.clientY - y) > 15) stop(); };
-      const stop = () => {
-        clearTimeout(holding);
-        window.removeEventListener('pointermove', move);
-        for (const end of ['pointerup', 'pointercancel']) window.removeEventListener(end, stop);
-      };
-      holding = window.setTimeout(() => { stop(); if (editButton.disabled || !grid.isConnected) return; dontTap(); restyle(el.dataset.tile || ''); }, 600);
-      window.addEventListener('pointermove', move);
-      for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, stop);
-      return;
-    }
-    /** @type {NonNullable<typeof drag>} */
-    const mine = { el, id: e.pointerId, startX: x, startY: y, held: false, moved: false, x, y, swapX: x, swapY: y };
-    drag = mine;
-    const hold = () => {
-      if (drag !== mine) return;
-      mine.held = true;
-      el.classList.add('dragging');
-      grid.setPointerCapture(mine.id);
+    const move = (/** @type {PointerEvent} */ m) => { if (Math.hypot(m.clientX - x, m.clientY - y) > 40) stop(); };
+    const stop = () => {
+      clearTimeout(holding);
+      window.removeEventListener('pointermove', move);
+      for (const end of ['pointerup', 'pointercancel']) window.removeEventListener(end, stop);
     };
-    if (e.pointerType === 'mouse') hold(); else holding = window.setTimeout(hold, 250);
+    holding = window.setTimeout(() => { stop(); if (editButton.disabled || !grid.isConnected) return; dontTap(); restyle(el.dataset.tile || ''); }, 600);
+    window.addEventListener('pointermove', move);
+    for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, stop);
   });
-  grid.addEventListener('touchmove', (e) => { if (drag && drag.held && e.cancelable) e.preventDefault(); }, { passive: false });
+
+  // ---- moving tiles (edit mode), by their handle: a finger anywhere else on one scrolls the page ----
+  /** @type {{ el: HTMLElement, startX: number, startY: number, x: number, y: number, swapX: number, swapY: number } | null} */
+  let drag = null;
+  const follow = () => { if (drag) drag.el.style.transform = `translate(${drag.x - drag.startX}px, ${drag.y - drag.startY}px)`; };
+  /** @param {HTMLElement} el */
+  function mover(el) {
+    const handle = h('span', { class: 'tile-move', 'aria-label': 'Move' }, '✥');
+    handle.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (drag) return;
+      const { clientX: x, clientY: y } = e;
+      drag = { el, startX: x, startY: y, x, y, swapX: x, swapY: y };
+      el.classList.add('dragging');
+      // The grid has it, as the handle moves about the page with its tile.
+      grid.setPointerCapture(e.pointerId);
+      requestAnimationFrame(nearEdge);
+    });
+    return handle;
+  }
   grid.addEventListener('pointermove', (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const far = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) >= 12;
-    if (!drag.held) { if (far) { clearTimeout(holding); drag = null; } return; } // scrolling
-    if (!drag.moved && !far) return;
-    if (!drag.moved) { drag.moved = true; requestAnimationFrame(nearEdge); }
+    if (!drag) return;
     [drag.x, drag.y] = [e.clientX, e.clientY];
     follow();
     swap();
@@ -344,22 +343,25 @@ function tilePage(root, page, title, standard) {
     if (gone) { drag.startY -= gone; drag.swapY -= gone; follow(); swap(); }
     requestAnimationFrame(nearEdge);
   }
-  const drop = (/** @type {PointerEvent} */ e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    clearTimeout(holding);
-    const { el, moved } = drag;
+  const drop = () => {
+    if (!drag) return;
+    const { el } = drag;
     drag = null;
     el.classList.remove('dragging');
     el.style.transform = '';
-    if (moved) {
-      const order = [...grid.querySelectorAll('[data-tile]')].map((x) => /** @type {HTMLElement} */ (x).dataset.tile || '');
-      shown = [...order, ...shown.filter((x) => !order.includes(x))];
-    } else if (e.type === 'pointerup') restyle(el.dataset.tile || '');
+    const order = [...grid.querySelectorAll('[data-tile]')].map((x) => /** @type {HTMLElement} */ (x).dataset.tile || '');
+    shown = [...order, ...shown.filter((x) => !order.includes(x))];
   };
-  grid.addEventListener('pointerup', drop);
-  grid.addEventListener('pointercancel', drop);
-  // In edit mode a tap shouldn't open the tile.
-  grid.addEventListener('click', (e) => { if (editing && !(e.target instanceof Element && e.target.closest('.tile-edit, .add-tile'))) { e.stopPropagation(); e.preventDefault(); } }, true);
+  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) grid.addEventListener(end, drop);
+  // In edit mode a tap opens the tile's choices instead of the tile.
+  grid.addEventListener('click', (e) => {
+    const on = editing && e.target instanceof Element ? e.target : null;
+    if (!on || on.closest('.tile-edit, .add-tile')) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const el = /** @type {HTMLElement | null} */ (on.closest('[data-tile]'));
+    if (el && !on.closest('.tile-move, .tile-size')) restyle(el.dataset.tile || '');
+  }, true);
 
   const editButton = /** @type {HTMLButtonElement} */ (h('button', { disabled: true, onClick: () => setEditing(!editing) }, '✏️ Edit'));
   async function save() {
@@ -376,7 +378,7 @@ function tilePage(root, page, title, standard) {
     editing = on;
     editButton.textContent = on ? '✓ Done' : '✏️ Edit';
     editButton.className = on ? 'primary' : '';
-    if (on) toast(`Tap a tile to change how it looks, or hold it and move it. ${who ? `This is ${who.name}'s page.` : 'This is the family page.'}`);
+    if (on) toast(`Tap a tile to change how it looks, or drag its ✥ to move it. ${who ? `This is ${who.name}'s page.` : 'This is the family page.'}`);
     barActions(...(on ? [
       h('button', { onClick: addTiles }, '＋ Add'),
       h('button', { onClick: editSidePanel }, 'Side bar'),

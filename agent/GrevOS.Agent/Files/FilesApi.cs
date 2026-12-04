@@ -98,7 +98,7 @@ public static partial class AgentHost
         api.MapGet("/photos/album", async (string? id, PhotoService photos, CancellationToken ct) =>
         {
             var (assets, error) = await photos.AlbumAsync(string.IsNullOrWhiteSpace(id) ? null : id, ct);
-            return Results.Ok(new { assets, error });
+            return Results.Ok(new { assets = assets.Take(1000), error });
         });
 
         api.MapGet("/photos/{id}/video", async (string id, HttpContext http, PhotoService photos, CancellationToken ct) =>

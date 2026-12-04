@@ -73,10 +73,8 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
             IEnumerable<JsonObject> assets;
             if (Album is { } album)
             {
-                using var response = await client.GetAsync($"{Url}/api/albums/{album}", ct);
-                if (!response.IsSuccessStatusCode) return ([], $"Immich answered {(int)response.StatusCode}.");
-                var data = await response.Content.ReadFromJsonAsync<JsonObject>(ct);
-                assets = (data?["assets"] as JsonArray ?? []).OfType<JsonObject>();
+                (assets, var error) = await InAlbumAsync(client, album, ct);
+                if (error is not null) return ([], error);
             }
             else
             {
@@ -116,6 +114,25 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
         }
     }
 
+    /// <summary>Older versions of Immich list an album's photos with it. Newer ones only count them, and have to be searched.</summary>
+    private async Task<(IEnumerable<JsonObject> Assets, string? Error)> InAlbumAsync(HttpClient client, string album, CancellationToken ct)
+    {
+        using var response = await client.GetAsync($"{Url}/api/albums/{album}", ct);
+        if (!response.IsSuccessStatusCode) return ([], $"Immich answered {(int)response.StatusCode}.");
+        if ((await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["assets"] is JsonArray listed) return (listed.OfType<JsonObject>(), null);
+        var found = new List<JsonObject>();
+        for (var page = 1; page <= 10; page++)
+        {
+            using var search = await client.PostAsJsonAsync($"{Url}/api/search/metadata", new { albumIds = new[] { album }, size = 1000, page }, ct);
+            if (search.StatusCode == System.Net.HttpStatusCode.Forbidden) return ([], "Immich's API key can't read photos. Make a new one with every permission, and save it in Settings → Photos.");
+            if (!search.IsSuccessStatusCode) return ([], $"Immich answered {(int)search.StatusCode}.");
+            var answer = (await search.Content.ReadFromJsonAsync<JsonObject>(ct))?["assets"];
+            found.AddRange((answer?["items"] as JsonArray ?? []).OfType<JsonObject>());
+            if (answer?["nextPage"] is null) break;
+        }
+        return (found, null);
+    }
+
     /// <summary>What is in one album (or, with no album, recent photos and videos at random).</summary>
     public async Task<(IReadOnlyList<ImmichAsset> Assets, string? Error)> AlbumAsync(string? albumId, CancellationToken ct)
     {
@@ -127,9 +144,8 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
             IEnumerable<JsonObject> assets;
             if (albumId is not null)
             {
-                using var response = await client.GetAsync($"{Url}/api/albums/{albumId}", ct);
-                if (!response.IsSuccessStatusCode) return ([], $"Immich answered {(int)response.StatusCode}.");
-                assets = ((await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["assets"] as JsonArray ?? []).OfType<JsonObject>();
+                (assets, var error) = await InAlbumAsync(client, albumId, ct);
+                if (error is not null) return ([], error);
             }
             else
             {
@@ -137,7 +153,7 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
                 if (!response.IsSuccessStatusCode) return ([], $"Immich answered {(int)response.StatusCode}.");
                 assets = (await response.Content.ReadFromJsonAsync<JsonArray>(ct) ?? []).OfType<JsonObject>();
             }
-            return (assets.Select(ToAsset).OfType<ImmichAsset>().Take(1000).ToList(), null);
+            return (assets.Select(ToAsset).OfType<ImmichAsset>().ToList(), null);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
         {

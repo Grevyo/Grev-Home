@@ -9,7 +9,7 @@ import { routinesCard } from './work.js';
 import { grevDadCard } from './grevdad.js';
 import { editSidePanel } from '../side-panel.js';
 
-const LOCK_TIMES = /** @type {[number, string][]} */ ([[1, '1 minute'], [2, '2 minutes'], [5, '5 minutes'], [10, '10 minutes'], [30, '30 minutes'], [60, '1 hour']]);
+export const LOCK_TIMES = /** @type {[number, string][]} */ ([[1, '1 minute'], [2, '2 minutes'], [3, '3 minutes'], [5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours']]);
 
 /** @param {HTMLElement} root */
 export function renderAccount(root) {
@@ -32,7 +32,7 @@ export function renderAccount(root) {
   /** @param {number} current @param {(minutes: number) => Promise<any>} set */
   const lockCard = (current, set) => h('div', { class: 'card' },
     h('h2', null, 'Lock the screen after'),
-    h('p', { class: 'muted' }, state.member ? 'When nobody has touched it for this long. If you lock it sooner, your picture opens without your PIN until then.' : 'When nobody has touched it for this long.'),
+    h('p', { class: 'muted' }, state.member ? 'When nobody has touched it for this long, unless an app is open. If you lock it sooner, your picture opens without your PIN until then.' : 'When nobody has touched it for this long, unless an app is open.'),
     h('div', { class: 'choices' }, ...LOCK_TIMES.map(([minutes, label]) =>
       h('button', { class: minutes === current ? 'choice on' : 'choice', onClick: () => save(() => set(minutes), 'Saved') }, label))));
 

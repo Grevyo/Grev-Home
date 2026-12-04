@@ -172,10 +172,16 @@ export function resetIdle() {
   touched = Date.now();
   idleTimer = setTimeout(lockIdle, lockAfter());
 }
-function lockIdle() {
+async function lockIdle() {
   if (state.screen === 'kitchen' && activeTimers() > 0) { resetIdle(); return; } // keep running timers in view
   if (state.screen === 'videos' && videoPlaying()) { resetIdle(); return; } // don't lock in the middle of a recipe
   if (document.querySelector('.viewer video')) { resetIdle(); return; } // or a family video
+  if (state.screen !== 'lock') {
+    const before = touched;
+    const session = await api.appSession().catch(() => null);
+    if (touched !== before) return;
+    if (session && session.state === 'running') { resetIdle(); return; } // someone's using an app
+  }
   if (state.screen !== 'lock' && state.screen !== 'setup' && state.screen !== 'installer' && state.screen !== 'loading') lock();
 }
 ['pointerdown', 'keydown'].forEach((type) => window.addEventListener(type, resetIdle, { passive: true }));

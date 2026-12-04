@@ -90,7 +90,7 @@ public static partial class AgentHost
         api.MapGet("/lock-screen", (HomeStore store) => Results.Ok(store.GetSetting("lock.look") is { } json ? JsonSerializer.Deserialize<Dictionary<string, string>>(json) : OldLockScreen(store)));
         api.MapPut("/lock-screen", (Dictionary<string, string> look, HomeStore store) =>
         {
-            if (look.Count > 30 || look.Any(c => !TileLookPattern().IsMatch(c.Key) || c.Value is null || !TileLookPattern().IsMatch(c.Value))) return Problem("That lock screen doesn't look right.");
+            if (look.Count > 80 || look.Any(c => !TileLookPattern().IsMatch(c.Key) || c.Value is null || !TileLookPattern().IsMatch(c.Value))) return Problem("That lock screen doesn't look right.");
             store.SetSetting("lock.look", JsonSerializer.Serialize(look));
             return Results.Ok(look);
         });

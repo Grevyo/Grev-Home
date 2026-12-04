@@ -7,7 +7,7 @@ import { celebrate } from './routines.js';
 import { h, avatar, askPin, toast, formatTime } from '../ui.js';
 import { state, unlockAs, recentSession } from '../main.js';
 import { isNightTime } from '../appearance.js';
-import { lockLook, lockScene } from '../lock-scene.js';
+import { lockLayout, lockParts, lockScene } from '../lock-scene.js';
 import { ABSENCES, startOfDay, addDays, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
 
 const NIGHT_BRIGHTNESS = 8;
@@ -175,7 +175,7 @@ export function renderLock(root) {
     if (await askPin(member, `Hi ${member.name}`, check)) enter(member, session);
   };
 
-  lockLook().then(scene.restyle).catch(() => scene.restyle({}));
+  const stopParts = lockParts(scene);
   tick();
   loadWeather();
   loadUpcoming();
@@ -184,15 +184,11 @@ export function renderLock(root) {
   const clock = setInterval(tick, 1000);
   const weatherTimer = setInterval(() => { loadWeather(); loadUpcoming(); loadNotes(); }, 5 * 60 * 1000);
 
-  screen.append(
-    h('div', { class: 'muted', style: { fontSize: '24px' } }, status.household || 'Grev Home'),
-    h('div', { class: 'lock-middle' }, scene.clock, upcoming, notesRow),
-    h('div', { style: { display: 'flex', flexDirection: 'column', gap: '20px', alignItems: 'center' } },
-      membersRow,
-      h('div', { class: 'hint' }, 'Tap your picture to unlock')));
+  screen.append(...lockLayout(scene.clock, membersRow, upcoming, notesRow));
   root.append(screen);
 
   return () => {
+    stopParts();
     scene.stop();
     clearInterval(clock);
     clearInterval(weatherTimer);

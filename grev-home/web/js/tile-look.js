@@ -29,7 +29,8 @@ export function dress(el, look) {
  * Opens a tile's choices, with the tile beside them so it can be seen changing.
  * @param {HTMLElement} el @param {{ name: string, look: Record<string, string>, size: string, own: Choice[] | ((look: Record<string, string>) => Choice[]), only?: string[] }} tile
  *   size: '' when it can't change; own: the tile's own choices; only: which of the standard ones it has
- * @param {(look: Record<string, string>, size: string) => void} change @param {() => void} closed
+ * @param {(look: Record<string, string>, size: string) => Record<string, string> | void} change can answer with another look to carry on with
+ * @param {() => void} closed
  */
 export function chooseLook(el, { name, look, size, own, only }, change, closed) {
   const looks = LOOKS.filter(([what]) => !only || only.includes(what));
@@ -39,7 +40,7 @@ export function chooseLook(el, { name, look, size, own, only }, change, closed) 
   /** Shows the tile as it is now, made to fit. */
   const show = () => {
     const copy = /** @type {HTMLElement} */ (el.cloneNode(true));
-    copy.querySelectorAll('.tile-edit, .tile-size').forEach((x) => x.remove());
+    copy.querySelectorAll('.tile-edit, .tile-size, .tile-move').forEach((x) => x.remove());
     copy.classList.remove('pressed', 'dragging'); // or it changes size
     Object.assign(copy.style, { width: `${el.offsetWidth}px`, height: `${el.offsetHeight}px` });
     const frame = h('div', null, copy);
@@ -52,7 +53,7 @@ export function chooseLook(el, { name, look, size, own, only }, change, closed) 
   const set = (next, nextSize = size) => {
     look = Object.fromEntries(Object.entries(next).filter(([, v]) => v));
     size = nextSize;
-    change(look, size);
+    look = change(look, size) || look;
     draw();
     show();
   };
@@ -73,7 +74,7 @@ export function chooseLook(el, { name, look, size, own, only }, change, closed) 
     const top = options.scrollTop;
     options.replaceChildren(...(typeof own === 'function' ? own(look) : own).map(choiceRow),
       size ? row('Size', SIZES, size, (v) => set(look, v)) : '', ...looks.map(choiceRow),
-      ['colour', 'fade'].includes(look.back) ? colour('paper', 'Background colour') : '',
+      [look.back, look.behind].some((b) => b === 'colour' || b === 'fade') ? colour('paper', 'Background colour') : '',
       ['thin', 'thick', 'dashed', 'glow'].includes(look.edge) ? colour('line', 'Outline colour') : '', colour('ink', 'Text colour'));
     options.scrollTop = top;
   };

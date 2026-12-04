@@ -101,6 +101,8 @@ export const api = {
   setPin: (id, current, pin) => request('PUT', `/api/members/${encodeURIComponent(id)}/pin`, { current, pin }),
   /** @param {number} minutes */
   setFamilyAutoLock: (minutes) => request('PUT', '/api/settings/family-auto-lock', { minutes }),
+  /** @param {string} id @param {number} minutes */
+  setAutoLock: (id, minutes) => request('PUT', `/api/members/${encodeURIComponent(id)}/auto-lock`, { minutes }),
   brightness: () => request('GET', '/api/display/brightness'),
   sleepDisplay: () => request('POST', '/api/display/sleep', {}),
   wakeDisplay: () => request('POST', '/api/display/wake', {}),

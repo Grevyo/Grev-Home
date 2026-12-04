@@ -63,6 +63,19 @@ public sealed class AppearancePhotoTests(AgentFixture agent) : IClassFixture<Age
     }
 
     [Fact]
+    public async Task Newer_Immich_albums_are_searched_for_their_photos()
+    {
+        const string Album = "7e6f5a4b-3c2d-4e1f-9a8b-7c6d5e4f3a2b";
+        (await Client.PutAsJsonAsync("/api/photos/settings", new { url = Immich, key = "immich-key", adminGrevId = adminId, adminPin = "1234" })).EnsureSuccessStatusCode();
+        agent.Feeds.Responses[$"{Immich}/api/albums/{Album}"] = (HttpStatusCode.OK, $$"""{"id":"{{Album}}","assetCount":1}""");
+        agent.Feeds.Responses[$"{Immich}/api/search/metadata"] = (HttpStatusCode.OK, $$"""{"assets":{"items":[{"id":"{{Photo}}","type":"IMAGE"}],"nextPage":null} }""");
+        var chosen = await (await Client.PostAsJsonAsync("/api/media/pictures", new { from = "immich", album = Album })).Content.ReadFromJsonAsync<JsonElement>();
+        var list = await Client.GetFromJsonAsync<JsonElement>($"/api/media/pictures/{chosen.GetProperty("id").GetString()}");
+        Assert.Equal(Photo, Assert.Single(list.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
+        Assert.Contains(agent.Feeds.Seen, s => s.Url.EndsWith("/api/search/metadata") && s.Body.Contains(Album));
+    }
+
+    [Fact]
     public async Task On_this_day_groups_photos_from_todays_date_in_past_years()
     {
         (await Client.PutAsJsonAsync("/api/photos/settings", new { url = Immich, key = "immich-key", adminGrevId = adminId, adminPin = "1234" })).EnsureSuccessStatusCode();
