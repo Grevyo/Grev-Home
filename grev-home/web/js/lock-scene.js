@@ -24,7 +24,7 @@ const placements = {
   peoplepos: ['People and sign-in position', '.lock-people'],
 };
 const groups = {
-  Timing: ['part', 'after'],
+  Timing: ['part', 'after', 'rest'],
   Background: ['behind', 'scene', 'dim', 'sun'],
   Photos: ['photos', 'photos2', 'photos3', 'photos4', 'layout', 'every', 'swap', 'order', 'pan'],
   Motion: ['videos', 'preload', 'motion', 'still'],
@@ -37,7 +37,9 @@ const POSITIONS = [['', 'Default'], ['top', 'Top'], ['left', 'Left'], ['right', 
 /** @param {Record<string, string>} look @returns {Choice[]} */
 const choicesFor = (look) => [
   ['part', 'Changing', [['1', 'When it locks'], [LATER, 'After a while']]],
-  .../** @type {Choice[]} */ (look.part === LATER ? [['after', 'Change to this after', [['', 'Never'], ['30', '30 seconds'], ['60', '1 minute'], ['120', '2 minutes'], ['300', '5 minutes'], ['600', '10 minutes'], ['1800', '30 minutes']]]] : []),
+  .../** @type {Choice[]} */ (look.part === LATER ? [['after', 'Change to this after', [['', 'Never'], ['30', '30 seconds'], ['60', '1 minute'], ['120', '2 minutes'], ['300', '5 minutes'], ['600', '10 minutes'], ['1800', '30 minutes']]],
+    // A photo frame that's been left a long time keeps changing photos, without the things that work the tablet hard.
+    ['rest', 'Then rest, with just photos, after', [['', 'Never'], ['900', '15 minutes'], ['1800', '30 minutes'], ['3600', '1 hour'], ['7200', '2 hours']]]] : []),
   ['behind', 'Background', [['photos', 'Photos'], ['scene', 'Sky and scenery'], ['colour', 'Colour'], ['fade', 'Fading colour'], ['plain', 'Plain']]],
   .../** @type {Choice[]} */ (look.behind === 'scene' ? [SCENERY_CHOICE] : look.behind && look.behind !== 'photos' ? [] : [
     ...PHOTO_SOURCES, EVERY_CHOICE, SWAP_CHOICE, ORDER_CHOICE, VIDEOS_CHOICE, ...LOCK_PHOTO_CHOICES,
@@ -56,6 +58,9 @@ const choicesFor = (look) => [
 ];
 /** What a slideshow starts with, when it's turned on. */
 const SLIDESHOW = { plans: 'off', notes: 'off', home: 'off', people: 'off' };
+
+/** Resting: photos still change, with a plain fade, but no videos, Live Photos, panning or slow zoom. @param {Record<string, string>} look */
+const rested = (look) => ({ ...look, videos: 'off', pan: '', swap: look.swap === 'drift' ? '' : look.swap || '' });
 
 /** One part's choices. @param {Record<string, string>} look @param {string} part */
 const partOf = (look, part) => Object.fromEntries(Object.entries(look).filter(([what]) => what.startsWith(LATER) === (part === LATER)).map(([what, v]) => [part === LATER ? what.slice(1) : what, v]));
@@ -152,25 +157,34 @@ export async function lockLook() {
 }
 
 /**
- * Shows the lock screen's first part, then the second once it's been left for long enough. A touch can reveal sign-in while keeping the second layout.
+ * Shows the lock screen's first part, then the second once it's been left for long enough, and rests it after longer still. A touch can reveal sign-in while keeping the second layout.
  * @param {{ restyle: (look: Record<string, string>) => void }} scene @returns {() => void} stops it
  */
 export function lockParts(scene) {
   /** @type {Record<string, string>} */
   let look = {};
   let timer = 0;
+  let restTimer = 0;
   let later = false;
+  let resting = false;
   let shownPeople = false;
+  /** What's showing now, before resting. @type {Record<string, string>} */
+  let shown = {};
+  const show = (/** @type {Record<string, string>} */ next) => { shown = next; scene.restyle(resting ? rested(next) : next); };
   const first = () => {
     clearTimeout(timer);
+    clearTimeout(restTimer);
     later = false;
-    scene.restyle(partOf(look, '1'));
+    resting = false;
+    show(partOf(look, '1'));
     wait();
+    const rest = Number(partOf(look, LATER).rest || 0);
+    if (rest) restTimer = window.setTimeout(() => { resting = true; show(shown); }, rest * 1000);
   };
   const wait = () => {
     clearTimeout(timer);
     const next = partOf(look, LATER);
-    if (next.after) timer = window.setTimeout(() => { later = true; scene.restyle(next); }, Number(next.after) * 1000);
+    if (next.after) timer = window.setTimeout(() => { later = true; show(next); }, Number(next.after) * 1000);
   };
   const touched = (/** @type {PointerEvent} */ e) => {
     if (e.target instanceof Element && e.target.closest('.sound')) return;
@@ -178,13 +192,13 @@ export function lockParts(scene) {
     const next = partOf(look, LATER);
     if (next.people) {
       shownPeople = true;
-      scene.restyle({ ...next, people: '', hint: '' });
+      show({ ...next, people: '', hint: '' });
     }
   };
   let on = true;
   window.addEventListener('pointerdown', touched);
   lockLook().catch(() => ({})).then((saved) => { if (on) { look = saved; first(); } });
-  return () => { on = false; clearTimeout(timer); window.removeEventListener('pointerdown', touched); };
+  return () => { on = false; clearTimeout(timer); clearTimeout(restTimer); window.removeEventListener('pointerdown', touched); };
 }
 
 /** Change how the lock screen looks, seeing it change. */
