@@ -1,17 +1,20 @@
 #!/bin/bash
 # Lets a computer at home see and control the screen over VNC, while that's switched on (Settings → Connections). Runs inside cage.
-#   The agent writes /run/grevos-apps/remote.json   {"username": "grev", "password": "..."}, or null when it's off
+#   The agent writes /run/grevos-apps/private/remote.json   {"username": "grev", "password": "..."}, or null when it's off
 # Signing in and everything after it is encrypted (RSA-AES, which UltraVNC, TigerVNC and RealVNC have).
 set -u
-wanted="${GREVOS_REMOTE_REQUEST:-/run/grevos-apps/remote.json}"
+umask 077
+wanted="${GREVOS_REMOTE_REQUEST:-/run/grevos-apps/private/remote.json}"
 folder="${HOME:-/home/grevhome}/.config/grevos-remote"
 
 server="" # wayvnc's process
+rm -f "$folder/config"
 last=""
 while :; do
     want="$(jq -c 'select(.password | type == "string")' "$wanted" 2>/dev/null)"
     if [ "$want" != "$last" ] || { [ -n "$want" ] && ! kill -0 "$server" 2>/dev/null; }; then
         if [ -n "$server" ]; then kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; server=""; fi
+        rm -f "$folder/config"
         last="$want"
         if [ -n "$want" ]; then
             mkdir -p "$folder"

@@ -31,7 +31,7 @@
       "colour": "#FF0033",
       "category": "Watch",
       "summary": "Videos and music videos",
-      "description": "The full YouTube website, full screen. For recipes with timers, use YouTube Kitchen on the home screen."
+      "description": "The full YouTube website, full screen. For a Linux app, install FreeTube from GrevStore. For recipes with timers, use YouTube Kitchen on the home screen."
     },
     {
       "id": "iplayer",
@@ -76,6 +76,18 @@
       "category": "Listen",
       "summary": "Music and podcasts",
       "description": "The Spotify web player, full screen in Firefox."
+    },
+    {
+      "id": "spotify-desktop",
+      "name": "Spotify Desktop",
+      "kind": "flatpak",
+      "flatpak": "com.spotify.Client",
+      "own": true,
+      "icon": "🎵",
+      "colour": "#1DB954",
+      "category": "Listen",
+      "summary": "Spotify’s Linux music player",
+      "description": "Install the Linux desktop player from Flathub and sign in to Spotify."
     },
     {
       "id": "discord",

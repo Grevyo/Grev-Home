@@ -79,12 +79,18 @@ public static partial class AgentHost
         api.MapGet("/media/library", (FilesService files) =>
             Results.Ok(files.StandbyMedia().Select(f => new { kind = f.Kind, source = "local", id = f.Path, name = f.Name, taken = f.Modified })));
 
-        api.MapGet("/media/local", (string? path, FilesService files) =>
+        api.MapGet("/media/local", async (string? path, bool? compatible, HttpContext http, FilesService files, CancellationToken ct) =>
         {
             if (path is null || !FilesService.IsStandbyPath(path)) return Results.NotFound();
-            return files.Resolve(FilesService.Family, path) is { } full && File.Exists(full)
-                ? Results.File(full, FilesService.ContentType(full), enableRangeProcessing: true)
-                : Results.NotFound();
+            var full = files.Resolve(FilesService.Family, path);
+            if (full is null || !File.Exists(full)) return Results.NotFound();
+            if (compatible == true && FilesService.KindOf(path) == "video")
+            {
+                await using var input = File.OpenRead(full);
+                await CompatibleVideo.Send(input, http, ct);
+                return Results.Empty;
+            }
+            return Results.File(full, FilesService.ContentType(full), enableRangeProcessing: true);
         });
 
         // ---- the Photos app: Immich albums ------------------------------------------------------------
@@ -101,9 +107,14 @@ public static partial class AgentHost
             return Results.Ok(new { assets = assets.Take(1000), error });
         });
 
-        api.MapGet("/photos/{id}/video", async (string id, HttpContext http, PhotoService photos, CancellationToken ct) =>
+        api.MapGet("/photos/{id}/video", async (string id, bool? compatible, HttpContext http, PhotoService photos, CancellationToken ct) =>
         {
-            var response = await photos.VideoAsync(id, http.Request.Headers.Range.ToString(), ct);
+            var response = await photos.VideoAsync(id, compatible == true ? null : http.Request.Headers.Range.ToString(), ct);
+            if (compatible == true && response is not null)
+            {
+                using (response) await CompatibleVideo.Send(await response.Content.ReadAsStreamAsync(ct), http, ct);
+                return;
+            }
             await PassOn(response, response?.Content.Headers.ContentType?.ToString() ?? "video/mp4", http, ct);
         });
     }

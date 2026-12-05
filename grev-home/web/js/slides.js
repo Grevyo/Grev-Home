@@ -50,40 +50,61 @@ export function slides(changed) {
   const videoOf = (item) => {
     const video = /** @type {HTMLVideoElement} */ (h('video', { src: mediaSrc(item), muted: true, autoplay: true, playsinline: true }));
     video.muted = true;
+    let retried = false;
+    const retry = (/** @type {Event} */ event) => {
+      if (!video.hasAttribute('src') || retried || video.parentNode !== el) return;
+      if (event.type === 'loadeddata' && video.videoWidth > 0) return;
+      event.stopImmediatePropagation();
+      retried = true;
+      video.src = mediaSrc(item) + '&compatible=true';
+      video.play().catch(() => {});
+    };
+    video.addEventListener('loadeddata', retry);
+    video.addEventListener('error', retry);
     return video;
   };
+  const discard = (/** @type {Element} */ node) => {
+    if (node instanceof HTMLVideoElement) { node.pause(); node.removeAttribute('src'); node.load(); }
+    node.remove();
+  };
+  const clear = () => { for (const child of [...el.children]) discard(child); };
   const next = () => {
     clearTimeout(timer);
     if (!items.length) return;
+    for (const video of el.querySelectorAll('video')) { video.muted = true; video.pause(); }
     const item = items[at++ % items.length];
     const [last, turn] = [key, at];
     const gone = () => last !== key || turn !== at;
     const show = (/** @type {HTMLElement} */ shown) => {
       if (gone()) return;
       hear(shown instanceof HTMLVideoElement ? shown : null);
-      el.append(shown);
+      if (shown.parentNode !== el) el.append(shown);
       shown.getBoundingClientRect(); // so it starts from hidden
       shown.classList.add('show');
       changed(true);
       const old = [...el.children].slice(0, -1);
       old.forEach((o) => { if (o instanceof HTMLVideoElement) o.muted = true; });
-      setTimeout(() => old.forEach((o) => o.remove()), 2000);
+      setTimeout(() => old.forEach(discard), 2000);
     };
     if (item.kind === 'video') {
       const video = videoOf(item);
+      el.append(video);
+      changed(true);
       video.addEventListener('playing', () => {
         if (gone()) return;
         clearTimeout(timer);
-        if (!video.videoWidth) { timer = window.setTimeout(next, 1000); return; } // only its sound can play here
+        if (!video.videoWidth) { discard(video); timer = window.setTimeout(next, 1000); return; } // only its sound can play here
         show(video);
         if (Number.isFinite(video.duration)) timer = window.setTimeout(next, video.duration * 2000 + 60000); // it got stuck
       }, { once: true });
       for (const end of ['ended', 'error']) video.addEventListener(end, () => {
         if (gone()) return;
+        if (video.error) discard(video);
         clearTimeout(timer);
         timer = window.setTimeout(next, 1000);
       }, { once: true });
       timer = window.setTimeout(next, 30000); // it won't start
+      video.play().catch(() => {});
       return;
     }
     const img = /** @type {HTMLImageElement} */ (h('img', { src: mediaSrc(item), alt: '' }));
@@ -93,10 +114,11 @@ export function slides(changed) {
       // A live photo moves once, then stays as the photo.
       const video = videoOf({ ...item, kind: 'video', id: item.live });
       video.className = 'live';
-      video.addEventListener('playing', () => { if (img.parentNode === el && el.lastChild === video) { video.classList.add('show'); hear(video); } }, { once: true });
+      video.addEventListener('loadeddata', () => { if (video.videoWidth && !gone() && img.parentNode === el && el.lastChild === video) { video.classList.add('show'); hear(video); } }, { once: true });
       video.addEventListener('ended', () => video.classList.remove('show'));
       video.addEventListener('error', () => video.remove());
       el.append(video);
+      video.play().catch(() => {});
     }, { once: true });
     img.addEventListener('error', () => { if (!gone() && items.length > 1) { clearTimeout(timer); timer = window.setTimeout(next, 3000); } }, { once: true });
     if (items.length > 1 || item.live) timer = window.setTimeout(next, Number(look.every || 30) * 1000);
@@ -108,7 +130,7 @@ export function slides(changed) {
     items = all.filter((/** @type {MediaItem} */ i) => !look.videos || i.kind === 'image');
     if (!look.order) items.sort(() => Math.random() - 0.5);
     at = 0;
-    if (!items.length) { hear(null); el.replaceChildren(); changed(false); }
+    if (!items.length) { hear(null); clear(); changed(false); }
     next();
   };
   // Photos are added, and a server may have been off.
@@ -126,8 +148,8 @@ export function slides(changed) {
       [key, look] = [wanted, chosen];
       load();
     },
-    pause() { clearTimeout(timer); hear(null); key = ''; items = []; el.replaceChildren(); },
-    stop() { clearTimeout(timer); clearInterval(refresh); key = ''; el.replaceChildren(); },
+    pause() { clearTimeout(timer); hear(null); key = ''; items = []; clear(); },
+    stop() { clearTimeout(timer); clearInterval(refresh); key = ''; clear(); },
   };
 }
 

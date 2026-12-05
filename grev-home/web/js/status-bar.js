@@ -1,6 +1,7 @@
 // @ts-check
 // The bar along the top of every screen after unlocking: the time, Wi-Fi, battery and so on. Tapping those opens the
 // notifications, with the volume and brightness. The volume buttons show the volume on any screen.
+import { mediaControls } from './media-controls.js';
 import { api } from './api.js';
 import { h, avatar, formatTime } from './ui.js';
 import { state, go, travel, canTravel } from './main.js';
@@ -34,7 +35,7 @@ const account = h('button', { class: 'chip', 'aria-label': 'Account settings', o
 const ask = h('button', { class: 'ask-grev', onClick: () => openAssistant() });
 const bar = h('header', { class: 'status-bar' },
   h('button', { class: 'logo', 'aria-label': 'Home', onClick: () => go('home') }, h('img', { src: 'assets/grev-home-wordmark.png', alt: '' })), back, forward,
-  h('span', { class: 'spacer' }), actions, ask, account,
+  h('span', { class: 'spacer' }), mediaControls, actions, ask, account,
   h('button', { class: 'status', 'aria-label': 'Notifications and volume', onClick: openPanel }, bell, mutedIcon, wifiIcon, batteryIcon, time));
 
 function paint() {

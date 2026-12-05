@@ -17,30 +17,41 @@ public sealed record RemoteControl(bool On, string? Address, string Username, st
 public sealed class RemoteService(AgentOptions options, HomeStore store, ILogger<RemoteService> logger)
 {
     private const string Username = "grev";
-    private const string Setting = "remote.password";
+    private const string Setting = "remote.private-password";
 
     private string? Password => store.GetSetting(Setting) is { Length: > 0 } password ? password : null;
 
     public RemoteControl Get(bool admin = false) => new(Password is not null, Address(), Username, admin ? Password : null);
 
+    private readonly object gate = new();
+
     public void Switch(bool on)
     {
-        if (on == Password is not null) return;
+        lock (gate) Change(on);
+    }
+
+    private void Change(bool on)
+    {
+        var previous = Password;
+        if (on == (previous is not null)) { Publish(); return; }
         store.SetSetting(Setting, on ? RandomNumberGenerator.GetString("abcdefghjkmnpqrstuvwxyz23456789", 10) : "");
-        Apply();
+        try { Publish(); }
+        catch { store.SetSetting(Setting, previous ?? ""); throw; }
     }
 
     /// <summary>Tells the kiosk (/run is empty after a restart).</summary>
     public void Apply()
     {
-        try
-        {
-            var path = Path.Combine(options.SystemPath(options.AppRequestDirectory), "remote.json");
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(Password is { } password ? new { username = Username, password } : null));
-            File.Move(path + ".tmp", path, overwrite: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { logger.LogWarning("Remote control can't be changed: {Message}", ex.Message); }
+        try { Publish(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { logger.LogWarning("Remote control cannot be configured: {Message}", ex.Message); }
+    }
+
+    private void Publish()
+    {
+        var path = Path.Combine(options.SystemPath(options.AppRequestDirectory), "private", "remote.json");
+        if (options.SystemRoot.Length > 0) Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(Password is { } password ? new { username = Username, password } : null));
+        File.Move(path + ".tmp", path, overwrite: true);
     }
 
     private static string? Address()

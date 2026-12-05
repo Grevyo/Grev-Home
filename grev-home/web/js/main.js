@@ -33,6 +33,7 @@ import { renderVotes } from './views/votes.js';
 import { renderGuests } from './views/guests.js';
 import { renderSchool } from './views/school.js';
 import { renderAccount } from './views/account.js';
+import { stopMedia } from './media-controls.js';
 import { setRadioOpener } from './player.js';
 import { startReminders } from './reminders.js';
 import { offerUpdate } from './update-prompt.js';
@@ -113,9 +114,10 @@ function show(to) {
   const { screen } = to;
   if (cleanup) { cleanup(); cleanup = null; }
   closePart = null;
+  if (FULL.includes(screen)) stopMedia();
   closeOverlay();
   // Sheets and the photo viewer belong to the screen that opened them (and must never stay over the lock screen).
-  document.querySelectorAll('body > .assistant-layer, body > .viewer').forEach((el) => el.remove());
+  document.querySelectorAll('body > .assistant-layer, body > .viewer:not(.persistent-media)').forEach((el) => el.remove());
   Object.assign(state, to);
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
   const full = FULL.includes(screen);
@@ -146,6 +148,7 @@ export function unlockAs(member, session) {
 }
 
 export function lock() {
+  stopMedia();
   if (state.member) {
     const { grevId } = state.member;
     const locked = { session: current, until: touched + lockAfter() };
@@ -176,9 +179,9 @@ export function resetIdle() {
 }
 async function lockIdle() {
   if (state.screen === 'kitchen' && activeTimers() > 0) { resetIdle(); return; } // keep running timers in view
-  if (state.screen === 'videos' && videoPlaying()) { resetIdle(); return; } // don't lock in the middle of a recipe
+  if (videoPlaying()) { resetIdle(); return; } // don't lock in the middle of a recipe
   if (cooking()) { resetIdle(); return; }
-  if (document.querySelector('.viewer video')) { resetIdle(); return; } // or a family video
+  if ([...document.querySelectorAll('.viewer video')].some(v => v instanceof HTMLVideoElement && !v.paused && !v.ended)) { resetIdle(); return; } // or a family video
   if (state.screen !== 'lock') {
     const before = touched;
     const session = await api.appSession().catch(() => null);

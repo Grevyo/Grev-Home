@@ -58,7 +58,7 @@ function browserTile() {
 /** Passes on a tile's own choices. @param {Tile} tile @param {Record<string, string>} look */
 function tell(tile, look) {
   if (tile.restyle) tile.restyle(look);
-  else tile.el.dataset.show = look.show || '';
+  else { tile.el.dataset.show = look.show || ''; tile.el.dataset.brand = look.brand || ''; }
 }
 
 /** How the clock looked when its style was kept apart from the page's. @param {string} owner @returns {Record<string, string>} */
@@ -267,7 +267,8 @@ function tilePage(root, page, title, standard) {
     const { el } = tile;
     const name = el.querySelector('.label, .medium');
     let changed = false;
-    chooseLook(el, { name: id === 'clock' ? 'Clock' : (name && name.textContent) || 'Tile', look: looks[id] || {}, size: sizeOf(id, el).join('x'), own: tile.choices || OPENER_SHOWN }, (look, size) => {
+    chooseLook(el, { name: id === 'clock' ? 'Clock' : (name && name.textContent) || 'Tile', look: looks[id] || {}, size: sizeOf(id, el).join('x'), own: tile.choices || [...OPENER_SHOWN,
+      ['brand', id === 'browser' ? 'Browser badge' : (tiles.store[id]?.name || 'App') + ' badge', [['', 'Logo'], ['round', 'Round logo'], ['large', 'Large logo']]]] }, (look, size) => {
       changed = true;
       looks[id] = look;
       if (size !== sizeOf(id, el).join('x')) sizes[id] = size;
