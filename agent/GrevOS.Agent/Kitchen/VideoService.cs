@@ -9,6 +9,9 @@ namespace GrevOS.Agent.Kitchen;
 /// <summary>A saved YouTube video or playlist for the YouTube Kitchen.</summary>
 public sealed record KitchenVideo(string Id, string Kind, string YoutubeId, string Title, string? Channel, string Thumbnail, DateTimeOffset Added);
 
+/// <summary>A video found by searching YouTube.</summary>
+public sealed record FoundVideo(string YoutubeId, string Title, string? Channel);
+
 /// <summary>
 /// The family's saved cooking videos. Videos play in YouTube's official embed in the app; the agent only
 /// keeps the list and looks up titles through YouTube's public oEmbed endpoint (no account or API key).
@@ -142,6 +145,62 @@ public sealed partial class VideoService
             return (fallbackTitle, null, fallbackThumb);
         }
     }
+
+    /// <summary>
+    /// Searches YouTube for videos, as its own results page lists them (no account or API key), for the assistant's
+    /// "play ... on YouTube". Empty when YouTube can't be reached or the page has changed.
+    /// </summary>
+    public async Task<IReadOnlyList<FoundVideo>> SearchAsync(string words, CancellationToken ct)
+    {
+        try
+        {
+            var client = _httpClients.CreateClient(HttpClientName);
+            // sp=EgIQAQ== is YouTube's "videos only" filter; SOCS says the cookie choice was made, so no consent page.
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"https://www.youtube.com/results?search_query={Uri.EscapeDataString(words)}&sp=EgIQAQ%253D%253D");
+            request.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36");
+            request.Headers.TryAddWithoutValidation("Accept-Language", "en-GB,en;q=0.8");
+            request.Headers.TryAddWithoutValidation("Cookie", "SOCS=CAI; CONSENT=YES+");
+            using var response = await client.SendAsync(request, ct);
+            return response.IsSuccessStatusCode ? ParseResults(await response.Content.ReadAsStringAsync(ct)) : [];
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { return []; }
+    }
+
+    /// <summary>The videos on a YouTube results page, in order.</summary>
+    public static IReadOnlyList<FoundVideo> ParseResults(string page)
+    {
+        var found = new List<FoundVideo>();
+        var matches = ResultPattern().Matches(page);
+        for (var i = 0; i < matches.Count; i++)
+        {
+            var m = matches[i];
+            var id = m.Groups["id"].Value;
+            if (found.Any(f => f.YoutubeId == id)) continue;
+            // Up to the next video, so one without a channel doesn't take the next one's.
+            var end = i + 1 < matches.Count ? matches[i + 1].Index : page.Length;
+            var after = page.Substring(m.Index, Math.Min(6000, end - m.Index));
+            if (ResultTitlePattern().Match(after) is not { Success: true } title) continue;
+            var channel = ResultChannelPattern().Match(after) is { Success: true } c ? Text(c.Groups["text"].Value) : null;
+            found.Add(new FoundVideo(id, Text(title.Groups["text"].Value), channel));
+            if (found.Count == 5) break;
+        }
+        return found;
+
+        static string Text(string json)
+        {
+            try { return JsonSerializer.Deserialize<string>($"\"{json}\"") ?? json; }
+            catch (JsonException) { return json; }
+        }
+    }
+
+    [GeneratedRegex(@"""videoRenderer"":\{""videoId"":""(?<id>[A-Za-z0-9_-]{11})""")]
+    private static partial Regex ResultPattern();
+
+    [GeneratedRegex(@"""title"":\{""runs"":\[\{""text"":""(?<text>(?:[^""\\]|\\.){1,300})""")]
+    private static partial Regex ResultTitlePattern();
+
+    [GeneratedRegex(@"""ownerText"":\{""runs"":\[\{""text"":""(?<text>(?:[^""\\]|\\.){1,200})""")]
+    private static partial Regex ResultChannelPattern();
 
     [GeneratedRegex("^[A-Za-z0-9_-]{11}$")]
     private static partial Regex VideoIdPattern();

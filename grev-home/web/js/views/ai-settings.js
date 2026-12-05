@@ -82,7 +82,7 @@ export async function aiSettings(card) {
       way !== 'server' || (picked && picked.needsKey) ? keyField.el : '',
       way === 'server' && picked && picked.needsKey ? h('p', { class: 'muted small-text' }, `Make an API key in ${picked.app}'s settings, under Account, and enter it here. Then tap Find my AI again.`) : '',
       h('label', null, 'What your AI may do'),
-      h('div', { class: 'choices' }, toggle('shareHousehold', "See today's calendar, the shopping list and home supplies"), toggle('allowActions', 'Add to lists, update stock and add calendar events')),
+      h('div', { class: 'choices' }, toggle('shareHousehold', 'See the calendar, shopping list, home supplies and our meals'), toggle('allowActions', 'Use tools: play YouTube, find recipes, open pages, add to lists and the calendar')),
       result,
       h('div', { class: 'row' },
         way === 'server' ? null : h('button', { onClick: test }, 'Test connection'),

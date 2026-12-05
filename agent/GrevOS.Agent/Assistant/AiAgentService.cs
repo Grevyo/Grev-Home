@@ -25,7 +25,11 @@ public sealed record AiFound(string App, string Type, string Url, bool NeedsKey,
 
 public sealed record AiMessage(string Role, string Content);
 
-public sealed record AiReply(string Reply, string Source, IReadOnlyList<string> Changes);
+/// <param name="Show">A page for the screen to open with the answer, e.g. a YouTube video to play.</param>
+public sealed record AiReply(string Reply, string Source, IReadOnlyList<string> Changes, AiShow? Show = null);
+
+/// <summary>A page the assistant opens: a screen, the part of it (e.g. "yt:VIDEOID" plays a YouTube video) and what it is.</summary>
+public sealed record AiShow(string Screen, string Part, string Title);
 
 /// <summary>
 /// GrevMind's link to a local AI agent (on a ZimaOS box, a NAS, a PC or a Raspberry Pi). Grev Home's own household
@@ -33,8 +37,16 @@ public sealed record AiReply(string Reply, string Source, IReadOnlyList<string> 
 /// actions as tools.
 /// </summary>
 public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, HouseholdCommands commands, InventoryService inventory,
-    OrganiserService organiser, CalendarService calendar, SmartHome.SmartHomeService smartHome, ILogger<AiAgentService> logger)
+    OrganiserService organiser, CalendarService calendar, SmartHome.SmartHomeService smartHome, HomeLookups lookups, VideoService videos,
+    RecipeFinder recipes, ILogger<AiAgentService> logger)
 {
+    /// <summary>What one question's tools did: what changed, and a page to open.</summary>
+    private sealed class Turn
+    {
+        public List<string> Changes { get; } = [];
+        public AiShow? Show { get; set; }
+    }
+
     public const string HttpClientName = "ai";
     public static readonly string[] Types = ["openai", "ollama", "webhook", "homeassistant"];
     private const int MaxToolRounds = 4;
@@ -167,42 +179,44 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
     {
         var local = commands.Run(message, memberId, viewer);
         if (local.Handled) return new AiReply(local.Reply, "grevos", local.Changes);
+        if (lookups.Run(message, memberId, viewer, DateTime.Now) is { } quick) return new AiReply(quick, "grevos", []);
         if (await smartHome.CommandAsync(message, ct) is { } device) return new AiReply(device.Reply, "grevos", device.Change.Length > 0 ? [device.Change] : []);
 
         if (Connection is not { } connection)
         {
             return new AiReply("I can look after the shopping list and home supplies (try \"we've run out of milk\") and switch smart home devices (\"turn off the kitchen lights\"). For anything else, connect your AI in Settings → Local AI.", "grevos", []);
         }
-        var changes = new List<string>();
+        var turn = new Turn();
         try
         {
             var reply = connection.Type switch
             {
-                "openai" => await OpenAiAsync(connection, message, history, memberId, viewer, changes, ct),
-                "ollama" => await OllamaAsync(connection, message, history, memberId, viewer, changes, ct),
+                "openai" => await OpenAiAsync(connection, message, history, memberId, viewer, turn, ct),
+                "ollama" => await OllamaAsync(connection, message, history, memberId, viewer, turn, ct),
                 "homeassistant" => await HomeAssistantAsync(connection, message, ct),
-                _ => await WebhookAsync(connection, message, history, memberId, viewer, changes, ct),
+                _ => await WebhookAsync(connection, message, history, memberId, viewer, turn, ct),
             };
-            return new AiReply(string.IsNullOrWhiteSpace(reply) ? "(The agent didn't say anything.)" : reply.Trim(), "agent", changes);
+            return new AiReply(string.IsNullOrWhiteSpace(reply) ? (turn.Show is { } shown ? shown.Title : "(The agent didn't say anything.)") : reply.Trim(), "agent", turn.Changes, turn.Show);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
         {
             if (ct.IsCancellationRequested) throw;
             logger.LogWarning("AI agent did not answer: {Message}", ex.Message);
-            return new AiReply($"{connection.Name ?? "Your AI"} didn't answer: {Describe(ex)}", "error", changes);
+            return new AiReply($"{connection.Name ?? "Your AI"} didn't answer: {Describe(ex)}", "error", turn.Changes);
         }
     }
 
     // ---- OpenAI-compatible ----------------------------------------------------------------------
 
-    private async Task<string> OpenAiAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, List<string> changes, CancellationToken ct)
+    private async Task<string> OpenAiAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, Turn turn, CancellationToken ct)
     {
-        var messages = Conversation(c, message, history);
+        var messages = Conversation(c, message, history, memberId);
         using var client = Client(store.GetSetting("ai.key"));
         for (var round = 0; ; round++)
         {
-            var request = new JsonObject { ["model"] = c.Model, ["messages"] = messages.DeepClone(), ["stream"] = false };
-            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools();
+            // Thinking off: small models that think (Qwen, DeepSeek) answer in a second instead of ten. Servers that don't know it ignore it.
+            var request = new JsonObject { ["model"] = c.Model, ["messages"] = messages.DeepClone(), ["stream"] = false, ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false } };
+            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools(c.ShareHousehold);
             var body = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/chat/completions", request, ct);
             var reply = body?["choices"]?[0]?["message"] ?? throw new InvalidOperationException("The agent sent an answer GrevOS doesn't understand.");
             var calls = reply["tool_calls"]?.AsArray();
@@ -212,7 +226,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
             {
                 var name = call?["function"]?["name"]?.GetValue<string>() ?? "";
                 var argsText = call?["function"]?["arguments"]?.GetValue<string>() ?? "{}";
-                var result = RunTool(name, ParseArgs(argsText), memberId, viewer, changes);
+                var result = await RunToolAsync(name, ParseArgs(argsText), memberId, viewer, turn, ct);
                 messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = call?["id"]?.GetValue<string>() ?? name, ["content"] = result });
             }
         }
@@ -220,14 +234,14 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
 
     // ---- Ollama ---------------------------------------------------------------------------------
 
-    private async Task<string> OllamaAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, List<string> changes, CancellationToken ct)
+    private async Task<string> OllamaAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, Turn turn, CancellationToken ct)
     {
-        var messages = Conversation(c, message, history);
+        var messages = Conversation(c, message, history, memberId);
         using var client = Client(store.GetSetting("ai.key"));
         for (var round = 0; ; round++)
         {
             var request = new JsonObject { ["model"] = c.Model, ["messages"] = messages.DeepClone(), ["stream"] = false };
-            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools();
+            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools(c.ShareHousehold);
             var body = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/api/chat", request, ct);
             var reply = body?["message"] ?? throw new InvalidOperationException("The agent sent an answer GrevOS doesn't understand.");
             var calls = reply["tool_calls"]?.AsArray();
@@ -237,7 +251,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
             {
                 var name = call?["function"]?["name"]?.GetValue<string>() ?? "";
                 var args = call?["function"]?["arguments"] is JsonObject o ? o : ParseArgs(call?["function"]?["arguments"]?.ToString() ?? "{}");
-                messages.Add(new JsonObject { ["role"] = "tool", ["content"] = RunTool(name, args, memberId, viewer, changes) });
+                messages.Add(new JsonObject { ["role"] = "tool", ["content"] = await RunToolAsync(name, args, memberId, viewer, turn, ct) });
             }
         }
     }
@@ -248,7 +262,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
     /// POSTs {message, history, household, memberId, tools} and accepts plain text or JSON with "reply" (or "response",
     /// "output", "text", "message") and optional "actions": [{"name": "add_to_list", "arguments": {...}}].
     /// </summary>
-    private async Task<string> WebhookAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, List<string> changes, CancellationToken ct)
+    private async Task<string> WebhookAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, Turn turn, CancellationToken ct)
     {
         using var client = Client(store.GetSetting("ai.key"));
         var request = new JsonObject
@@ -257,7 +271,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
             ["history"] = new JsonArray(history.TakeLast(20).Select(m => (JsonNode)new JsonObject { ["role"] = m.Role, ["content"] = m.Content }).ToArray()),
             ["memberId"] = memberId,
             ["household"] = c.ShareHousehold ? HouseholdContext() : null,
-            ["tools"] = c.AllowActions ? Tools() : new JsonArray(),
+            ["tools"] = c.AllowActions ? Tools(c.ShareHousehold) : new JsonArray(),
             ["source"] = "grev-home",
         };
         using var content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json");
@@ -273,7 +287,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
             foreach (var action in actions)
             {
                 var name = action?["name"]?.GetValue<string>() ?? "";
-                RunTool(name, action?["arguments"] as JsonObject ?? new JsonObject(), memberId, viewer, changes);
+                await RunToolAsync(name, action?["arguments"] as JsonObject ?? new JsonObject(), memberId, viewer, turn, ct);
             }
         }
         foreach (var field in new[] { "reply", "response", "output", "text", "answer", "message" })
@@ -296,13 +310,26 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
 
     // ---- shared ---------------------------------------------------------------------------------
 
-    private JsonArray Conversation(AiConnection c, string message, IReadOnlyList<AiMessage> history)
+    /// <summary>
+    /// With tools, the instructions never change, so the AI server keeps them worked out between questions and answers
+    /// quicker; the time and who's asking go with the question. Without tools, the household goes in the instructions.
+    /// </summary>
+    private JsonArray Conversation(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId)
     {
         var system = new StringBuilder();
-        system.Append("You are the assistant on a family's Grev Home touchscreen in their kitchen. Answer briefly and warmly: ")
-              .Append("your reply is read on a wall screen. Use British English.");
-        if (c.AllowActions) system.Append(" Use the tools to change the shopping list, home supplies or calendar when asked; say what you changed.");
-        if (c.ShareHousehold) system.Append("\n\nHousehold right now (JSON): ").Append(HouseholdContext().ToJsonString());
+        system.Append("You are the assistant on a family's Grev Home touchscreen in their kitchen. Answer briefly and warmly, ")
+              .Append("in one or two short sentences: your reply is read on a wall screen. Use British English.");
+        if (c.AllowActions)
+        {
+            system.Append(" Use the tools to look things up and to do what's asked. Never make up what's in the house, recipes, events or videos: ")
+                  .Append("if a tool finds nothing, say so. When a tool plays or opens something, just say what's on the screen. Say what you changed.");
+        }
+        else if (c.ShareHousehold) system.Append("\n\nHousehold right now (JSON): ").Append(HouseholdContext().ToJsonString());
+        if (c.AllowActions)
+        {
+            var who = c.ShareHousehold && store.GetMembers().FirstOrDefault(m => m.GrevId == memberId) is { } member ? $" Asking: {member.Name}." : "";
+            message = $"[{DateTime.Now.ToString("dddd d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture)}.{who}]\n{message}";
+        }
         var messages = new JsonArray { new JsonObject { ["role"] = "system", ["content"] = system.ToString() } };
         foreach (var m in history.TakeLast(20).Where(m => m.Role is "user" or "assistant" && !string.IsNullOrWhiteSpace(m.Content)))
         {
@@ -338,8 +365,8 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         };
     }
 
-    /// <summary>The household actions an agent can take (OpenAI tool format, which Ollama shares).</summary>
-    public static JsonArray Tools()
+    /// <summary>What the agent can look up and do (OpenAI tool format, which Ollama shares). Looking in the house needs ShareHousehold.</summary>
+    public static JsonArray Tools(bool household = true)
     {
         static JsonObject Tool(string name, string description, JsonObject properties, params string[] required) => new()
         {
@@ -358,7 +385,29 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         };
         static JsonObject Str(string description) => new() { ["type"] = "string", ["description"] = description };
         static JsonObject Num(string description) => new() { ["type"] = "number", ["description"] = description };
-        return
+        static JsonObject Pages() => new()
+        {
+            ["type"] = "string",
+            ["enum"] = new JsonArray([.. Screens.Keys.Select(k => (JsonNode)JsonValue.Create(k)!)]),
+        };
+        List<JsonObject> lookups = household
+            ?
+            [
+                Tool("get_shopping_list", "What's on the shopping list.", new JsonObject()),
+                Tool("get_home_supplies", "What has run out, what's running low and what to use up soon in the kitchen and home supplies.", new JsonObject()),
+                Tool("get_calendar", "What's on the family calendar from one day up to another.",
+                    new JsonObject { ["from"] = Str("First day, yyyy-mm-dd"), ["to"] = Str("Day after the last, yyyy-mm-dd") }, "from", "to"),
+                Tool("meal_ideas", "Our saved meals we could cook now with what's in the house, and what each still needs.", new JsonObject()),
+                Tool("find_our_recipes", "Search our saved meals by name or ingredient, e.g. 'chicken'.", new JsonObject { ["search"] = Str("e.g. 'chicken'") }, "search"),
+            ]
+            : [];
+        List<JsonObject> always =
+        [
+            Tool("play_youtube", "Find a song or video on YouTube and play it on the screen.", new JsonObject { ["search"] = Str("e.g. 'Mr Brightside The Killers'") }, "search"),
+            Tool("find_recipes_online", "Search recipe websites and show the results on the screen.", new JsonObject { ["search"] = Str("e.g. 'quick chicken curry'") }, "search"),
+            Tool("show_on_screen", "Open a page of Grev Home on the screen.", new JsonObject { ["page"] = Pages() }, "page"),
+        ];
+        List<JsonObject> actions =
         [
             Tool("add_to_list", "Add an item to a family list (the shopping list unless another list is named).",
                 new JsonObject { ["item"] = Str("What to add, e.g. 'Milk'"), ["list"] = Str("List name, e.g. 'Shopping' or 'To do'") }, "item"),
@@ -377,12 +426,60 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
                     ["location"] = Str("Where (optional)"),
                 }, "title", "start"),
         ];
+        return [.. lookups, .. always, .. actions];
     }
 
-    /// <summary>Runs one household action for the agent and returns a short result for it to read.</summary>
-    public string RunTool(string name, JsonObject args, string? memberId, string? viewer, List<string> changes)
+    /// <summary>The pages show_on_screen opens, and where they are.</summary>
+    private static readonly Dictionary<string, (string Screen, string Part, string Title)> Screens = new()
+    {
+        ["meal plan"] = ("meals", "plan", "Meal plan"),
+        ["our meals"] = ("meals", "ours", "Our meals"),
+        ["find recipes"] = ("meals", "find", "Find recipes"),
+        ["shopping list"] = ("organiser", "lists", "Lists"),
+        ["chores"] = ("organiser", "chores", "Chores"),
+        ["home supplies"] = ("stock", "", "Home supplies"),
+        ["calendar"] = ("calendar", "", "Calendar"),
+        ["kitchen timers"] = ("kitchen", "", "Kitchen"),
+        ["youtube kitchen"] = ("videos", "", "YouTube Kitchen"),
+        ["weather"] = ("weather", "", "Weather"),
+        ["photos"] = ("photos", "", "Photos"),
+        ["today"] = ("today", "", "Today"),
+    };
+
+    /// <summary>Runs one tool for the agent and returns a short result for it to read.</summary>
+    private async Task<string> RunToolAsync(string name, JsonObject args, string? memberId, string? viewer, Turn turn, CancellationToken ct)
     {
         string Arg(string key) => args[key]?.ToString()?.Trim() ?? "";
+        var household = Connection?.ShareHousehold ?? false;
+        var now = DateTime.Now;
+        switch (name)
+        {
+            case "get_shopping_list" when household: return lookups.ShoppingList();
+            case "get_home_supplies" when household: return lookups.Supplies(now);
+            case "meal_ideas" when household: return lookups.MealIdeas(now);
+            case "find_our_recipes" when household: return lookups.FindOurRecipes(Arg("search"), now);
+            case "get_calendar" when household:
+                if (!DateTime.TryParseExact(Arg("from"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from)) from = now.Date;
+                if (!DateTime.TryParseExact(Arg("to"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var to) || to <= from) to = from.AddDays(1);
+                return lookups.Calendar(from, to > from.AddDays(31) ? from.AddDays(31) : to, viewer, null, now);
+            case "play_youtube":
+                if (Arg("search") is not { Length: > 0 and <= 120 } song) return "Say what to play.";
+                if ((await videos.SearchAsync(song, ct)).FirstOrDefault() is not { } video) return "YouTube didn't find it, or can't be reached.";
+                turn.Show = new AiShow("videos", "yt:" + video.YoutubeId, video.Title);
+                return $"Playing \"{video.Title}\"{(video.Channel is null ? "" : $" from {video.Channel}")} on the screen.";
+            case "find_recipes_online":
+                if (Arg("search") is not { Length: > 0 and <= 120 } dish) return "Say what to look for.";
+                var search = await recipes.SearchAsync(dish, ct);
+                if (!search.Reached) return "The recipe websites can't be reached.";
+                if (search.Recipes.Count == 0) return "No recipes found.";
+                turn.Show = new AiShow("meals", "find:" + dish, $"Recipes for {dish}");
+                return "On the screen now: " + string.Join("; ", search.Recipes.Take(5).Select(r => $"{r.Title} ({r.Site})")) + ".";
+            case "show_on_screen":
+                if (!Screens.TryGetValue(Arg("page").ToLowerInvariant(), out var page)) return "There's no such page.";
+                turn.Show = new AiShow(page.Screen, page.Part, page.Title);
+                return $"{page.Title} is open on the screen.";
+        }
+        var changes = turn.Changes;
         double Amount() => double.TryParse(Arg("amount"), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && a > 0 && a < 1000 ? a : 1;
         CommandResult? result = name switch
         {
