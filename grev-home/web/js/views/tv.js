@@ -3,7 +3,7 @@
 import { api } from '../api.js';
 import { h, toast, openKeyboard } from '../ui.js';
 import { onBack } from '../main.js';
-import { stop as stopRadio } from '../player.js';
+import { startMedia, forgetMedia, paintMedia } from '../media-controls.js';
 import { filterButton, countryName } from '../filters.js';
 
 /** @typedef {{ id: string, name: string, logo: string | null, country: string | null, kinds: string[], urls: string[] }} Channel */
@@ -75,7 +75,7 @@ export function renderTv(root) {
 
   /** Plays a channel full screen, with the ones either side of it a tap away. @param {Channel} channel @param {Channel[]} list */
   function watch(channel, list) {
-    stopRadio();
+    close?.();
     let at = list.indexOf(channel);
     let attempt = 0, waiting = 0, resting = 0;
     /** @type {string[]} */
@@ -84,8 +84,15 @@ export function renderTv(root) {
     const note = h('div', { class: 'tv-note' });
     const caption = h('div', { class: 'viewer-caption' });
     const star = h('button', { class: 'viewer-play', 'aria-label': 'Favourite', onClick: async () => { await toggle(list[at]); label(); } });
-    const layer = h('div', { class: 'viewer tv' });
+    const layer = h('div', { class: 'viewer tv persistent-media' });
+    const session = {
+      title: () => list[at].name, paused: () => video.paused,
+      open: () => { layer.hidden = false; wake(); },
+      toggle: () => { if (video.paused) video.play().catch(() => {}); else video.pause(); },
+      close: () => close?.(),
+    };
     const label = () => {
+      paintMedia();
       caption.textContent = list[at].name;
       star.textContent = favourites.includes(list[at].id) ? '⭐' : '☆';
     };
@@ -125,6 +132,7 @@ export function renderTv(root) {
     /** @param {number} by */
     const step = (by) => { at = (at + by + list.length) % list.length; show(); };
     close = () => {
+      forgetMedia(session);
       close = null;
       clearTimeout(waiting);
       clearTimeout(resting);
@@ -133,11 +141,15 @@ export function renderTv(root) {
       video.load();
       layer.remove();
     };
+    video.addEventListener('pause', paintMedia);
+    video.addEventListener('playing', paintMedia);
     layer.addEventListener('pointerdown', wake);
     layer.append(h('div', { class: 'viewer-stage' }, video), note, caption, star,
+      h('button', { class: 'tv-minimise', 'aria-label': 'Keep playing in top bar', onClick: () => { layer.hidden = true; } }, '↙'),
       h('button', { class: 'viewer-close', 'aria-label': 'Close', onClick: () => { if (close) close(); } }, '✕'),
       ...(list.length > 1 ? [h('button', { class: 'viewer-prev', 'aria-label': 'Channel before', onClick: () => step(-1) }, '‹'),
         h('button', { class: 'viewer-next', 'aria-label': 'Next channel', onClick: () => step(1) }, '›')] : []));
+    startMedia(session);
     document.body.append(layer);
     show();
   }
@@ -146,5 +158,5 @@ export function renderTv(root) {
   root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, h('span', { class: 'title' }, '📺 TV')), filters, body));
   paint();
   api.tv().then((tv) => { ({ channels, favourites } = tv); message = tv.error || ''; }, (e) => { message = e.message; }).then(paint);
-  return () => { if (close) close(); };
+  return () => { const layer = document.querySelector('.viewer.tv'); if (layer instanceof HTMLElement) layer.hidden = true; };
 }

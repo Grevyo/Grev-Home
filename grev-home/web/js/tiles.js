@@ -333,6 +333,14 @@ export function dinnerTile(open) {
 const OPENER_SHOWN = ['show', 'Show', [['', 'Everything'], ['name', 'Icon and name'], ['icon', 'Just the icon']]];
 /** @type {Choice} */
 const LIVE_SHOWN = ['live', 'What’s going on', [['', 'Show'], ['off', 'Hide']]];
+/** Two alternative symbols for each shortcut, kept with that tile’s layout. @type {Record<string, string[]>} */
+const symbols = {
+  today: ['🌄', '🗓️'], calendar: ['🗓️', '📆'], school: ['🎒', '✏️'], 'weather-page': ['☀️', '🌡️'],
+  lists: ['📝', '🧺'], stock: ['📦', '🧻'], timers: ['⌛', '🔔'], videos: ['🎥', '🍳'],
+  rewards: ['🏅', '⭐'], routines: ['🌙', '✅'], money: ['🪙', '💰'], votes: ['🙋', '✅'],
+  hub: ['🏡', '👪'], smarthome: ['🏠', '🔌'], guests: ['🛎️', '🔑'], files: ['📁', '💾'],
+  photos: ['📷', '🌄'], tv: ['🎬', '📡'], radio: ['🎙️', '🎧'], store: ['🛒', '🎁'],
+};
 /**
  * A tile that opens something.
  * @param {string} id @param {string} icon @param {string} title @param {string} subtitle @param {() => void} open
@@ -348,17 +356,20 @@ export function launchTile(id, icon, title, subtitle, open) {
     /** @type {import('./live.js').Live} */
     let now = {};
     if (look && !own.look.live) try { now = await look(); } catch { /* as it usually is */ }
-    const key = JSON.stringify([now.icon instanceof HTMLElement ? now.icon.outerHTML : now.icon, now.text]);
+    const key = JSON.stringify([own.look.symbol, now.icon instanceof HTMLElement ? now.icon.outerHTML : now.icon, now.text]);
     if (key === shown) return;
     shown = key;
-    picture.replaceChildren(now.icon || icon);
+    picture.replaceChildren(symbols[id]?.[Number(own.look.symbol || 0) - 1] || now.icon || icon);
     about.textContent = now.text || subtitle;
     el.classList.toggle('live', !!now.on);
   };
   const own = ownLook(() => { draw(); });
   draw();
   const timer = look ? setInterval(draw, every * 1000) : 0;
-  return { el, stop: () => clearInterval(timer), choices: look ? [OPENER_SHOWN, LIVE_SHOWN] : [OPENER_SHOWN], restyle: own.restyle };
+  /** @type {Choice[]} */
+  const choices = [OPENER_SHOWN, ['symbol', title + ' symbol', [['', 'Automatic'], ...(symbols[id] || []).map((s, i) => /** @type {[string,string]} */ ([String(i + 1), s]))]]];
+  if (look) choices.push(LIVE_SHOWN);
+  return { el, stop: () => clearInterval(timer), choices, restyle: own.restyle };
 }
 
 /** @type {Choice[]} */

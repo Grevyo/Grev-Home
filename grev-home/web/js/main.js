@@ -33,6 +33,7 @@ import { renderVotes } from './views/votes.js';
 import { renderGuests } from './views/guests.js';
 import { renderSchool } from './views/school.js';
 import { renderAccount } from './views/account.js';
+import { stopMedia } from './media-controls.js';
 import { setRadioOpener } from './player.js';
 import { startReminders } from './reminders.js';
 import { offerUpdate } from './update-prompt.js';
@@ -113,9 +114,10 @@ function show(to) {
   const { screen } = to;
   if (cleanup) { cleanup(); cleanup = null; }
   closePart = null;
+  if (FULL.includes(screen)) stopMedia();
   closeOverlay();
   // Sheets and the photo viewer belong to the screen that opened them (and must never stay over the lock screen).
-  document.querySelectorAll('body > .assistant-layer, body > .viewer').forEach((el) => el.remove());
+  document.querySelectorAll('body > .assistant-layer, body > .viewer:not(.persistent-media)').forEach((el) => el.remove());
   Object.assign(state, to);
   const root = /** @type {HTMLElement} */ (document.getElementById('app'));
   const full = FULL.includes(screen);
@@ -146,6 +148,7 @@ export function unlockAs(member, session) {
 }
 
 export function lock() {
+  stopMedia();
   if (state.member) {
     const { grevId } = state.member;
     const locked = { session: current, until: touched + lockAfter() };

@@ -164,7 +164,7 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     [Fact]
     public async Task Remote_control_is_off_until_an_admin_switches_it_on()
     {
-        var file = Path.Combine(agent.SysRoot, "run", "grevos-apps", "remote.json");
+        var file = Path.Combine(agent.SysRoot, "run", "grevos-apps", "private", "remote.json");
         Assert.Equal("null", File.ReadAllText(file));
         Assert.Equal(HttpStatusCode.Forbidden, (await Client.PostAsJsonAsync("/api/remote", new { on = true, adminGrevId = adminId, adminPin = "9999" })).StatusCode);
         var on = await (await Client.PostAsJsonAsync("/api/remote", new { on = true, adminGrevId = adminId, adminPin = "1234" })).Content.ReadFromJsonAsync<JsonElement>();

@@ -10,6 +10,8 @@ User=grevos
 Group=grevos
 # input: read the power button (a tap locks the screen; see PowerButtonService).
 SupplementaryGroups=input
+ExecStartPre=+/usr/bin/install -d -m 2750 -o grevos -g grevos-remote /run/grevos-apps/private
+ExecStartPre=/usr/bin/rm -f /run/grevos-apps/remote.json /run/grevos-apps/remote.json.tmp
 ExecStart=/usr/lib/grevos/agent/grevos-agent
 Environment=GREVOS_DATA=/var/lib/grevos
 Environment=GREVOS_WEBROOT=/usr/share/grev-home

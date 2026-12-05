@@ -6,6 +6,7 @@ import { api, unlocked } from '../api.js';
 import { h, toast } from '../ui.js';
 import { go, onBack } from '../main.js';
 import { adminApproval } from '../admin.js';
+import { startMedia, forgetMedia, paintMedia } from '../media-controls.js';
 import { swipe } from './files.js';
 
 /** @typedef {{ kind: 'image' | 'video', source: 'local' | 'immich' | 'server', id: string, name: string | null, live?: string | null }} MediaItem live: the video of a live photo */
@@ -29,6 +30,14 @@ export function openViewer(items, start, options) {
   const caption = h('div', { class: 'viewer-caption' });
   const playButton = h('button', { class: 'viewer-play' });
   const layer = h('div', { class: 'viewer' });
+  /** @type {HTMLVideoElement | null} */
+  let video = null;
+  const session = {
+    title: () => items[index].name || 'Family video', paused: () => video?.paused ?? true,
+    toggle: () => { if (video?.paused) video.play().catch(() => {}); else video?.pause(); },
+    open: () => { layer.hidden = false; }, close: () => close(),
+  };
+  const minimise = h('button', { class: 'photo-minimise', 'aria-label': 'Keep playing in top bar', onClick: () => { layer.hidden = true; } }, '↙');
   const next = (/** @type {number} */ d) => { index = (index + d + items.length) % items.length; show(); };
   const schedule = () => {
     clearTimeout(timer);
@@ -41,14 +50,24 @@ export function openViewer(items, start, options) {
       ? h('img', { src: mediaSrc(item), alt: item.name || '' })
       : h('video', { src: mediaSrc(item), controls: true, autoplay: true, playsinline: true });
     if (item.kind === 'video') el.addEventListener('ended', () => { if (playing) next(1); });
+    forgetMedia(session);
+    video?.pause();
+    video = el instanceof HTMLVideoElement ? el : null;
+    minimise.hidden = !video;
+    layer.classList.toggle('persistent-media', !!video);
+    if (video) {
+      startMedia(session);
+      video.addEventListener('playing', paintMedia);
+      video.addEventListener('pause', paintMedia);
+    } else layer.hidden = false;
     stage.replaceChildren(el);
     caption.textContent = `${item.name || ''}  ${index + 1} of ${items.length}`;
     playButton.textContent = playing ? '⏸ Pause' : '▶ Slideshow';
     schedule();
   };
   playButton.addEventListener('click', () => { playing = !playing; show(); });
-  const close = () => { clearTimeout(timer); stage.replaceChildren(); layer.remove(); };
-  layer.append(stage, caption, playButton,
+  const close = () => { forgetMedia(session); video?.pause(); clearTimeout(timer); stage.replaceChildren(); layer.remove(); };
+  layer.append(stage, caption, playButton, minimise,
     h('button', { class: 'viewer-close', onClick: close }, '✕'),
     items.length > 1 ? h('button', { class: 'viewer-prev', onClick: () => next(-1) }, '‹') : '',
     items.length > 1 ? h('button', { class: 'viewer-next', onClick: () => next(1) }, '›') : '');

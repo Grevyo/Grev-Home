@@ -1,6 +1,7 @@
 #!/bin/sh
 set -e
 if [ "$1" = "configure" ]; then
+    getent group grevos-remote >/dev/null || addgroup --system grevos-remote
     getent group grevos >/dev/null || addgroup --system grevos
     getent passwd grevos >/dev/null || adduser --system --ingroup grevos --home /var/lib/grevos --no-create-home --shell /usr/sbin/nologin grevos
     for group in video netdev input; do

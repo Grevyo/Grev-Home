@@ -32,6 +32,8 @@ check "grevos-release names Grevbian" grep -q '^NAME="Grevbian"' /etc/grevos-rel
 check "Grev Home app files installed" test -f /usr/share/grev-home/index.html
 
 step "Starting the GrevOS Agent as its service user"
+install -d -m 0755 -o grevos -g grevos /run/grevos-apps
+install -d -m 2750 -o grevos -g grevos-remote /run/grevos-apps/private
 runuser -u grevos -- env GREVOS_DATA=/var/lib/grevos GREVOS_WEBROOT=/usr/share/grev-home /usr/lib/grevos/agent/grevos-agent >/tmp/agent.log 2>&1 &
 for _ in $(seq 1 30); do
     curl -fs http://127.0.0.1:8470/api/health >/dev/null 2>&1 && break
@@ -52,6 +54,14 @@ setup="$(curl -fs -H "X-GrevOS-Token: $token" -H 'Content-Type: application/json
     -d '{"householdName":"Smoke Test","memberName":"Grev","colour":"#2FC7FF"}' http://127.0.0.1:8470/api/setup)"
 check "first-run setup completes" sh -c "printf '%s' '$setup' | grep -q '\"isAdmin\":true'"
 check "data is stored in /var/lib/grevos" test -f /var/lib/grevos/grevos.db
+
+check "kiosk can read the remote-control request" runuser -u grevhome -- test -r /run/grevos-apps/private/remote.json
+check "unrelated users cannot read the remote-control request" runuser -u nobody -- test ! -r /run/grevos-apps/private/remote.json
+step "Video compatibility"
+runuser -u grevos -- mkdir -p /var/lib/grevos/files/Videos
+ffmpeg -loglevel error -f lavfi -i testsrc2=size=160x90:rate=10 -t 1 -c:v mpeg4 /var/lib/grevos/files/Videos/test.mov
+curl -fs -H "X-GrevOS-Token: $token" 'http://127.0.0.1:8470/api/media/local?path=Videos%2Ftest.mov&compatible=true' -o /tmp/converted.mp4
+check "the compatibility stream contains moving video" test "$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of csv=p=0 /tmp/converted.mp4)" = 10
 
 step "GrevStore"
 check "Firefox ESR is the built-in browser" command -v firefox-esr

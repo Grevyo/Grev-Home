@@ -4,7 +4,7 @@
 import { api } from '../api.js';
 import { h, toast, openKeyboard } from '../ui.js';
 import { state, go, onBack } from '../main.js';
-import { stop as stopRadio } from '../player.js';
+import { startMedia, stopMedia, paintMedia } from '../media-controls.js';
 import { startTimer, stopTimer, timerSummaries } from './kitchen.js';
 
 /** @typedef {{ id: string, kind: 'video' | 'playlist', youtubeId: string, title: string, channel: string | null, thumbnail: string }} Video */
@@ -15,7 +15,7 @@ export function videoPlaying() { return playing; }
 
 /** @param {Video} v */
 function embedUrl(v) {
-  const params = new URLSearchParams({ autoplay: '1', rel: '0', modestbranding: '1', playsinline: '1', iv_load_policy: '3', origin: location.origin });
+  const params = new URLSearchParams({ enablejsapi: '1', autoplay: '1', rel: '0', modestbranding: '1', playsinline: '1', iv_load_policy: '3', origin: location.origin });
   if (v.kind === 'playlist') {
     params.set('list', v.youtubeId);
     return `https://www.youtube-nocookie.com/embed/videoseries?${params}`;
@@ -27,8 +27,9 @@ function embedUrl(v) {
 export function renderVideos(root) {
   const body = h('div', { class: 'videos-body' });
   const title = h('span', { class: 'title' }, 'YouTube Kitchen');
-  onBack(() => { const was = playing && !state.part; if (was) showList(); return was; });
+  onBack(() => { const was = playing && !state.part; if (was) stopMedia(); return was; });
   let panelTimer = 0;
+  let revision = 0;
 
   const addVideo = () => openKeyboard({
     title: 'Paste or type the YouTube link',
@@ -42,14 +43,14 @@ export function renderVideos(root) {
 
   /** @param {string} [open] the one to play straight away */
   async function showList(open) {
-    playing = false;
+    const turn = ++revision;
     clearInterval(panelTimer);
     title.textContent = 'YouTube Kitchen';
     body.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
     /** @type {Video[]} */
     let videos;
     try { videos = await api.videos(); } catch (e) { body.replaceChildren(h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); return; }
-    if (!body.isConnected) return; // another page was opened meanwhile
+    if (!body.isConnected || turn !== revision) return; // another page was opened meanwhile
     const asked = open && videos.find((v) => v.id === open);
     if (asked) { play(asked); return; }
     const grid = h('div', { class: 'video-grid' },
@@ -78,11 +79,11 @@ export function renderVideos(root) {
 
   /** @param {Video} v */
   function play(v) {
-    playing = true;
-    stopRadio();
+    stopMedia();
+    revision++;
     title.textContent = v.title;
     const frame = h('iframe', {
-      class: 'video-frame', src: embedUrl(v), title: v.title, allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen',
+      id: 'kitchen-player', class: 'video-frame', src: embedUrl(v), title: v.title, allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen',
       allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin',
     });
     const timerList = h('div', { class: 'video-timers' });
@@ -96,14 +97,38 @@ export function renderVideos(root) {
     paintTimers();
     clearInterval(panelTimer);
     panelTimer = setInterval(paintTimers, 1000);
-    body.replaceChildren(h('div', { class: 'video-player' }, frame,
+    const player = h('div', { class: 'video-player floating-video' }, frame,
       h('aside', { class: 'card video-side' }, h('h2', null, '⏲️ Timers'), timerList,
         h('div', { class: 'choices presets' }, ...[1, 3, 5, 10, 15, 20].map((m) =>
           h('button', { class: 'choice', onClick: () => { startTimer(m); paintTimers(); } }, `${m} min`))),
-        h('button', { onClick: () => go('kitchen') }, 'More timers…'))));
+        h('button', { onClick: () => go('kitchen') }, 'More timers…')));
+    const iframe = /** @type {HTMLIFrameElement} */ (frame);
+    const origin = 'https://www.youtube-nocookie.com';
+    let paused = false;
+    const send = (/** @type {object} */ msg) => iframe.contentWindow?.postMessage(JSON.stringify(msg), origin);
+    const listen = () => send({ event: 'listening', id: 'kitchen-player' });
+    const message = (/** @type {MessageEvent} */ e) => {
+      if (e.origin !== origin || e.source !== iframe.contentWindow || typeof e.data !== 'string') return;
+      let data;
+      try { data = JSON.parse(e.data); } catch { return; }
+      const value = data?.info?.playerState;
+      if ((value === 1 || value === 2 || value === 0) && paused !== (value !== 1)) { paused = value !== 1; paintMedia(); }
+    };
+    frame.addEventListener('load', listen);
+    window.addEventListener('message', message);
+    startMedia({
+      title: () => v.title, paused: () => paused,
+      toggle: () => { send({ event: 'command', func: paused ? 'playVideo' : 'pauseVideo', args: [] }); },
+      open: () => player.classList.toggle('mini'),
+      close: () => { player.remove(); window.removeEventListener('message', message); clearInterval(panelTimer); playing = false; if (body.isConnected) showList(); },
+    });
+    playing = true;
+    player.append(h('button', { class: 'video-minimise', onClick: () => player.classList.toggle('mini') }, '↙'));
+    document.body.append(player);
+    body.replaceChildren();
   }
 
   root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, title), body));
   showList(state.part);
-  return () => { playing = false; clearInterval(panelTimer); };
+  return () => { document.querySelector('.floating-video')?.classList.add('mini'); };
 }

@@ -90,11 +90,18 @@ public static partial class AgentHost
             return Results.Ok(new { items, error });
         });
 
-        api.MapGet("/media/pictures/{id}/file", async (string id, string? path, HttpContext http, HomeStore store, ZimaService zima, CancellationToken ct) =>
+        api.MapGet("/media/pictures/{id}/file", async (string id, string? path, bool? compatible, HttpContext http, HomeStore store, ZimaService zima, CancellationToken ct) =>
         {
             var choice = ReadPictures(store, id);
             var folder = path?.LastIndexOf('/') is > 0 and var end ? path[..end] : "";
             var chosen = choice is { From: "server", Root: not null } && path is not null && folder == (choice.Album ?? "") && Stem(choice.Photo ?? path) == Stem(path) && FilesService.KindOf(path) is "image" or "video";
+            if (chosen && compatible == true && FilesService.KindOf(path!) == "video")
+            {
+                using var response = await zima.OpenAsync(choice!.Root!, path, false, null, ct);
+                if (response is null) { http.Response.StatusCode = 404; return; }
+                await CompatibleVideo.Send(await response.Content.ReadAsStreamAsync(ct), http, ct);
+                return;
+            }
             await PassOn(chosen ? await zima.OpenAsync(choice!.Root!, path, false, http.Request.Headers.Range.ToString(), ct) : null, FilesService.ContentType(path ?? ""), http, ct);
         });
 

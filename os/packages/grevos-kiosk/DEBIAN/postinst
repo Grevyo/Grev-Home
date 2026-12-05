@@ -1,9 +1,11 @@
 #!/bin/sh
 set -e
 if [ "$1" = "configure" ]; then
+    getent group grevos-remote >/dev/null || addgroup --system grevos-remote
     if ! getent passwd grevhome >/dev/null; then
         adduser --disabled-password --gecos "Grev Home kiosk" grevhome >/dev/null
     fi
+    adduser grevhome grevos-remote >/dev/null
     for group in video render input audio; do
         if getent group "$group" >/dev/null; then adduser grevhome "$group" >/dev/null 2>&1 || true; fi
     done
