@@ -115,7 +115,7 @@ export function renderStore(root, startWith) {
 
   function paint() {
     if (!data) return;
-    const app = detail ? data.apps.find((a) => a.id === detail) || (found && found.id === detail ? found : null) : null;
+    const app = detail ? data.apps.find((a) => a.id === detail) || (found && found.id === detail ? { ...found, state: /** @type {const} */ ('available'), onHome: false } : null) : null;
     title.textContent = app ? app.name : 'GrevStore';
     body.replaceChildren(...(app ? productPage(app) : more ? flathub(more) : catalogue(data.apps)));
   }
