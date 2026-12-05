@@ -56,9 +56,9 @@ export function slides(changed) {
     moving.play().catch(() => {});
   } });
   const hear = (/** @type {HTMLVideoElement | null} */ video) => { moving = video; sound.hidden = !video; sound.textContent = '🔇'; };
-  /** @param {MediaItem} item */
-  const videoOf = (item) => {
-    const video = /** @type {HTMLVideoElement} */ (h('video', { src: mediaSrc(item), muted: true, autoplay: true, playsinline: true }));
+  /** @param {MediaItem} item @param {() => boolean} [canPlay] */
+  const videoOf = (item, canPlay = () => true) => {
+    const video = /** @type {HTMLVideoElement} */ (h('video', { src: mediaSrc(item), muted: true, autoplay: canPlay(), playsinline: true }));
     video.muted = true;
     let retried = false;
     const retry = (/** @type {Event} */ event) => {
@@ -67,7 +67,7 @@ export function slides(changed) {
       event.stopImmediatePropagation();
       retried = true;
       video.src = mediaSrc(item) + '&compatible=true';
-      video.play().catch(() => {});
+      if (canPlay()) video.play().catch(() => {});
     };
     video.addEventListener('loadeddata', retry);
     video.addEventListener('error', retry);
@@ -141,11 +141,12 @@ export function slides(changed) {
       if (gone()) return;
       show(card);
       if (!item.live || look.videos === 'off') return;
-      const video = videoOf({ ...item, kind: 'video', id: item.live });
-      video.autoplay = false;
+      let started = false;
+      const video = videoOf({ ...item, kind: 'video', id: item.live }, () => started && !gone());
       video.className = 'live';
       const begin = () => {
         if (gone() || !el.contains(video)) return;
+        started = true;
         if (video.ended && !video.seekable.length) video.load();
         video.play().catch(() => {});
       };
