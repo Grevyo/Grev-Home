@@ -23,7 +23,8 @@ fi
 pkill -KILL -u "$(id -u)" -x 'sway|chromium|app-launcher|kiosk-session|sound-level|screen-mode|remote-control|wayvnc|internal-displa' && sleep 1
 
 # Video (TV, YouTube Kitchen, Live Photos) is decoded by the graphics chip (intel-media-va-driver) rather than the
-# processor, which uses far less power and keeps the tablet cool.
+# processor, which uses far less power and keeps the tablet cool. The graphics chip also draws the page itself (GPU
+# rasterisation, straight into its own memory), so the 2736x1824 screen isn't drawn by the processor.
 exec cage -d -s -- /usr/lib/grevos/kiosk/kiosk-session chromium \
     --kiosk \
     --ozone-platform=wayland \
@@ -32,6 +33,8 @@ exec cage -d -s -- /usr/lib/grevos/kiosk/kiosk-session chromium \
     --noerrdialogs \
     --disable-infobars \
     --disable-session-crashed-bubble \
+    --enable-gpu-rasterization \
+    --enable-zero-copy \
     --enable-features=AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL \
     --disable-features=Translate,TouchpadOverscrollHistoryNavigation \
     --overscroll-history-navigation=0 \

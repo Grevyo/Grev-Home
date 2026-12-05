@@ -114,7 +114,7 @@ export const api = {
   /** @param {number} percent */
   setBrightness: (percent) => request('PUT', '/api/display/brightness', { percent }),
   cooling: () => request('GET', '/api/device/cooling'),
-  /** @param {'normal' | 'cool'} mode */
+  /** @param {'normal' | 'cool' | 'fast'} mode */
   setCooling: (mode) => request('PUT', '/api/device/cooling', { mode }),
   heat: () => request('GET', '/api/device/heat'),
   /** @param {boolean} on */

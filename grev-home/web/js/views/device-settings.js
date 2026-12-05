@@ -132,16 +132,17 @@ export function bluetoothCard() {
   return h('div', { class: 'card' }, h('h2', null, 'Bluetooth'), status, buttons, list);
 }
 
-/** Normal or cooler: how quickly the processor speeds up. @returns {HTMLElement} */
+/** Performance, Normal or Cooler: how quickly the processor speeds up. @returns {HTMLElement} */
 export function coolingCard() {
   const card = h('div', { class: 'card' }, h('h2', null, 'Speed and heat'));
-  /** @param {{ available: boolean, mode: string }} c */
+  /** @param {{ available: boolean, mode: string, resting: boolean }} c */
   const paint = (c) => card.replaceChildren(h('h2', null, 'Speed and heat'),
-    c.available ? h('div', { class: 'choices' }, ...[['normal', 'Normal'], ['cool', 'Cooler']].map(([mode, name]) =>
+    c.available ? h('div', { class: 'choices' }, ...[['fast', 'Performance'], ['normal', 'Normal'], ['cool', 'Cooler']].map(([mode, name]) =>
       h('button', { class: c.mode === mode ? 'choice on' : 'choice', onClick: async () => {
-        try { paint(await api.setCooling(/** @type {'normal' | 'cool'} */ (mode))); } catch (e) { toast(/** @type {Error} */ (e).message); }
+        try { paint(await api.setCooling(/** @type {'normal' | 'cool' | 'fast'} */ (mode))); } catch (e) { toast(/** @type {Error} */ (e).message); }
       } }, name))) : '',
-    h('p', { class: 'muted small-text' }, c.available ? 'Cooler keeps the tablet cooler and its battery lasting longer, but it feels a little slower to respond.' : 'This device can’t change this.'));
+    c.resting ? h('p', null, '🔋 The battery is low, so it’s running as Normal until it’s charging.') : '',
+    h('p', { class: 'muted small-text' }, c.available ? 'Performance is the quickest to respond, but the tablet runs warmer and the battery runs down faster; it goes back to Normal by itself while the battery is low. Cooler keeps the tablet cooler and its battery lasting longer, but it feels a little slower to respond.' : 'This device can’t change this.'));
   api.cooling().then(paint).catch((e) => { card.append(h('p', { class: 'muted' }, e.message)); });
   return card;
 }

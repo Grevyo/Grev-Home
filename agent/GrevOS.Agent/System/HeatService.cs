@@ -158,8 +158,8 @@ public sealed class HeatService(AgentOptions options, HomeStore store, ILogger<H
     }
 }
 
-/// <summary>Looks at the processor's temperature every 10 seconds.</summary>
-public sealed class HeatWorker(HeatService heat, ILogger<HeatWorker> log) : BackgroundService
+/// <summary>Looks at the processor's temperature, and the battery for Performance mode, every 10 seconds.</summary>
+public sealed class HeatWorker(HeatService heat, CoolingService cooling, ILogger<HeatWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -168,6 +168,7 @@ public sealed class HeatWorker(HeatService heat, ILogger<HeatWorker> log) : Back
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {
             try { heat.Tick(DateTimeOffset.UtcNow); } catch (Exception e) { log.LogWarning(e, "Heat: reading failed"); }
+            try { cooling.Tick(); } catch (Exception e) { log.LogWarning(e, "Processor mode: reading failed"); }
         }
     }
 
