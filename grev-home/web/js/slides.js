@@ -22,10 +22,15 @@ export const LOCK_PHOTO_CHOICES = [
   ['layout', 'Photo layout', [['', 'One at a time'], ['collage', 'Two side by side'], ['mix', 'Alternate single and collage']]],
   ['motion', 'Live Photo playback', [['', 'Once per slide'], ['repeat', 'Repeat while shown']]],
   ['still', 'Still before motion', [['', 'Play right away'], ['3', '3 seconds'], ['5', '5 seconds'], ['10', '10 seconds']]],
+  ['preload', 'Buffer motion before playing', [['', 'Off'], ['on', 'On']]],
   ['pan', 'Pan across cropped photos', [['', 'Off'], ['up', 'Bottom to top'], ['down', 'Top to bottom'], ['alternate', 'Alternate direction']]],
 ];
 /** @type {import('./tile-look.js').Choice} */
-export const PHOTOS_CHOICE = ['photos', 'Photos', choosePhotos];
+export const PHOTOS_CHOICE = ['photos', 'Photo source', choosePhotos];
+const photoKeys = ['photos', 'photos2', 'photos3', 'photos4'];
+/** @type {import('./tile-look.js').Choice[]} */
+export const PHOTO_SOURCES = [PHOTOS_CHOICE, ...photoKeys.slice(1).map((key, i) =>
+  /** @type {import('./tile-look.js').Choice} */ ([key, `Extra photo source ${i + 1}`, choosePhotos]))];
 
 /**
  * Shows the chosen photos, for as long as it's on the page.
@@ -39,6 +44,7 @@ export function slides(changed) {
   let timer = 0;
   let motionTimer = 0;
   let slide = 0;
+  let loading = 0;
   let showingAt = 0;
   let key = '';
   /** @type {Record<string, string>} */
@@ -58,7 +64,7 @@ export function slides(changed) {
   const hear = (/** @type {HTMLVideoElement | null} */ video) => { moving = video; sound.hidden = !video; sound.textContent = '🔇'; };
   /** @param {MediaItem} item @param {() => boolean} [canPlay] */
   const videoOf = (item, canPlay = () => true) => {
-    const video = /** @type {HTMLVideoElement} */ (h('video', { src: mediaSrc(item), muted: true, autoplay: canPlay(), playsinline: true }));
+    const video = /** @type {HTMLVideoElement} */ (h('video', { src: mediaSrc(item), muted: true, preload: look.preload ? 'auto' : 'metadata', autoplay: !look.preload && canPlay(), playsinline: true }));
     video.muted = true;
     let retried = false;
     const retry = (/** @type {Event} */ event) => {
@@ -67,22 +73,36 @@ export function slides(changed) {
       event.stopImmediatePropagation();
       retried = true;
       video.src = mediaSrc(item) + '&compatible=true';
-      if (canPlay()) video.play().catch(() => {});
+      if (canPlay()) playBuffered(video);
     };
     video.addEventListener('loadeddata', retry);
     video.addEventListener('error', retry);
     return video;
   };
+  /** @param {HTMLVideoElement} video */
+  const playBuffered = (video) => {
+    if (!look.preload || video.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA) {
+      video.play().catch(() => {});
+      return;
+    }
+    video.oncanplaythrough = () => {
+      video.oncanplaythrough = null;
+      if (el.contains(video)) video.play().catch(() => {});
+    };
+  };
   const discard = (/** @type {Element} */ node) => {
-    if (node instanceof HTMLVideoElement) { node.pause(); node.removeAttribute('src'); node.load(); }
+    for (const video of node instanceof HTMLVideoElement ? [node] : node.querySelectorAll('video')) {
+      video.oncanplaythrough = null; video.pause(); video.removeAttribute('src'); video.load();
+    }
     node.remove();
   };
   const clear = () => { clearTimeout(motionTimer); for (const child of [...el.children]) discard(child); };
   const next = () => {
     clearTimeout(timer);
+    timer = 0;
     if (!items.length) return;
     hear(null);
-    for (const video of el.querySelectorAll('video')) { video.muted = true; video.pause(); }
+    for (const video of el.querySelectorAll('video')) { video.oncanplaythrough = null; video.muted = true; video.pause(); }
     clearTimeout(motionTimer);
     showingAt = at % items.length;
     const item = items[at++ % items.length];
@@ -102,7 +122,6 @@ export function slides(changed) {
     if (item.kind === 'video') {
       const video = videoOf(item);
       el.append(video);
-      changed(true);
       video.addEventListener('playing', () => {
         if (gone()) return;
         clearTimeout(timer);
@@ -117,7 +136,7 @@ export function slides(changed) {
         timer = window.setTimeout(next, 1000);
       }, { once: true });
       timer = window.setTimeout(next, 30000); // it won't start
-      video.play().catch(() => {});
+      playBuffered(video);
       return;
     }
     const duration = Number(look.every || 30);
@@ -148,7 +167,7 @@ export function slides(changed) {
         if (gone() || !el.contains(video)) return;
         started = true;
         if (video.ended && !video.seekable.length) video.load();
-        video.play().catch(() => {});
+        playBuffered(video);
       };
       const wait = () => { motionTimer = window.setTimeout(begin, Number(look.still || 0) * 1000); };
       video.addEventListener('playing', () => {
@@ -169,15 +188,43 @@ export function slides(changed) {
     }, { once: true });
     if (items.length > 1) timer = window.setTimeout(next, duration * 1000);
   };
+  const shuffle = (first = 0) => {
+    if (look.order) return;
+    for (let end = items.length - 1; end > first; end--) {
+      const other = first + Math.floor(Math.random() * (end - first + 1));
+      [items[end], items[other]] = [items[other], items[end]];
+    }
+  };
   const load = async () => {
-    const asked = key;
+    const request = ++loading;
     const revision = slide;
-    const { items: all } = await api.pictures(look.photos || 'all').catch(() => ({ items: [] }));
-    if (asked !== key || revision !== slide) return;
-    const available = all.filter((/** @type {MediaItem} */ i) => !look.videos || i.kind === 'image');
+    const sources = [...new Set(photoKeys.map(k => look[k]).filter(Boolean))];
+    const received = new Map();
+    await Promise.all((sources.length ? sources : ['all']).map(async id => {
+      const { items: all } = await api.pictures(id).catch(() => ({ items: [] }));
+      if (request !== loading || !key) return;
+      for (const item of all) received.set(JSON.stringify([item.source, item.id]), item);
+      if (sources.length > 1 && !items.length && received.size) {
+        items = [...received.values()].filter(i => !look.videos || i.kind === 'image');
+        if (items.length) { shuffle(); at = 0; next(); }
+      }
+    }));
+    if (request !== loading || !key) return;
+    const available = [...received.values()].filter(i => !look.videos || i.kind === 'image');
+    if (revision !== slide) {
+      const known = new Set(items.map(i => JSON.stringify([i.source, i.id])));
+      const added = available.filter(i => !known.has(JSON.stringify([i.source, i.id])));
+      if (added.length) {
+        const alone = items.length === 1;
+        items.push(...added);
+        shuffle(showingAt + 1);
+        if (alone && items[showingAt]?.kind === 'image' && !timer) timer = window.setTimeout(next, Number(look.every || 30) * 1000);
+      }
+      return;
+    }
     if (items.length === 1 && available.length === 1 && JSON.stringify(items[0]) === JSON.stringify(available[0]) && el.querySelector('.show')) return;
     items = available;
-    if (!look.order) items.sort(() => Math.random() - 0.5);
+    shuffle();
     at = 0;
     if (!items.length) { hear(null); clear(); changed(false); }
     next();
@@ -192,11 +239,13 @@ export function slides(changed) {
     play(chosen) {
       el.dataset.swap = chosen.swap || '';
       el.dataset.fit = chosen.fit || '';
-      const wanted = JSON.stringify([chosen.photos, chosen.every, chosen.order, chosen.videos, chosen.layout, chosen.motion, chosen.still, chosen.pan, chosen.fit]);
+      const wanted = JSON.stringify([...photoKeys.map(k => chosen[k]), chosen.preload, chosen.every, chosen.order, chosen.videos, chosen.layout, chosen.motion, chosen.still, chosen.pan, chosen.fit]);
       if (wanted === key) return;
       slide++;
       clearTimeout(timer);
       clearTimeout(motionTimer);
+      for (const video of el.querySelectorAll('video')) { video.oncanplaythrough = null; video.pause(); }
+      hear(null);
       [key, look] = [wanted, chosen];
       items = [];
       load();

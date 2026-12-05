@@ -6,7 +6,7 @@ import { startOfDay, addDays, sameDay, eventStart, eventEnd, eventColour, timeLa
 import { sky } from './sky.js';
 import { state } from './main.js';
 import { SCENERY_CHOICE } from './scenery.js';
-import { EVERY_CHOICE, FIT_CHOICE, ORDER_CHOICE, PHOTOS_CHOICE, SWAP_CHOICE, VIDEOS_CHOICE, slides } from './slides.js';
+import { EVERY_CHOICE, FIT_CHOICE, ORDER_CHOICE, PHOTO_SOURCES, LOCK_PHOTO_CHOICES, SWAP_CHOICE, VIDEOS_CHOICE, slides } from './slides.js';
 import { LIVE, page } from './live.js';
 import { openViewer } from './views/photos.js';
 import { PERIODS, earns, leaderboard, nameOfChore, ownersOf, peopleFor, tickChore } from './chores.js';
@@ -374,7 +374,7 @@ export function launchTile(id, icon, title, subtitle, open) {
 
 /** @type {Choice[]} */
 const FRAME_SHOWN = [
-  PHOTOS_CHOICE, EVERY_CHOICE, SWAP_CHOICE, ORDER_CHOICE, FIT_CHOICE, VIDEOS_CHOICE,
+  ...PHOTO_SOURCES, EVERY_CHOICE, SWAP_CHOICE, ORDER_CHOICE, FIT_CHOICE, VIDEOS_CHOICE, ...LOCK_PHOTO_CHOICES,
   ['over', 'Over the photo', [['', 'Nothing'], ['time', 'Time'], ['date', 'Time and date'], ['weather', 'Time, date and weather']]],
   ['sun', 'Sun and moon', [['', 'Hide'], ['on', 'Show']]],
 ];
