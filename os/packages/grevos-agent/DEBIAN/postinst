@@ -29,6 +29,8 @@ if [ -d /run/systemd/system ]; then
     systemctl restart grevos-agent.service || true
     # Power button: tap locks, hold turns off (logind.conf.d/90-grevos.conf).
     systemctl reload systemd-logind >/dev/null 2>&1 || systemctl kill -s HUP systemd-logind >/dev/null 2>&1 || true
+    # The processor saves power when idle (tmpfiles.d/grevos-power.conf); it is also set at every start.
+    systemd-tmpfiles --create grevos-power.conf >/dev/null 2>&1 || true
     systemctl start grevos-update.timer || true
 fi
 exit 0

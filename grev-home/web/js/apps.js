@@ -84,15 +84,17 @@ async function watchApp() {
   /** @type {string | null} */
   let app = null;
   let next = '';
-  for (let i = 0; app || i < 60; i++) {
-    await sleep(250);
+  for (let i = 0; app || i < 30; i++) {
+    await sleep(500);
     /** @type {AppSession | null} */
     const session = await api.appSession().catch(() => null);
     if (!session) continue; // the agent is busy or restarting
     if (session.state === 'running') app = session.app;
+    document.documentElement.classList.toggle('still', !!app && session.state === 'running'); // Grev Home is behind it
     if (app && (session.next || session.state !== 'running')) { next = session.next || ''; break; }
   }
   watching = false;
+  document.documentElement.classList.remove('still');
   changed();
   if (!next || state.screen === 'lock') return;
   if (next === 'ask') openAssistant();
