@@ -188,19 +188,19 @@ img { -webkit-user-drag: none; }
   radial-gradient(circle, #fff 1px, transparent 2px) 10px 14px / 97px 83px, radial-gradient(circle, rgba(255, 255, 255, 0.7) 1px, transparent 1.6px) 55px 40px / 71px 109px; }
 .sky .orb { width: 68px; height: 68px; margin: -34px 0 0 -34px; border-radius: 50%; background: radial-gradient(circle at 40% 40%, #fffbe0, #ffd34d); box-shadow: 0 0 50px 16px rgba(255, 214, 90, 0.5); }
 .sky .orb.moon { background: radial-gradient(circle at 30% 35%, #dfe6f5 0 10%, transparent 11%), radial-gradient(circle at 62% 60%, #cdd6ea 0 14%, transparent 15%), #f1f4fb; box-shadow: 0 0 36px 6px rgba(200, 215, 255, 0.35); }
-.sky .cloud { left: 0; width: 150px; height: 46px; border-radius: 46px; background: #dfe8f4; opacity: 0.42; animation: drift 120s steps(1200) infinite; }
+.sky .cloud { left: 0; width: 150px; height: 46px; border-radius: 46px; background: #dfe8f4; opacity: 0.42; animation: drift 120s linear infinite; }
 .sky .cloud::before, .sky .cloud::after { content: ''; position: absolute; border-radius: 50%; background: inherit; }
 .sky .cloud::before { width: 74px; height: 74px; left: 24px; top: -34px; }
 .sky .cloud::after { width: 54px; height: 54px; right: 22px; top: -20px; }
 .sky:is([data-weather='rain'], [data-weather='storm']) .cloud { background: #8b98ae; }
 @keyframes drift { from { transform: translateX(-250px); } to { transform: translateX(1100px); } }
-.sky :is(.rain, .snow) { inset: -120px 0 0; animation: fall 2.4s steps(24) infinite; }
+.sky :is(.rain, .snow) { inset: -120px 0 0; animation: fall 2.4s linear infinite; }
 .sky .rain { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='120' stroke='%23cfe4ff' stroke-opacity='.6' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M12 8l-3 20M48 46l-3 20M78 18l-3 20M28 86l-3 20M66 94l-3 20'/%3E%3C/svg%3E"); }
-.sky .snow { animation-duration: 12s; animation-timing-function: steps(120); background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='110' height='120' fill='%23fff' fill-opacity='.85'%3E%3Ccircle cx='14' cy='18' r='3'/%3E%3Ccircle cx='62' cy='44' r='4'/%3E%3Ccircle cx='96' cy='12' r='2.5'/%3E%3Ccircle cx='32' cy='88' r='3.5'/%3E%3Ccircle cx='84' cy='98' r='3'/%3E%3C/svg%3E"); }
+.sky .snow { animation-duration: 12s; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='110' height='120' fill='%23fff' fill-opacity='.85'%3E%3Ccircle cx='14' cy='18' r='3'/%3E%3Ccircle cx='62' cy='44' r='4'/%3E%3Ccircle cx='96' cy='12' r='2.5'/%3E%3Ccircle cx='32' cy='88' r='3.5'/%3E%3Ccircle cx='84' cy='98' r='3'/%3E%3C/svg%3E"); }
 @keyframes fall { to { transform: translateY(120px); } }
-.sky .fog { inset: 0 -50%; background: repeating-linear-gradient(transparent 0, rgba(225, 232, 242, 0.4) 34px, transparent 70px); animation: fog 24s steps(240) infinite alternate; }
+.sky .fog { inset: 0 -50%; background: repeating-linear-gradient(transparent 0, rgba(225, 232, 242, 0.4) 34px, transparent 70px); animation: fog 24s ease-in-out infinite alternate; }
 @keyframes fog { from { transform: translateX(-8%); } to { transform: translate(8%, 12px); } }
-.sky .lightning { inset: 0; background: #eef4ff; opacity: 0; animation: lightning 14s steps(70) infinite; }
+.sky .lightning { inset: 0; background: #eef4ff; opacity: 0; animation: lightning 14s infinite; }
 @keyframes lightning { 0%, 93%, 95%, 100% { opacity: 0; } 94% { opacity: 0.55; } 96% { opacity: 0.3; } }
 /* The clock's weather: fewer clouds, and fainter rain, snow and fog. */
 .sky.light :is(.cloud, .rain, .snow, .fog) { opacity: 0.3; }
@@ -255,10 +255,10 @@ img { -webkit-user-drag: none; }
 .live-time.ringing { animation: pulse 0.6s infinite alternate; color: var(--danger); }
 .live-bulb { filter: drop-shadow(0 0 14px #ffd34d); }
 .live-bars { display: inline-flex; align-items: flex-end; gap: 6px; height: 1em; }
-.live-bars i { width: 10px; height: 100%; border-radius: 4px; background: var(--accent); transform-origin: bottom; animation: bars 1.8s steps(18) infinite alternate; }
-.live-bars i:nth-child(2) { animation-duration: 1.2s; animation-timing-function: steps(12); }
-.live-bars i:nth-child(3) { animation-duration: 2.2s; animation-timing-function: steps(22); }
-.live-bars i:nth-child(4) { animation-duration: 1.5s; animation-timing-function: steps(15); }
+.live-bars i { width: 10px; height: 100%; border-radius: 4px; background: var(--accent); transform-origin: bottom; animation: bars 1.8s ease-in-out infinite alternate; }
+.live-bars i:nth-child(2) { animation-duration: 1.2s; }
+.live-bars i:nth-child(3) { animation-duration: 2.2s; }
+.live-bars i:nth-child(4) { animation-duration: 1.5s; }
 @keyframes bars { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
 html.theme-contrast .sky { display: none; }
 /* How a tile was made to look (tile-look.js). */
@@ -788,8 +788,7 @@ body { zoom: var(--zoom, 1); }
 html.text-large { --zoom: 1.12; }
 html.text-xlarge { --zoom: 1.25; }
 html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after { transition: none !important; animation: none !important; }
-/* Moving things step about ten times a second rather than every frame (steps() above), and stop while nobody can see
-   them: under an app, or on the dimmed lock screen at night. */
+/* Moving things stop while nobody can see them: under an app, or on the dimmed lock screen at night. */
 :is(html.still, .lock.night) *, :is(html.still, .lock.night) *::before, :is(html.still, .lock.night) *::after { animation-play-state: paused !important; }
 html.theme-light {
   --bg: #eef2fb; --bg-2: #ffffff; --panel: rgba(255, 255, 255, 0.86); --panel-solid: #ffffff; --line: rgba(30, 50, 110, 0.16);
@@ -852,7 +851,7 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 .photo-tile .sound { top: 12px; right: 12px; width: 60px; height: 60px; }
 .sound[hidden], .editing .sound, .look-preview .sound { display: none; }
 .photo-frame[data-swap='cut'] img { transition: none; }
-.photo-frame[data-swap='drift'] img { animation: drift 40s steps(400) infinite alternate; }
+.photo-frame[data-swap='drift'] img { animation: drift 40s ease-in-out infinite alternate; }
 .photo-frame[data-swap='slide'] img { opacity: 1; transform: translateX(100%); transition: transform 1.2s ease; }
 .photo-frame[data-swap='slide'] img.show { transform: none; }
 @keyframes drift { to { scale: 1.15; } }
@@ -1269,7 +1268,7 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .lock-note:nth-child(2) { transform: rotate(1.2deg); }
 .lock-note-from { opacity: 0.7; font-size: 18px; }
 .member-pic { position: relative; display: inline-flex; }
-.member-mail { position: absolute; top: -6px; right: -10px; font-size: 34px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.4)); animation: mail-bob 3s steps(30) infinite; }
+.member-mail { position: absolute; top: -6px; right: -10px; font-size: 34px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.4)); animation: mail-bob 3s ease-in-out infinite; }
 @keyframes mail-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 .note-to { font-size: 16px; font-weight: 600; opacity: 0.8; margin-bottom: 4px; }
 .note-card.read { opacity: 0.6; }
@@ -1315,8 +1314,8 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .photo-frame[data-swap='slide'] .photo-slide { opacity: 1; transform: translateX(100%); transition: transform 1.2s ease; }
 .photo-frame[data-swap='slide'] .photo-slide.show { transform: none; }
 .photo-frame[data-swap='slide'] .photo-slide img { transform: none; }
-.photo-frame:not([data-fit='whole']) .photo-slide[data-pan='up'] img { animation: photo-pan var(--photo-duration) steps(300) both; }
-.photo-frame:not([data-fit='whole']) .photo-slide[data-pan='down'] img { animation: photo-pan var(--photo-duration) steps(300) reverse both; }
+.photo-frame:not([data-fit='whole']) .photo-slide[data-pan='up'] img { animation: photo-pan var(--photo-duration) linear both; }
+.photo-frame:not([data-fit='whole']) .photo-slide[data-pan='down'] img { animation: photo-pan var(--photo-duration) linear reverse both; }
 /* The photo covers its pane and slides as a layer (panLayer in slides.js), so nothing is redrawn while it moves. */
 .photo-slide img.pan-layer { inset: auto; left: 0; top: 0; max-width: none; max-height: none; object-fit: fill; will-change: transform; }
 @keyframes photo-pan { from { transform: translate(var(--pan-x, 0), var(--pan-y, 0)); } to { transform: none; } }
