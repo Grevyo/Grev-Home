@@ -1317,7 +1317,9 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .photo-frame[data-swap='slide'] .photo-slide img { transform: none; }
 .photo-frame:not([data-fit='whole']) .photo-slide[data-pan='up'] img { animation: photo-pan var(--photo-duration) steps(300) both; }
 .photo-frame:not([data-fit='whole']) .photo-slide[data-pan='down'] img { animation: photo-pan var(--photo-duration) steps(300) reverse both; }
-@keyframes photo-pan { from { object-position: 100% 100%; } to { object-position: 0% 0%; } }
+/* The photo covers its pane and slides as a layer (panLayer in slides.js), so nothing is redrawn while it moves. */
+.photo-slide img.pan-layer { inset: auto; left: 0; top: 0; max-width: none; max-height: none; object-fit: fill; will-change: transform; }
+@keyframes photo-pan { from { transform: translate(var(--pan-x, 0), var(--pan-y, 0)); } to { transform: none; } }
 .look-group { border: 1px solid var(--line); border-radius: 14px; margin-bottom: 10px; padding: 0 14px; }
 .look-group summary { cursor: pointer; padding: 14px 0; min-height: 48px; font-weight: 650; }
 .look-group[open] { padding-bottom: 14px; }

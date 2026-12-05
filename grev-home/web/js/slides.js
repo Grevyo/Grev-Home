@@ -7,6 +7,32 @@ import { mediaSrc } from './views/photos.js';
 
 /** @typedef {import('./views/photos.js').MediaItem} MediaItem */
 
+/** Photos from a folder come screen-sized (made once by the agent and kept); Immich's already are. @param {MediaItem} item */
+const screenSrc = (item) => mediaSrc(item) + (item.source === 'local' || item.source === 'server' ? '&size=screen' : '');
+/** If a screen-sized copy can't be made, the original is shown instead. @param {HTMLElement} img @param {MediaItem} item */
+const orOriginal = (img, item) => img.addEventListener('error', (e) => {
+  if (!(img instanceof HTMLImageElement) || !img.src.includes('&size=screen')) return;
+  e.stopImmediatePropagation();
+  img.src = mediaSrc(item);
+}, { once: true });
+
+/**
+ * Panning moves the photo as a layer, which the graphics chip does cheaply, rather than redrawing it: the photo is
+ * sized to cover its pane, and slides by how much it's bigger.
+ * @param {HTMLImageElement} img
+ */
+function panLayer(img) {
+  const pane = img.parentElement;
+  if (!pane || !img.naturalWidth || !pane.clientWidth) return;
+  const width = pane.clientWidth, height = pane.clientHeight;
+  const scale = Math.max(width / img.naturalWidth, height / img.naturalHeight);
+  const w = img.naturalWidth * scale, ht = img.naturalHeight * scale;
+  img.classList.add('pan-layer');
+  Object.assign(img.style, { width: `${w}px`, height: `${ht}px` });
+  img.style.setProperty('--pan-x', `${width - w}px`);
+  img.style.setProperty('--pan-y', `${height - ht}px`);
+}
+
 /** How long each one stays up. @type {import('./tile-look.js').Choice} */
 export const EVERY_CHOICE = ['every', 'Change photo', [['', 'Every 30 seconds'], ['10', '10 seconds'], ['60', 'Minute'], ['300', '5 minutes'], ['3600', 'Hour']]];
 /** @type {import('./tile-look.js').Choice} */
@@ -150,15 +176,18 @@ export function slides(changed) {
       : null;
     if (partner) {
       card.classList.add('collage');
-      const companion = h('img', { src: mediaSrc(partner), alt: '' });
+      const companion = h('img', { src: screenSrc(partner), alt: '' });
+      orOriginal(companion, partner);
       companion.addEventListener('error', () => { companion.parentElement?.remove(); card.classList.remove('collage'); });
       card.append(h('div', { class: 'photo-pane' }, companion));
     }
-    const img = /** @type {HTMLImageElement} */ (h('img', { src: mediaSrc(item), alt: '' }));
+    const img = /** @type {HTMLImageElement} */ (h('img', { src: screenSrc(item), alt: '' }));
+    orOriginal(img, item);
     primary.append(img);
     img.addEventListener('load', () => {
       if (gone()) return;
       show(card);
+      if (card.dataset.pan) requestAnimationFrame(() => card.querySelectorAll('img').forEach((i) => { const one = /** @type {HTMLImageElement} */ (i); if (one.complete) panLayer(one); else one.addEventListener('load', () => panLayer(one), { once: true }); }));
       if (!item.live || look.videos === 'off') return;
       let started = false;
       const video = videoOf({ ...item, kind: 'video', id: item.live }, () => started && !gone());

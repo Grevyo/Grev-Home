@@ -4,7 +4,7 @@ if [ "$1" = "configure" ]; then
     getent group grevos-remote >/dev/null || addgroup --system grevos-remote
     getent group grevos >/dev/null || addgroup --system grevos
     getent passwd grevos >/dev/null || adduser --system --ingroup grevos --home /var/lib/grevos --no-create-home --shell /usr/sbin/nologin grevos
-    for group in video netdev input; do
+    for group in video render netdev input; do
         if getent group "$group" >/dev/null; then adduser grevos "$group" >/dev/null 2>&1 || true; fi
     done
     # DNS: a resolv.conf left behind as a link to systemd-resolved (not installed) stops every web address

@@ -79,15 +79,22 @@ public static partial class AgentHost
         api.MapGet("/media/library", (FilesService files) =>
             Results.Ok(files.StandbyMedia().Select(f => new { kind = f.Kind, source = "local", id = f.Path, name = f.Name, taken = f.Modified })));
 
-        api.MapGet("/media/local", async (string? path, bool? compatible, HttpContext http, FilesService files, CancellationToken ct) =>
+        api.MapGet("/media/local", async (string? path, bool? compatible, string? size, HttpContext http, FilesService files, GrevOS.Agent.AgentOptions options, CancellationToken ct) =>
         {
             if (path is null || !FilesService.IsStandbyPath(path)) return Results.NotFound();
             var full = files.Resolve(FilesService.Family, path);
             if (full is null || !File.Exists(full)) return Results.NotFound();
+            var info = new FileInfo(full);
+            var key = $"local:{full}:{info.Length}:{info.LastWriteTimeUtc.Ticks}";
+            Task<Stream?> Open(CancellationToken _) => Task.FromResult<Stream?>(File.OpenRead(full));
             if (compatible == true && FilesService.KindOf(path) == "video")
             {
-                await using var input = File.OpenRead(full);
-                await CompatibleVideo.Send(input, http, ct);
+                await CompatibleVideo.Send(options, key, Open, http, ct);
+                return Results.Empty;
+            }
+            if (size == "screen" && FilesService.KindOf(path) == "image")
+            {
+                await CompatibleVideo.SendScreenSized(options, key, Open, http, ct);
                 return Results.Empty;
             }
             return Results.File(full, FilesService.ContentType(full), enableRangeProcessing: true);
@@ -107,14 +114,15 @@ public static partial class AgentHost
             return Results.Ok(new { assets = assets.Take(1000), error });
         });
 
-        api.MapGet("/photos/{id}/video", async (string id, bool? compatible, HttpContext http, PhotoService photos, CancellationToken ct) =>
+        api.MapGet("/photos/{id}/video", async (string id, bool? compatible, HttpContext http, PhotoService photos, GrevOS.Agent.AgentOptions options, CancellationToken ct) =>
         {
-            var response = await photos.VideoAsync(id, compatible == true ? null : http.Request.Headers.Range.ToString(), ct);
-            if (compatible == true && response is not null)
+            if (compatible == true)
             {
-                using (response) await CompatibleVideo.Send(await response.Content.ReadAsStreamAsync(ct), http, ct);
+                await CompatibleVideo.Send(options, $"immich:{id}", async token =>
+                    await photos.VideoAsync(id, null, token) is { } found ? await found.Content.ReadAsStreamAsync(token) : null, http, ct);
                 return;
             }
+            var response = await photos.VideoAsync(id, http.Request.Headers.Range.ToString(), ct);
             await PassOn(response, response?.Content.Headers.ContentType?.ToString() ?? "video/mp4", http, ct);
         });
     }
