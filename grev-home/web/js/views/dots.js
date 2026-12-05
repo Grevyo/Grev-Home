@@ -1,0 +1,276 @@
+// @ts-check
+// GrevDots: the family's Echo Dots, running the GrevDots program, one per room. Add one with the code it shows,
+// then choose its name and room, light ring, buttons, shortcut phrases, sound and voice. Changes reach it straight away.
+import { api } from '../api.js';
+import { h, toast, textField, colourPicker, folds } from '../ui.js';
+import { state } from '../main.js';
+import { adminApproval } from '../admin.js';
+import { numberField, timeField } from '../pickers.js';
+
+/**
+ * @typedef {{ kind: 'default' | 'listen' | 'run' | 'stop' | 'none', text?: string | null }} DotAction
+ * @typedef {{ phrase: string, run: string }} DotShortcut
+ * @typedef {{ name: string, room: string,
+ *   ring: { colour: string, brightness: number, listening: boolean, thinking: boolean, timers: boolean, alerts: boolean, nightLight: boolean, nightColour: string },
+ *   sound: { volume: number, chime: boolean, quietHours: boolean, quietFrom: string, quietTo: string, quietVolume: number },
+ *   voice: { wakeWord: string, sensitivity: number, memberId: string | null, speakAnswers: boolean },
+ *   buttons: Record<string, DotAction>, shortcuts: DotShortcut[] }} DotSettings
+ * @typedef {{ id: string, settings: DotSettings, revision: number, added: string, lastSeen: string | null, online: boolean,
+ *   state: { volume: number | null, muted: boolean | null, version: string | null, address: string | null, model: string | null } }} GrevDot
+ */
+
+const ROOMS = ['Kitchen', 'Living room', 'Dining room', 'Bedroom', 'Kids’ room', 'Hall', 'Office', 'Bathroom'];
+const BUTTONS = /** @type {[string, string, string][]} */ ([['action', '●', 'Action button'], ['up', '＋', 'Volume up'], ['down', '−', 'Volume down'], ['mute', '🎙️', 'Microphone off']]);
+const WAKE = /** @type {Record<string, string>} */ ({ alexa: 'Alexa', hey_jarvis: 'Hey Jarvis', hey_mycroft: 'Hey Mycroft', hey_rhasspy: 'Hey Rhasspy' });
+const KINDS = /** @type {[DotAction['kind'], string][]} */ ([['default', 'Its usual job'], ['listen', 'Listen'], ['run', 'Do something'], ['stop', 'Stop talking'], ['none', 'Nothing']]);
+/** What a button does when nobody's changed it. */
+const USUAL = /** @type {Record<string, string>} */ ({ action: 'listen', up: 'turn it up', down: 'turn it down', mute: 'turn the microphone off and on' });
+
+/** @param {HTMLElement} root */
+export function renderDots(root) {
+  /** @type {GrevDot[]} */
+  let dots = [];
+  /** @type {string | null} where the Dots reach this screen */
+  let address = null;
+  let stopped = false;
+  let editing = false;
+  const body = h('div', { class: 'organiser-body' }, h('p', { class: 'muted' }, 'Loading…'));
+  /** @param {unknown} e */
+  const fail = (e) => toast(/** @type {Error} */ (e).message);
+
+  async function load() {
+    try {
+      const got = await api.dots();
+      dots = got.dots;
+      address = got.address;
+    } catch (e) { fail(e); }
+    if (!stopped && !editing) paintList();
+  }
+
+  /** @param {GrevDot} dot */
+  const seen = (dot) => {
+    if (dot.online) return 'Online';
+    if (!dot.lastSeen) return 'Not seen since Grev Home started';
+    const minutes = Math.round((Date.now() - new Date(dot.lastSeen).getTime()) / 60000);
+    return minutes < 60 ? `Offline, seen ${minutes} min ago` : 'Offline';
+  };
+
+  function paintList() {
+    if (!dots.length) {
+      body.replaceChildren(h('div', { class: 'card dots-empty' },
+        h('div', { class: 'dots-ring big' }, h('span', null, '●')),
+        h('h2', null, 'No Dots yet'),
+        h('p', { class: 'muted' }, 'Put the GrevDots program on an Echo Dot and turn it on. Its light ring shows a four-digit code, and it says it out loud: tap “Add a Dot” and enter it.'),
+        h('button', { class: 'primary', onClick: addDot }, '＋ Add a Dot')));
+      return;
+    }
+    body.replaceChildren(h('div', { class: 'device-grid dots-grid' }, ...dots.map((dot) => {
+      const s = dot.settings;
+      return h('div', { class: dot.online ? 'device-card dot-card' : 'device-card dot-card offline' },
+        h('button', { class: 'dot-top', onClick: () => edit(dot) },
+          h('span', { class: 'dots-ring', style: { borderColor: s.ring.colour, boxShadow: dot.online ? `0 0 18px ${s.ring.colour}` : 'none' } }),
+          h('span', { class: 'dot-name' }, h('b', null, s.name), h('span', { class: 'muted' }, s.room || 'No room'))),
+        h('div', { class: 'small-text muted' }, [seen(dot), dot.state.muted ? '🎙️ Microphone off' : null, dot.state.volume != null ? `🔊 ${dot.state.volume}` : null].filter(Boolean).join(' · ')),
+        h('div', { class: 'row' },
+          h('button', { onClick: () => test(dot, 'flash') }, '✨ Find it'),
+          h('span', { class: 'spacer' }),
+          h('button', { onClick: () => edit(dot) }, '⚙️ Settings')));
+    })),
+    address ? h('p', { class: 'muted small-text' }, `Dots reach Grev Home at ${address}.`) : null);
+  }
+
+  /** @param {GrevDot} dot @param {'flash' | 'chime' | 'say'} kind @param {string} [text] */
+  async function test(dot, kind, text) {
+    try {
+      await api.testDot(dot.id, kind, text);
+      toast(dot.online ? { flash: `${dot.settings.name} is flashing`, chime: `${dot.settings.name} is chiming`, say: 'Sent' }[kind] : `${dot.settings.name} is offline: it'll do it when it's back`);
+    } catch (e) { fail(e); }
+  }
+
+  function addDot() {
+    let room = '';
+    const code = textField({ placeholder: 'The code the Dot shows', maxLength: 4 });
+    const name = textField({ placeholder: 'Name, e.g. Kitchen Dot', maxLength: 40 });
+    const own = textField({ placeholder: 'Another room', maxLength: 40, onChange: (v) => { room = v.trim(); paintRooms(); } });
+    const rooms = h('div', { class: 'choices' });
+    const paintRooms = () => rooms.replaceChildren(...ROOMS.map((r) => h('button', { class: room === r ? 'choice on' : 'choice', onClick: () => { room = r; paintRooms(); } }, r)));
+    paintRooms();
+    const layer = h('div', { class: 'assistant-layer centre' });
+    layer.append(h('div', { class: 'sheet dots-sheet' },
+      h('h2', null, '＋ Add a Dot'),
+      h('p', { class: 'muted' }, 'Turn on the Dot with the GrevDots program on it, on the same Wi-Fi as this screen. It shows and says a four-digit code.'),
+      address ? h('p', { class: 'muted small-text' }, `If it asks where Grev Home is: ${address}`) : null,
+      h('label', null, 'Code'), code.el,
+      h('label', null, 'Name'), name.el,
+      h('label', null, 'Room'), rooms, own.el,
+      h('div', { class: 'row actions' },
+        h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Cancel'),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'primary', onClick: async () => {
+          if (!/^\d{4}$/.test(code.get().trim())) { toast('Enter the four-digit code the Dot shows.'); return; }
+          const approval = await adminApproval();
+          if (!approval) return;
+          try {
+            const dot = await api.pairDot({ code: code.get().trim(), name: name.get().trim() || (room ? `${room} Dot` : 'Dot'), room, ...approval });
+            layer.remove();
+            toast(`Added ${dot.settings.name}`);
+            await load();
+          } catch (e) { fail(e); }
+        } }, 'Add'))));
+    document.body.append(layer);
+  }
+
+  /** @param {GrevDot} dot */
+  function edit(dot) {
+    editing = true;
+    /** @type {DotSettings} */
+    const draft = structuredClone(dot.settings);
+    const members = state.status ? state.status.members : [];
+    const form = h('div', { class: 'editor event-form' });
+    const name = textField({ value: draft.name, placeholder: 'Name', maxLength: 40, onChange: (v) => { draft.name = v; paint(); } });
+    const ownRoom = textField({ value: ROOMS.includes(draft.room) ? '' : draft.room, placeholder: 'Another room', maxLength: 40, onChange: (v) => { draft.room = v.trim(); paint(); } });
+    /** @param {string} label @param {boolean} on @param {() => void} pick */
+    const choice = (label, on, pick) => h('button', { class: on ? 'choice on' : 'choice', onClick: () => { pick(); paint(); } }, label);
+    /** @param {string} label @param {boolean} on @param {(on: boolean) => void} set */
+    const yesNo = (label, on, set) => h('div', { class: 'dots-setting' }, h('span', null, label),
+      h('div', { class: 'choices' }, choice('On', on, () => set(true)), choice('Off', !on, () => set(false))));
+    const part = folds(form, () => paint(), 'name');
+    const done = () => { editing = false; load(); };
+
+    /** @param {string} key */
+    const actionText = (key) => {
+      const a = draft.buttons[key];
+      const button = key.split('.')[0];
+      return a.kind === 'default' ? `Usual (${USUAL[button]})` : a.kind === 'run' ? `“${(a.text || '').split('\n')[0]}”` : /** @type {string} */ ((KINDS.find(([k]) => k === a.kind) || ['', a.kind])[1]);
+    };
+
+    /** One button, pressed or held. @param {string} key @param {string} label */
+    const buttonChoice = (key, label) => {
+      const a = draft.buttons[key];
+      const run = textField({ value: a.text || '', placeholder: 'What to do, as you’d ask it, e.g. turn off the kitchen lights', maxLength: 300, multiline: true,
+        onChange: (v) => { draft.buttons[key] = { kind: 'run', text: v }; paint(); } });
+      return [h('label', null, label),
+        h('div', { class: 'choices' }, ...KINDS.map(([kind, name]) => choice(name, a.kind === kind, () => { draft.buttons[key] = { kind, text: kind === 'run' ? a.text || '' : null }; }))),
+        a.kind === 'run' ? run.el : null,
+        a.kind === 'run' ? h('p', { class: 'muted small-text' }, 'Anything Grev Home or GM-Home-1 can do: lights, routines, music, the shopping list. A line each for more than one.') : null];
+    };
+
+    const shortcutList = () => [
+      h('p', { class: 'muted small-text' }, 'Say a phrase and Grev Home does it straight away, with no AI. For example “goodnight” could turn off the downstairs lights and say tomorrow’s first event.'),
+      ...draft.shortcuts.map((s, n) => h('div', { class: 'dots-shortcut' },
+        h('button', { class: 'dots-shortcut-text', onClick: () => shortcut(n) }, h('b', null, `“${s.phrase}”`), h('span', { class: 'muted' }, s.run.split('\n').join(' · '))),
+        h('button', { class: 'ghost', 'aria-label': 'Remove', onClick: () => { draft.shortcuts.splice(n, 1); paint(); } }, '✕'))),
+      h('button', { onClick: () => shortcut(-1) }, '＋ Add a shortcut')];
+
+    /** Adds or changes a shortcut. @param {number} n -1 for a new one */
+    const shortcut = (n) => {
+      const old = n >= 0 ? draft.shortcuts[n] : { phrase: '', run: '' };
+      const phrase = textField({ value: old.phrase, placeholder: 'When I say…', maxLength: 60 });
+      const run = textField({ value: old.run, placeholder: 'Do this (a line each), e.g. turn off the downstairs lights', maxLength: 600, multiline: true });
+      const layer = h('div', { class: 'assistant-layer centre' });
+      layer.append(h('div', { class: 'sheet dots-sheet' },
+        h('h2', null, n >= 0 ? 'Change the shortcut' : 'New shortcut'),
+        h('label', null, 'When I say'), phrase.el,
+        h('label', null, 'Do this'), run.el,
+        h('div', { class: 'row actions' },
+          h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Cancel'),
+          h('span', { class: 'spacer' }),
+          h('button', { class: 'primary', onClick: () => {
+            const made = { phrase: phrase.get().trim(), run: run.get().trim() };
+            if (!made.phrase || !made.run) { toast('Fill in both.'); return; }
+            if (n >= 0) draft.shortcuts[n] = made; else draft.shortcuts.push(made);
+            layer.remove();
+            paint();
+          } }, 'Done'))));
+      document.body.append(layer);
+    };
+
+    const save = async () => {
+      if (!draft.name.trim()) { toast('Give it a name.'); return; }
+      if (Object.values(draft.buttons).some((a) => a.kind === 'run' && !(a.text || '').trim())) { toast('Say what “Do something” should do, or choose another.'); return; }
+      try {
+        await api.saveDot(dot.id, draft);
+        toast(dot.online ? `Saved: ${draft.name} has it now` : `Saved: ${draft.name} gets it when it's back online`);
+        done();
+      } catch (e) { fail(e); }
+    };
+
+    const remove = async () => {
+      const approval = await adminApproval();
+      if (!approval) return;
+      try {
+        await api.removeDot(dot.id, approval);
+        toast(`Removed ${dot.settings.name}. Restart it to add it again.`);
+        done();
+      } catch (e) { fail(e); }
+    };
+
+    const say = textField({ placeholder: 'Type something for it to say', maxLength: 200, onChange: (v) => { if (v.trim()) test(dot, 'say', v.trim()); } });
+    const paint = () => {
+      const r = draft.ring;
+      const s = draft.sound;
+      const v = draft.voice;
+      const who = members.find((m) => m.grevId === v.memberId);
+      part.show(h('div', { class: 'row' }, h('span', { class: 'dots-ring', style: { borderColor: r.colour } }), h('h2', null, draft.name || 'Dot')), [
+        part('name', '🏷️', 'Name and room', [draft.name, draft.room].filter(Boolean).join(' · '),
+          h('label', null, 'Name'), name.el,
+          h('label', null, 'Room'),
+          h('div', { class: 'choices' }, ...ROOMS.map((room) => choice(room, draft.room === room, () => { draft.room = room; ownRoom.set(''); }))), ownRoom.el),
+        part('ring', '💫', 'Light ring', h('span', null, h('span', { class: 'dot', style: { background: r.colour } }), ` ${r.brightness}%`),
+          h('label', null, 'Colour'), colourPicker(r.colour, (c) => { r.colour = c; paint(); }),
+          h('label', null, 'Brightness'), numberField({ title: 'Brightness', value: r.brightness, steps: [-10, 10], min: 0, max: 100, unit: (n) => `${n}%`, onChange: (n) => { r.brightness = n ?? 70; paint(); } }),
+          h('label', null, 'It lights up'),
+          yesNo('While listening', r.listening, (on) => { r.listening = on; }),
+          yesNo('While thinking', r.thinking, (on) => { r.thinking = on; }),
+          yesNo('For timers', r.timers, (on) => { r.timers = on; }),
+          yesNo('For alerts and reminders', r.alerts, (on) => { r.alerts = on; }),
+          yesNo('As a night light', r.nightLight, (on) => { r.nightLight = on; }),
+          r.nightLight ? h('div', null, h('label', null, 'Night light colour'), colourPicker(r.nightColour, (c) => { r.nightColour = c; paint(); })) : null),
+        part('buttons', '🔘', 'Buttons', `● ${actionText('action.press')}`,
+          h('p', { class: 'muted small-text' }, 'What each button does when it’s pressed, and when it’s held down.'),
+          ...BUTTONS.flatMap(([id, icon, label]) => [h('h3', { class: 'dots-button-name' }, `${icon}  ${label}`), ...buttonChoice(`${id}.press`, 'Press'), ...buttonChoice(`${id}.hold`, 'Hold')])),
+        part('shortcuts', '💬', 'Shortcut phrases', draft.shortcuts.length ? draft.shortcuts.map((x) => x.phrase).join(', ') : 'None', ...shortcutList()),
+        part('sound', '🔊', 'Sound', `Volume ${s.volume}${s.quietHours ? `, quiet ${s.quietFrom}–${s.quietTo}` : ''}`,
+          h('label', null, 'Volume'), numberField({ title: 'Volume', value: s.volume, min: 0, max: 10, onChange: (n) => { s.volume = n ?? 5; paint(); } }),
+          yesNo('Chime when it hears its wake word', s.chime, (on) => { s.chime = on; }),
+          yesNo('Quiet hours', s.quietHours, (on) => { s.quietHours = on; }),
+          s.quietHours ? h('div', { class: 'times' },
+            h('div', null, h('label', null, 'From'), timeField({ title: 'Quiet from', value: s.quietFrom, small: true, onChange: (t) => { if (t) s.quietFrom = t; paint(); } })),
+            h('div', null, h('label', null, 'Until'), timeField({ title: 'Quiet until', value: s.quietTo, small: true, onChange: (t) => { if (t) s.quietTo = t; paint(); } }))) : null,
+          s.quietHours ? h('div', null, h('label', null, 'Volume in quiet hours (the ring dims too)'),
+            numberField({ title: 'Quiet volume', value: s.quietVolume, min: 0, max: 10, onChange: (n) => { s.quietVolume = n ?? 2; paint(); } })) : null),
+        part('voice', '🗣️', 'Voice', `${WAKE[v.wakeWord] || v.wakeWord}${who ? `, as ${who.name}` : ''}`,
+          h('label', null, 'Wake word'),
+          h('div', { class: 'choices' }, ...Object.entries(WAKE).map(([id, label]) => choice(label, v.wakeWord === id, () => { v.wakeWord = id; }))),
+          h('label', null, 'How easily it wakes'),
+          numberField({ title: 'How easily it wakes', value: v.sensitivity, min: 1, max: 10, unit: (n) => (n <= 3 ? `${n}: only when it’s sure` : n >= 8 ? `${n}: very easily` : String(n)), onChange: (n) => { v.sensitivity = n ?? 5; paint(); } }),
+          h('label', null, 'It answers as'),
+          h('div', { class: 'choices' }, choice('The household', !v.memberId, () => { v.memberId = null; }),
+            ...members.map((m) => choice(m.name, v.memberId === m.grevId, () => { v.memberId = m.grevId; }))),
+          h('p', { class: 'muted small-text' }, 'For “what have I got on?” and private lists. A Dot in someone’s bedroom can answer as them.'),
+          yesNo('Say answers out loud', v.speakAnswers, (on) => { v.speakAnswers = on; })),
+        part('about', 'ℹ️', 'This Dot', dot.online ? 'Online' : 'Offline',
+          h('div', { class: 'small-text muted' }, [seen(dot), dot.state.model, dot.state.version && `GrevDots ${dot.state.version}`, dot.state.address].filter(Boolean).join(' · ')),
+          h('div', { class: 'row' },
+            h('button', { onClick: () => test(dot, 'flash') }, '✨ Flash its ring'),
+            h('button', { onClick: () => test(dot, 'chime') }, '🔔 Chime')),
+          say.el,
+          h('button', { class: 'danger', onClick: remove }, 'Remove this Dot')),
+      ], h('div', { class: 'row actions' },
+        h('button', { class: 'ghost', onClick: done }, 'Cancel'),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'primary', onClick: save }, 'Save')));
+    };
+    body.replaceChildren(h('div', { class: 'card editor-card part-form' }, form));
+    paint();
+  }
+
+  root.append(h('div', { class: 'screen' },
+    h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'GrevDots'), h('span', { class: 'spacer' }),
+      h('button', { class: 'primary', onClick: addDot }, '＋ Add a Dot')),
+    body));
+  load();
+  // Who's online changes by itself.
+  const timer = setInterval(() => { if (!editing) load(); }, 15000);
+  return () => { stopped = true; clearInterval(timer); };
+}

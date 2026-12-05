@@ -1343,3 +1343,21 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .lock .photo-slide { background: transparent; }
 .lock .photo-slide.collage { gap: 0; }
 .lock .time[hidden], .lock .date[hidden] { display: none; }
+
+/* GrevDots (views/dots.js) */
+.dots-ring { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 7px solid var(--accent); display: inline-flex; align-items: center; justify-content: center; }
+.dots-ring.big { width: 120px; height: 120px; border-width: 14px; font-size: 34px; color: var(--muted); }
+.dots-empty { max-width: 760px; margin: 40px auto; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.dot-card.offline { opacity: 0.7; }
+.dot-top { display: flex; align-items: center; gap: 16px; text-align: left; border: none; background: none; padding: 0; min-height: 0; }
+.dot-name { display: flex; flex-direction: column; min-width: 0; }
+.dot-name b { font-size: 26px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dots-sheet { max-height: 92vh; overflow-y: auto; }
+.dots-setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.dots-button-name { margin: 14px 0 0; }
+.dots-shortcut { display: flex; align-items: center; gap: 10px; }
+.dots-shortcut-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
+.dots-shortcut-text .muted { font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.dots-grid { grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); }
+.dot-card .row { flex-wrap: nowrap; }
+.dot-card .row button { white-space: nowrap; }

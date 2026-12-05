@@ -1,7 +1,7 @@
 // @ts-check
 // Grev Home app entry: loads state from the GrevOS Agent and switches between screens.
 import { api, setMemberSession } from './api.js';
-import { closeOverlay, h, setDateFormat } from './ui.js';
+import { closeOverlay, h, setDateFormat, toast } from './ui.js';
 import { applyAppearance } from './appearance.js';
 import { renderSetup } from './views/setup.js';
 import { renderLock } from './views/lock.js';
@@ -15,12 +15,13 @@ import { renderCalendar } from './views/calendar.js';
 import { renderOrganiser } from './views/organiser.js';
 import { renderMeals, cooking } from './views/meals.js';
 import { renderKitchen, activeTimers } from './views/kitchen.js';
-import { renderVideos, videoPlaying } from './views/videos.js';
+import { renderVideos, videoPlaying, foundVideo } from './views/videos.js';
 import { renderInstaller } from './views/installer.js';
 import { renderStore } from './views/store.js';
 import { renderStock } from './views/stock.js';
 import { renderRecords, renderHub } from './views/family.js';
 import { renderSmartHome } from './views/smarthome.js';
+import { renderDots } from './views/dots.js';
 import { renderWeather } from './views/weather.js';
 import { renderRadio } from './views/radio.js';
 import { renderTv } from './views/tv.js';
@@ -96,7 +97,7 @@ export function travel(step) {
 }
 
 /** Shows a screen, or one part of it.
- * @param {'category' | 'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'admin' | 'calendar' | 'organiser' | 'meals' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather' | 'radio' | 'tv' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'money' | 'votes' | 'guests' | 'school' | 'account'} screen @param {string} [part] */
+ * @param {'category' | 'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'admin' | 'calendar' | 'organiser' | 'meals' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'dots' | 'weather' | 'radio' | 'tv' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'money' | 'votes' | 'guests' | 'school' | 'account'} screen @param {string} [part] */
 export function go(screen, part = '') {
   const from = { screen: state.screen, part: state.part, side: state.side };
   const to = { screen, part, side: screen === 'category' ? `page:${part}` : screen === 'home' || screen === 'settings' || screen === 'admin' ? screen : state.side };
@@ -125,7 +126,7 @@ function show(to) {
   const stage = full ? root : h('main', { class: 'stage' });
   root.classList.toggle('with-panel', !full);
   root.replaceChildren(...(full ? [] : [sidePanel(), h('div', { class: 'page' }, statusBar(), stage)]));
-  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, category: renderCategory, settings: renderSettings, admin: renderAdmin, calendar: renderCalendar, organiser: renderOrganiser, meals: renderMeals, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather, radio: renderRadio, tv: renderTv, emergency: renderEmergency, files: renderFiles, photos: renderPhotos, routines: renderRoutines, today: renderToday, money: renderMoney, votes: renderVotes, guests: renderGuests, school: renderSchool, account: renderAccount };
+  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, category: renderCategory, settings: renderSettings, admin: renderAdmin, calendar: renderCalendar, organiser: renderOrganiser, meals: renderMeals, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, dots: renderDots, weather: renderWeather, radio: renderRadio, tv: renderTv, emergency: renderEmergency, files: renderFiles, photos: renderPhotos, routines: renderRoutines, today: renderToday, money: renderMoney, votes: renderVotes, guests: renderGuests, school: renderSchool, account: renderAccount };
   cleanup = /** @type {any} */ (views)[screen](stage) || null;
 }
 
@@ -208,6 +209,24 @@ function wakeScreen(byItself) {
   if (!byItself) resetIdle();
 }
 sleepLayer.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); wakeScreen(!e.isTrusted); });
+/** Something said to a Dot that opens a page here ("play ... on YouTube"): open it, with the answer. */
+async function watchDots() {
+  let seen = -1;
+  for (;;) {
+    try {
+      if (seen < 0) { seen = (await api.dotShow()).id; continue; }
+      const { id, show } = await api.dotShow(seen);
+      seen = id;
+      if (!show || !state.status || state.screen === 'lock' || state.screen === 'installer' || state.screen === 'setup') continue;
+      foundVideo(show.show.part, show.show.title);
+      go(show.show.screen, show.show.part);
+      toast(`${show.dot}: ${show.text}`);
+    } catch {
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+}
+
 async function watchPowerButton() {
   let seen = -1;
   for (;;) {
@@ -241,7 +260,7 @@ async function start() {
       go(status.installer ? 'installer' : status.setupComplete ? 'lock' : 'setup');
       resetIdle();
       watchPowerButton();
-      if (!status.installer) { startReminders(); startStatusBar(); setInterval(offerUpdate, 10 * 60 * 1000); }
+      if (!status.installer) { startReminders(); startStatusBar(); watchDots(); setInterval(offerUpdate, 10 * 60 * 1000); }
       return;
     } catch {
       root.textContent = attempt < 3 ? '' : 'Waiting for Grevbian…';

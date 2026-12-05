@@ -315,6 +315,18 @@ export const api = {
   testAi: (connection, key) => request('POST', '/api/ai/test', { connection, key }),
   /** @param {string} message @param {{ role: string, content: string }[]} history @param {string | null} memberId @returns {Promise<{ reply: string, source: string, changes: string[], show?: { screen: any, part: string, title: string } | null }>} */
   askAi: (message, history, memberId) => request('POST', '/api/ai/ask', { message, history, memberId }),
+  // ---- GrevDots ----
+  dots: () => request('GET', '/api/dots'),
+  /** @param {{ code: string, name: string, room: string, adminGrevId: string, adminPin: string | null }} body */
+  pairDot: (body) => request('POST', '/api/dots/pair', body),
+  /** @param {string} id @param {object} settings */
+  saveDot: (id, settings) => request('PUT', `/api/dots/${encodeURIComponent(id)}`, settings),
+  /** @param {string} id @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  removeDot: (id, approval) => request('POST', `/api/dots/${encodeURIComponent(id)}/remove`, approval),
+  /** @param {string} id @param {'flash' | 'chime' | 'say'} kind @param {string} [text] */
+  testDot: (id, kind, text) => request('POST', `/api/dots/${encodeURIComponent(id)}/test`, { kind, text: text || null }),
+  /** Waits for something said to a Dot that opens a page. @param {number} [after] */
+  dotShow: (after) => request('GET', after === undefined ? '/api/dots/show' : `/api/dots/show?after=${after}`),
   // ---- household records (message board, countdowns, contacts, rewards, plants, parcels, bills, medicines) ----
   /** @param {string} kind */
   records: (kind) => request('GET', `/api/records/${kind}`, undefined, unlockHeader()),

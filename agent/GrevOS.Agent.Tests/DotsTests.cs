@@ -1,0 +1,143 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using GrevOS.Agent.Dots;
+
+namespace GrevOS.Agent.Tests;
+
+public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>, IAsyncLifetime
+{
+    private HttpClient Client => agent.Client;
+    private string adminId = "";
+
+    public async Task InitializeAsync()
+    {
+        var status = await Client.GetFromJsonAsync<JsonElement>("/api/status");
+        if (!status.GetProperty("setupComplete").GetBoolean())
+        {
+            (await Client.PostAsJsonAsync("/api/setup", new { householdName = "Test", memberName = "Admin", colour = "#2FC7FF", pin = "4321" })).EnsureSuccessStatusCode();
+            status = await Client.GetFromJsonAsync<JsonElement>("/api/status");
+        }
+        adminId = status.GetProperty("members")[0].GetProperty("grevId").GetString()!;
+    }
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    /// <summary>A Dot asks for a code, the screen adds it, and the Dot collects its key.</summary>
+    private async Task<(string Id, HttpClient Dot)> AddDot(string name)
+    {
+        var hello = await (await Client.PostAsJsonAsync("/dots/pair", new { model = "Echo Dot (2nd gen)", version = "0.1" })).Content.ReadFromJsonAsync<JsonElement>();
+        var pairing = hello.GetProperty("pairing").GetString();
+        var code = hello.GetProperty("code").GetString()!;
+        Assert.Matches("^[0-9]{4}$", code);
+        var waiting = await (await Client.PostAsJsonAsync("/dots/pair/check", new { pairing })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(waiting.GetProperty("added").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client.PostAsJsonAsync("/api/dots/pair", new { code, name, room = "Kitchen", adminGrevId = adminId, adminPin = "0000" })).StatusCode);
+        var added = await Client.PostAsJsonAsync("/api/dots/pair", new { code, name, room = "Kitchen", adminGrevId = adminId, adminPin = "4321" });
+        added.EnsureSuccessStatusCode();
+        var id = (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+
+        var done = await (await Client.PostAsJsonAsync("/dots/pair/check", new { pairing })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(id, done.GetProperty("dot").GetString());
+        var key = done.GetProperty("key").GetString()!;
+        // The key is given once.
+        Assert.Equal(HttpStatusCode.NotFound, (await Client.PostAsJsonAsync("/dots/pair/check", new { pairing })).StatusCode);
+
+        var dot = new HttpClient { BaseAddress = Client.BaseAddress };
+        dot.DefaultRequestHeaders.Add(AgentHost.DotTokenHeader, key);
+        return (id, dot);
+    }
+
+    [Fact]
+    public async Task A_dot_is_added_with_its_code_and_gets_its_settings_as_soon_as_they_change()
+    {
+        var (id, dot) = await AddDot("Kitchen Dot");
+        var me = await dot.GetFromJsonAsync<JsonElement>("/dots/me");
+        Assert.Equal("Kitchen Dot", me.GetProperty("settings").GetProperty("name").GetString());
+        Assert.Equal("listen", me.GetProperty("settings").GetProperty("buttons").GetProperty("action.press").GetProperty("kind").GetString());
+        var revision = me.GetProperty("revision").GetInt64();
+
+        // The Dot waits; a change on the screen answers it straight away.
+        var waiting = dot.GetFromJsonAsync<JsonElement>($"/dots/me?revision={revision}&wait=20");
+        await Task.Delay(200);
+        Assert.False(waiting.IsCompleted);
+        var settings = JsonNode.Parse(me.GetProperty("settings").GetRawText())!;
+        settings["name"] = "Big kitchen Dot";
+        settings["ring"]!["colour"] = "not a colour";
+        settings["sound"]!["volume"] = 99;
+        (await Client.PutAsJsonAsync($"/api/dots/{id}", settings)).EnsureSuccessStatusCode();
+        var changed = await waiting.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("Big kitchen Dot", changed.GetProperty("settings").GetProperty("name").GetString());
+        Assert.Equal("#2FC7FF", changed.GetProperty("settings").GetProperty("ring").GetProperty("colour").GetString());
+        Assert.Equal(10, changed.GetProperty("settings").GetProperty("sound").GetProperty("volume").GetInt32());
+
+        // "Find it" reaches the Dot too.
+        (await Client.PostAsJsonAsync($"/api/dots/{id}/test", new { kind = "flash" })).EnsureSuccessStatusCode();
+        var told = await dot.GetFromJsonAsync<JsonElement>($"/dots/me?revision={changed.GetProperty("revision").GetInt64()}&wait=5");
+        Assert.Equal("flash", told.GetProperty("commands")[0].GetProperty("kind").GetString());
+
+        (await dot.PostAsJsonAsync("/dots/me/state", new { volume = 4, muted = false, version = "0.1.1" })).EnsureSuccessStatusCode();
+        var listed = (await Client.GetFromJsonAsync<JsonElement>("/api/dots")).GetProperty("dots").EnumerateArray().First(d => d.GetProperty("id").GetString() == id);
+        Assert.True(listed.GetProperty("online").GetBoolean());
+        Assert.Equal(4, listed.GetProperty("state").GetProperty("volume").GetInt32());
+    }
+
+    [Fact]
+    public async Task Buttons_and_shortcuts_do_what_they_are_set_to()
+    {
+        var (id, dot) = await AddDot("Hall Dot");
+        var press = await (await dot.PostAsJsonAsync("/dots/me/press", new { button = "action", hold = false })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(press.GetProperty("listen").GetBoolean());
+        var volume = await (await dot.PostAsJsonAsync("/dots/me/press", new { button = "up", hold = false })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(volume.GetProperty("own").GetBoolean());
+
+        var settings = JsonNode.Parse((await dot.GetFromJsonAsync<JsonElement>("/dots/me")).GetProperty("settings").GetRawText())!;
+        settings["buttons"]!["action.hold"] = new JsonObject { ["kind"] = "run", ["text"] = "we need pineapple" };
+        settings["shortcuts"] = new JsonArray(new JsonObject { ["phrase"] = "Goodnight", ["run"] = "we need custard\nwe need jelly" });
+        (await Client.PutAsJsonAsync($"/api/dots/{id}", settings)).EnsureSuccessStatusCode();
+
+        var held = await (await dot.PostAsJsonAsync("/dots/me/press", new { button = "action", hold = true })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("Pineapple", held.GetProperty("say").GetString());
+        var night = await (await dot.PostAsJsonAsync("/dots/me/ask", new { text = "goodnight." })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("Custard", night.GetProperty("say").GetString());
+        Assert.Contains("Jelly", night.GetProperty("say").GetString());
+        var list = await (await dot.PostAsJsonAsync("/dots/me/ask", new { text = "what's the shopping list" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("Jelly", list.GetProperty("say").GetString());
+    }
+
+    [Fact]
+    public async Task Only_its_own_key_works_and_a_removed_dot_is_shut_out()
+    {
+        using var stranger = new HttpClient { BaseAddress = Client.BaseAddress };
+        stranger.DefaultRequestHeaders.Add(AgentHost.DotTokenHeader, "nope");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await stranger.GetAsync("/dots/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Client.PostAsJsonAsync("/api/dots/pair", new { code = "0000", adminGrevId = adminId, adminPin = "4321" })).StatusCode);
+
+        var (id, dot) = await AddDot("Spare Dot");
+        Assert.Equal(HttpStatusCode.OK, (await dot.GetAsync("/dots/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client.PostAsJsonAsync($"/api/dots/{id}/remove", new { adminGrevId = adminId, adminPin = "0000" })).StatusCode);
+        (await Client.PostAsJsonAsync($"/api/dots/{id}/remove", new { adminGrevId = adminId, adminPin = "4321" })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await dot.GetAsync("/dots/me")).StatusCode);
+    }
+
+    [Fact]
+    public void Settings_are_made_safe()
+    {
+        var bad = DotsService.Defaults("", "") with
+        {
+            Name = new string('x', 100),
+            Voice = new DotVoice("ok_google", 50, "", true),
+            Buttons = new Dictionary<string, DotAction> { ["action.press"] = new("explode"), ["up.press"] = new("run", "  ") },
+        };
+        var safe = DotsService.Tidy(bad);
+        Assert.Equal(40, safe.Name.Length);
+        Assert.Equal("alexa", safe.Voice.WakeWord);
+        Assert.Equal(10, safe.Voice.Sensitivity);
+        Assert.Null(safe.Voice.MemberId);
+        Assert.Equal("listen", safe.Buttons["action.press"].Kind);
+        Assert.Equal("none", safe.Buttons["up.press"].Kind);
+        Assert.Equal(8, safe.Buttons.Count);
+    }
+}

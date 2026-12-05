@@ -6,8 +6,14 @@ namespace GrevOS.Agent;
 /// </summary>
 public sealed class AgentOptions
 {
-    /// <summary>TCP port on 127.0.0.1 (GREVOS_PORT). The agent never listens on other interfaces.</summary>
+    /// <summary>TCP port on 127.0.0.1 (GREVOS_PORT). Grev Home is only served here.</summary>
     public int Port { get; init; } = 8470;
+
+    /// <summary>
+    /// TCP port on the home network for GrevDots (GREVOS_DOTS_PORT, 8471 on a device; 0 is off). It only answers
+    /// /dots, and every call there needs a Dot's own key, or a code typed on the screen to add one.
+    /// </summary>
+    public int DotsPort { get; init; }
 
     /// <summary>Persistent data folder (GREVOS_DATA).</summary>
     public string DataDirectory { get; init; } = "/var/lib/grevos";
@@ -65,6 +71,7 @@ public sealed class AgentOptions
         return new AgentOptions
         {
             Port = int.TryParse(Env("GREVOS_PORT"), out var port) ? port : defaults.Port,
+            DotsPort = int.TryParse(Env("GREVOS_DOTS_PORT"), out var dots) && dots is >= 0 and <= 65535 ? dots : 8471,
             DataDirectory = Env("GREVOS_DATA") ?? defaults.DataDirectory,
             WebRoot = Env("GREVOS_WEBROOT") ?? defaults.WebRoot,
             SystemRoot = Env("GREVOS_SYSROOT") ?? defaults.SystemRoot,
