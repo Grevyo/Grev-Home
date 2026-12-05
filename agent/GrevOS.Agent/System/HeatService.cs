@@ -5,29 +5,30 @@ namespace GrevOS.Agent.SystemServices;
 
 public sealed record HeatEvent(DateTimeOffset At, string Text);
 
-/// <param name="Case">The warmest of the case sensors (SEN1, SEN2…), what a hand feels.</param>
+/// <param name="Processor">The processor's own temperature (x86_pkg_temp).</param>
 /// <param name="TopMhz">The processor's own top speed.</param>
 /// <param name="LimitMhz">The top speed allowed now.</param>
-public sealed record HeatStatus(bool Available, bool On, double? Case, double HotCelsius, int TopMhz, int LimitMhz, int FloorMhz, string State, IReadOnlyList<HeatEvent> Recent);
+public sealed record HeatStatus(bool Available, bool On, double? Processor, double HotCelsius, int TopMhz, int LimitMhz, int FloorMhz, string State, IReadOnlyList<HeatEvent> Recent);
 
 /// <summary>
-/// Keeps the case from getting hot without making Grev Home feel slow: it does nothing until the case stays above
-/// <see cref="Hot"/> for a few minutes, then lowers the processor's top speed a step at a time (never below
-/// <see cref="FloorMhz"/>), and gives it back as the case cools. It reads files the kernel already keeps, every
+/// Keeps the processor from overheating without making Grev Home feel slow: it does nothing until the processor itself
+/// stays above <see cref="Hot"/> for a few minutes, then lowers the processor's top speed a step at a time (never below
+/// <see cref="FloorMhz"/>), and gives it back as it cools. 0.3.32 watched the case sensors (SEN1…), but on the Surface
+/// some sit beside the processor and read over 45°C while the case feels cool, which held it at 2 GHz. It reads files the kernel already keeps, every
 /// <see cref="Every"/>, which costs next to nothing. The grevos-agent package lets the agent's group write the speed
 /// limit (tmpfiles.d/grevos-power.conf).
 /// </summary>
 public sealed class HeatService(AgentOptions options, HomeStore store, ILogger<HeatService> logger)
 {
     public static readonly TimeSpan Every = TimeSpan.FromSeconds(10);
-    public const double Hot = 45, Cool = 42;
+    public const double Hot = 90, Cool = 80;
     public const int FloorMhz = 2000, StepMhz = 300;
     private static readonly TimeSpan HotFor = TimeSpan.FromMinutes(3), Between = TimeSpan.FromMinutes(1);
     private const string Setting = "device.heat";
     private readonly object _gate = new();
     private readonly List<HeatEvent> _recent = [];
     private DateTimeOffset? _hotSince, _coolSince, _lastStep;
-    private double? _case;
+    private double? _heat;
     private int _limit;
 
     public HeatStatus Get()
@@ -37,12 +38,12 @@ public sealed class HeatService(AgentOptions options, HomeStore store, ILogger<H
             var top = TopMhz();
             var limit = _limit > 0 ? _limit : top;
             var on = IsOn();
-            var available = top > 0 && Limits().Count > 0 && Case() is not null;
+            var available = top > 0 && Limits().Count > 0 && Processor() is not null;
             var state = !available ? "This device can't be managed."
                 : !on ? "Off: the processor can always run at full speed."
-                : limit < top ? $"Cooling down: top speed held at {limit / 1000.0:0.0} GHz until the case cools."
+                : limit < top ? $"Cooling down: top speed held at {limit / 1000.0:0.0} GHz until the processor cools."
                 : "Not needed: running at full speed.";
-            return new HeatStatus(available, on, _case ?? Case(), Hot, top, limit, FloorMhz, state, [.. _recent.AsEnumerable().Reverse()]);
+            return new HeatStatus(available, on, _heat ?? Processor(), Hot, top, limit, FloorMhz, state, [.. _recent.AsEnumerable().Reverse()]);
         }
     }
 
@@ -75,8 +76,8 @@ public sealed class HeatService(AgentOptions options, HomeStore store, ILogger<H
         lock (_gate)
         {
             var top = TopMhz();
-            _case = Case();
-            if (top <= 0 || _case is not { } heat || !IsOn()) return;
+            _heat = Processor();
+            if (top <= 0 || _heat is not { } heat || !IsOn()) return;
             if (_limit <= 0) _limit = top;
             var ready = _lastStep is not { } last || now - last >= Between;
             if (heat >= Hot)
@@ -87,7 +88,7 @@ public sealed class HeatService(AgentOptions options, HomeStore store, ILogger<H
                 {
                     Write(Math.Max(FloorMhz, _limit - StepMhz));
                     _lastStep = now;
-                    Note($"The case was {heat:0}°C, so the top speed is now {_limit / 1000.0:0.0} GHz.");
+                    Note($"The processor was {heat:0}°C, so the top speed is now {_limit / 1000.0:0.0} GHz.");
                 }
             }
             else if (heat <= Cool)
@@ -98,7 +99,7 @@ public sealed class HeatService(AgentOptions options, HomeStore store, ILogger<H
                 {
                     Write(Math.Min(top, _limit + StepMhz));
                     _lastStep = now;
-                    Note(_limit >= top ? $"The case cooled to {heat:0}°C: back to full speed." : $"The case cooled to {heat:0}°C, so the top speed is now {_limit / 1000.0:0.0} GHz.");
+                    Note(_limit >= top ? $"The processor cooled to {heat:0}°C: back to full speed." : $"The processor cooled to {heat:0}°C, so the top speed is now {_limit / 1000.0:0.0} GHz.");
                 }
             }
             else _hotSince = _coolSince = null; // between the two: hold
@@ -119,15 +120,15 @@ public sealed class HeatService(AgentOptions options, HomeStore store, ILogger<H
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { logger.LogWarning("The processor's top speed can't be changed: {Message}", ex.Message); }
     }
 
-    /// <summary>The warmest case sensor, or null when there are none.</summary>
-    internal double? Case()
+    /// <summary>The processor's temperature, or null when it has no sensor.</summary>
+    internal double? Processor()
     {
         var root = options.SystemPath("/sys/class/thermal");
         if (!Directory.Exists(root)) return null;
         double? warmest = null;
         foreach (var zone in Directory.GetDirectories(root, "thermal_zone*"))
         {
-            if (Read(Path.Combine(zone, "type")) is not { } type || !type.StartsWith("SEN", StringComparison.Ordinal)) continue;
+            if (Read(Path.Combine(zone, "type")) is not "x86_pkg_temp") continue;
             if (long.TryParse(Read(Path.Combine(zone, "temp")), CultureInfo.InvariantCulture, out var milli) && milli is > 0 and < 150_000)
                 warmest = Math.Max(warmest ?? 0, milli / 1000.0);
         }
@@ -157,7 +158,7 @@ public sealed class HeatService(AgentOptions options, HomeStore store, ILogger<H
     }
 }
 
-/// <summary>Looks at the case temperature every 10 seconds.</summary>
+/// <summary>Looks at the processor's temperature every 10 seconds.</summary>
 public sealed class HeatWorker(HeatService heat, ILogger<HeatWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

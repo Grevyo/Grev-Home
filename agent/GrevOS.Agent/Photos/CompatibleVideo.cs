@@ -92,8 +92,9 @@ internal static class CompatibleVideo
             }
             foreach (var way in ways(input, output))
             {
-                var start = new ProcessStartInfo("/usr/bin/ffmpeg") { UseShellExecute = false, RedirectStandardError = true };
-                foreach (var arg in new[] { "-nostdin", "-loglevel", "error", "-y", "-protocol_whitelist", "file" }.Concat(way)) start.ArgumentList.Add(arg);
+                // At the lowest priority for the processor and the disk, so the screen always comes first.
+                var start = new ProcessStartInfo("/usr/bin/nice") { UseShellExecute = false, RedirectStandardError = true };
+                foreach (var arg in new[] { "-n", "19", "/usr/bin/ionice", "-c", "3", "/usr/bin/ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-protocol_whitelist", "file" }.Concat(way)) start.ArgumentList.Add(arg);
                 using var process = Process.Start(start)!;
                 try
                 {

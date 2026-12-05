@@ -13,6 +13,9 @@ public sealed class CoolingService(AgentOptions options, HomeStore store, ILogge
 {
     public static readonly string[] Modes = ["normal", "cool"];
     private const string Setting = "device.cooling";
+    /// <summary>The Surface's own power mode before Cooler changed it, to give back. 0.3.30 to 0.3.32 set "balanced" at
+    /// every start, which could be slower than what the Surface chose itself, so Normal leaves it alone.</summary>
+    private string? _ownProfile;
 
     public CoolingInfo Get() => new(Preferences().Count > 0, store.GetSetting(Setting) is "cool" ? "cool" : "normal");
 
@@ -32,7 +35,10 @@ public sealed class CoolingService(AgentOptions options, HomeStore store, ILogge
         {
             foreach (var file in Preferences()) File.WriteAllText(file, cool ? "balance_power" : "balance_performance");
             var profile = options.SystemPath("/sys/firmware/acpi/platform_profile");
-            if (File.Exists(profile)) File.WriteAllText(profile, cool ? "low-power" : "balanced");
+            if (!File.Exists(profile)) return;
+            var now = File.ReadAllText(profile).Trim();
+            if (cool && now != "low-power") { _ownProfile = now; File.WriteAllText(profile, "low-power"); }
+            else if (!cool && now == "low-power") { File.WriteAllText(profile, _ownProfile ?? "balanced"); _ownProfile = null; }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { logger.LogWarning("The processor's setting can't be changed: {Message}", ex.Message); }
     }
