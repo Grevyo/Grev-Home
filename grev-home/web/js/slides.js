@@ -187,7 +187,7 @@ export function slides(changed) {
     img.addEventListener('load', () => {
       if (gone()) return;
       show(card);
-      if (card.dataset.pan) requestAnimationFrame(() => card.querySelectorAll('img').forEach((i) => { const one = /** @type {HTMLImageElement} */ (i); if (one.complete) panLayer(one); else one.addEventListener('load', () => panLayer(one), { once: true }); }));
+      if (card.dataset.pan && el.dataset.fit !== 'whole') requestAnimationFrame(() => card.querySelectorAll('img').forEach((i) => { const one = /** @type {HTMLImageElement} */ (i); if (one.complete) panLayer(one); else one.addEventListener('load', () => panLayer(one), { once: true }); }));
       if (!item.live || look.videos === 'off') return;
       let started = false;
       const video = videoOf({ ...item, kind: 'video', id: item.live }, () => started && !gone());
