@@ -17,6 +17,13 @@ export const SWAP_CHOICE = ['swap', 'Between photos', [['', 'Fade'], ['drift', '
 export const FIT_CHOICE = ['fit', 'Photo size', [['', 'Fill the space'], ['whole', 'Whole photo']]];
 /** @type {import('./tile-look.js').Choice} */
 export const VIDEOS_CHOICE = ['videos', 'Videos and live photos', [['', 'Play'], ['live', 'Just live photos'], ['off', 'Just photos']]];
+/** @type {import('./tile-look.js').Choice[]} */
+export const LOCK_PHOTO_CHOICES = [
+  ['layout', 'Photo layout', [['', 'One at a time'], ['collage', 'Two side by side'], ['mix', 'Alternate single and collage']]],
+  ['motion', 'Live Photo playback', [['', 'Once per slide'], ['repeat', 'Repeat while shown']]],
+  ['still', 'Still before motion', [['', 'Play right away'], ['3', '3 seconds'], ['5', '5 seconds'], ['10', '10 seconds']]],
+  ['pan', 'Pan across cropped photos', [['', 'Off'], ['up', 'Bottom to top'], ['down', 'Top to bottom'], ['alternate', 'Alternate direction']]],
+];
 /** @type {import('./tile-look.js').Choice} */
 export const PHOTOS_CHOICE = ['photos', 'Photos', choosePhotos];
 
@@ -30,6 +37,9 @@ export function slides(changed) {
   let items = [];
   let at = 0;
   let timer = 0;
+  let motionTimer = 0;
+  let slide = 0;
+  let showingAt = 0;
   let key = '';
   /** @type {Record<string, string>} */
   let look = {};
@@ -46,18 +56,18 @@ export function slides(changed) {
     moving.play().catch(() => {});
   } });
   const hear = (/** @type {HTMLVideoElement | null} */ video) => { moving = video; sound.hidden = !video; sound.textContent = '🔇'; };
-  /** @param {MediaItem} item */
-  const videoOf = (item) => {
-    const video = /** @type {HTMLVideoElement} */ (h('video', { src: mediaSrc(item), muted: true, autoplay: true, playsinline: true }));
+  /** @param {MediaItem} item @param {() => boolean} [canPlay] */
+  const videoOf = (item, canPlay = () => true) => {
+    const video = /** @type {HTMLVideoElement} */ (h('video', { src: mediaSrc(item), muted: true, autoplay: canPlay(), playsinline: true }));
     video.muted = true;
     let retried = false;
     const retry = (/** @type {Event} */ event) => {
-      if (!video.hasAttribute('src') || retried || video.parentNode !== el) return;
+      if (!video.hasAttribute('src') || retried || !el.contains(video)) return;
       if (event.type === 'loadeddata' && video.videoWidth > 0) return;
       event.stopImmediatePropagation();
       retried = true;
       video.src = mediaSrc(item) + '&compatible=true';
-      video.play().catch(() => {});
+      if (canPlay()) video.play().catch(() => {});
     };
     video.addEventListener('loadeddata', retry);
     video.addEventListener('error', retry);
@@ -67,14 +77,17 @@ export function slides(changed) {
     if (node instanceof HTMLVideoElement) { node.pause(); node.removeAttribute('src'); node.load(); }
     node.remove();
   };
-  const clear = () => { for (const child of [...el.children]) discard(child); };
+  const clear = () => { clearTimeout(motionTimer); for (const child of [...el.children]) discard(child); };
   const next = () => {
     clearTimeout(timer);
     if (!items.length) return;
+    hear(null);
     for (const video of el.querySelectorAll('video')) { video.muted = true; video.pause(); }
+    clearTimeout(motionTimer);
+    showingAt = at % items.length;
     const item = items[at++ % items.length];
-    const [last, turn] = [key, at];
-    const gone = () => last !== key || turn !== at;
+    const turn = ++slide;
+    const gone = () => turn !== slide || !key;
     const show = (/** @type {HTMLElement} */ shown) => {
       if (gone()) return;
       hear(shown instanceof HTMLVideoElement ? shown : null);
@@ -107,27 +120,63 @@ export function slides(changed) {
       video.play().catch(() => {});
       return;
     }
+    const duration = Number(look.every || 30);
+    const card = h('div', { class: 'photo-slide',
+      'data-pan': look.pan === 'alternate' ? (turn % 2 ? 'up' : 'down') : look.pan });
+    card.style.setProperty('--photo-duration', duration + 's');
+    const primary = h('div', { class: 'photo-pane' });
+    card.append(primary);
+    const partner = look.layout === 'collage' || (look.layout === 'mix' && turn % 2 === 0)
+      ? items.slice(showingAt + 1).concat(items.slice(0, showingAt)).find(p => p.kind === 'image' && p.id !== item.id)
+      : null;
+    if (partner) {
+      card.classList.add('collage');
+      const companion = h('img', { src: mediaSrc(partner), alt: '' });
+      companion.addEventListener('error', () => { companion.parentElement?.remove(); card.classList.remove('collage'); });
+      card.append(h('div', { class: 'photo-pane' }, companion));
+    }
     const img = /** @type {HTMLImageElement} */ (h('img', { src: mediaSrc(item), alt: '' }));
+    primary.append(img);
     img.addEventListener('load', () => {
-      show(img);
-      if (!item.live || look.videos === 'off' || gone()) return;
-      // A live photo moves once, then stays as the photo.
-      const video = videoOf({ ...item, kind: 'video', id: item.live });
+      if (gone()) return;
+      show(card);
+      if (!item.live || look.videos === 'off') return;
+      let started = false;
+      const video = videoOf({ ...item, kind: 'video', id: item.live }, () => started && !gone());
       video.className = 'live';
-      video.addEventListener('loadeddata', () => { if (video.videoWidth && !gone() && img.parentNode === el && el.lastChild === video) { video.classList.add('show'); hear(video); } }, { once: true });
-      video.addEventListener('ended', () => video.classList.remove('show'));
-      video.addEventListener('error', () => video.remove());
-      el.append(video);
-      video.play().catch(() => {});
+      const begin = () => {
+        if (gone() || !el.contains(video)) return;
+        started = true;
+        if (video.ended && !video.seekable.length) video.load();
+        video.play().catch(() => {});
+      };
+      const wait = () => { motionTimer = window.setTimeout(begin, Number(look.still || 0) * 1000); };
+      video.addEventListener('playing', () => {
+        if (gone() || !video.videoWidth) return;
+        video.classList.add('show');
+        if (moving !== video) hear(video);
+      });
+      video.addEventListener('ended', () => {
+        video.classList.remove('show');
+        if (!gone() && look.motion === 'repeat') wait();
+      });
+      video.addEventListener('error', () => { if (moving === video) hear(null); discard(video); });
+      primary.append(video);
+      wait();
     }, { once: true });
-    img.addEventListener('error', () => { if (!gone() && items.length > 1) { clearTimeout(timer); timer = window.setTimeout(next, 3000); } }, { once: true });
-    if (items.length > 1 || item.live) timer = window.setTimeout(next, Number(look.every || 30) * 1000);
+    img.addEventListener('error', () => {
+      if (!gone() && items.length > 1) { clearTimeout(timer); timer = window.setTimeout(next, 3000); }
+    }, { once: true });
+    if (items.length > 1) timer = window.setTimeout(next, duration * 1000);
   };
   const load = async () => {
     const asked = key;
+    const revision = slide;
     const { items: all } = await api.pictures(look.photos || 'all').catch(() => ({ items: [] }));
-    if (asked !== key) return;
-    items = all.filter((/** @type {MediaItem} */ i) => !look.videos || i.kind === 'image');
+    if (asked !== key || revision !== slide) return;
+    const available = all.filter((/** @type {MediaItem} */ i) => !look.videos || i.kind === 'image');
+    if (items.length === 1 && available.length === 1 && JSON.stringify(items[0]) === JSON.stringify(available[0]) && el.querySelector('.show')) return;
+    items = available;
     if (!look.order) items.sort(() => Math.random() - 0.5);
     at = 0;
     if (!items.length) { hear(null); clear(); changed(false); }
@@ -138,18 +187,22 @@ export function slides(changed) {
   return {
     el, sound,
     /** The one showing. @returns {[MediaItem[], number]} */
-    now: () => [items, Math.max(0, at - 1) % (items.length || 1)],
+    now: () => [items, showingAt],
     /** @param {Record<string, string>} chosen */
     play(chosen) {
       el.dataset.swap = chosen.swap || '';
       el.dataset.fit = chosen.fit || '';
-      const wanted = JSON.stringify([chosen.photos, chosen.every, chosen.order, chosen.videos]);
+      const wanted = JSON.stringify([chosen.photos, chosen.every, chosen.order, chosen.videos, chosen.layout, chosen.motion, chosen.still, chosen.pan, chosen.fit]);
       if (wanted === key) return;
+      slide++;
+      clearTimeout(timer);
+      clearTimeout(motionTimer);
       [key, look] = [wanted, chosen];
+      items = [];
       load();
     },
-    pause() { clearTimeout(timer); hear(null); key = ''; items = []; clear(); },
-    stop() { clearTimeout(timer); clearInterval(refresh); key = ''; clear(); },
+    pause() { slide++; clearTimeout(timer); hear(null); key = ''; items = []; clear(); },
+    stop() { slide++; clearTimeout(timer); clearInterval(refresh); key = ''; clear(); },
   };
 }
 
