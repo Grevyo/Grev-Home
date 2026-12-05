@@ -5,7 +5,7 @@ import { h, avatar, dontTap, toast } from './ui.js';
 import { state } from './main.js';
 import { SCENERY_CHOICE } from './scenery.js';
 import { sky } from './sky.js';
-import { EVERY_CHOICE, FIT_CHOICE, ORDER_CHOICE, PHOTOS_CHOICE, SWAP_CHOICE, VIDEOS_CHOICE, slides } from './slides.js';
+import { EVERY_CHOICE, FIT_CHOICE, LOCK_PHOTO_CHOICES, ORDER_CHOICE, PHOTOS_CHOICE, SWAP_CHOICE, VIDEOS_CHOICE, slides } from './slides.js';
 import { chooseLook, dress } from './tile-look.js';
 import { CLOCK_FACES, writeClock } from './tiles.js';
 
@@ -20,7 +20,7 @@ const choicesFor = (look) => [
   .../** @type {Choice[]} */ (look.part === LATER ? [['after', 'Change to this after', [['', 'Never'], ['30', '30 seconds'], ['60', '1 minute'], ['120', '2 minutes'], ['300', '5 minutes'], ['600', '10 minutes'], ['1800', '30 minutes']]]] : []),
   ['behind', 'Background', [['photos', 'Photos'], ['scene', 'Sky and scenery'], ['colour', 'Colour'], ['fade', 'Fading colour'], ['plain', 'Plain']]],
   .../** @type {Choice[]} */ (look.behind === 'scene' ? [SCENERY_CHOICE] : look.behind && look.behind !== 'photos' ? [] : [
-    PHOTOS_CHOICE, EVERY_CHOICE, SWAP_CHOICE, ORDER_CHOICE, FIT_CHOICE, VIDEOS_CHOICE,
+    PHOTOS_CHOICE, EVERY_CHOICE, SWAP_CHOICE, ORDER_CHOICE, FIT_CHOICE, VIDEOS_CHOICE, ...LOCK_PHOTO_CHOICES,
     ['dim', 'Photo brightness', [['', 'Standard'], ['bright', 'Brighter'], ['full', 'Full'], ['dark', 'Darker']]]]),
   ['place', 'Clock', [['', 'In the middle'], ['top', 'At the top'], ['bottom', 'At the bottom'], ['off', 'Hide']]],
   ...CLOCK_FACES.map(([what, title, values]) => /** @type {Choice} */ ([what, what === 'face' ? 'Clock style' : title, values])),

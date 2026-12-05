@@ -1303,3 +1303,15 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .video-minimise { position: absolute; right: 8px; bottom: 8px; min-width: 48px; min-height: 48px; }
 .tile[data-brand='round'] .app-icon { border-radius: 50%; overflow: hidden; }
 .tile[data-brand='large'] .app-icon { transform: scale(1.25); margin: .25em; }
+.photo-slide { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); opacity: 0; transition: opacity 1.6s ease; background: #000; }
+.photo-slide.collage { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.photo-slide > .photo-pane { position: relative; overflow: hidden; }
+.photo-slide.show { opacity: 1; }
+.photo-slide img { opacity: 1; }
+.photo-frame[data-swap='cut'] .photo-slide { transition: none; }
+.photo-frame[data-swap='slide'] .photo-slide { opacity: 1; transform: translateX(100%); transition: transform 1.2s ease; }
+.photo-frame[data-swap='slide'] .photo-slide.show { transform: none; }
+.photo-frame[data-swap='slide'] .photo-slide img { transform: none; }
+.photo-frame:not([data-fit='whole']) .photo-slide[data-pan='up'] img { animation: photo-pan var(--photo-duration) linear both; }
+.photo-frame:not([data-fit='whole']) .photo-slide[data-pan='down'] img { animation: photo-pan var(--photo-duration) linear reverse both; }
+@keyframes photo-pan { from { object-position: 100% 100%; } to { object-position: 0% 0%; } }
