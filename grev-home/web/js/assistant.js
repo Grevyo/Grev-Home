@@ -3,8 +3,9 @@
 // else goes to the family's own AI agent, connected in Settings → Local AI (Ollama, LM Studio, a ZimaOS app, Home
 // Assistant, or any agent with a web address).
 import { api } from './api.js';
-import { h, openKeyboard } from './ui.js';
-import { state } from './main.js';
+import { h, openKeyboard, toast } from './ui.js';
+import { state, go } from './main.js';
+import { foundVideo } from './views/videos.js';
 import { startTimer, stopTimer, timerSummaries } from './views/kitchen.js';
 import { parseTimerCommand, durationWords, isTimer } from './timer-words.js';
 
@@ -12,7 +13,7 @@ import { parseTimerCommand, durationWords, isTimer } from './timer-words.js';
 let history = [];
 let lastUsed = 0;
 
-const SUGGESTIONS = ['Set a pasta timer for 10 minutes', "We've run out of milk", 'We need bread and eggs', 'What have we got on today?', 'What can I cook with what we have?', 'Add football at 5pm on Saturday to the calendar'];
+const SUGGESTIONS = ['Set a pasta timer for 10 minutes', "What's the shopping list?", 'What are we low on?', 'What have we got on this week?', 'What could I make tonight?', 'Play Mr Brightside on YouTube', "We've run out of milk"];
 
 /** What the button says. */
 export const askLabel = () => `✨ ${state.status ? state.status.aiButton : ''}`;
@@ -60,6 +61,15 @@ export function openAssistant() {
     try {
       const reply = await api.askAi(text, previous, state.member ? state.member.grevId : null);
       history.push({ role: 'assistant', content: reply.reply, source: reply.source, changes: reply.changes });
+      // It opened something (a video, recipes): show it, with the answer over it.
+      if (reply.show) {
+        busy = false;
+        status.textContent = '';
+        foundVideo(reply.show.part, reply.show.title);
+        go(reply.show.screen, reply.show.part);
+        toast(reply.reply);
+        return;
+      }
     } catch (e) {
       history.push({ role: 'assistant', content: /** @type {Error} */ (e).message, source: 'error' });
     }

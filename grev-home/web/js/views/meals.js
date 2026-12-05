@@ -440,6 +440,8 @@ export function renderMeals(root) {
   });
   // Back from a recipe's video.
   const [opened, id, day, slot] = tab.split(':');
+  // "find:chicken curry": recipes the assistant looked for.
+  if (opened === 'find') { search.words = tab.slice(5); tab = 'find'; paint(); find(); return; }
   if (opened !== 'recipe') { paint(); return; }
   tab = day ? 'plan' : 'ours';
   load(async () => {

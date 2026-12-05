@@ -101,6 +101,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<GrevOS.Agent.Family.PollService>();
         builder.Services.AddSingleton<GrevOS.Agent.Family.SchoolService>();
         builder.Services.AddSingleton<HouseholdCommands>();
+        builder.Services.AddSingleton<GrevOS.Agent.Assistant.HomeLookups>();
         builder.Services.AddTransient<GrevOS.Agent.Assistant.BriefingService>();
         builder.Services.AddSingleton<MealShopping>();
         builder.Services.AddHttpClient(RecipeFinder.HttpClientName, client =>

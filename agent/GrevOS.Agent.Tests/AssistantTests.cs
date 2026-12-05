@@ -180,10 +180,69 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         Assert.Equal("Bearer k1", sent[^1].Auth);
         var first = JsonNode.Parse(sent[^2].Body)!;
         Assert.Equal("llama3", first["model"]!.GetValue<string>());
-        Assert.Contains("shoppingList", first["messages"]![0]!["content"]!.GetValue<string>());
-        Assert.Equal(5, first["tools"]!.AsArray().Count);
+        // With tools the instructions never change (so the server keeps them worked out); the time goes with the question.
+        Assert.DoesNotContain("shoppingList", first["messages"]![0]!["content"]!.GetValue<string>());
+        Assert.StartsWith("[", first["messages"]!.AsArray()[^1]!["content"]!.GetValue<string>());
+        Assert.False(first["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
+        Assert.Equal(13, first["tools"]!.AsArray().Count);
         var second = JsonNode.Parse(sent[^1].Body)!;
         Assert.Equal("tool", second["messages"]!.AsArray()[^1]!["role"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task The_shopping_list_what_is_low_and_the_week_are_answered_straight_away()
+    {
+        await Client.PostAsJsonAsync("/api/ai/remove", new { adminGrevId = adminId, adminPin = "4321" });
+        await Client.PostAsJsonAsync("/api/command", new { text = "we need pineapple" });
+        var list = await Ask("What's the shopping list?");
+        Assert.Equal("grevos", list.GetProperty("source").GetString());
+        Assert.Contains("Pineapple", list.GetProperty("reply").GetString());
+
+        (await Client.PostAsJsonAsync("/api/inventory", new { name = "Rice", location = "cupboard", quantity = 0, unit = "" })).EnsureSuccessStatusCode();
+        Assert.Contains("rice", (await Ask("what are we low on")).GetProperty("reply").GetString());
+
+        var week = await Ask("Hey Grev, what have we got on this week?");
+        Assert.Equal("grevos", week.GetProperty("source").GetString());
+        Assert.DoesNotContain("Settings", week.GetProperty("reply").GetString());
+    }
+
+    [Fact]
+    public async Task The_agent_can_play_a_song_from_YouTube_on_the_screen()
+    {
+        const string gm = "http://gm-home.test:8090/v1";
+        await Connect("openai", gm, "gm-home-1");
+        var queue = agent.Feeds.Queued.GetOrAdd(gm + "/chat/completions", _ => new());
+        queue.Enqueue(JsonSerializer.Serialize(new
+        {
+            choices = new[] { new { message = new { role = "assistant", content = (string?)null, tool_calls = new[] { new { id = "c1", type = "function", function = new { name = "play_youtube", arguments = "{\"search\":\"mr brightside\"}" } } } } } },
+        }));
+        queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Playing Mr Brightside." } } } }));
+        var search = new Uri($"https://www.youtube.com/results?search_query={Uri.EscapeDataString("mr brightside")}&sp=EgIQAQ%253D%253D").ToString();
+        agent.Feeds.Responses[search] = (HttpStatusCode.OK, ResultsPage);
+
+        var reply = await Ask("play mr brightside on youtube");
+        Assert.Equal("Playing Mr Brightside.", reply.GetProperty("reply").GetString());
+        var show = reply.GetProperty("show");
+        Assert.Equal("videos", show.GetProperty("screen").GetString());
+        Assert.Equal("yt:gGdGFtwCNBE", show.GetProperty("part").GetString());
+        Assert.Equal("The Killers - Mr. Brightside (Official Music Video)", show.GetProperty("title").GetString());
+        var told = JsonNode.Parse(agent.Feeds.Seen.Last(s => s.Url == gm + "/chat/completions").Body)!["messages"]!.AsArray()[^1]!;
+        Assert.Contains("from TheKillersMusic", told["content"]!.GetValue<string>());
+    }
+
+    private const string ResultsPage = """
+        <script>var ytInitialData = {"contents":[{"videoRenderer":{"videoId":"gGdGFtwCNBE","thumbnail":{"thumbnails":[{"url":"x"}]},"title":{"runs":[{"text":"The Killers - Mr. Brightside (Official Music Video)"}]},"ownerText":{"runs":[{"text":"TheKillersMusic"}]}}},
+        {"videoRenderer":{"videoId":"ySj7wWx9lbk","thumbnail":{"thumbnails":[]},"title":{"runs":[{"text":"Mr. Brightside \u0026 more \"live\""}]}}}]};</script>
+        """;
+
+    [Fact]
+    public void YouTube_results_are_read_in_order()
+    {
+        var found = VideoService.ParseResults(ResultsPage);
+        Assert.Equal(["gGdGFtwCNBE", "ySj7wWx9lbk"], found.Select(f => f.YoutubeId));
+        Assert.Equal("Mr. Brightside & more \"live\"", found[1].Title);
+        Assert.Equal("TheKillersMusic", found[0].Channel);
+        Assert.Empty(VideoService.ParseResults("<html>consent</html>"));
     }
 
     [Fact]

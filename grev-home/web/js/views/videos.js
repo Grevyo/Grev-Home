@@ -14,6 +14,11 @@ let paused = false;
 /** True while a video is open, so the screen doesn't lock in the middle of a recipe. */
 export function videoPlaying() { return playing && !paused; }
 
+/** Titles of videos the assistant found on YouTube, by id. @type {Map<string, string>} */
+const foundTitles = new Map();
+/** The assistant found a video to play: its title, for the player. @param {string} part @param {string} title */
+export function foundVideo(part, title) { if (part.startsWith('yt:')) foundTitles.set(part.slice(3), title); }
+
 /** @param {Video} v */
 function embedUrl(v) {
   const params = new URLSearchParams({ enablejsapi: '1', autoplay: '1', rel: '0', modestbranding: '1', playsinline: '1', iv_load_policy: '3', origin: location.origin });
@@ -52,7 +57,9 @@ export function renderVideos(root) {
     let videos;
     try { videos = await api.videos(); } catch (e) { body.replaceChildren(h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); return; }
     if (!body.isConnected || turn !== revision) return; // another page was opened meanwhile
-    const asked = open && videos.find((v) => v.id === open);
+    // "yt:VIDEOID": one the assistant found on YouTube, not saved here.
+    const found = open && /^yt:[A-Za-z0-9_-]{11}$/.test(open) ? /** @type {Video} */ ({ id: open, kind: 'video', youtubeId: open.slice(3), title: foundTitles.get(open.slice(3)) || 'YouTube', channel: null, thumbnail: '' }) : null;
+    const asked = found || (open && videos.find((v) => v.id === open));
     if (asked) { play(asked); return; }
     const grid = h('div', { class: 'video-grid' },
       h('button', { class: 'video-card add', onClick: addVideo }, h('div', { class: 'video-thumb' }, '＋'), h('div', { class: 'video-title' }, 'Add a video')),

@@ -313,7 +313,7 @@ export const api = {
   removeAi: (approval) => request('POST', '/api/ai/remove', approval),
   /** @param {object} connection @param {string | null} key */
   testAi: (connection, key) => request('POST', '/api/ai/test', { connection, key }),
-  /** @param {string} message @param {{ role: string, content: string }[]} history @param {string | null} memberId */
+  /** @param {string} message @param {{ role: string, content: string }[]} history @param {string | null} memberId @returns {Promise<{ reply: string, source: string, changes: string[], show?: { screen: any, part: string, title: string } | null }>} */
   askAi: (message, history, memberId) => request('POST', '/api/ai/ask', { message, history, memberId }),
   // ---- household records (message board, countdowns, contacts, rewards, plants, parcels, bills, medicines) ----
   /** @param {string} kind */
