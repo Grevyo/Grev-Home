@@ -48,7 +48,9 @@ public sealed class PowerTests : IAsyncLifetime
         }
         var acpi = Path.Combine(_agent.SysRoot, "sys", "firmware", "acpi");
         Directory.CreateDirectory(acpi);
-        File.WriteAllText(Path.Combine(acpi, "platform_profile"), "balanced");
+        File.WriteAllText(Path.Combine(acpi, "platform_profile"), "balanced-performance"); // the Surface's own choice
+        _agent.Services.GetRequiredService<CoolingService>().Apply();
+        Assert.Equal("balanced-performance", File.ReadAllText(Path.Combine(acpi, "platform_profile"))); // Normal leaves it alone
 
         var cool = await (await _agent.Client.PutAsJsonAsync("/api/device/cooling", new { mode = "cool" })).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("cool", cool.GetProperty("mode").GetString());
@@ -63,12 +65,12 @@ public sealed class PowerTests : IAsyncLifetime
 
         await _agent.Client.PutAsJsonAsync("/api/device/cooling", new { mode = "normal" });
         Assert.Equal("balance_performance", File.ReadAllText(Path.Combine(cpu, "policy1", "energy_performance_preference")));
-        Assert.Equal("balanced", File.ReadAllText(Path.Combine(acpi, "platform_profile")));
+        Assert.Equal("balanced-performance", File.ReadAllText(Path.Combine(acpi, "platform_profile"))); // given back
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await _agent.Client.PutAsJsonAsync("/api/device/cooling", new { mode = "turbo" })).StatusCode);
     }
 
     [Fact]
-    public async Task The_heat_manager_slows_the_processor_only_while_the_case_stays_hot()
+    public async Task The_heat_manager_slows_the_processor_only_while_it_stays_hot()
     {
         var cpu = Path.Combine(_agent.SysRoot, "sys", "devices", "system", "cpu", "cpufreq");
         foreach (var policy in new[] { "policy0", "policy1" })
@@ -79,7 +81,11 @@ public sealed class PowerTests : IAsyncLifetime
         }
         var zone = Path.Combine(_agent.SysRoot, "sys", "class", "thermal", "thermal_zone3");
         Directory.CreateDirectory(zone);
-        File.WriteAllText(Path.Combine(zone, "type"), "SEN1");
+        File.WriteAllText(Path.Combine(zone, "type"), "x86_pkg_temp");
+        var sen = Path.Combine(_agent.SysRoot, "sys", "class", "thermal", "thermal_zone4"); // the case: not what it watches
+        Directory.CreateDirectory(sen);
+        File.WriteAllText(Path.Combine(sen, "type"), "SEN1");
+        File.WriteAllText(Path.Combine(sen, "temp"), "60000");
         var heat = _agent.Services.GetRequiredService<HeatService>();
         int Limit() => int.Parse(File.ReadAllText(Path.Combine(cpu, "policy1", "scaling_max_freq"))) / 1000;
 
@@ -88,22 +94,22 @@ public sealed class PowerTests : IAsyncLifetime
         var now = DateTimeOffset.UtcNow;
         void At(double celsius, double minutes) { File.WriteAllText(Path.Combine(zone, "temp"), $"{celsius * 1000:0}"); heat.Tick(now.AddMinutes(minutes)); }
 
-        At(48, 0); At(48, 2); At(43, 2.5); At(48, 3); At(48, 5.9);
+        At(70, 0); At(92, 0.5); At(92, 2); At(83, 2.5); At(92, 3); At(92, 5.9);
         Assert.Equal(3700, Limit()); // not hot for three minutes on end
-        At(48, 6);
+        At(92, 6);
         Assert.Equal(3400, Limit());
-        At(48, 6.5);
+        At(92, 6.5);
         Assert.Equal(3400, Limit()); // a step a minute
-        for (var m = 7; m < 20; m++) At(50, m);
+        for (var m = 7; m < 20; m++) At(95, m);
         Assert.Equal(HeatService.FloorMhz, Limit()); // never below the floor
         var status = await _agent.Client.GetFromJsonAsync<JsonElement>("/api/device/heat");
         Assert.True(status.GetProperty("available").GetBoolean());
         Assert.Equal(2000, status.GetProperty("limitMhz").GetInt32());
-        Assert.Equal(50, status.GetProperty("case").GetDouble());
+        Assert.Equal(95, status.GetProperty("processor").GetDouble());
 
-        At(44, 21);
+        At(85, 21);
         Assert.Equal(2000, Limit()); // between: held
-        At(40, 22); At(40, 23);
+        At(70, 22); At(70, 23);
         Assert.Equal(2300, Limit());
         await _agent.Client.PutAsJsonAsync("/api/device/heat", new { on = false });
         Assert.Equal(3700, Limit());

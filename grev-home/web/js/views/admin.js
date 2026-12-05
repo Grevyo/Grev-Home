@@ -162,7 +162,7 @@ function healthCards(d) {
 }
 
 /**
- * Admin → Heat manager: the case temperature, the top speed allowed now, and what it last did.
+ * Admin → Heat manager: the processor's temperature, the top speed allowed now, and what it last did.
  * @param {any} s the agent's /api/device/heat @param {() => void} again
  */
 function heatCards(s, again) {
@@ -174,11 +174,11 @@ function heatCards(s, again) {
   const window = h('div', { class: 'card heat-window' },
     h('div', { class: 'row' }, h('h2', { style: { flex: '1' } }, '🌡️ Heat manager'), s.available ? toggle : ''),
     s.available ? h('div', { class: 'heat-now' },
-      h('div', null, h('span', { class: 'muted small-text' }, 'Case'), h('b', { class: `big-temp ${caseHeat(s.case ?? 0)}` }, s.case !== null ? `${Math.round(s.case)}°C` : '–')),
+      h('div', null, h('span', { class: 'muted small-text' }, 'Processor'), h('b', { class: `big-temp ${heat(s.processor ?? 0)}` }, s.processor !== null ? `${Math.round(s.processor)}°C` : '–')),
       h('div', null, h('span', { class: 'muted small-text' }, 'Top speed allowed'), h('b', { class: `big-temp ${limited ? 'warm' : 'good'}` }, speed(s.limitMhz)))) : '',
     h('p', { class: limited ? '' : 'muted' }, s.state),
     s.available ? bar(`${speed(s.floorMhz)} lowest · ${speed(s.topMhz)} full`, 100 * (s.limitMhz - s.floorMhz * 0.8) / (s.topMhz - s.floorMhz * 0.8), limited ? 'warm' : 'good') : '',
-    h('p', { class: 'muted small-text' }, `It does nothing in normal use. If the case stays above ${s.hotCelsius}°C for three minutes, it lowers the top speed a step a minute, never below ${speed(s.floorMhz)}, and gives it back as the case cools. It looks every 10 seconds, which uses next to no power.`));
+    h('p', { class: 'muted small-text' }, `It does nothing in normal use. If the processor stays above ${s.hotCelsius}°C for three minutes, it lowers the top speed a step a minute, never below ${speed(s.floorMhz)}, and gives it back as it cools. It looks every 10 seconds, which uses next to no power.`));
   const recent = s.recent.length ? h('div', { class: 'card' }, h('h2', null, 'What it did'),
     ...s.recent.map((/** @type {{ at: string, text: string }} */ e) => h('div', { class: 'list-item' },
       h('span', { class: 'muted', style: { minWidth: '90px' } }, formatTime(new Date(e.at), state.status ? state.status.timeFormat : '24h')), h('span', null, e.text)))) : '';
