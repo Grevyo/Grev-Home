@@ -35,6 +35,7 @@ export const FEATURES = {
   votes: feature('🗳️', 'Family votes', "What's for tea? Film night?", () => go('votes')),
   hub: feature('📌', 'Family hub', 'Reminders, contacts, bins and more', () => go('hub')),
   smarthome: feature('💡', 'Smart home', 'Lights, heating, plugs', () => go('smarthome')),
+  dots: feature('🔵', 'GrevDots', 'Your Echo Dots: rooms, lights, buttons and voice', () => go('dots')),
   guests: feature('👋', 'Guests', 'Guest Wi-Fi and notes for the babysitter', () => go('guests')),
   files: feature('🗂️', 'Files', 'For admins: USB sticks and files', () => go('files')),
   browser: feature('🌐', 'Internet', 'The browser', openBrowser),

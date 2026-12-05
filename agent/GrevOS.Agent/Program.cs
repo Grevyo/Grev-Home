@@ -25,7 +25,11 @@ public static partial class AgentHost
     public static WebApplication Build(string[] args, AgentOptions options, Action<IServiceCollection>? configureServices = null)
     {
         var builder = WebApplication.CreateSlimBuilder(args);
-        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, options.Port));
+        builder.WebHost.ConfigureKestrel(kestrel =>
+        {
+            kestrel.Listen(IPAddress.Loopback, options.Port);
+            if (options.DotsPort > 0 && options.DotsPort != options.Port) kestrel.Listen(IPAddress.Any, options.DotsPort);
+        });
         builder.Logging.SetMinimumLevel(LogLevel.Information);
         // A background job going wrong (power button, calendar sync, grev.dad) must never stop the agent: the
         // screen depends on it.
@@ -102,6 +106,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<GrevOS.Agent.Family.SchoolService>();
         builder.Services.AddSingleton<HouseholdCommands>();
         builder.Services.AddSingleton<GrevOS.Agent.Assistant.HomeLookups>();
+        builder.Services.AddSingleton<GrevOS.Agent.Dots.DotsService>();
         builder.Services.AddTransient<GrevOS.Agent.Assistant.BriefingService>();
         builder.Services.AddSingleton<MealShopping>();
         builder.Services.AddHttpClient(RecipeFinder.HttpClientName, client =>
@@ -174,9 +179,22 @@ public static partial class AgentHost
         app.Services.GetRequiredService<RemoteService>().Apply();
         app.Services.GetRequiredService<CoolingService>().Apply();
 
+        // The GrevDots port on the home network only answers the Dots: each call there needs a Dot's key (DotsApi).
+        app.Use(async (context, next) =>
+        {
+            var dots = context.Request.Path.StartsWithSegments("/dots");
+            if (options.DotsPort > 0 && context.Connection.LocalPort == options.DotsPort && !dots)
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+            await next();
+        });
+
         // Only answer requests addressed to this machine by name or loopback address (blocks DNS rebinding).
         app.Use(async (context, next) =>
         {
+            if (context.Request.Path.StartsWithSegments("/dots")) { await next(); return; }
             var host = context.Request.Host.Host;
             if (host is not ("127.0.0.1" or "localhost" or "[::1]" or "::1"))
             {
@@ -224,6 +242,7 @@ public static partial class AgentHost
             Results.Text(await accounts.FinishGoogleAsync(state, code, CancellationToken.None)));
 
         MapApi(app, options);
+        MapDotDevices(app);
         return app;
     }
 
@@ -530,6 +549,7 @@ public static partial class AgentHost
         MapStoreApi(api);
         MapInventoryApi(api);
         MapAssistantApi(api);
+        MapDotsApi(api, options);
         MapRecordsApi(api);
         MapMoneyApi(api);
         MapPollApi(api);
