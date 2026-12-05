@@ -790,7 +790,7 @@ html.text-xlarge { --zoom: 1.25; }
 html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after { transition: none !important; animation: none !important; }
 /* Moving things step about ten times a second rather than every frame (steps() above), and stop while nobody can see
    them: under an app, or on the dimmed lock screen at night. */
-:is(html.still, .lock.night) :is(*, *::before, *::after) { animation-play-state: paused !important; }
+:is(html.still, .lock.night) *, :is(html.still, .lock.night) *::before, :is(html.still, .lock.night) *::after { animation-play-state: paused !important; }
 html.theme-light {
   --bg: #eef2fb; --bg-2: #ffffff; --panel: rgba(255, 255, 255, 0.86); --panel-solid: #ffffff; --line: rgba(30, 50, 110, 0.16);
   --text: #0e1633; --muted: #4d5b82; color-scheme: light;
