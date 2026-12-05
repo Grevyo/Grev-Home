@@ -179,9 +179,9 @@ export function resetIdle() {
 }
 async function lockIdle() {
   if (state.screen === 'kitchen' && activeTimers() > 0) { resetIdle(); return; } // keep running timers in view
-  if (state.screen === 'videos' && videoPlaying()) { resetIdle(); return; } // don't lock in the middle of a recipe
+  if (videoPlaying()) { resetIdle(); return; } // don't lock in the middle of a recipe
   if (cooking()) { resetIdle(); return; }
-  if (document.querySelector('.viewer video')) { resetIdle(); return; } // or a family video
+  if ([...document.querySelectorAll('.viewer video')].some(v => v instanceof HTMLVideoElement && !v.paused && !v.ended)) { resetIdle(); return; } // or a family video
   if (state.screen !== 'lock') {
     const before = touched;
     const session = await api.appSession().catch(() => null);

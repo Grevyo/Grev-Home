@@ -10,8 +10,9 @@ import { startTimer, stopTimer, timerSummaries } from './kitchen.js';
 /** @typedef {{ id: string, kind: 'video' | 'playlist', youtubeId: string, title: string, channel: string | null, thumbnail: string }} Video */
 
 let playing = false;
+let paused = false;
 /** True while a video is open, so the screen doesn't lock in the middle of a recipe. */
-export function videoPlaying() { return playing; }
+export function videoPlaying() { return playing && !paused; }
 
 /** @param {Video} v */
 function embedUrl(v) {
@@ -104,7 +105,7 @@ export function renderVideos(root) {
         h('button', { onClick: () => go('kitchen') }, 'More timers…')));
     const iframe = /** @type {HTMLIFrameElement} */ (frame);
     const origin = 'https://www.youtube-nocookie.com';
-    let paused = false;
+    paused = false;
     const send = (/** @type {object} */ msg) => iframe.contentWindow?.postMessage(JSON.stringify(msg), origin);
     const listen = () => send({ event: 'listening', id: 'kitchen-player' });
     const message = (/** @type {MessageEvent} */ e) => {
