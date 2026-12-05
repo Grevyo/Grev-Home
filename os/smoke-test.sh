@@ -69,6 +69,7 @@ check "Flatpak is installed" command -v flatpak
 check "XWayland is installed (for Flathub apps)" command -v Xwayland
 check "PipeWire is installed for app sound" sh -c 'command -v pipewire && command -v wireplumber'
 check "the catalogue is installed and lists apps" jq -e '.apps | length > 5' /usr/share/grevos/store/catalogue.json
+check "the processor saves power when idle" grep -q 'balance_power' /usr/lib/tmpfiles.d/grevos-power.conf
 check "the app installer is executable" test -x /usr/lib/grevos/store/grevos-store
 check "the app launcher is executable" test -x /usr/lib/grevos/kiosk/app-launcher
 check "apps get a frame with a Home button and a keyboard" sh -c 'test -x /usr/lib/grevos/kiosk/app-frame && command -v sway && command -v waybar && command -v wtype && command -v squeekboard && command -v gsettings'

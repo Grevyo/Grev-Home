@@ -110,7 +110,7 @@ public sealed partial class TvService(HomeStore store, IHttpClientFactory http, 
         var works = new ConcurrentDictionary<string, bool>();
         var client = http.CreateClient(StreamRelay.HttpClientName);
         var urls = list.Channels.SelectMany(c => c.Urls).Where(u => !u.Contains("//jmp2.uk/", StringComparison.Ordinal)).Distinct().ToList();
-        await Parallel.ForEachAsync(urls, new ParallelOptions { MaxDegreeOfParallelism = 10 }, async (url, _) =>
+        await Parallel.ForEachAsync(urls, new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (url, _) =>
         {
             try
             {
