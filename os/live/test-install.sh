@@ -123,7 +123,7 @@ check "the resolution can be changed, and goes back by itself" 't=$(curl -s http
     for _ in $(seq 1 30); do test "$(now)" = "$was" && exit 0; sleep 1; done; exit 1'
 ssh_vm "cat /run/grevos-kiosk/screen.json; echo '$password' | sudo -S -p '' journalctl -b --no-pager -o cat | grep -iE 'wlr|drm|grevos-kiosk|screen can' | tail -n 15" 2>&1 | cut -c1-400 | sed 's/^/    /' || true
 check "the Bluetooth service can be reached" 'test -x /usr/bin/bluetoothctl && systemctl is-enabled --quiet bluetooth'
-check "the agent may start the app installer, which refuses apps outside the catalogue" "echo '$password' | sudo -S -p '' -u grevos systemctl start grevos-store-install@steam.service 2>&1 | grep -q 'control process exited'"
+check "the agent may start the app installer, which refuses apps outside the catalogue" "echo '$password' | sudo -S -p '' -u grevos systemctl start grevos-store-install@notanapp.service 2>&1 | grep -q 'control process exited'"
 # A finger on the VM's touchscreen: from one place to another, in hundredths of the screen.
 touch_vm() { # x1 y1 x2 y2
     python3 - "$work/qmp.sock" "$@" <<'PY' || true
