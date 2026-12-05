@@ -34,7 +34,7 @@ public static partial class AgentHost
             if (request.Shown is not { Count: <= 80 } shown || request.Hidden is { Count: > 200 } ||
                 shown.Concat(request.Hidden ?? []).Any(id => id is null || !TileIdPattern().IsMatch(id)) ||
                 request.Sizes is { } sizes && (sizes.Count > 200 || sizes.Any(s => !TileIdPattern().IsMatch(s.Key) || s.Value is null || !TileSizePattern().IsMatch(s.Value))) ||
-                request.Looks is { } looks && (looks.Count > 200 || looks.Any(l => !TileIdPattern().IsMatch(l.Key) || l.Value is not { Count: <= 20 } look ||
+                request.Looks is { } looks && (looks.Count > 200 || looks.Any(l => !TileIdPattern().IsMatch(l.Key) || l.Value is not { Count: <= 40 } look ||
                     look.Any(c => !TileLookPattern().IsMatch(c.Key) || c.Value is null || !TileLookPattern().IsMatch(c.Value)))))
                 return Problem("That layout doesn't look right.");
             var layout = new HomeLayout(shown.Distinct().ToList(), request.Hidden, request.Sizes, request.Looks);

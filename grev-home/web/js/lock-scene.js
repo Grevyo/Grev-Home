@@ -1,11 +1,11 @@
 // @ts-check
 // The lock screen's background and clock, and choosing how they look.
 import { api, lastWeather } from './api.js';
-import { h, avatar, dontTap, toast } from './ui.js';
+import { h, avatar, toast } from './ui.js';
 import { state } from './main.js';
 import { SCENERY_CHOICE } from './scenery.js';
 import { sky } from './sky.js';
-import { EVERY_CHOICE, FIT_CHOICE, LOCK_PHOTO_CHOICES, ORDER_CHOICE, PHOTOS_CHOICE, SWAP_CHOICE, VIDEOS_CHOICE, slides } from './slides.js';
+import { EVERY_CHOICE, LOCK_PHOTO_CHOICES, ORDER_CHOICE, PHOTO_SOURCES, SWAP_CHOICE, VIDEOS_CHOICE, slides } from './slides.js';
 import { chooseLook, dress } from './tile-look.js';
 import { CLOCK_FACES, writeClock } from './tiles.js';
 
@@ -14,15 +14,36 @@ import { CLOCK_FACES, writeClock } from './tiles.js';
 const SHOW = [['', 'Show'], ['off', 'Hide']];
 /** The screen has two parts: how it is when it locks, and how it is once it's been left a while. The second's choices are kept with a 2 in front. */
 const LATER = '2';
+const placements = {
+  timepos: ['Time position', '.lock-clock .time'],
+  datepos: ['Date position', '.lock-clock .date'],
+  weatherpos: ['Weather position', '.weather-line'],
+  planspos: ['Calendar and events position', '.lock-upcoming'],
+  notespos: ['Pinned notes position', '.lock-notes'],
+  homepos: ['Household name position', '.lock-home'],
+  peoplepos: ['People and sign-in position', '.lock-people'],
+};
+const groups = {
+  Timing: ['part', 'after'],
+  Background: ['behind', 'scene', 'dim', 'sun'],
+  Photos: ['photos', 'photos2', 'photos3', 'photos4', 'layout', 'every', 'swap', 'order', 'pan'],
+  Motion: ['videos', 'preload', 'motion', 'still'],
+  Positions: ['place', ...Object.keys(placements)],
+  Visibility: ['weather', 'plans', 'notes', 'home', 'people', 'hint'],
+};
+/** @type {[string, string][]} */
+const POSITIONS = [['', 'Default'], ['top', 'Top'], ['left', 'Left'], ['right', 'Right'], ['bottom', 'Bottom']];
+
 /** @param {Record<string, string>} look @returns {Choice[]} */
 const choicesFor = (look) => [
   ['part', 'Changing', [['1', 'When it locks'], [LATER, 'After a while']]],
   .../** @type {Choice[]} */ (look.part === LATER ? [['after', 'Change to this after', [['', 'Never'], ['30', '30 seconds'], ['60', '1 minute'], ['120', '2 minutes'], ['300', '5 minutes'], ['600', '10 minutes'], ['1800', '30 minutes']]]] : []),
   ['behind', 'Background', [['photos', 'Photos'], ['scene', 'Sky and scenery'], ['colour', 'Colour'], ['fade', 'Fading colour'], ['plain', 'Plain']]],
   .../** @type {Choice[]} */ (look.behind === 'scene' ? [SCENERY_CHOICE] : look.behind && look.behind !== 'photos' ? [] : [
-    PHOTOS_CHOICE, EVERY_CHOICE, SWAP_CHOICE, ORDER_CHOICE, FIT_CHOICE, VIDEOS_CHOICE, ...LOCK_PHOTO_CHOICES,
+    ...PHOTO_SOURCES, EVERY_CHOICE, SWAP_CHOICE, ORDER_CHOICE, VIDEOS_CHOICE, ...LOCK_PHOTO_CHOICES,
     ['dim', 'Photo brightness', [['', 'Standard'], ['bright', 'Brighter'], ['full', 'Full'], ['dark', 'Darker']]]]),
   ['place', 'Clock', [['', 'In the middle'], ['top', 'At the top'], ['bottom', 'At the bottom'], ['off', 'Hide']]],
+  ...Object.entries(placements).map(([id, [label]]) => /** @type {Choice} */ ([id, label, POSITIONS])),
   ...CLOCK_FACES.map(([what, title, values]) => /** @type {Choice} */ ([what, what === 'face' ? 'Clock style' : title, values])),
   ['sun', 'Sun and moon', SHOW],
   ['weather', 'Weather', SHOW],
@@ -55,11 +76,14 @@ export function lockScene(screen, weather) {
   const time = h('div', { class: 'time' });
   const date = h('div', { class: 'date' });
   const clock = h('div', { class: 'lock-clock' }, time, date, weather);
+  const docks = Object.fromEntries(POSITIONS.slice(1).map(([id]) => [id, h('div', { class: 'lock-dock', 'data-dock': id })]));
+  /** @type {Map<string, { element: HTMLElement, anchor: Comment }>} */
+  const movable = new Map();
   const tick = () => writeClock(time, date, look || {}, status.timeFormat);
   const paint = () => {
     if (!look) return;
     const behind = look.behind || 'photos';
-    if (behind === 'photos' && !night) photos.play(look);
+    if (behind === 'photos' && !night) photos.play({ ...look, fit: '' });
     else { photos.pause(); screen.classList.remove('photos'); }
     screen.dataset.dim = look.dim || '';
     screen.classList.toggle('with-scene', behind === 'scene');
@@ -67,6 +91,23 @@ export function lockScene(screen, weather) {
     screen.classList.toggle('no-sun', !!look.sun);
     for (const part of ['plans', 'notes', 'home', 'people', 'hint']) screen.classList.toggle(`no-${part}`, !!look[part]);
     screen.dataset.place = look.place || '';
+    for (const [id, [, selector]] of Object.entries(placements)) {
+      let node = movable.get(id);
+      if (!node) {
+        const element = screen.querySelector(selector);
+        if (!(element instanceof HTMLElement)) continue;
+        const anchor = document.createComment(id);
+        element.before(anchor);
+        node = { element, anchor };
+        movable.set(id, node);
+      }
+      const dock = docks[look[id]];
+      if (dock && node.element.parentNode !== dock) dock.append(node.element);
+      if (!dock && node.anchor.nextSibling !== node.element) node.anchor.after(node.element);
+    }
+    time.hidden = look.place === 'off' && !look.timepos;
+    date.hidden = look.place === 'off' && !look.datepos || look.date === 'off';
+
     const paper = look.paper || '#2355C4';
     screen.classList.toggle('with-colour', behind === 'colour' || behind === 'fade');
     screen.style.background = behind === 'colour' ? paper : behind === 'fade' ? `linear-gradient(150deg, ${paper}, color-mix(in srgb, ${paper} 35%, #060e28))` : '';
@@ -77,7 +118,7 @@ export function lockScene(screen, weather) {
     scene.paint(report, false, look.scene);
     tick();
   };
-  screen.append(photos.el, scene.el, photos.sound);
+  screen.append(photos.el, scene.el, photos.sound, ...Object.values(docks));
   const timer = setInterval(paint, 60 * 1000); // the sun moves, and the scenery changes
   return {
     clock, tick,
@@ -106,7 +147,7 @@ export async function lockLook() {
 }
 
 /**
- * Shows the lock screen's first part, then the second once it's been left for long enough. A touch goes back.
+ * Shows the lock screen's first part, then the second once it's been left for long enough. A touch can reveal sign-in while keeping the second layout.
  * @param {{ restyle: (look: Record<string, string>) => void }} scene @returns {() => void} stops it
  */
 export function lockParts(scene) {
@@ -114,6 +155,7 @@ export function lockParts(scene) {
   let look = {};
   let timer = 0;
   let later = false;
+  let shownPeople = false;
   const first = () => {
     clearTimeout(timer);
     later = false;
@@ -127,9 +169,12 @@ export function lockParts(scene) {
   };
   const touched = (/** @type {PointerEvent} */ e) => {
     if (e.target instanceof Element && e.target.closest('.sound')) return;
-    if (!later) wait();
-    else if (e.target instanceof Element && e.target.closest('button')) timer = window.setTimeout(first, 600); // nothing moves from under a finger
-    else { dontTap(); first(); }
+    if (!later || shownPeople) return;
+    const next = partOf(look, LATER);
+    if (next.people) {
+      shownPeople = true;
+      scene.restyle({ ...next, people: '', hint: '' });
+    }
   };
   let on = true;
   window.addEventListener('pointerdown', touched);
@@ -147,7 +192,9 @@ export async function editLockScreen() {
   const weather = h('div', { class: 'weather-line' });
   const screen = h('div', { class: 'screen lock center' });
   const scene = lockScene(screen, weather);
-  screen.append(...lockLayout(scene.clock, h('div', { class: 'members' }, ...status.members.map((m) => h('span', { class: 'member' }, avatar(m, true), m.name)))));
+  screen.append(...lockLayout(scene.clock, h('div', { class: 'members' }, ...status.members.map((m) => h('span', { class: 'member' }, avatar(m, true), m.name))),
+    h('div', { class: 'lock-upcoming' }, h('span', { class: 'lock-chip' }, '📅 16:00 · Family plans')),
+    h('div', { class: 'lock-notes' }, h('span', { class: 'lock-note' }, '📌 Pinned note'))));
   const behind = h('div', { class: 'lock-trial' }, screen);
   document.body.append(behind);
   scene.restyle(parts[part]);
@@ -157,7 +204,7 @@ export async function editLockScreen() {
   }).catch(() => {});
   const timer = setInterval(scene.tick, 1000);
   let changed = false;
-  chooseLook(screen, { name: 'Lock screen', look: { ...parts[part], part }, size: '', own: choicesFor, only: ['text', 'font', 'align'] }, ({ part: to = part, ...next }) => {
+  chooseLook(screen, { name: 'Lock screen', look: { ...parts[part], part }, size: '', own: choicesFor, groups, only: ['text', 'font', 'align'] }, ({ part: to = part, ...next }) => {
     if (to !== part) part = to;
     else {
       changed = true;

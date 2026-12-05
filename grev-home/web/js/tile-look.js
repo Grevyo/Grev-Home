@@ -27,12 +27,12 @@ export function dress(el, look) {
 
 /**
  * Opens a tile's choices, with the tile beside them so it can be seen changing.
- * @param {HTMLElement} el @param {{ name: string, look: Record<string, string>, size: string, own: Choice[] | ((look: Record<string, string>) => Choice[]), only?: string[] }} tile
+ * @param {HTMLElement} el @param {{ name: string, look: Record<string, string>, size: string, own: Choice[] | ((look: Record<string, string>) => Choice[]), only?: string[], groups?: Record<string, string[]> }} tile
  *   size: '' when it can't change; own: the tile's own choices; only: which of the standard ones it has
  * @param {(look: Record<string, string>, size: string) => Record<string, string> | void} change can answer with another look to carry on with
  * @param {() => void} closed
  */
-export function chooseLook(el, { name, look, size, own, only }, change, closed) {
+export function chooseLook(el, { name, look, size, own, only, groups }, change, closed) {
   const looks = LOOKS.filter(([what]) => !only || only.includes(what));
   const close = () => { layer.remove(); closed(); };
   const layer = h('div', { class: 'assistant-layer look-layer', onClick: (/** @type {Event} */ e) => { if (e.target === layer) close(); } });
@@ -64,18 +64,38 @@ export function chooseLook(el, { name, look, size, own, only }, change, closed) 
   const choiceRow = ([what, title, values]) => (typeof values === 'function'
     ? h('div', null, h('p', { class: 'muted' }, title), h('div', { class: 'choices' }, h('button', { class: 'choice', onClick: async () => {
       const v = await values();
-      if (v !== null) set({ ...look, [what]: v });
-    } }, look[what] ? '✓ Chosen. Change…' : 'Choose…')))
+      if (v !== null && layer.isConnected) set({ ...look, [what]: v });
+    } }, look[what] ? '✓ Chosen. Change…' : 'Choose…'),
+      look[what] && what.startsWith('photos') ? h('button', { onClick: () => set({ ...look, [what]: '' }) }, 'Clear') : ''))
     : row(title, values, look[what] || values[0][0], (v) => set({ ...look, [what]: v })));
   /** @param {string} what @param {string} title */
   const colour = (what, title) => h('div', null, h('p', { class: 'muted' }, title),
     look[what] ? h('button', { class: 'choice', onClick: () => set({ ...look, [what]: '' }) }, '↺ Standard') : '', colourPicker(look[what] || null, (c) => set({ ...look, [what]: c })));
+  const expanded = new Set(['Timing']);
+  /** @param {string} label @param {(Node | string)[]} rows */
+  const section = (label, rows) => {
+    const details = /** @type {HTMLDetailsElement} */ (h('details', { class: 'look-group', open: expanded.has(label) },
+      h('summary', null, label), ...rows));
+    details.addEventListener('toggle', () => {
+      if (!details.isConnected) return;
+      if (details.open) expanded.add(label); else expanded.delete(label);
+    });
+    return details;
+  };
   const draw = () => {
     const top = options.scrollTop;
-    options.replaceChildren(...(typeof own === 'function' ? own(look) : own).map(choiceRow),
+    const choices = typeof own === 'function' ? own(look) : own;
+    const appearance = [
       size ? row('Size', SIZES, size, (v) => set(look, v)) : '', ...looks.map(choiceRow),
       [look.back, look.behind].some((b) => b === 'colour' || b === 'fade') ? colour('paper', 'Background colour') : '',
-      ['thin', 'thick', 'dashed', 'glow'].includes(look.edge) ? colour('line', 'Outline colour') : '', colour('ink', 'Text colour'));
+      ['thin', 'thick', 'dashed', 'glow'].includes(look.edge) ? colour('line', 'Outline colour') : '', colour('ink', 'Text colour')];
+    options.replaceChildren(...(groups ? [
+      ...Object.entries(groups).flatMap(([name, keys]) => {
+        const rows = choices.filter(([id]) => keys.includes(id)).map(choiceRow);
+        return rows.length ? [section(name, rows)] : [];
+      }),
+      section('Appearance', [...choices.filter(([id]) => !Object.values(groups).some(keys => keys.includes(id))).map(choiceRow), ...appearance]),
+    ] : [...choices.map(choiceRow), ...appearance]));
     options.scrollTop = top;
   };
   draw();
