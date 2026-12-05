@@ -91,7 +91,9 @@ function openPanel() {
   layer.append(h('div', { class: 'notification-panel' },
     h('div', { class: 'row' },
       h('button', { onClick: () => openSettings('wifi') }, network),
-      battery && hasBattery() ? h('button', { onClick: () => openSettings('health') }, `${onBattery() ? '🔋' : '🔌'} ${battery.percent}%`) : '',
+      battery && hasBattery() ? (state.member && state.member.isAdmin
+        ? h('button', { onClick: () => go('admin', 'health') }, `${onBattery() ? '🔋' : '🔌'} ${battery.percent}%`)
+        : h('span', { class: 'muted' }, `${onBattery() ? '🔋' : '🔌'} ${battery.percent}%`)) : '',
       h('span', { class: 'spacer' }),
       h('button', { class: 'round', 'aria-label': 'Close', onClick: close }, '✕')),
     list, soundCard(), brightnessCard()));

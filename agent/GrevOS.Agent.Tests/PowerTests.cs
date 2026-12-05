@@ -68,6 +68,75 @@ public sealed class PowerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_heat_manager_slows_the_processor_only_while_the_case_stays_hot()
+    {
+        var cpu = Path.Combine(_agent.SysRoot, "sys", "devices", "system", "cpu", "cpufreq");
+        foreach (var policy in new[] { "policy0", "policy1" })
+        {
+            Directory.CreateDirectory(Path.Combine(cpu, policy));
+            File.WriteAllText(Path.Combine(cpu, policy, "cpuinfo_max_freq"), "3700000");
+            File.WriteAllText(Path.Combine(cpu, policy, "scaling_max_freq"), "2000000"); // left by a crash
+        }
+        var zone = Path.Combine(_agent.SysRoot, "sys", "class", "thermal", "thermal_zone3");
+        Directory.CreateDirectory(zone);
+        File.WriteAllText(Path.Combine(zone, "type"), "SEN1");
+        var heat = _agent.Services.GetRequiredService<HeatService>();
+        int Limit() => int.Parse(File.ReadAllText(Path.Combine(cpu, "policy1", "scaling_max_freq"))) / 1000;
+
+        heat.Restore();
+        Assert.Equal(3700, Limit());
+        var now = DateTimeOffset.UtcNow;
+        void At(double celsius, double minutes) { File.WriteAllText(Path.Combine(zone, "temp"), $"{celsius * 1000:0}"); heat.Tick(now.AddMinutes(minutes)); }
+
+        At(48, 0); At(48, 2); At(43, 2.5); At(48, 3); At(48, 5.9);
+        Assert.Equal(3700, Limit()); // not hot for three minutes on end
+        At(48, 6);
+        Assert.Equal(3400, Limit());
+        At(48, 6.5);
+        Assert.Equal(3400, Limit()); // a step a minute
+        for (var m = 7; m < 20; m++) At(50, m);
+        Assert.Equal(HeatService.FloorMhz, Limit()); // never below the floor
+        var status = await _agent.Client.GetFromJsonAsync<JsonElement>("/api/device/heat");
+        Assert.True(status.GetProperty("available").GetBoolean());
+        Assert.Equal(2000, status.GetProperty("limitMhz").GetInt32());
+        Assert.Equal(50, status.GetProperty("case").GetDouble());
+
+        At(44, 21);
+        Assert.Equal(2000, Limit()); // between: held
+        At(40, 22); At(40, 23);
+        Assert.Equal(2300, Limit());
+        await _agent.Client.PutAsJsonAsync("/api/device/heat", new { on = false });
+        Assert.Equal(3700, Limit());
+        At(60, 30); At(60, 40);
+        Assert.Equal(3700, Limit());
+        Assert.False((await _agent.Client.GetFromJsonAsync<JsonElement>("/api/device/heat")).GetProperty("on").GetBoolean());
+    }
+
+    [Fact]
+    public void Tasks_are_read_from_proc_with_friendly_names()
+    {
+        var proc = Path.Combine(_agent.SysRoot, "proc");
+        void Task(int pid, string comm, string line, long ticks, int kb)
+        {
+            var dir = Path.Combine(proc, pid.ToString());
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "stat"), $"{pid} ({comm}) S 1 1 1 0 -1 4194560 100 0 0 0 {ticks} 0 0 0 20 0 1 0");
+            File.WriteAllText(Path.Combine(dir, "cmdline"), line.Replace(' ', '\0'));
+            File.WriteAllText(Path.Combine(dir, "status"), $"Name:\t{comm}\nUid:\t1001\nVmRSS:\t  {kb} kB\n");
+        }
+        Directory.CreateDirectory(Path.Combine(_agent.SysRoot, "etc"));
+        File.WriteAllText(Path.Combine(_agent.SysRoot, "etc", "passwd"), "root:x:0:0::/root:/bin/sh\ngrevhome:x:1001:1001::/home/grevhome:/bin/sh\n");
+        Task(10, "chromium", "/usr/lib/chromium/chromium --type=gpu-process", 100, 200_000);
+        Task(11, "ffmpeg", "/usr/bin/ffmpeg -i x", 50, 50_000);
+        Task(12, "kworker/0:1", "", 5, 0);
+        var service = new TaskService(new AgentOptions { SystemRoot = _agent.SysRoot });
+        var list = service.List();
+        Assert.Equal(["Screen: graphics", "Making a photo or video easy to show"], list.Tasks.Select(t => t.Name));
+        Assert.Equal("grevhome", list.Tasks[0].User);
+        Assert.Equal(200_000L * 1024, list.Tasks[0].Memory);
+    }
+
+    [Fact]
     public void Finds_only_devices_with_a_power_or_volume_key()
     {
         Assert.True(PowerButtonService.HasKey("10000000000000 0", 116));

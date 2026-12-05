@@ -18,7 +18,14 @@ public sealed record HealthSample(DateTimeOffset At, double? Processor, int? Bat
 /// <param name="Last">The last reading before it stopped.</param>
 public sealed record StopRecord(DateTimeOffset At, bool Clean, HealthSample Last);
 
+/// <summary>How hard it's working right now.</summary>
+/// <param name="Case">The warmest case sensor: what a hand feels.</param>
+/// <param name="Watts">What the battery reports flowing in or out.</param>
+public sealed record DeviceNow(double? Case, int? ProcessorMhz, int? ProcessorTopMhz, int? ProcessorLimitMhz, double? ProcessorUse,
+    int? GraphicsMhz, int? GraphicsTopMhz, double? Watts, double? Load, int Cores);
+
 public sealed record DeviceHealth(
+    DeviceNow Now,
     BatteryHealth? Battery,
     IReadOnlyList<Temperature> Temperatures,
     double? Processor,
@@ -43,9 +50,12 @@ public sealed class DeviceHealthService
     private readonly string _heartbeat;
     private readonly string _connectionString;
 
-    public DeviceHealthService(AgentOptions options)
+    private readonly TaskService? _tasks;
+
+    public DeviceHealthService(AgentOptions options, TaskService? tasks = null)
     {
         _options = options;
+        _tasks = tasks;
         Directory.CreateDirectory(options.DataDirectory);
         _heartbeat = Path.Combine(options.DataDirectory, "health-heartbeat.json");
         _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = false }.ToString();
@@ -81,7 +91,7 @@ public sealed class DeviceHealthService
                 ? $"Grev Home didn't shut down properly recently, and it was {crash.Last.Processor:0}°C just before: it probably overheated."
                 : "Grev Home didn't shut down properly recently: it lost power or crashed.");
 
-        return new DeviceHealth(battery, temperatures, processor, max, total, free,
+        return new DeviceHealth(ReadNow(), battery, temperatures, processor, max, total, free,
             memTotal > 0 ? memTotal : null, memTotal > 0 ? memAvailable : null, ReadUptime(), stops, warnings);
     }
 
@@ -196,6 +206,44 @@ public sealed class DeviceHealthService
     /// <summary>The processor package temperature, or else the hottest sensor.</summary>
     private static double? Processor(IReadOnlyList<Temperature> temperatures) =>
         temperatures.FirstOrDefault(t => t.Name == "Processor")?.Celsius ?? (temperatures.Count > 0 ? temperatures.Max(t => t.Celsius) : null);
+
+    private DeviceNow ReadNow()
+    {
+        var thermal = _options.SystemPath("/sys/class/thermal");
+        double? warmest = null;
+        if (Directory.Exists(thermal))
+            foreach (var zone in Directory.GetDirectories(thermal, "thermal_zone*"))
+                if (ReadText(Path.Combine(zone, "type")) is { } type && type.StartsWith("SEN", StringComparison.Ordinal) && ReadLong(Path.Combine(zone, "temp")) is > 0 and < 150_000 and var milli)
+                    warmest = Math.Max(warmest ?? 0, Math.Round(milli / 1000.0, 1));
+
+        var cpufreq = _options.SystemPath("/sys/devices/system/cpu/cpufreq");
+        var policies = Directory.Exists(cpufreq) ? Directory.GetDirectories(cpufreq, "policy*") : [];
+        int? Mhz(string file, Func<IEnumerable<long>, double> pick)
+        {
+            var values = policies.Select(p => ReadLong(Path.Combine(p, file))).OfType<long>().ToList();
+            return values.Count > 0 ? (int)Math.Round(pick(values) / 1000) : null;
+        }
+
+        int? graphics = null, graphicsTop = null;
+        var drm = _options.SystemPath("/sys/class/drm");
+        if (Directory.Exists(drm) && Directory.GetDirectories(drm, "card*").OrderBy(p => p, StringComparer.Ordinal).FirstOrDefault(c => File.Exists(Path.Combine(c, "gt_act_freq_mhz"))) is { } card)
+        {
+            graphics = ReadInt(Path.Combine(card, "gt_act_freq_mhz"));
+            graphicsTop = ReadInt(Path.Combine(card, "gt_RP0_freq_mhz")) ?? ReadInt(Path.Combine(card, "gt_max_freq_mhz"));
+        }
+
+        double? watts = null;
+        var supplies = _options.SystemPath("/sys/class/power_supply");
+        if (Directory.Exists(supplies) && Directory.GetDirectories(supplies).OrderBy(p => p, StringComparer.Ordinal).FirstOrDefault(p => Path.GetFileName(p).StartsWith("BAT", StringComparison.Ordinal)) is { } bat)
+        {
+            if (ReadLong(Path.Combine(bat, "power_now")) is { } micro) watts = Math.Round(Math.Abs(micro) / 1e6, 1);
+            else if (ReadLong(Path.Combine(bat, "current_now")) is { } amps && ReadLong(Path.Combine(bat, "voltage_now")) is { } volts) watts = Math.Round(Math.Abs(amps / 1e6 * volts / 1e6), 1);
+        }
+
+        double? load = ReadText(_options.SystemPath("/proc/loadavg")) is { } text && double.TryParse(text.Split(' ')[0], CultureInfo.InvariantCulture, out var l) ? l : null;
+        return new DeviceNow(warmest, Mhz("scaling_cur_freq", v => v.Average()), Mhz("cpuinfo_max_freq", v => v.Max()), Mhz("scaling_max_freq", v => v.Max()),
+            _tasks?.ProcessorUse(), graphics, graphicsTop, watts, load, Environment.ProcessorCount);
+    }
 
     private (long? Total, long? Free) ReadStorage()
     {

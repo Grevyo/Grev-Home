@@ -132,7 +132,7 @@ export function renderMoney(root) {
     const list = people();
     if (!list.length) {
       body.replaceChildren(h('div', { class: 'card' }, h('h2', null, 'No children yet'),
-        h('p', { class: 'muted' }, 'An admin adds the children in Settings → Admin, then set their pocket money here.'),
+        h('p', { class: 'muted' }, 'An admin adds the children in the Admin tab, then set their pocket money here.'),
         h('button', { onClick: () => go('settings') }, '⚙️ Open Settings')));
       return;
     }

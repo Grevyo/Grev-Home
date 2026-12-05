@@ -1,5 +1,5 @@
 // @ts-check
-// The side bar, down the left of every screen after unlocking. Home, Settings and Lock are always on it. Each family
+// The side bar, down the left of every screen after unlocking. Home, Settings and Lock are always on it, and Admin for admins. Each family
 // member (or the family) chooses the rest: the categories, and any feature or app.
 import { api } from './api.js';
 import { h, toast } from './ui.js';
@@ -46,6 +46,7 @@ export function sideButtons(opening) {
   return [button('home', { icon: '🏡', name: 'Home' }),
     ...shown.filter((id) => Object.hasOwn(all, id)).map((id) => button(id, all[id])),
     ...[opening, ...open.filter((a) => a.id !== opening.id)].map((a) => button(`open:${a.id}`, a, a === opening)),
+    ...(state.member && state.member.isAdmin ? [button('admin', { icon: '🛡️', name: 'Admin' })] : []),
     button('settings', { icon: '⚙️', name: 'Settings' }), button('lock', { icon: '🔒', name: 'Lock' })];
 }
 
@@ -59,7 +60,7 @@ export async function openSide(id) {
     if (app && state.screen !== 'lock') openApp(app);
     return;
   }
-  const item = id === 'home' || id === 'settings' ? { open: () => go(id) } : items()[id];
+  const item = id === 'home' || id === 'settings' || id === 'admin' ? { open: () => go(id) } : items()[id];
   if (!item) return;
   item.open();
   if (id !== 'browser' && !id.startsWith('app:')) { state.side = id; paint(); }
@@ -94,6 +95,7 @@ function paint() {
     ...shown.filter((id) => Object.hasOwn(all, id)).map((id) => button(id, all[id]))),
     ...(open.length ? [h('hr'), h('div', { class: 'side-list open-apps' }, ...open.map(openAppButton))] : []),
     h('span', { class: 'spacer' }),
+    state.member && state.member.isAdmin ? button('admin', { icon: '🛡️', name: 'Admin', open: () => go('admin') }) : '',
     button('settings', { icon: '⚙️', name: 'Settings', open: () => go('settings') }),
     button('lock', { icon: '🔒', name: 'Lock', open: lock }));
   /** @type {Element} */ (panel.firstElementChild).scrollTop = scrolled;

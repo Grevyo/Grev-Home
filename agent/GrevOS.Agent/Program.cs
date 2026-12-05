@@ -45,6 +45,9 @@ public static partial class AgentHost
         builder.Services.AddHostedService<DeviceHealthWorker>();
         builder.Services.AddSingleton<DisplayService>();
         builder.Services.AddSingleton<CoolingService>();
+        builder.Services.AddSingleton<HeatService>();
+        builder.Services.AddHostedService<HeatWorker>();
+        builder.Services.AddSingleton<TaskService>();
         builder.Services.AddSingleton<PowerButtonService>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<PowerButtonService>());
         builder.Services.AddSingleton<TouchGestureService>();
@@ -450,6 +453,9 @@ public static partial class AgentHost
         api.MapGet("/device/cooling", (CoolingService cooling) => Results.Ok(cooling.Get()));
         api.MapPut("/device/cooling", (CoolingRequest request, CoolingService cooling) =>
             CoolingService.Modes.Contains(request.Mode) ? Results.Ok(cooling.Set(request.Mode)) : Problem("That isn't a choice."));
+        api.MapGet("/device/heat", (HeatService heat) => Results.Ok(heat.Get()));
+        api.MapPut("/device/heat", (HeatRequest request, HeatService heat) => Results.Ok(heat.Set(request.On)));
+        api.MapGet("/device/tasks", (TaskService tasks) => Results.Ok(tasks.List()));
         api.MapPost("/display/sleep", (DisplayService display) => Results.Ok(new { off = display.Sleep() }));
         api.MapPost("/display/wake", (DisplayService display) => Results.Ok(new { on = display.Wake() }));
         // Long poll: answers when the power button has been tapped more than `after` times (or after 25 s).
@@ -583,6 +589,7 @@ public sealed record PinRequest(string? Current, string? Pin);
 public sealed record AutoLockRequest(int Minutes);
 public sealed record BrightnessRequest(int Percent);
 public sealed record CoolingRequest(string Mode);
+public sealed record HeatRequest(bool On);
 public sealed record WifiConnectRequest(string? Ssid, string? Password);
 public sealed record WifiForgetRequest(string? Ssid);
 public sealed record TimeFormatRequest(string? Format);

@@ -12,7 +12,7 @@ import { aiSettings } from './ai-settings.js';
 import { grevDadCard } from './grevdad.js';
 import { smartHomeSettings } from './smarthome.js';
 import { connectionsCard, remoteCard } from './connections.js';
-import { screenCard, brightnessCard, soundCard, bluetoothCard, powerCard, coolingCard } from './device-settings.js';
+import { screenCard, brightnessCard, soundCard, bluetoothCard, powerCard } from './device-settings.js';
 import { appearanceCard, lockScreenCard, photoSettings } from './look-settings.js';
 
 const ROLES = /** @type {['admin' | 'adult' | 'child', string][]} */ ([['admin', 'Admin'], ['adult', 'Adult'], ['child', 'Child']]);
@@ -71,11 +71,9 @@ export function renderSettings(root) {
     ['smarthome', '💡  Smart home'],
     ['photos', '🖼️  Photos'],
     ['files', '🗂️  Files'],
-    ['health', '🩺  Device health'],
     ['updates', '⬆️  Updates'],
     ['about', 'ℹ️  About'],
     ['power', '⏻  Power'],
-    ...(state.member && state.member.isAdmin ? [['admin', '🛡️  Admin']] : []),
   ];
   let current = sections.some(([id]) => id === state.part) ? state.part : 'display';
   /** @type {(() => void) | null} */
@@ -115,7 +113,7 @@ export function renderSettings(root) {
 
       case 'sound': return [soundCard()];
       case 'bluetooth': return [bluetoothCard()];
-      case 'power': return [coolingCard(), powerCard()];
+      case 'power': return [powerCard()];
 
       case 'wifi': {
         const card = wifiCard();
@@ -129,79 +127,7 @@ export function renderSettings(root) {
             h('span', { class: 'muted' }, `  · ${roleName(m)}`),
             m.birthday ? h('span', { class: 'muted' }, `  · 🎂 ${birthdayText(m.birthday)}`) : ''),
             h('button', { onClick: () => birthdaySheet(m, show) }, m.birthday ? '🎂 Birthday' : '🎂 Add birthday'))),
-          h('p', { class: 'muted' }, 'Admins add people and choose their roles in Settings → Admin, once they have unlocked as themselves.'))];
-      }
-
-      case 'admin': {
-        const list = h('div', { class: 'card' }, h('h2', null, 'People and roles'),
-          ...status.members.map((m) => h('div', { class: 'list-item' }, avatar(m), h('span', { style: { flex: '1' } }, m.name,
-            m.hasPin ? h('span', { class: 'muted' }, '  · PIN') : ''),
-            h('span', { class: 'muted' }, roleName(m)),
-            h('button', { onClick: () => memberSheet(m, show) }, '✏️ Edit'),
-            h('button', { class: 'danger', onClick: async () => {
-              const approval = await adminApproval();
-              if (!approval) return;
-              try {
-                await api.removeMember(m.grevId, approval);
-                // Removed while unlocked as them: carry on as Family (their apps and sign-ins are gone).
-                if (state.member && state.member.grevId === m.grevId) { state.member = null; setMemberSession(''); }
-                await refreshStatus(); toast(`${m.name} removed`); show();
-              }
-              catch (e) { toast(/** @type {Error} */ (e).message); }
-            } }, 'Remove'))));
-
-        const data = { name: '', colour: '#8B5CF6', pin: /** @type {string | null} */ (null), role: 'child' };
-        const name = textField({ placeholder: 'Name', maxLength: 40, onChange: (v) => { data.name = v; } });
-        const pinLabel = h('span', { class: 'muted' }, 'No PIN');
-        const roles = h('div', { class: 'choices' });
-        const paintRoles = () => roles.replaceChildren(...ROLES.map(([role, label]) => h('button', { class: data.role === role ? 'choice on' : 'choice', onClick: () => { data.role = role; paintRoles(); } }, label)));
-        paintRoles();
-        const addCard = h('div', { class: 'card' }, h('h2', null, 'Add a family member'), name.el, colourPicker(data.colour, (c) => { data.colour = c; }), roles,
-          h('div', { class: 'row' },
-            h('button', { onClick: async () => { const pin = await choosePin(); if (pin) { data.pin = pin; pinLabel.textContent = 'PIN set'; } } }, 'Set a PIN'),
-            pinLabel, h('span', { class: 'spacer' }),
-            h('button', { class: 'primary', onClick: async () => {
-              if (!data.name.trim()) { toast('Enter a name.'); return; }
-              const approval = await adminApproval();
-              if (!approval) return;
-              try {
-                await api.addMember({ name: data.name, colour: data.colour, pin: data.pin, role: data.role, ...approval });
-                await refreshStatus();
-                toast(`${data.name} added`);
-                show();
-              } catch (e) { toast(/** @type {Error} */ (e).message); }
-            } }, 'Add')));
-        /** @param {string | HTMLElement} picture @param {string} who @param {number} now @param {(minutes: number) => Promise<any>} set */
-        const timeOut = (picture, who, now, set) => {
-          const at = LOCK_TIMES.findIndex(([minutes]) => minutes === now);
-          const step = (/** @type {number} */ by, /** @type {string} */ sign) => h('button', { disabled: !LOCK_TIMES[at + by], 'aria-label': by < 0 ? 'Sooner' : 'Later', onClick: async () => {
-            try {
-              await set(LOCK_TIMES[at + by][0]);
-              const latest = await refreshStatus();
-              if (state.member && latest) state.member = latest.members.find((/** @type {import('../main.js').Member} */ m) => m.grevId === state.member?.grevId) || null;
-              resetIdle();
-              timeOuts.replaceWith(timeOuts = timeOutCard());
-            } catch (e) { toast(/** @type {Error} */ (e).message); }
-          } }, sign);
-          return h('div', { class: 'list-item' }, picture, h('span', { style: { flex: '1' } }, who), step(-1, '−'), h('b', { class: 'time-out' }, LOCK_TIMES[at] ? LOCK_TIMES[at][1] : `${now} minutes`), step(1, '+'));
-        };
-        const timeOutCard = () => {
-          const latest = /** @type {NonNullable<typeof state.status>} */ (state.status);
-          return h('div', { class: 'card' }, h('h2', null, 'Time-outs'),
-            h('p', { class: 'muted' }, 'How long each person can leave the screen before it locks. It stays on while an app is open.'),
-            timeOut('🏠', 'Family', latest.familyAutoLock, api.setFamilyAutoLock),
-            ...latest.members.map((m) => timeOut(avatar(m), m.name, m.autoLock, (minutes) => api.setAutoLock(m.grevId, minutes))));
-        };
-        let timeOuts = timeOutCard();
-        return [list, timeOuts, addCard, h('div', { class: 'card', style: { alignItems: 'flex-start' } },
-            h('h3', null, '⌨️  Terminal'),
-            h('p', { class: 'muted' }, 'Opens a terminal over Grev Home, for fixing things by hand. Type "su - grev" and the admin password from installing GrevOS for admin rights (sudo). Type "exit" or tap the Grev Home logo at the top to close it.'),
-            h('button', { class: 'primary', onClick: async () => {
-              const approval = await adminApproval();
-              if (!approval) return;
-              try { await api.openTerminal(approval); toast('Opening the terminal…'); }
-              catch (e) { toast(/** @type {Error} */ (e).message); }
-            } }, 'Open terminal'))];
+          h('p', { class: 'muted' }, 'Admins add people and choose their roles in the Admin tab, once they have unlocked as themselves.'))];
       }
 
       case 'calendars': {
@@ -389,16 +315,6 @@ export function renderSettings(root) {
         return [card];
       }
 
-      case 'health': {
-        const cards = h('div', { class: 'health' }, h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Loading…')));
-        const paint = () => api.deviceHealth().then((d) => cards.replaceChildren(...healthCards(d)))
-          .catch((e) => cards.replaceChildren(h('div', { class: 'card' }, h('p', { class: 'muted' }, e.message))));
-        paint();
-        const timer = setInterval(paint, 30 * 1000);
-        paneCleanup = () => clearInterval(timer);
-        return [cards];
-      }
-
       case 'about': {
         const kv = h('div', { class: 'kv' }, h('span', null, 'Loading…'));
         api.system().then((s) => kv.replaceChildren(...[
@@ -423,65 +339,82 @@ export function renderSettings(root) {
   return () => { if (paneCleanup) paneCleanup(); };
 }
 
-/** "3.2 GB". @param {number} bytes */
-const size = (bytes) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
-/** @param {number} c */
-const heat = (c) => (c >= 85 ? 'bad' : c >= 70 ? 'warm' : 'good');
-
 /**
- * Settings → Device health: warnings first, then battery, temperatures, storage and memory, and how it last stopped.
- * @param {any} d the agent's /api/system/health
+ * Admin → People: who's in the family and their roles, time-outs, adding someone, and the terminal.
+ * @param {() => void} show paints it again
+ * @returns {HTMLElement[]}
  */
-function healthCards(d) {
-  /** @param {string} label @param {number} percent @param {string} tone */
-  const bar = (label, percent, tone) => h('div', { class: 'health-bar' }, h('span', null, label),
-    h('div', { class: 'track' }, h('div', { class: `fill ${tone}`, style: { width: `${Math.max(2, Math.min(100, percent))}%` } })));
-  /** @param {[string, string][]} rows */
-  const kv = (rows) => h('div', { class: 'kv' }, ...rows.flatMap(([k, v]) => [h('span', null, k), h('span', null, v)]));
-  const when = (/** @type {string} */ at) => `${dateText(new Date(at), { weekday: 'short', day: 'numeric', month: 'short' })}, ${formatTime(new Date(at), state.status ? state.status.timeFormat : '24h')}`;
+export function adminPeople(show) {
+  const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
+  const list = h('div', { class: 'card' }, h('h2', null, 'People and roles'),
+    ...status.members.map((m) => h('div', { class: 'list-item' }, avatar(m), h('span', { style: { flex: '1' } }, m.name,
+      m.hasPin ? h('span', { class: 'muted' }, '  · PIN') : ''),
+      h('span', { class: 'muted' }, roleName(m)),
+      h('button', { onClick: () => memberSheet(m, show) }, '✏️ Edit'),
+      h('button', { class: 'danger', onClick: async () => {
+        const approval = await adminApproval();
+        if (!approval) return;
+        try {
+          await api.removeMember(m.grevId, approval);
+          // Removed while unlocked as them: carry on as Family (their apps and sign-ins are gone).
+          if (state.member && state.member.grevId === m.grevId) { state.member = null; setMemberSession(''); }
+          await refreshStatus(); toast(`${m.name} removed`); show();
+        }
+        catch (e) { toast(/** @type {Error} */ (e).message); }
+      } }, 'Remove'))));
 
-  const cards = [];
-  cards.push(h('div', { class: d.warnings.length ? 'card health-warnings' : 'card health-ok' },
-    ...(d.warnings.length ? [h('h2', null, '⚠️ Worth a look'), ...d.warnings.map((/** @type {string} */ w) => h('p', null, w))]
-      : [h('h2', null, '✅ All looks healthy')])));
-
-  const b = d.battery;
-  if (b) {
-    // A Surface with Battery Limit on stops at about 50% on the charger: that's on purpose, and kinder to the battery.
-    const held = b.onCharger && /not charging/i.test(b.status) && b.percent >= 45 && b.percent <= 60;
-    cards.push(h('div', { class: 'card' }, h('h2', null, '🔋 Battery'),
-      bar(`${b.percent}% charged`, b.percent, b.percent < 20 ? 'bad' : 'good'),
-      b.healthPercent !== null ? bar(`Holds ${b.healthPercent}% of its charge when new`, b.healthPercent, b.healthPercent < 70 ? 'bad' : b.healthPercent < 85 ? 'warm' : 'good') : '',
-      kv(/** @type {[string, string][]} */ ([
-        ['Charger', b.onCharger === null ? 'Unknown' : b.onCharger ? 'Plugged in' : 'Not plugged in'],
-        ['Status', held ? 'Held at about 50% (Battery Limit is on, which is good for a screen always on charge)' : b.status],
-        ...(b.cycles ? [['Charge cycles', String(b.cycles)]] : []),
-      ]))));
-  }
-
-  cards.push(h('div', { class: 'card' }, h('h2', null, '🌡️ Temperature'),
-    d.processor !== null ? h('div', { class: `big-temp ${heat(d.processor)}` }, `${Math.round(d.processor)}°C`, h('small', null, ' processor now')) : h('p', { class: 'muted' }, 'No temperature sensors found.'),
-    d.processorMax24h !== null ? h('p', { class: 'muted' }, `Hottest in the last 24 hours: ${Math.round(d.processorMax24h)}°C. Above 85°C is too hot; it may slow down or switch itself off.`) : '',
-    d.temperatures.length > 1 ? kv(d.temperatures.map((/** @type {any} */ t) => [t.name, `${Math.round(t.celsius)}°C`])) : ''));
-
-  const rows = /** @type {HTMLElement[]} */ ([]);
-  if (d.storageTotal) rows.push(bar(`Storage: ${size(d.storageFree)} free of ${size(d.storageTotal)}`, 100 * (1 - d.storageFree / d.storageTotal), d.storageFree * 10 < d.storageTotal ? 'bad' : 'good'));
-  if (d.memoryTotal) rows.push(bar(`Memory: ${size(d.memoryTotal - d.memoryAvailable)} in use of ${size(d.memoryTotal)}`, 100 * (1 - d.memoryAvailable / d.memoryTotal), d.memoryAvailable * 10 < d.memoryTotal ? 'bad' : 'good'));
-  const up = d.uptimeSeconds;
-  cards.push(h('div', { class: 'card' }, h('h2', null, '💾 Storage and memory'), ...rows,
-    kv([['Running for', up >= 86400 ? `${Math.floor(up / 86400)} days ${Math.floor((up % 86400) / 3600)} h` : `${Math.floor(up / 3600)} h ${Math.floor((up % 3600) / 60)} min`]])));
-
-  if (d.stops.length) {
-    cards.push(h('div', { class: 'card' }, h('h2', null, '⏻ Recent stops'),
-      h('p', { class: 'muted' }, 'Each time Grev Home stopped, and how the device was just before.'),
-      ...d.stops.map((/** @type {any} */ s) => h('div', { class: 'health-stop' },
-        h('span', { class: s.clean ? 'ok' : 'bad' }, s.clean ? '✓ Shut down properly' : '✕ Lost power or crashed'),
-        h('span', null, when(s.at)),
-        h('span', { class: 'muted' }, [s.last.processor !== null ? `${Math.round(s.last.processor)}°C` : null,
-          s.last.battery !== null ? `battery ${s.last.battery}%` : null,
-          s.last.onCharger === false ? 'not on charger' : null].filter(Boolean).join(' · '))))));
-  }
-  return cards;
+  const data = { name: '', colour: '#8B5CF6', pin: /** @type {string | null} */ (null), role: 'child' };
+  const name = textField({ placeholder: 'Name', maxLength: 40, onChange: (v) => { data.name = v; } });
+  const pinLabel = h('span', { class: 'muted' }, 'No PIN');
+  const roles = h('div', { class: 'choices' });
+  const paintRoles = () => roles.replaceChildren(...ROLES.map(([role, label]) => h('button', { class: data.role === role ? 'choice on' : 'choice', onClick: () => { data.role = role; paintRoles(); } }, label)));
+  paintRoles();
+  const addCard = h('div', { class: 'card' }, h('h2', null, 'Add a family member'), name.el, colourPicker(data.colour, (c) => { data.colour = c; }), roles,
+    h('div', { class: 'row' },
+      h('button', { onClick: async () => { const pin = await choosePin(); if (pin) { data.pin = pin; pinLabel.textContent = 'PIN set'; } } }, 'Set a PIN'),
+      pinLabel, h('span', { class: 'spacer' }),
+      h('button', { class: 'primary', onClick: async () => {
+        if (!data.name.trim()) { toast('Enter a name.'); return; }
+        const approval = await adminApproval();
+        if (!approval) return;
+        try {
+          await api.addMember({ name: data.name, colour: data.colour, pin: data.pin, role: data.role, ...approval });
+          await refreshStatus();
+          toast(`${data.name} added`);
+          show();
+        } catch (e) { toast(/** @type {Error} */ (e).message); }
+      } }, 'Add')));
+  /** @param {string | HTMLElement} picture @param {string} who @param {number} now @param {(minutes: number) => Promise<any>} set */
+  const timeOut = (picture, who, now, set) => {
+    const at = LOCK_TIMES.findIndex(([minutes]) => minutes === now);
+    const step = (/** @type {number} */ by, /** @type {string} */ sign) => h('button', { disabled: !LOCK_TIMES[at + by], 'aria-label': by < 0 ? 'Sooner' : 'Later', onClick: async () => {
+      try {
+        await set(LOCK_TIMES[at + by][0]);
+        const latest = await refreshStatus();
+        if (state.member && latest) state.member = latest.members.find((/** @type {import('../main.js').Member} */ m) => m.grevId === state.member?.grevId) || null;
+        resetIdle();
+        timeOuts.replaceWith(timeOuts = timeOutCard());
+      } catch (e) { toast(/** @type {Error} */ (e).message); }
+    } }, sign);
+    return h('div', { class: 'list-item' }, picture, h('span', { style: { flex: '1' } }, who), step(-1, '−'), h('b', { class: 'time-out' }, LOCK_TIMES[at] ? LOCK_TIMES[at][1] : `${now} minutes`), step(1, '+'));
+  };
+  const timeOutCard = () => {
+    const latest = /** @type {NonNullable<typeof state.status>} */ (state.status);
+    return h('div', { class: 'card' }, h('h2', null, 'Time-outs'),
+      h('p', { class: 'muted' }, 'How long each person can leave the screen before it locks. It stays on while an app is open.'),
+      timeOut('🏠', 'Family', latest.familyAutoLock, api.setFamilyAutoLock),
+      ...latest.members.map((m) => timeOut(avatar(m), m.name, m.autoLock, (minutes) => api.setAutoLock(m.grevId, minutes))));
+  };
+  let timeOuts = timeOutCard();
+  return [list, timeOuts, addCard, h('div', { class: 'card', style: { alignItems: 'flex-start' } },
+      h('h3', null, '⌨️  Terminal'),
+      h('p', { class: 'muted' }, 'Opens a terminal over Grev Home, for fixing things by hand. Type "su - grev" and the admin password from installing GrevOS for admin rights (sudo). Type "exit" or tap the Grev Home logo at the top to close it.'),
+      h('button', { class: 'primary', onClick: async () => {
+        const approval = await adminApproval();
+        if (!approval) return;
+        try { await api.openTerminal(approval); toast('Opening the terminal…'); }
+        catch (e) { toast(/** @type {Error} */ (e).message); }
+      } }, 'Open terminal'))];
 }
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

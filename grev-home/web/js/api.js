@@ -116,6 +116,10 @@ export const api = {
   cooling: () => request('GET', '/api/device/cooling'),
   /** @param {'normal' | 'cool'} mode */
   setCooling: (mode) => request('PUT', '/api/device/cooling', { mode }),
+  heat: () => request('GET', '/api/device/heat'),
+  /** @param {boolean} on */
+  setHeat: (on) => request('PUT', '/api/device/heat', { on }),
+  tasks: () => request('GET', '/api/device/tasks'),
   /** @param {string} id @param {string} day yyyy-MM-dd @param {boolean} off */
   setDayOff: (id, day, off) => request('PUT', `/api/members/${encodeURIComponent(id)}/day-off`, { day, off }),
   /** @returns {Promise<import('./views/device-settings.js').ScreenInfo>} */

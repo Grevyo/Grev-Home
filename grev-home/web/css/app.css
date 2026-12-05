@@ -1277,7 +1277,18 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .message-note .note-text { font-size: 26px; }
 .message-note .note-meta { font-size: 18px; opacity: 0.7; margin-top: 6px; }
 
-/* ---- Settings → Device health ---- */
+/* ---- Admin → Device health, Heat manager and Tasks ---- */
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+.stat-tile { gap: 4px; padding: 16px 18px; }
+.stat-tile b { font-size: 38px; font-weight: 700; }
+.stat-tile b.good, .task-table .good { color: #4ade80; } .stat-tile b.warm, .task-table .warm { color: #fbbf24; } .stat-tile b.bad { color: #f87171; }
+.heat-window { border-color: rgba(47, 199, 255, 0.35); }
+.heat-now { display: flex; gap: 48px; flex-wrap: wrap; }
+.heat-now > div { display: flex; flex-direction: column; }
+.task-table { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px 22px; font-size: 19px; align-items: baseline; }
+.task-table > span:nth-child(4n+3), .task-table > span:nth-child(4n+4) { text-align: right; font-variant-numeric: tabular-nums; }
+.task-icon { font-size: 30px; display: inline-flex; width: 44px; justify-content: center; }
+.task-icon img { width: 40px; height: 40px; border-radius: 8px; }
 .health { display: flex; flex-direction: column; gap: 16px; }
 .health-ok h2 { color: #4ade80; }
 .health-warnings { border-color: rgba(251, 191, 36, 0.6); }
