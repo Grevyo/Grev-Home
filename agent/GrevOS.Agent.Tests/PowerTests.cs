@@ -37,6 +37,37 @@ public sealed class PowerTests : IAsyncLifetime
         """;
 
     [Fact]
+    public async Task Cooler_mode_slows_the_processor_and_normal_puts_it_back()
+    {
+        Assert.False((await _agent.Client.GetFromJsonAsync<JsonElement>("/api/device/cooling")).GetProperty("available").GetBoolean());
+        var cpu = Path.Combine(_agent.SysRoot, "sys", "devices", "system", "cpu", "cpufreq");
+        foreach (var policy in new[] { "policy0", "policy1" })
+        {
+            Directory.CreateDirectory(Path.Combine(cpu, policy));
+            File.WriteAllText(Path.Combine(cpu, policy, "energy_performance_preference"), "balance_performance");
+        }
+        var acpi = Path.Combine(_agent.SysRoot, "sys", "firmware", "acpi");
+        Directory.CreateDirectory(acpi);
+        File.WriteAllText(Path.Combine(acpi, "platform_profile"), "balanced");
+
+        var cool = await (await _agent.Client.PutAsJsonAsync("/api/device/cooling", new { mode = "cool" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("cool", cool.GetProperty("mode").GetString());
+        Assert.True(cool.GetProperty("available").GetBoolean());
+        Assert.Equal("balance_power", File.ReadAllText(Path.Combine(cpu, "policy1", "energy_performance_preference")));
+        Assert.Equal("low-power", File.ReadAllText(Path.Combine(acpi, "platform_profile")));
+
+        // After a restart the files are back to normal (tmpfiles.d), and the agent puts the choice back.
+        File.WriteAllText(Path.Combine(cpu, "policy0", "energy_performance_preference"), "balance_performance");
+        _agent.Services.GetRequiredService<CoolingService>().Apply();
+        Assert.Equal("balance_power", File.ReadAllText(Path.Combine(cpu, "policy0", "energy_performance_preference")));
+
+        await _agent.Client.PutAsJsonAsync("/api/device/cooling", new { mode = "normal" });
+        Assert.Equal("balance_performance", File.ReadAllText(Path.Combine(cpu, "policy1", "energy_performance_preference")));
+        Assert.Equal("balanced", File.ReadAllText(Path.Combine(acpi, "platform_profile")));
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await _agent.Client.PutAsJsonAsync("/api/device/cooling", new { mode = "turbo" })).StatusCode);
+    }
+
+    [Fact]
     public void Finds_only_devices_with_a_power_or_volume_key()
     {
         Assert.True(PowerButtonService.HasKey("10000000000000 0", 116));

@@ -113,6 +113,9 @@ export const api = {
   powerButton: (after) => request('GET', after === undefined ? '/api/power/button' : `/api/power/button?after=${after}`),
   /** @param {number} percent */
   setBrightness: (percent) => request('PUT', '/api/display/brightness', { percent }),
+  cooling: () => request('GET', '/api/device/cooling'),
+  /** @param {'normal' | 'cool'} mode */
+  setCooling: (mode) => request('PUT', '/api/device/cooling', { mode }),
   /** @param {string} id @param {string} day yyyy-MM-dd @param {boolean} off */
   setDayOff: (id, day, off) => request('PUT', `/api/members/${encodeURIComponent(id)}/day-off`, { day, off }),
   /** @returns {Promise<import('./views/device-settings.js').ScreenInfo>} */
