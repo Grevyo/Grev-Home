@@ -132,6 +132,20 @@ export function bluetoothCard() {
   return h('div', { class: 'card' }, h('h2', null, 'Bluetooth'), status, buttons, list);
 }
 
+/** Normal or cooler: how quickly the processor speeds up. @returns {HTMLElement} */
+export function coolingCard() {
+  const card = h('div', { class: 'card' }, h('h2', null, 'Speed and heat'));
+  /** @param {{ available: boolean, mode: string }} c */
+  const paint = (c) => card.replaceChildren(h('h2', null, 'Speed and heat'),
+    c.available ? h('div', { class: 'choices' }, ...[['normal', 'Normal'], ['cool', 'Cooler']].map(([mode, name]) =>
+      h('button', { class: c.mode === mode ? 'choice on' : 'choice', onClick: async () => {
+        try { paint(await api.setCooling(/** @type {'normal' | 'cool'} */ (mode))); } catch (e) { toast(/** @type {Error} */ (e).message); }
+      } }, name))) : '',
+    h('p', { class: 'muted small-text' }, c.available ? 'Cooler keeps the tablet cooler and its battery lasting longer, but it feels a little slower to respond.' : 'This device can’t change this.'));
+  api.cooling().then(paint).catch((e) => { card.append(h('p', { class: 'muted' }, e.message)); });
+  return card;
+}
+
 /** @returns {HTMLElement} */
 export function powerCard() {
   /** Needs a second tap, so nobody turns the screen off by accident. @param {'restart' | 'off'} action @param {string} label @param {string} doing */

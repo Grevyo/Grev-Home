@@ -12,7 +12,7 @@ import { aiSettings } from './ai-settings.js';
 import { grevDadCard } from './grevdad.js';
 import { smartHomeSettings } from './smarthome.js';
 import { connectionsCard, remoteCard } from './connections.js';
-import { screenCard, brightnessCard, soundCard, bluetoothCard, powerCard } from './device-settings.js';
+import { screenCard, brightnessCard, soundCard, bluetoothCard, powerCard, coolingCard } from './device-settings.js';
 import { appearanceCard, lockScreenCard, photoSettings } from './look-settings.js';
 
 const ROLES = /** @type {['admin' | 'adult' | 'child', string][]} */ ([['admin', 'Admin'], ['adult', 'Adult'], ['child', 'Child']]);
@@ -115,7 +115,7 @@ export function renderSettings(root) {
 
       case 'sound': return [soundCard()];
       case 'bluetooth': return [bluetoothCard()];
-      case 'power': return [powerCard()];
+      case 'power': return [coolingCard(), powerCard()];
 
       case 'wifi': {
         const card = wifiCard();
