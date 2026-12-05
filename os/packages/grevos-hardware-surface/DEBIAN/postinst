@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+# 0.3.30 added thermald. On the Surface Pro 7 its adaptive mode held the processor at its lowest speed (500 MHz) even
+# when busy, which made everything slow, so it's turned off. The Surface's firmware keeps it from overheating.
+if [ "$1" = "configure" ] && [ -d /run/systemd/system ] && systemctl list-unit-files thermald.service >/dev/null 2>&1; then
+    systemctl disable --now thermald.service >/dev/null 2>&1 || true
+fi
+exit 0

@@ -4,11 +4,10 @@ Architecture: all
 Maintainer: Grevyo <127150029+Grevyo@users.noreply.github.com>
 Section: kernel
 Priority: optional
-Depends: linux-image-surface, iptsd, thermald, libwacom-surface, firmware-intel-graphics, firmware-intel-misc, firmware-sof-signed, alsa-ucm-conf, wireless-regdb
+Depends: linux-image-surface, iptsd, libwacom-surface, firmware-intel-graphics, firmware-intel-misc, firmware-sof-signed, alsa-ucm-conf, wireless-regdb
 Homepage: https://github.com/Grevyo/Grev-Home
 Description: GrevOS support for Microsoft Surface devices
  Pulls in the linux-surface kernel, the iptsd touch daemon and the Intel graphics
  firmware (display power management; without it the screen can freeze) and the
- sound firmware (without it there are no speakers or microphone), and thermald, which
- uses the Surface's own cooling tables to keep it from getting hot (it has no fan). Needs the
+ sound firmware (without it there are no speakers or microphone). Needs the
  linux-surface package repository (os/install.sh adds it on Surface devices).

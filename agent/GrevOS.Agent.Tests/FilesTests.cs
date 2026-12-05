@@ -103,6 +103,33 @@ public sealed class FilesTests(AgentFixture agent) : IClassFixture<AgentFixture>
         // ...but only photos and videos, and the query token works nowhere else.
         Assert.Equal(HttpStatusCode.NotFound, (await bare.GetAsync($"/api/media/local?path=Documents/term%20dates.txt&t={agent.Token}")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await bare.GetAsync($"/api/status?t={agent.Token}")).StatusCode);
+
+        // A screen-sized copy is made once and kept: a kept one is sent without making it again.
+        var full = Path.Combine(FamilyDir, "Photos", "beach.jpg");
+        var info = new FileInfo(full);
+        var key = $"local:{Path.GetFullPath(full)}:{info.Length}:{info.LastWriteTimeUtc.Ticks}";
+        var kept = Path.Combine(agent.Root, "data", "cache", "photo",
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)))[..32] + ".jpg");
+        Directory.CreateDirectory(Path.GetDirectoryName(kept)!);
+        await File.WriteAllTextAsync(kept, "kept copy");
+        var small = await bare.GetAsync($"/api/media/local?path=Photos/beach.jpg&size=screen&t={agent.Token}");
+        Assert.Equal("kept copy", await small.Content.ReadAsStringAsync());
+        Assert.Equal("image/jpeg", small.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public void The_kept_copies_never_pass_their_limit_and_the_least_used_go_first()
+    {
+        var cache = Path.Combine(agent.Root, "trim-test");
+        Directory.CreateDirectory(Path.Combine(cache, "video"));
+        for (var i = 0; i < 5; i++)
+        {
+            var file = Path.Combine(cache, "video", $"{i}.mp4");
+            File.WriteAllBytes(file, new byte[100]);
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(i)); // 4 was used most recently
+        }
+        GrevOS.Agent.Photos.CompatibleVideo.Trim(cache, 250);
+        Assert.Equal(["3.mp4", "4.mp4"], Directory.GetFiles(Path.Combine(cache, "video")).Select(f => Path.GetFileName(f) ?? "").Order().ToArray());
     }
 
     [Fact]

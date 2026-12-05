@@ -90,16 +90,28 @@ public static partial class AgentHost
             return Results.Ok(new { items, error });
         });
 
-        api.MapGet("/media/pictures/{id}/file", async (string id, string? path, bool? compatible, HttpContext http, HomeStore store, ZimaService zima, CancellationToken ct) =>
+        api.MapGet("/media/pictures/{id}/file", async (string id, string? path, bool? compatible, string? size, HttpContext http, HomeStore store, ZimaService zima, AgentOptions options, CancellationToken ct) =>
         {
             var choice = ReadPictures(store, id);
             var folder = path?.LastIndexOf('/') is > 0 and var end ? path[..end] : "";
             var chosen = choice is { From: "server", Root: not null } && path is not null && folder == (choice.Album ?? "") && Stem(choice.Photo ?? path) == Stem(path) && FilesService.KindOf(path) is "image" or "video";
+            async Task<Stream?> Open(CancellationToken token) =>
+                await zima.OpenAsync(choice!.Root!, path, false, null, token) is { } found ? await found.Content.ReadAsStreamAsync(token) : null;
+            // Which version of the file it is, from its first byte's answer: a photo replaced under the same name is made again.
+            async Task<string> Key()
+            {
+                using var first = await zima.OpenAsync(choice!.Root!, path, false, "bytes=0-0", ct);
+                var about = first?.Content.Headers;
+                return $"server:{choice!.Root}:{path}:{about?.ContentRange?.Length ?? about?.ContentLength}:{about?.LastModified?.UtcTicks}:{first?.Headers.ETag?.Tag}";
+            }
             if (chosen && compatible == true && FilesService.KindOf(path!) == "video")
             {
-                using var response = await zima.OpenAsync(choice!.Root!, path, false, null, ct);
-                if (response is null) { http.Response.StatusCode = 404; return; }
-                await CompatibleVideo.Send(await response.Content.ReadAsStreamAsync(ct), http, ct);
+                await CompatibleVideo.Send(options, await Key(), Open, http, ct);
+                return;
+            }
+            if (chosen && size == "screen" && FilesService.KindOf(path!) == "image")
+            {
+                await CompatibleVideo.SendScreenSized(options, await Key(), Open, http, ct);
                 return;
             }
             await PassOn(chosen ? await zima.OpenAsync(choice!.Root!, path, false, http.Request.Headers.Range.ToString(), ct) : null, FilesService.ContentType(path ?? ""), http, ct);
