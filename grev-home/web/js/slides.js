@@ -188,6 +188,13 @@ export function slides(changed) {
     }, { once: true });
     if (items.length > 1) timer = window.setTimeout(next, duration * 1000);
   };
+  const shuffle = (first = 0) => {
+    if (look.order) return;
+    for (let end = items.length - 1; end > first; end--) {
+      const other = first + Math.floor(Math.random() * (end - first + 1));
+      [items[end], items[other]] = [items[other], items[end]];
+    }
+  };
   const load = async () => {
     const request = ++loading;
     const revision = slide;
@@ -199,7 +206,7 @@ export function slides(changed) {
       for (const item of all) received.set(JSON.stringify([item.source, item.id]), item);
       if (sources.length > 1 && !items.length && received.size) {
         items = [...received.values()].filter(i => !look.videos || i.kind === 'image');
-        if (items.length) { at = 0; next(); }
+        if (items.length) { shuffle(); at = 0; next(); }
       }
     }));
     if (request !== loading || !key) return;
@@ -210,13 +217,14 @@ export function slides(changed) {
       if (added.length) {
         const alone = items.length === 1;
         items.push(...added);
+        shuffle(showingAt + 1);
         if (alone && items[showingAt]?.kind === 'image' && !timer) timer = window.setTimeout(next, Number(look.every || 30) * 1000);
       }
       return;
     }
     if (items.length === 1 && available.length === 1 && JSON.stringify(items[0]) === JSON.stringify(available[0]) && el.querySelector('.show')) return;
     items = available;
-    if (!look.order) items.sort(() => Math.random() - 0.5);
+    shuffle();
     at = 0;
     if (!items.length) { hear(null); clear(); changed(false); }
     next();

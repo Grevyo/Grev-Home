@@ -114,6 +114,11 @@ export function lockScene(screen, weather) {
     weather.hidden = !!look.weather;
     time.dataset.face = look.face || '';
     dress(clock, look);
+    for (const part of [time, date, weather]) {
+      const moved = part.parentNode !== clock;
+      part.classList.toggle('moved-clock-part', moved);
+      dress(part, moved ? look : {});
+    }
     scene.path(!look.sun);
     scene.paint(report, false, look.scene);
     tick();
