@@ -11,7 +11,7 @@ import { LOCK_TIMES } from './account.js';
 import { aiSettings } from './ai-settings.js';
 import { grevDadCard } from './grevdad.js';
 import { smartHomeSettings } from './smarthome.js';
-import { connectionsCard } from './connections.js';
+import { connectionsCard, remoteCard } from './connections.js';
 import { screenCard, brightnessCard, soundCard, bluetoothCard, powerCard } from './device-settings.js';
 import { appearanceCard, lockScreenCard, photoSettings } from './look-settings.js';
 
@@ -303,7 +303,7 @@ export function renderSettings(root) {
         return [card, old];
       }
 
-      case 'connections': return [connectionsCard()];
+      case 'connections': return [connectionsCard(), remoteCard()];
 
       case 'ai': {
         const card = h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Loading…'));

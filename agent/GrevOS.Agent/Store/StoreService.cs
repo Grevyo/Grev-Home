@@ -5,11 +5,12 @@ using GrevOS.Agent.SystemServices;
 
 namespace GrevOS.Agent.Store;
 
-/// <summary>One app in the GrevStore catalogue (/usr/share/grevos/store/catalogue.json, from store/catalogue.json).</summary>
+/// <summary>One app in the GrevStore catalogue (/usr/share/grevos/store/catalogue.json, from store/catalogue.json), or found on Flathub.</summary>
 /// <param name="Kind">"browser" (Firefox, built in), "web" (a website opened full screen in Firefox) or "flatpak" (from Flathub).</param>
+/// <param name="Own">A Flathub app where everyone has their own sign-ins. The others share one set.</param>
 public sealed record CatalogueApp(
     string Id, string Name, string Kind, string? Url, string? Flatpak, string Icon, string Colour,
-    string Category, string? Size, string Summary, string Description, bool Browser = false)
+    string Category, string? Size, string Summary, string Description, bool Browser = false, bool Own = false)
 {
     /// <summary>Firefox, or a Flathub app marked "browser": true. One of them is the default browser.</summary>
     public bool IsBrowser => Kind == "browser" || Browser;
@@ -22,15 +23,15 @@ public sealed record CatalogueApp(
 public sealed record StoreApp(
     string Id, string Name, string Kind, string Icon, string Colour, string Category, string? Size,
     string Summary, string Description, string State, bool OnHome, bool BuiltIn, string? Message,
-    bool IsBrowser = false, bool IsDefaultBrowser = false);
+    bool IsBrowser = false, bool IsDefaultBrowser = false, string? Flatpak = null, bool Own = false);
 
 /// <summary>What the root-side installer (grevos-store) last wrote to /var/lib/grevos-store/&lt;id&gt;.json.</summary>
 public sealed record AppInstallStatus(string State, string? Message, string? Time);
 
 /// <summary>
-/// GrevStore. Only apps in the catalogue that ships with GrevOS can be added; nothing else is ever installed.
+/// GrevStore. Apps in the catalogue that ships with GrevOS can be added, and any on Flathub; nothing else is ever installed.
 /// Web apps and Firefox need no installing (they only go on the home screen). Flathub apps are installed by
-/// grevos-store-install@&lt;id&gt;.service, run as root, which checks the id against the same catalogue. The
+/// grevos-store-install@&lt;id&gt;.service, run as root, which only takes an id from that catalogue or Flathub. The
 /// agent's polkit rule lets it start those units and nothing more.
 /// </summary>
 public sealed partial class StoreService(AgentOptions options, ICommandRunner runner, ILogger<StoreService> logger)
@@ -70,13 +71,40 @@ public sealed partial class StoreService(AgentOptions options, ICommandRunner ru
         }
     }
 
-    public CatalogueApp? Find(string id) => Catalogue().FirstOrDefault(a => a.Id == id);
+    public CatalogueApp? Find(string id) => Catalogue().Concat(ReadFile().Found ?? []).FirstOrDefault(a => a.Id == id);
+
+    /// <summary>An app found on Flathub: the catalogue's own entry if it has one, and its state here.</summary>
+    public StoreApp Describe(CatalogueApp found)
+    {
+        var app = Catalogue().FirstOrDefault(a => a.Flatpak == found.Flatpak) ?? found;
+        return Describe(app, ReadHome(), DefaultBrowser());
+    }
+
+    /// <summary>Remembers an app found on Flathub, to install it.</summary>
+    public void Remember(CatalogueApp found)
+    {
+        lock (gate)
+        {
+            var file = ReadFile();
+            WriteFile(file with { Found = [.. (file.Found ?? []).Where(a => a.Id != found.Id), found] });
+        }
+    }
+
+    /// <summary>Installs the home screen's apps that aren't installed, like one that used to be a website.</summary>
+    public async Task InstallMissingAsync()
+    {
+        foreach (var app in List().Where(a => a is { OnHome: true, Kind: "flatpak", State: "available" }))
+        {
+            if (await InstallAsync(app.Id, CancellationToken.None) is { } error) logger.LogWarning("{Error}", error);
+        }
+    }
 
     public IReadOnlyList<StoreApp> List()
     {
         var home = ReadHome();
         var browser = DefaultBrowser();
-        return Catalogue().Select(app => Describe(app, home, browser)).ToList();
+        return Catalogue().Select(app => Describe(app, home, browser))
+            .Concat((ReadFile().Found ?? []).Select(app => Describe(app, home, browser)).Where(app => app.State != "available")).ToList();
     }
 
     public StoreApp? Get(string id) => Find(id) is { } app ? Describe(app, ReadHome(), DefaultBrowser()) : null;
@@ -167,7 +195,7 @@ public sealed partial class StoreService(AgentOptions options, ICommandRunner ru
                 break;
         }
         return new StoreApp(app.Id, app.Name, app.Kind, app.Icon, app.Colour, app.Category, app.Size, app.Summary,
-            app.Description, state, onHome, app.Kind == "browser", message, app.IsBrowser, app.Id == defaultBrowser);
+            app.Description, state, onHome, app.Kind == "browser", message, app.IsBrowser, app.Id == defaultBrowser, app.Flatpak, app.Own);
     }
 
     private AppInstallStatus? ReadInstallStatus(string id)
@@ -263,5 +291,5 @@ public sealed partial class StoreService(AgentOptions options, ICommandRunner ru
 
     private sealed record CatalogueFile([property: JsonPropertyName("apps")] List<CatalogueApp>? Apps);
 
-    private sealed record HomeFileData(List<string>? OnHome, string? DefaultBrowser = null);
+    private sealed record HomeFileData(List<string>? OnHome, string? DefaultBrowser = null, List<CatalogueApp>? Found = null);
 }

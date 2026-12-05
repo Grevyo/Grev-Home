@@ -16,7 +16,7 @@ export const CATEGORIES = [
   { id: 'kitchen', icon: '🍽️', name: 'Kitchen', tiles: ['dinner', 'lists', 'stock', 'timers', 'videos'] },
   { id: 'family', icon: '👪', name: 'Family', tiles: ['notes', 'chores', 'rewards', 'routines', 'money', 'votes', 'hub'] },
   { id: 'house', icon: '💡', name: 'House', tiles: ['smarthome', 'guests', 'files'] },
-  { id: 'apps', icon: '🎬', name: 'Apps', tiles: ['browser', 'photos', 'radio', 'store'] },
+  { id: 'apps', icon: '🎬', name: 'Apps', tiles: ['browser', 'photos', 'tv', 'radio', 'store'] },
 ];
 const STANDARD = ['calendar', ...CATEGORIES.map((c) => `page:${c.id}`)];
 

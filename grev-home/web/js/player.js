@@ -1,5 +1,6 @@
 // @ts-check
 // The radio player. It keeps playing while the family moves between screens, with a small "now playing" chip.
+import { api } from './api.js';
 import { h } from './ui.js';
 
 /** @typedef {{ id: string, name: string, url: string, favicon: string | null, country: string | null, tags: string | null }} Station */
@@ -21,7 +22,8 @@ const changed = () => { paintChip(); listeners.forEach((fn) => fn()); };
 /** @param {Station} station */
 export async function play(station) {
   current = station;
-  audio.src = station.url;
+  // The browser won't play these straight from another website.
+  audio.src = /\.m3u8(\?|$)/i.test(station.url) ? api.streamSrc(station.url) : station.url;
   try { await audio.play(); } catch { current = null; }
   changed();
 }

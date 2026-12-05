@@ -52,6 +52,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<WifiService>();
         builder.Services.AddSingleton<SoundService>();
         builder.Services.AddSingleton<ScreenService>();
+        builder.Services.AddSingleton<RemoteService>();
         builder.Services.AddSingleton<BluetoothService>();
         builder.Services.AddHttpClient<WeatherService>(client =>
         {
@@ -136,6 +137,20 @@ public static partial class AgentHost
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
         });
         builder.Services.AddSingleton<GrevOS.Agent.Entertainment.RadioService>();
+        builder.Services.AddHttpClient(GrevOS.Agent.Entertainment.StreamRelay.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30); // to answer: a stream itself can go on for ever
+            // Some stations only answer browsers.
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36");
+        }).ConfigurePrimaryHttpMessageHandler(GrevOS.Agent.Entertainment.StreamRelay.Handler);
+        builder.Services.AddSingleton<GrevOS.Agent.Entertainment.StreamRelay>();
+        builder.Services.AddHttpClient(FlathubService.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
+        });
+        builder.Services.AddSingleton<FlathubService>();
+        builder.Services.AddSingleton<GrevOS.Agent.Entertainment.TvService>();
         builder.Services.AddSingleton<GrevOS.Agent.Files.FilesService>();
         builder.Services.AddSingleton<AiAgentService>();
         builder.Services.AddHostedService<CalendarSyncWorker>();
@@ -149,7 +164,9 @@ public static partial class AgentHost
         app.Services.GetRequiredService<VideoService>();
         app.Services.GetRequiredService<AppSessionService>(); // closes open apps on a power tap or a swipe from the start
         app.Services.GetRequiredService<SoundService>().Apply();
+        _ = app.Services.GetRequiredService<StoreService>().InstallMissingAsync();
         app.Services.GetRequiredService<ScreenService>().Apply();
+        app.Services.GetRequiredService<RemoteService>().Apply();
 
         // Only answer requests addressed to this machine by name or loopback address (blocks DNS rebinding).
         app.Use(async (context, next) =>
@@ -512,6 +529,7 @@ public static partial class AgentHost
         MapHomeLayoutApi(api);
         MapDeviceApi(api);
         MapRadioApi(api);
+        MapTvApi(api);
         MapFilesApi(api);
         MapMealShoppingApi(api);
     }

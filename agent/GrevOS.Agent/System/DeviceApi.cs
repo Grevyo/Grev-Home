@@ -1,3 +1,4 @@
+using GrevOS.Agent.Data;
 using GrevOS.Agent.SystemServices;
 
 /// <summary>Volume, Bluetooth, and restarting or shutting down the device.</summary>
@@ -9,6 +10,15 @@ public static partial class AgentHost
         api.MapGet("/sound", async (long? after, SoundService sound, CancellationToken ct) => Results.Ok(after is { } a ? await sound.WaitAsync(a, ct) : sound.Get()));
         // For the top bar. Null without a battery.
         api.MapGet("/battery", (DeviceHealthService health) => Results.Ok(new { battery = health.ReadBattery() }));
+        // Controlling this screen from a computer at home. Switching it on again shows an admin the password.
+        api.MapGet("/remote", (RemoteService remote) => Results.Ok(remote.Get()));
+        api.MapPost("/remote", (RemoteRequest request, RemoteService remote, HomeStore store) =>
+        {
+            if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin)) return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
+            remote.Switch(request.On);
+            return Results.Ok(remote.Get(admin: true));
+        });
+
         api.MapGet("/screen", (ScreenService screen) => Results.Ok(screen.Get()));
         api.MapPut("/screen", (ScreenMode mode, ScreenService screen) => screen.Try(mode) ? Results.Ok(screen.Get()) : Problem("This screen can't show that."));
         api.MapPost("/screen/keep", (ScreenService screen) => screen.Keep() ? Results.Ok(screen.Get()) : Problem("It already went back."));
@@ -47,3 +57,5 @@ public static partial class AgentHost
 
 public sealed record SoundRequest(int Volume, bool Muted);
 public sealed record BluetoothRequest(string? Address);
+
+public sealed record RemoteRequest(bool On, string? AdminGrevId, string? AdminPin);

@@ -11,10 +11,10 @@
 #   (state and app say what is on the screen, open is every open app, message says why the last request could not be done)
 # "open" also brings a minimised app back. "hide" minimises the app on the screen, and "close" without an app closes it.
 #
-# Only the agent can write the first and only the kiosk the second. Only apps in the GrevStore catalogue open:
+# Only the agent can write the first and only the kiosk the second. Only apps in GrevStore open:
 # web apps in Firefox (one profile each, so sign-ins stay separate), Firefox itself, and installed Flathub apps.
 # Web apps and Firefox keep each family member's sign-ins apart ("profile": whoever unlocked Grev Home, or the
-# family's shared ones). Flathub apps keep one set of sign-ins for the whole family.
+# family's shared ones). Flathub apps keep one set of sign-ins for the whole family, unless the catalogue says "own".
 set -u
 
 # (The GREVOS_* overrides are for tests.)
@@ -171,9 +171,10 @@ open_app() { # id profile
     local id="$1" profile="${2:-family}" viewer="${2:-family}" entry kind url dir flatpak_ref="" command=()
     if ! [[ "$profile" =~ ^(family|gh-[0-9a-f]{12})$ ]]; then refuse "Whose app that is isn't clear."; return; fi
     entry="$(jq -c --arg id "$id" 'first(.apps[] | select(.id == $id)) // empty' "$catalogue" 2>/dev/null)"
+    if [ -z "$entry" ] && [[ "$id" == *.*.* ]]; then entry="$(jq -cn --arg id "$id" '{kind: "flatpak", flatpak: $id}')"; fi # found on Flathub
     if [ -z "$entry" ]; then refuse "That app is not in GrevStore."; return; fi
     kind="$(jq -r '.kind' <<<"$entry")"
-    [ "$kind" = flatpak ] && profile=family # one set of sign-ins for Flathub apps
+    if [ "$kind" = flatpak ] && ! jq -e '.own == true' <<<"$entry" >/dev/null; then profile=family; fi
     if running "$id" && [ "${who[$id]}" = "$profile" ]; then show_app "$id"; return; fi
     case "$kind" in
         web)
@@ -192,7 +193,12 @@ open_app() { # id profile
                 refuse "That app isn't installed yet."
                 return
             fi
-            command=(flatpak run "$flatpak_ref")
+            # As sharp as the screen, where an app can be.
+            command=(flatpak run --env=XDG_SESSION_TYPE=wayland --env=ELECTRON_OZONE_PLATFORM_HINT=auto "$flatpak_ref")
+            if [ "$profile" != family ]; then
+                mkdir -p "$data/$id/people/$profile"
+                command=(env HOME="$data/$id/people/$profile" "${command[@]}")
+            fi
             ;;
         *)
             refuse "GrevOS can't open that kind of app."

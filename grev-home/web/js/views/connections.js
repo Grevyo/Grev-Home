@@ -10,6 +10,27 @@ import { sizeText } from './files.js';
 /** Where the server has each of these, to fill in their own settings. @type {{ smarthome?: string, ai?: string, photos?: string }} */
 export const onServer = {};
 
+/** Seeing and controlling this screen from a computer. */
+export function remoteCard() {
+  const card = h('div', { class: 'card connections' });
+  /** @param {{ on: boolean, address: string | null, username: string, password: string | null }} r */
+  const paint = (r) => card.replaceChildren(h('h2', null, '🖱️ Remote control'),
+    h('p', { class: 'muted' }, r.on ? 'On your computer, open a VNC viewer, like UltraVNC or TigerVNC, and connect to:' : 'See and control this screen from a computer at home, with a VNC viewer like UltraVNC.'),
+    ...(r.on ? [['Address', r.address || 'This screen isn’t connected'], ['Username', r.username], ['Password', r.password || '••••••••••']] : []).map(([name, value]) =>
+      h('div', { class: 'list-item' }, h('span', { class: 'text' }, h('small', null, name), value))),
+    h('div', { class: 'row' },
+      r.on && !r.password ? h('button', { onClick: () => change(true) }, 'Show the password') : '',
+      h('button', { class: r.on ? 'danger' : 'primary', onClick: () => change(!r.on) }, r.on ? 'Turn off' : 'Turn on')));
+  /** @param {boolean} on */
+  const change = async (on) => {
+    const approval = await adminApproval();
+    if (!approval) return;
+    try { paint(await api.setRemote(on, approval)); } catch (e) { toast(/** @type {Error} */ (e).message); }
+  };
+  api.remote().then(paint).catch((e) => { card.replaceChildren(h('p', { class: 'muted' }, e.message)); });
+  return card;
+}
+
 export function connectionsCard() {
   const card = h('div', { class: 'card connections' }, h('p', { class: 'muted' }, 'Loading…'));
   let url = '', username = '', password = '', problem = '';

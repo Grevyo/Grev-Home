@@ -22,6 +22,7 @@ import { renderRecords, renderHub } from './views/family.js';
 import { renderSmartHome } from './views/smarthome.js';
 import { renderWeather } from './views/weather.js';
 import { renderRadio } from './views/radio.js';
+import { renderTv } from './views/tv.js';
 import { renderEmergency } from './views/family.js';
 import { renderFiles } from './views/files.js';
 import { renderPhotos } from './views/photos.js';
@@ -93,7 +94,7 @@ export function travel(step) {
 }
 
 /** Shows a screen, or one part of it.
- * @param {'category' | 'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'meals' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather' | 'radio' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'money' | 'votes' | 'guests' | 'school' | 'account'} screen @param {string} [part] */
+ * @param {'category' | 'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'calendar' | 'organiser' | 'meals' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'weather' | 'radio' | 'tv' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'money' | 'votes' | 'guests' | 'school' | 'account'} screen @param {string} [part] */
 export function go(screen, part = '') {
   const from = { screen: state.screen, part: state.part, side: state.side };
   const to = { screen, part, side: screen === 'category' ? `page:${part}` : screen === 'home' || screen === 'settings' ? screen : state.side };
@@ -121,7 +122,7 @@ function show(to) {
   const stage = full ? root : h('main', { class: 'stage' });
   root.classList.toggle('with-panel', !full);
   root.replaceChildren(...(full ? [] : [sidePanel(), h('div', { class: 'page' }, statusBar(), stage)]));
-  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, category: renderCategory, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, meals: renderMeals, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather, radio: renderRadio, emergency: renderEmergency, files: renderFiles, photos: renderPhotos, routines: renderRoutines, today: renderToday, money: renderMoney, votes: renderVotes, guests: renderGuests, school: renderSchool, account: renderAccount };
+  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, category: renderCategory, settings: renderSettings, calendar: renderCalendar, organiser: renderOrganiser, meals: renderMeals, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, weather: renderWeather, radio: renderRadio, tv: renderTv, emergency: renderEmergency, files: renderFiles, photos: renderPhotos, routines: renderRoutines, today: renderToday, money: renderMoney, votes: renderVotes, guests: renderGuests, school: renderSchool, account: renderAccount };
   cleanup = /** @type {any} */ (views)[screen](stage) || null;
 }
 
