@@ -70,6 +70,50 @@ public sealed class PowerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Performance_mode_prefers_speed_and_rests_while_the_battery_is_low()
+    {
+        var cpu = Path.Combine(_agent.SysRoot, "sys", "devices", "system", "cpu", "cpufreq", "policy0");
+        Directory.CreateDirectory(cpu);
+        File.WriteAllText(Path.Combine(cpu, "energy_performance_preference"), "balance_performance");
+        var acpi = Path.Combine(_agent.SysRoot, "sys", "firmware", "acpi");
+        Directory.CreateDirectory(acpi);
+        File.WriteAllText(Path.Combine(acpi, "platform_profile"), "balanced-performance");
+        File.WriteAllText(Path.Combine(acpi, "platform_profile_choices"), "low-power balanced balanced-performance performance");
+        var bat = Path.Combine(_agent.SysRoot, "sys", "class", "power_supply", "BAT1");
+        var ac = Path.Combine(_agent.SysRoot, "sys", "class", "power_supply", "ADP1");
+        Directory.CreateDirectory(bat);
+        Directory.CreateDirectory(ac);
+        File.WriteAllText(Path.Combine(bat, "type"), "Battery");
+        File.WriteAllText(Path.Combine(bat, "capacity"), "80");
+        File.WriteAllText(Path.Combine(ac, "type"), "Mains");
+        File.WriteAllText(Path.Combine(ac, "online"), "0");
+        string Preference() => File.ReadAllText(Path.Combine(cpu, "energy_performance_preference"));
+        string Profile() => File.ReadAllText(Path.Combine(acpi, "platform_profile"));
+        var cooling = _agent.Services.GetRequiredService<CoolingService>();
+
+        var fast = await (await _agent.Client.PutAsJsonAsync("/api/device/cooling", new { mode = "fast" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("fast", fast.GetProperty("mode").GetString());
+        Assert.False(fast.GetProperty("resting").GetBoolean());
+        Assert.Equal("performance", Preference());
+        Assert.Equal("performance", Profile());
+
+        File.WriteAllText(Path.Combine(bat, "capacity"), "18"); // low, on battery: rests as Normal
+        cooling.Tick();
+        Assert.Equal("balance_performance", Preference());
+        Assert.Equal("balanced-performance", Profile()); // the Surface's own, given back
+        Assert.True((await _agent.Client.GetFromJsonAsync<JsonElement>("/api/device/cooling")).GetProperty("resting").GetBoolean());
+
+        File.WriteAllText(Path.Combine(ac, "online"), "1"); // charging: back to Performance
+        cooling.Tick();
+        Assert.Equal("performance", Preference());
+        Assert.Equal("performance", Profile());
+
+        await _agent.Client.PutAsJsonAsync("/api/device/cooling", new { mode = "normal" });
+        Assert.Equal("balance_performance", Preference());
+        Assert.Equal("balanced-performance", Profile());
+    }
+
+    [Fact]
     public async Task The_heat_manager_slows_the_processor_only_while_it_stays_hot()
     {
         var cpu = Path.Combine(_agent.SysRoot, "sys", "devices", "system", "cpu", "cpufreq");

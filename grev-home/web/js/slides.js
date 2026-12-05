@@ -122,7 +122,27 @@ export function slides(changed) {
     }
     node.remove();
   };
-  const clear = () => { clearTimeout(motionTimer); for (const child of [...el.children]) discard(child); };
+  const clear = () => { clearTimeout(motionTimer); for (const child of [...el.children]) discard(child); ready.clear(); };
+  /** The next photos, made screen-sized by the agent and decoded while this one shows, so each change is smooth. */
+  const ready = new Map();
+  const ahead = () => {
+    /** @type {string[]} */
+    const wanted = [];
+    for (let i = 0; i < items.length && wanted.length < 2; i++) {
+      const item = items[(at + i) % items.length];
+      if (item.kind === 'image' && !wanted.includes(screenSrc(item))) wanted.push(screenSrc(item));
+    }
+    for (const src of [...ready.keys()]) if (!wanted.includes(src)) ready.delete(src);
+    for (const src of wanted) {
+      if (ready.has(src)) continue;
+      const img = new Image();
+      img.fetchPriority = 'low';
+      img.decoding = 'async';
+      img.src = src;
+      img.decode().catch(() => {});
+      ready.set(src, img);
+    }
+  };
   const next = () => {
     clearTimeout(timer);
     timer = 0;
@@ -141,6 +161,7 @@ export function slides(changed) {
       shown.getBoundingClientRect(); // so it starts from hidden
       shown.classList.add('show');
       changed(true);
+      ahead();
       const old = [...el.children].slice(0, -1);
       old.forEach((o) => { if (o instanceof HTMLVideoElement) o.muted = true; });
       setTimeout(() => old.forEach(discard), 2000);
