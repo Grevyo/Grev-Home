@@ -427,7 +427,7 @@ public sealed partial class DotsService
         return null;
     }
 
-    private static readonly HashSet<string> Filler = ["it's", "its", "it", "is", "this", "i'm", "im", "i", "am", "me", "the", "a", "hi", "hello", "yes", "yeah", "erm", "um", "umm", "hmm", "uh", "oh", "no", "who", "and"];
+    private static readonly HashSet<string> Filler = ["it's", "its", "it", "is", "this", "i'm", "im", "i", "am", "me", "the", "a", "hi", "hello", "yes", "yeah", "erm", "um", "umm", "hmm", "uh", "oh", "no", "who", "and", "my", "name", "names", "name's", "called", "call", "speaking", "here", "hey", "just", "only", "asking", "it's", "that's", "thats", "that", "was", "be", "will", "please"];
 
     /// <summary>How many letters to change, add or take away to turn one word into the other.</summary>
     private static int Distance(string a, string b)

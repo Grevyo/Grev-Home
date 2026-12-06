@@ -148,6 +148,9 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.Equal("Grev", dots.SpeakerIn("Grave.")!.Name);
         Assert.Equal("Grev", dots.SpeakerIn("Brev!")!.Name);
         Assert.Equal("Admin", dots.SpeakerIn("Admen")!.Name);
+        (await Client.PostAsJsonAsync("/api/members", new { name = "Nate", colour = "#FF8800", adminGrevId = adminId, adminPin = "4321" })).EnsureSuccessStatusCode();
+        Assert.Equal("Grev", dots.SpeakerIn("my name is Grave")!.Name);
+        Assert.Equal("Grev", dots.SpeakerIn("it's Brev speaking")!.Name);
         Assert.Null(dots.SpeakerIn("hmm"));
         Assert.Null(dots.SpeakerIn("banana"));
         Assert.DoesNotContain("Who's asking", guest.GetProperty("say").GetString());
