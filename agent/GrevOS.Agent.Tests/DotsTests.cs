@@ -222,6 +222,12 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         var me = await dot.GetFromJsonAsync<JsonElement>("/dots/me");
         Assert.Equal(sent["token"]!.GetValue<string>(), me.GetProperty("speaker").GetProperty("token").GetString());
 
+        // If the Dot comes back on another address, the sound follows it, with the same key.
+        (await dot.PostAsJsonAsync("/dots/me/state", new { volume = 5, address = "192.168.1.71", can = new[] { "speaker" } })).EnsureSuccessStatusCode();
+        var moved = JsonNode.Parse(File.ReadAllText(request))!;
+        Assert.Equal("192.168.1.71", moved["address"]!.GetValue<string>());
+        Assert.Equal(sent["token"]!.GetValue<string>(), moved["token"]!.GetValue<string>());
+
         // It stays while something plays, and comes back to the tablet once nothing has for a while.
         var later = DateTimeOffset.UtcNow + DotsService.SoundOutQuiet + TimeSpan.FromMinutes(1);
         Directory.CreateDirectory(Path.GetDirectoryName(status)!);

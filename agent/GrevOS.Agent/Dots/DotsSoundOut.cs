@@ -25,7 +25,7 @@ public sealed partial class DotsService
     /// <summary>After moving to a Dot by itself, how long with nothing playing before the sound comes back to the tablet.</summary>
     public static readonly TimeSpan SoundOutQuiet = TimeSpan.FromMinutes(10);
 
-    private sealed record SoundOutChoice(string Dot, string Token, bool Auto);
+    private sealed record SoundOutChoice(string Dot, string Token, bool Auto, string Address);
     private sealed record SoundOutStatus(string? Dot, bool Sending, bool Playing);
 
     private readonly AgentOptions _options;
@@ -74,16 +74,32 @@ public sealed partial class DotsService
         lock (_outGate)
         {
             before = _out?.Dot;
-            if (dot is not null && before == dot.Id) { if (!auto) _out = _out! with { Auto = false }; return true; }
-            _out = dot is null ? null : new SoundOutChoice(dot.Id, Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(), auto);
+            if (dot is not null && before == dot.Id)
+            {
+                if (!auto) _out = _out! with { Auto = false };
+                Follow(dot);
+                return true;
+            }
+            _out = dot is null ? null : new SoundOutChoice(dot.Id, Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(), auto, Host(dot.State.Address)!);
             _outHeard = DateTimeOffset.UtcNow;
-            WriteOutRequest(dot is null ? new { dot = (string?)null } : new { dot = (string?)dot.Id, address = Host(dot.State.Address), port = SpeakerPort, token = _out!.Token });
+            WriteOutRequest(_out is null ? new { dot = (string?)null } : new { dot = (string?)_out.Dot, address = _out.Address, port = SpeakerPort, token = _out.Token });
         }
         // Both Dots hear straight away: the new one to expect the sound, the old one to stop taking it.
         if (before is not null) Send(before, new DotCommand("speaker"));
         if (dot is not null) Send(dot.Id, new DotCommand("speaker"));
         if (before != dot?.Id) _logger.LogInformation("The tablet's sound now comes out of {Where}", dot?.Settings.Name ?? "the tablet");
         return true;
+    }
+
+    /// <summary>The chosen Dot's address changed (it joined the network again): the sound follows it, with the same key.</summary>
+    private void Follow(GrevDot dot)
+    {
+        lock (_outGate)
+        {
+            if (_out is not { } o || o.Dot != dot.Id || Host(dot.State.Address) is not { } host || host == o.Address) return;
+            _out = o with { Address = host };
+            WriteOutRequest(new { dot = (string?)o.Dot, address = host, port = SpeakerPort, token = o.Token });
+        }
     }
 
     /// <summary>For /dots/me: the key a Dot takes the tablet's sound with, while it's the speaker.</summary>
@@ -102,6 +118,7 @@ public sealed partial class DotsService
         lock (_outGate) choice = _out;
         if (choice is null) return;
         if (Get(choice.Dot) is not { Online: true } dot || !CanBeSpeaker(dot)) { UseSoundOut(null); return; }
+        Follow(dot);
         if (ReadOutStatus() is { Playing: true }) { lock (_outGate) _outHeard = now; return; }
         DateTimeOffset heard;
         lock (_outGate) heard = _outHeard;

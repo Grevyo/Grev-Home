@@ -74,9 +74,9 @@ to_tablet
 while :; do
     want="$(jq -r 'if (.dot | type) == "string" and (.address | type) == "string" and (.token | type) == "string" then "\(.dot) \(.address) \(.port // 8472) \(.token)" else "" end' "$wanted" 2>/dev/null)"
     if [ "$want" != "$last" ]; then
-        last="$want"
+        # Only kept once it worked, so a Dot that couldn't be set up (the sound system was busy) is tried again.
         # shellcheck disable=SC2086 # four words
-        if [ -n "$want" ]; then to_dot $want || to_tablet; else to_tablet; fi
+        if [ -z "$want" ]; then to_tablet; last=; elif to_dot $want; then last="$want"; else to_tablet; last=; fi
     fi
     sending=false
     [ "$dot" != null ] && pgrep -u "$(id -u)" -f 'X-GrevDot-Speaker' >/dev/null && sending=true

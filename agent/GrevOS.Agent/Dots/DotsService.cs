@@ -334,6 +334,7 @@ public sealed partial class DotsService
             state.Can?.Where(Abilities.Contains).Distinct().ToList() is { Count: > 0 } can ? can : null);
         _states[id] = tidy;
         _seen[id] = DateTimeOffset.UtcNow;
+        if (Get(id) is { } reported) Follow(reported);
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = "UPDATE grev_dots SET state = $st WHERE id = $id";
