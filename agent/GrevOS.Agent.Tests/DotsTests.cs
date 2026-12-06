@@ -143,6 +143,13 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         var dots = agent.Services.GetRequiredService<DotsService>();
         Assert.Equal("family", dots.SpeakerIn("everyone")!.Kind);
         Assert.Equal("Eve", dots.SpeakerIn("it's eve")!.Name);
+        // Names heard a little wrong.
+        (await Client.PostAsJsonAsync("/api/members", new { name = "Grev", colour = "#FF8800", adminGrevId = adminId, adminPin = "4321" })).EnsureSuccessStatusCode();
+        Assert.Equal("Grev", dots.SpeakerIn("Grave.")!.Name);
+        Assert.Equal("Grev", dots.SpeakerIn("Brev!")!.Name);
+        Assert.Equal("Admin", dots.SpeakerIn("Admen")!.Name);
+        Assert.Null(dots.SpeakerIn("hmm"));
+        Assert.Null(dots.SpeakerIn("banana"));
         Assert.DoesNotContain("Who's asking", guest.GetProperty("say").GetString());
         Assert.DoesNotContain("Jelly", guest.GetProperty("say").GetString());
     }
