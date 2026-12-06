@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 
@@ -164,6 +165,74 @@ public sealed partial class VideoService
             return response.IsSuccessStatusCode ? ParseResults(await response.Content.ReadAsStringAsync(ct)) : [];
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { return []; }
+    }
+
+    public const string MusicSearchUrl = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false";
+
+    /// <summary>
+    /// Searches YouTube Music for songs (its songs filter, as music.youtube.com asks it; no account or key), so "play
+    /// Starry Eyed" finds the song itself rather than a cover or a fan video. Empty when it can't be reached.
+    /// </summary>
+    public async Task<IReadOnlyList<FoundVideo>> SearchMusicAsync(string words, CancellationToken ct)
+    {
+        try
+        {
+            var client = _httpClients.CreateClient(HttpClientName);
+            using var request = new HttpRequestMessage(HttpMethod.Post, MusicSearchUrl);
+            request.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36");
+            request.Headers.TryAddWithoutValidation("Origin", "https://music.youtube.com");
+            request.Headers.TryAddWithoutValidation("Referer", "https://music.youtube.com/");
+            request.Headers.TryAddWithoutValidation("Cookie", "SOCS=CAI");
+            var body = new JsonObject
+            {
+                ["context"] = new JsonObject { ["client"] = new JsonObject { ["clientName"] = "WEB_REMIX", ["clientVersion"] = "1.20241127.01.00", ["hl"] = "en", ["gl"] = "GB" } },
+                ["query"] = words,
+                ["params"] = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D", // songs only
+            };
+            request.Content = new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+            using var response = await client.SendAsync(request, ct);
+            return response.IsSuccessStatusCode ? ParseMusic(await response.Content.ReadAsStringAsync(ct)) : [];
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { return []; }
+    }
+
+    /// <summary>The songs in a YouTube Music search answer, in order: the song's name, and its artist as the channel.</summary>
+    public static IReadOnlyList<FoundVideo> ParseMusic(string json)
+    {
+        var found = new List<FoundVideo>();
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            Walk(document.RootElement);
+        }
+        catch (JsonException) { }
+        return found;
+
+        void Walk(JsonElement e)
+        {
+            if (found.Count >= 5) return;
+            if (e.ValueKind == JsonValueKind.Object)
+            {
+                if (e.TryGetProperty("musicResponsiveListItemRenderer", out var item)) { Add(item); return; }
+                foreach (var p in e.EnumerateObject()) Walk(p.Value);
+            }
+            else if (e.ValueKind == JsonValueKind.Array) foreach (var x in e.EnumerateArray()) Walk(x);
+        }
+
+        void Add(JsonElement item)
+        {
+            if (!item.TryGetProperty("playlistItemData", out var data) || !data.TryGetProperty("videoId", out var v) || v.GetString() is not { } id
+                || !VideoIdPattern().IsMatch(id) || found.Any(f => f.YoutubeId == id)) return;
+            var columns = item.TryGetProperty("flexColumns", out var c) ? c.EnumerateArray().Select(Text).ToList() : [];
+            if (columns.Count == 0 || columns[0].Length == 0) return;
+            var artist = columns.Count > 1 ? columns[1].Split(" • ")[0].Trim() : null;
+            found.Add(new FoundVideo(id, columns[0], string.IsNullOrEmpty(artist) ? null : artist));
+        }
+
+        static string Text(JsonElement column) =>
+            column.TryGetProperty("musicResponsiveListItemFlexColumnRenderer", out var r) && r.TryGetProperty("text", out var t) && t.TryGetProperty("runs", out var runs)
+                ? string.Concat(runs.EnumerateArray().Select(x => x.TryGetProperty("text", out var s) ? s.GetString() : ""))
+                : "";
     }
 
     /// <summary>The videos on a YouTube results page, in order.</summary>

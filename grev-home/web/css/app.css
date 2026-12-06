@@ -633,7 +633,11 @@ body.timer-ringing #app::after { content: '⏰'; position: fixed; top: 18px; lef
 .video-title { font-weight: 700; font-size: 20px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .video-channel { font-size: 16px; }
 .video-badge { position: absolute; right: 8px; bottom: 8px; padding: 2px 8px; border-radius: 6px; background: rgba(0,0,0,.75); font-size: 14px; }
-.video-player { display: grid; grid-template-columns: 1fr 300px; gap: 16px; flex: 1; min-height: 0; }
+.video-player { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+.video-main { display: grid; grid-template-columns: 1fr 300px; gap: 16px; flex: 1; min-height: 0; }
+.video-top { display: flex; align-items: center; gap: 10px; }
+.video-now { flex: 1; min-width: 0; font-size: 22px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.video-top button { min-width: 52px; min-height: 52px; padding: 0; font-size: 22px; }
 .video-frame { width: 100%; height: 100%; min-height: 300px; border: 0; border-radius: 16px; background: #000; }
 .video-side { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
 .video-timers { display: flex; flex-direction: column; gap: 8px; }
@@ -644,7 +648,7 @@ body.timer-ringing #app::after { content: '⏰'; position: fixed; top: 18px; lef
 .video-side .presets { display: flex; flex-wrap: wrap; gap: 8px; }
 .video-side .presets .choice { min-width: 0; flex: 1 0 28%; font-size: 20px; padding: 10px 6px; }
 @keyframes pulse { from { filter: brightness(1); } to { filter: brightness(1.35); } }
-@media (max-width: 900px) { .video-player { grid-template-columns: 1fr; } .video-frame { aspect-ratio: 16 / 9; height: auto; } }
+@media (max-width: 900px) { .video-main { grid-template-columns: 1fr; } .video-frame { aspect-ratio: 16 / 9; height: auto; } }
 
 /* Running timers, shown on every other screen. */
 #timer-chip { position: fixed; right: 20px; bottom: 20px; z-index: 40; display: flex; gap: 14px; align-items: center; padding: 12px 18px;
@@ -1319,10 +1323,14 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .viewer .photo-minimise[hidden] { display: none; }
 .tv .tv-minimise { position: absolute; top: 20px; left: 96px; }
 .floating-video { position: fixed; z-index: 6; inset: 116px 32px 24px; background: var(--bg, #101523); }
-.floating-video.mini { inset: auto 16px 16px auto; width: 320px; height: 200px; display: block; }
+.floating-video.mini { inset: auto 16px 16px auto; width: 340px; height: 250px; gap: 4px; padding: 6px; border-radius: 16px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); }
+.floating-video.mini .video-now { font-size: 15px; }
+.floating-video.mini .video-top button { min-width: 38px; min-height: 38px; font-size: 16px; }
+.floating-video.mini .video-main { grid-template-columns: 1fr; }
 .floating-video.mini .video-side { display: none; }
 .floating-video.mini .video-frame { min-height: 0; height: 100%; }
-.video-minimise { position: absolute; right: 8px; bottom: 8px; min-width: 48px; min-height: 48px; }
+.floating-video.song .video-main { grid-template-columns: 1fr; }
+.floating-video:not(.mini) .video-now { visibility: hidden; } /* the page's own title says it */
 .tile[data-brand='round'] .app-icon { border-radius: 50%; overflow: hidden; }
 .tile[data-brand='large'] .app-icon { transform: scale(1.25); margin: .25em; }
 .photo-slide { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); opacity: 0; transition: opacity 1.6s ease; background: #000; }

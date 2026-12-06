@@ -207,6 +207,41 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
     }
 
     [Fact]
+    public async Task A_song_comes_from_YouTube_Music_first()
+    {
+        const string gm = "http://gm-home-music.test:8090/v1";
+        await Connect("openai", gm, "gm-home-1");
+        var queue = agent.Feeds.Queued.GetOrAdd(gm + "/chat/completions", _ => new());
+        queue.Enqueue(JsonSerializer.Serialize(new
+        {
+            choices = new[] { new { message = new { role = "assistant", content = (string?)null, tool_calls = new[] { new { id = "c1", type = "function", function = new { name = "play_youtube", arguments = "{\"search\":\"starry eyed\",\"what\":\"song\"}" } } } } } },
+        }));
+        queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Playing Starry Eyed." } } } }));
+        static object Song(string id, string title, string by) => new
+        {
+            musicResponsiveListItemRenderer = new
+            {
+                playlistItemData = new { videoId = id },
+                flexColumns = new object[]
+                {
+                    new { musicResponsiveListItemFlexColumnRenderer = new { text = new { runs = new[] { new { text = title } } } } },
+                    new { musicResponsiveListItemFlexColumnRenderer = new { text = new { runs = new[] { new { text = by }, new { text = " • " }, new { text = "Bright Lights" } } } } },
+                },
+            },
+        };
+        agent.Feeds.Queued.GetOrAdd(GrevOS.Agent.Kitchen.VideoService.MusicSearchUrl, _ => new()).Enqueue(JsonSerializer.Serialize(new
+        {
+            contents = new { tabbedSearchResultsRenderer = new { tabs = new[] { new { content = new { sections = new[] { new { musicShelfRenderer = new { contents = new[] { Song("U7bcxUC18Jg", "Starry Eyed", "Ellie Goulding"), Song("t18ob5Gp_28", "Starry-Eyed", "Roller Derby") } } } } } } } } },
+        }));
+
+        var reply = await Ask("play starry eyed");
+        var show = reply.GetProperty("show");
+        Assert.Equal("music", show.GetProperty("screen").GetString());
+        Assert.StartsWith("ytm:U7bcxUC18Jg,t18ob5Gp_28", show.GetProperty("part").GetString());
+        Assert.Equal("Starry Eyed · Ellie Goulding", show.GetProperty("title").GetString());
+    }
+
+    [Fact]
     public async Task The_agent_can_play_a_song_from_YouTube_on_the_screen()
     {
         const string gm = "http://gm-home.test:8090/v1";

@@ -409,7 +409,11 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
             : [];
         List<JsonObject> always =
         [
-            Tool("play_youtube", "Find a song or video on YouTube and play it on the screen.", new JsonObject { ["search"] = Str("e.g. 'Mr Brightside The Killers'") }, "search"),
+            Tool("play_youtube", "Play a song (from YouTube Music) or a video (from YouTube) on the screen.", new JsonObject
+            {
+                ["search"] = Str("The song and artist, or the video, e.g. 'Mr Brightside The Killers'"),
+                ["what"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("song", "video"), ["description"] = "song for music, video for anything else" },
+            }, "search"),
             Tool("find_recipes_online", "Search recipe websites and show the results on the screen.", new JsonObject { ["search"] = Str("e.g. 'quick chicken curry'") }, "search"),
             Tool("show_on_screen", "Open a page of Grev Home on the screen.", new JsonObject { ["page"] = Pages() }, "page"),
         ];
@@ -470,10 +474,16 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
                 return lookups.Calendar(from, to > from.AddDays(31) ? from.AddDays(31) : to, viewer, null, now);
             case "play_youtube":
                 if (Arg("search") is not { Length: > 0 and <= 120 } song) return "Say what to play.";
-                var results = await videos.SearchAsync(song, ct);
+                // Songs come from YouTube Music, so it's the real song; videos, or a song it doesn't have, from YouTube.
+                var songs = Arg("what") == "video" ? [] : await videos.SearchMusicAsync(song, ct);
+                var results = songs.Concat((await videos.SearchAsync(song, ct)).Where(v => songs.All(s => s.YoutubeId != v.YoutubeId))).Take(6).ToList();
                 if (results.FirstOrDefault() is not { } video) return "YouTube didn't find it, or can't be reached.";
                 // The rest come too: some videos (often official music videos) won't play outside YouTube, and the player tries the next.
-                turn.Show = new AiShow("videos", "yt:" + string.Join(',', results.Select(r => r.YoutubeId)), video.Title);
+                // A song opens in YouTube Music on the screen (record labels mostly stop their songs playing anywhere else);
+                // "ytm:" also carries the rest, for the screen's own player if YouTube Music can't open.
+                turn.Show = songs.Count > 0
+                    ? new AiShow("music", "ytm:" + string.Join(',', results.Select(r => r.YoutubeId)), video.Channel is { } by ? $"{video.Title} · {by}" : video.Title)
+                    : new AiShow("videos", "yt:" + string.Join(',', results.Select(r => r.YoutubeId)), video.Title);
                 return $"Playing \"{video.Title}\"{(video.Channel is null ? "" : $" from {video.Channel}")} on the screen.";
             case "find_recipes_online":
                 if (Arg("search") is not { Length: > 0 and <= 120 } dish) return "Say what to look for.";

@@ -34,6 +34,17 @@
       "description": "The full YouTube website, full screen. For a Linux app, install FreeTube from GrevStore. For recipes with timers, use YouTube Kitchen on the home screen."
     },
     {
+      "id": "youtube-music",
+      "name": "YouTube Music",
+      "kind": "web",
+      "url": "https://music.youtube.com/",
+      "icon": "🎶",
+      "colour": "#FF0000",
+      "category": "Listen",
+      "summary": "Songs, albums and playlists",
+      "description": "YouTube Music, full screen in Firefox. Ask Local AI or a Dot to play a song and it opens here."
+    },
+    {
       "id": "iplayer",
       "name": "BBC iPlayer",
       "kind": "web",

@@ -17,7 +17,7 @@ export function videoPlaying() { return playing && !paused; }
 /** Titles of videos the assistant found on YouTube, by id. @type {Map<string, string>} */
 const foundTitles = new Map();
 /** The assistant found a video to play: its title, for the player. @param {string} part @param {string} title */
-export function foundVideo(part, title) { if (part.startsWith('yt:')) foundTitles.set(part.slice(3, 14), title); }
+export function foundVideo(part, title) { const id = /^ytm?:([\w-]{11})/.exec(part); if (id) foundTitles.set(id[1], title); }
 
 /** @param {Video} v */
 function embedUrl(v) {
@@ -106,11 +106,30 @@ export function renderVideos(root) {
     paintTimers();
     clearInterval(panelTimer);
     panelTimer = setInterval(paintTimers, 1000);
-    const player = h('div', { class: 'video-player floating-video' }, frame,
-      h('aside', { class: 'card video-side' }, h('h2', null, '⏲️ Timers'), timerList,
+    // A song or video the assistant (or a Dot) found just plays; a saved cooking video has the kitchen timers beside it.
+    const song = v.id.startsWith('yt:');
+    const player = h('div', { class: song ? 'video-player floating-video song' : 'video-player floating-video' });
+    const nowTitle = h('span', { class: 'video-now' }, v.title);
+    const main = h('div', { class: 'video-main' }, frame,
+      song ? null : h('aside', { class: 'card video-side' }, h('h2', null, '⏲️ Timers'), timerList,
         h('div', { class: 'choices presets' }, ...[1, 3, 5, 10, 15, 20].map((m) =>
           h('button', { class: 'choice', onClick: () => { startTimer(m); paintTimers(); } }, `${m} min`))),
         h('button', { onClick: () => go('kitchen') }, 'More timers…')));
+    // It keeps playing on other pages (small, in the corner), so it isn't inside the page: it sits exactly over it.
+    const place = () => {
+      const page = document.querySelector('#app .videos-body');
+      if (!page) player.classList.add('mini');
+      if (player.classList.contains('mini') || !page) { player.style.cssText = ''; return; }
+      const r = page.getBoundingClientRect();
+      Object.assign(player.style, { inset: 'auto', top: `${r.top}px`, left: `${r.left}px`, width: `${r.width}px`, height: `${r.height}px` });
+    };
+    const shrink = (/** @type {boolean} */ small) => {
+      // Made big from another page: back to the video page, where it sits.
+      if (!small && !document.querySelector('#app .videos-body')) go('videos');
+      player.classList.toggle('mini', small);
+      place();
+    };
+    window.addEventListener('resize', place);
     const iframe = /** @type {HTMLIFrameElement} */ (frame);
     const origin = 'https://www.youtube-nocookie.com';
     paused = false;
@@ -129,7 +148,7 @@ export function renderVideos(root) {
       }
       // Its real title, which a video found by the assistant may not have yet.
       const named = data?.info?.videoData?.title;
-      if (typeof named === 'string' && named && named !== v.title && v.id.startsWith('yt:')) { v.title = named; title.textContent = named; iframe.title = named; paintMedia(); }
+      if (typeof named === 'string' && named && named !== v.title && v.id.startsWith('yt:')) { v.title = named; title.textContent = named; nowTitle.textContent = named; iframe.title = named; paintMedia(); }
       const value = data?.info?.playerState;
       if ((value === 1 || value === 2 || value === 0) && paused !== (value !== 1)) { paused = value !== 1; paintMedia(); }
     };
@@ -138,16 +157,22 @@ export function renderVideos(root) {
     startMedia({
       title: () => v.title, paused: () => paused,
       toggle: () => { send({ event: 'command', func: paused ? 'playVideo' : 'pauseVideo', args: [] }); },
-      open: () => player.classList.toggle('mini'),
-      close: () => { player.remove(); window.removeEventListener('message', message); clearInterval(panelTimer); playing = false; if (body.isConnected) showList(); },
+      open: () => shrink(!player.classList.contains('mini')),
+      close: () => { player.remove(); window.removeEventListener('message', message); window.removeEventListener('resize', place); clearInterval(panelTimer); playing = false; if (body.isConnected) showList(); },
     });
     playing = true;
-    player.append(h('button', { class: 'video-minimise', onClick: () => player.classList.toggle('mini') }, '↙'));
+    player.append(h('div', { class: 'video-top' }, nowTitle,
+      h('button', { 'aria-label': 'Make it small', onClick: () => shrink(!player.classList.contains('mini')) }, '⤡'),
+      h('button', { 'aria-label': 'Close', onClick: () => stopMedia() }, '✕')), main);
     document.body.append(player);
     body.replaceChildren();
+    place();
   }
 
   root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, title), body));
   showList(state.part);
-  return () => { document.querySelector('.floating-video')?.classList.add('mini'); };
+  return () => {
+    const player = /** @type {HTMLElement | null} */ (document.querySelector('.floating-video'));
+    if (player) { player.classList.add('mini'); player.style.cssText = ''; }
+  };
 }

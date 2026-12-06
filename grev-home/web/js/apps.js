@@ -3,6 +3,7 @@
 // from the bottom edge or a tap on the power button minimises it, and it stays on the side bar until it's closed.
 import { api } from './api.js';
 import { stop as stopRadio } from './player.js';
+import { stopMedia } from './media-controls.js';
 import { h, toast } from './ui.js';
 import { shareNotifications } from './notifications.js';
 import { state, go } from './main.js';
@@ -105,15 +106,17 @@ async function watchApp() {
 /**
  * Opens an app full screen, signed in as whoever unlocked: web apps (YouTube, Facebook, Netflix…) and Firefox keep
  * each person's sign-ins apart, and "Family" has its own shared ones. Most Flathub apps share one set for everyone.
- * @param {StoreApp} app
+ * @param {StoreApp} app @param {string} [link] a page on the app's own site to open it at
+ * @returns {Promise<boolean>} whether it opened
  */
-export async function openApp(app) {
-  if (opening) return;
+export async function openApp(app, link) {
+  if (opening) return false;
   opening = true;
+  let opened = false;
   stopRadio(); // the app has the speakers now
   shareNotifications();
   try {
-    const { request } = await api.openApp(app.id, state.member ? state.member.grevId : null, sideButtons(app));
+    const { request } = await api.openApp(app.id, state.member ? state.member.grevId : null, sideButtons(app), link);
     watchApp();
     // The kiosk's launcher answers within a second or two.
     for (let i = 0; i < 40; i++) {
@@ -122,6 +125,7 @@ export async function openApp(app) {
       const session = await api.appSession().catch(() => null);
       if (!session || session.request !== request) continue;
       if (session.message) toast(session.message);
+      else opened = true;
       break;
     }
   } catch (e) {
@@ -129,4 +133,21 @@ export async function openApp(app) {
   } finally {
     opening = false;
   }
+  return opened;
+}
+
+/** The YouTube Music app, for songs asked for by voice. */
+const MUSIC = /** @type {StoreApp} */ (/** @type {unknown} */ ({ id: 'youtube-music', icon: '🎶', name: 'YouTube Music' }));
+
+/**
+ * Plays a song found on YouTube Music ("ytm:ID,ID…"), full screen in the YouTube Music app. Where that can't open,
+ * it plays in the video player instead, trying each one in turn.
+ * @param {string} part
+ */
+export async function playSong(part) {
+  const ids = part.slice(4).split(',').filter((id) => /^[\w-]{11}$/.test(id));
+  if (!ids.length) return;
+  stopMedia(); // the song has the speakers now
+  if (await openApp(MUSIC, `https://music.youtube.com/watch?v=${ids[0]}`)) return;
+  go('videos', `yt:${ids.join(',')}`);
 }
