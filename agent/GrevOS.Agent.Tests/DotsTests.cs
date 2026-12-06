@@ -194,6 +194,9 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
     {
         var (_, dot) = await AddDot("Porch Dot");
         Assert.Equal("Who's asking?", (await Ask(dot, "what's the shopping list")).GetProperty("say").GetString());
+        // "Stop" while it waits for a name stops, and it forgets the question.
+        Assert.True((await Ask(dot, "stop")).GetProperty("stop").GetBoolean());
+        Assert.Equal("Who's asking?", (await Ask(dot, "what's the shopping list")).GetProperty("say").GetString());
         var again = await Ask(dot, "erm");
         Assert.Contains("didn't catch", again.GetProperty("say").GetString());
         Assert.True(again.GetProperty("listen").GetBoolean());

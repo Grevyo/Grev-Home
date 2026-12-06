@@ -481,7 +481,8 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
                 // The rest come too: some videos (often official music videos) won't play outside YouTube, and the player tries the next.
                 // A song opens in YouTube Music on the screen (record labels mostly stop their songs playing anywhere else);
                 // "ytm:" also carries the rest, for the screen's own player if YouTube Music can't open.
-                turn.Show = songs.Count > 0
+                // A song plays as one (on YouTube Music, or a Dot) even when only plain YouTube found it.
+                turn.Show = songs.Count > 0 || Arg("what") == "song"
                     ? new AiShow("music", "ytm:" + string.Join(',', results.Select(r => r.YoutubeId)), video.Channel is { } by ? $"{video.Title} · {by}" : video.Title)
                     : new AiShow("youtube", "yt:" + string.Join(',', results.Select(r => r.YoutubeId)), video.Title);
                 return $"Playing \"{video.Title}\"{(video.Channel is null ? "" : $" from {video.Channel}")} on the screen.";
