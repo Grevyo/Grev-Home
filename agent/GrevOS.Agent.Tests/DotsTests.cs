@@ -163,6 +163,11 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         var voices = await Client.GetFromJsonAsync<JsonElement>("/api/voices");
         Assert.Equal(3, voices.GetProperty("voices").GetProperty(adminId).GetInt32());
         Assert.Equal(3, voices.GetProperty("heard").GetProperty(adminId).GetInt32());
+        // Teaching on another Dot starts counting again.
+        var (moreId, _) = await AddDot("Loft Dot");
+        (await Client.PostAsJsonAsync($"/api/dots/{moreId}/learn-voice", new { grevId = adminId, adminGrevId = adminId, adminPin = "4321" })).EnsureSuccessStatusCode();
+        Assert.Equal(0, (await Client.GetFromJsonAsync<JsonElement>("/api/voices")).GetProperty("heard").GetProperty(adminId).GetInt32());
+        Assert.False((await dot.PostAsJsonAsync("/dots/me/voice", new { member = adminId, voice = Voice(1, 0.2) })).IsSuccessStatusCode);
 
         // A stranger's voice is asked who they are; the admin's is answered straight away.
         Assert.Equal("Who's asking?", (await Ask(dot, "what's the shopping list", Voice(2))).GetProperty("say").GetString());
