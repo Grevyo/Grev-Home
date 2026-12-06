@@ -106,6 +106,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<GrevOS.Agent.Family.SchoolService>();
         builder.Services.AddSingleton<HouseholdCommands>();
         builder.Services.AddSingleton<GrevOS.Agent.Assistant.HomeLookups>();
+        builder.Services.AddSingleton<GrevOS.Agent.Dots.VoiceService>();
         builder.Services.AddSingleton<GrevOS.Agent.Dots.DotsService>();
         builder.Services.AddTransient<GrevOS.Agent.Assistant.BriefingService>();
         builder.Services.AddSingleton<MealShopping>();
@@ -393,6 +394,13 @@ public static partial class AgentHost
             if (!store.VerifyPin(grevId, request.Current)) return Problem("That's not your current PIN or password.", StatusCodes.Status403Forbidden);
             if (ValidatePin(request.Pin) is { } error) return Problem(error);
             return store.SetPin(grevId, EmptyToNull(request.Pin)) ? Results.Ok(store.GetMember(grevId)) : Results.NotFound();
+        });
+
+        // Who's unlocked on the screen, for a Dot that's asked something.
+        api.MapPost("/screen", (HttpRequest http, MemberSessions sessions) =>
+        {
+            sessions.OnScreen(sessions.Who(http));
+            return Results.Ok(new { ok = true });
         });
 
         api.MapPost("/members/lock", (HttpRequest http, MemberSessions sessions) =>

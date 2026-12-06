@@ -1177,6 +1177,7 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .goal-card .medium { font-size: 23px; font-weight: 600; }
 .goal-card .row { gap: 10px; flex-wrap: nowrap; }
 .goal-card .row.wrap { flex-wrap: wrap; }
+.row.wrap { flex-wrap: wrap; }
 .goal-card .row.wrap button { padding: 0 18px; }
 .money-card .medium { font-size: 24px; font-weight: 600; }
 .money-saved { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }

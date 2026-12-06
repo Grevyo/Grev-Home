@@ -103,8 +103,81 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         var night = await (await dot.PostAsJsonAsync("/dots/me/ask", new { text = "goodnight." })).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Contains("Custard", night.GetProperty("say").GetString());
         Assert.Contains("Jelly", night.GetProperty("say").GetString());
-        var list = await (await dot.PostAsJsonAsync("/dots/me/ask", new { text = "what's the shopping list" })).Content.ReadFromJsonAsync<JsonElement>();
+        // Nobody's on the screen and it doesn't know the voice: it asks, and listens for the answer.
+        var asked = await Ask(dot, "what's the shopping list");
+        Assert.Equal("Who's asking?", asked.GetProperty("say").GetString());
+        Assert.True(asked.GetProperty("listen").GetBoolean());
+        var list = await Ask(dot, "it's admin");
         Assert.Contains("Jelly", list.GetProperty("say").GetString());
+        // And remembers for a while.
+        Assert.Contains("Jelly", (await Ask(dot, "what's on the shopping list")).GetProperty("say").GetString());
+    }
+
+    private static async Task<JsonElement> Ask(HttpClient dot, string text, float[]? voice = null) =>
+        await (await dot.PostAsJsonAsync("/dots/me/ask", new { text, voice })).Content.ReadFromJsonAsync<JsonElement>();
+
+    private static float[] Voice(int seed, double wobble = 0)
+    {
+        var random = new Random(seed);
+        var v = Enumerable.Range(0, VoiceService.Size).Select(_ => (float)(random.NextDouble() - 0.5)).ToArray();
+        if (wobble > 0)
+        {
+            var noise = new Random(seed + 1000);
+            for (var i = 0; i < v.Length; i++) v[i] += (float)((noise.NextDouble() - 0.5) * wobble);
+        }
+        return v;
+    }
+
+    [Fact]
+    public async Task A_guest_gets_no_family_lists_and_a_muddled_answer_is_asked_again()
+    {
+        var (_, dot) = await AddDot("Porch Dot");
+        Assert.Equal("Who's asking?", (await Ask(dot, "what's the shopping list")).GetProperty("say").GetString());
+        var again = await Ask(dot, "erm");
+        Assert.Contains("didn't catch", again.GetProperty("say").GetString());
+        Assert.True(again.GetProperty("listen").GetBoolean());
+        var guest = await Ask(dot, "I'm a guest");
+        Assert.DoesNotContain("Who's asking", guest.GetProperty("say").GetString());
+        Assert.DoesNotContain("Jelly", guest.GetProperty("say").GetString());
+    }
+
+    [Fact]
+    public async Task A_dot_knows_a_voice_it_has_learned_and_who_is_unlocked_on_the_screen()
+    {
+        var (id, dot) = await AddDot("Study Dot");
+        // Only the person themselves (unlocked) or an admin can start it, and only for this Dot.
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client.PostAsJsonAsync($"/api/dots/{id}/learn-voice", new { grevId = adminId })).StatusCode);
+        Assert.False((await dot.PostAsJsonAsync("/dots/me/voice", new { member = adminId, voice = Voice(1) })).IsSuccessStatusCode);
+        (await Client.PostAsJsonAsync($"/api/dots/{id}/learn-voice", new { grevId = adminId, adminGrevId = adminId, adminPin = "4321" })).EnsureSuccessStatusCode();
+        var told = await dot.GetFromJsonAsync<JsonElement>("/dots/me");
+        var learn = told.GetProperty("commands").EnumerateArray().Last();
+        Assert.Equal("learn-voice", learn.GetProperty("kind").GetString());
+        Assert.Equal(adminId, learn.GetProperty("member").GetString());
+        for (var n = 0; n < 3; n++) (await dot.PostAsJsonAsync("/dots/me/voice", new { member = adminId, voice = Voice(1, 0.2) })).EnsureSuccessStatusCode();
+        Assert.Equal(3, (await Client.GetFromJsonAsync<JsonElement>("/api/voices")).GetProperty("voices").GetProperty(adminId).GetInt32());
+
+        // A stranger's voice is asked who they are; the admin's is answered straight away.
+        Assert.Equal("Who's asking?", (await Ask(dot, "what's the shopping list", Voice(2))).GetProperty("say").GetString());
+        Assert.Contains("didn't catch", (await Ask(dot, "hmm")).GetProperty("say").GetString());
+        await Ask(dot, "hmm"); // a guest, then
+        var (_, other) = await AddDot("Landing Dot");
+        Assert.NotEqual("Who's asking?", (await Ask(other, "what's the shopping list", Voice(1, 0.3))).GetProperty("say").GetString());
+
+        // Whoever's unlocked on the screen is who's asking.
+        var (_, third) = await AddDot("Utility Dot");
+        var session = (await (await Client.PostAsJsonAsync($"/api/members/{adminId}/unlock", new { pin = "4321" })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("session").GetString()!;
+        using (var screen = new HttpRequestMessage(HttpMethod.Post, "/api/screen"))
+        {
+            screen.Headers.Add("X-GrevOS-Member", session);
+            (await Client.SendAsync(screen)).EnsureSuccessStatusCode();
+        }
+        Assert.NotEqual("Who's asking?", (await Ask(third, "what's the shopping list")).GetProperty("say").GetString());
+        (await Client.PostAsync("/api/screen", null)).EnsureSuccessStatusCode(); // locked again
+        var (_, fourth) = await AddDot("Garage Dot");
+        Assert.Equal("Who's asking?", (await Ask(fourth, "what's the shopping list")).GetProperty("say").GetString());
+
+        (await Client.PostAsJsonAsync("/api/voices/forget", new { grevId = adminId, adminGrevId = adminId, adminPin = "4321" })).EnsureSuccessStatusCode();
+        Assert.False((await Client.GetFromJsonAsync<JsonElement>("/api/voices")).GetProperty("voices").TryGetProperty(adminId, out _));
     }
 
     [Fact]
@@ -139,5 +212,6 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.Equal("listen", safe.Buttons["action.press"].Kind);
         Assert.Equal("none", safe.Buttons["up.press"].Kind);
         Assert.Equal(8, safe.Buttons.Count);
+        Assert.Equal("family", DotsService.Tidy(bad with { Voice = new DotVoice("alexa", 5, "family", true) }).Voice.MemberId);
     }
 }

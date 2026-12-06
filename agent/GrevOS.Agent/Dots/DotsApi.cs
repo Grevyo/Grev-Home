@@ -48,6 +48,27 @@ public static partial class AgentHost
             return dots.Send(id, command with { Text = text }) ? Results.Ok(new { sent = true }) : Results.NotFound();
         });
 
+        // Voices: who has taught a Dot their voice. Teaching and forgetting is for that person (unlocked) or an admin.
+        api.MapGet("/voices", (VoiceService voices) => Results.Ok(new { voices = voices.Counts() }));
+
+        api.MapPost("/dots/{id}/learn-voice", (string id, VoiceRequest request, HttpRequest http, HomeStore store, MemberSessions sessions, DotsService dots) =>
+        {
+            if (store.GetMember(request.GrevId ?? "") is not { } member) return Results.NotFound();
+            if (sessions.Who(http) != member.GrevId && !IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
+                return Problem("Unlock as yourself to teach a Dot your voice.", StatusCodes.Status403Forbidden);
+            if (dots.Get(id) is not { Online: true }) return Problem("That Dot isn't online.", StatusCodes.Status409Conflict);
+            return dots.StartLearning(id, member) ? Results.Ok(new { started = true }) : Results.NotFound();
+        });
+
+        api.MapPost("/voices/forget", (VoiceRequest request, HttpRequest http, HomeStore store, MemberSessions sessions, VoiceService voices) =>
+        {
+            if (store.GetMember(request.GrevId ?? "") is not { } member) return Results.NotFound();
+            if (sessions.Who(http) != member.GrevId && !IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
+                return Problem("Unlock as yourself to forget your voice.", StatusCodes.Status403Forbidden);
+            voices.Forget(member.GrevId);
+            return Results.Ok(new { forgotten = true });
+        });
+
         // The screen waits here for things said to a Dot that open a page ("play ... on YouTube").
         api.MapGet("/dots/show", async (long? after, DotsService dots, CancellationToken ct) =>
             after is not { } a ? Results.Ok(new { id = dots.Shows, show = (DotShow?)null })
@@ -104,7 +125,14 @@ public static partial class AgentHost
         dot.MapPost("/me/ask", async (DotAsk ask, HttpRequest request, DotsService dots, CancellationToken ct) =>
         {
             if (dots.Who(request.Headers[DotTokenHeader]) is not { } id) return Results.Unauthorized();
-            return Results.Ok(await dots.AskAsync(id, ask.Text ?? "", ct));
+            return Results.Ok(await dots.AskAsync(id, ask.Text ?? "", ask.Voice, ct));
+        });
+
+        // While learning someone's voice: one sentence's voiceprint at a time.
+        dot.MapPost("/me/voice", (DotVoiceSample sample, HttpRequest request, DotsService dots) =>
+        {
+            if (dots.Who(request.Headers[DotTokenHeader]) is not { } id) return Results.Unauthorized();
+            return dots.Learn(id, sample.Member, sample.Voice) ? Results.Ok(new { learned = true }) : Problem("This Dot wasn't asked to learn that voice, or it wasn't a voiceprint.");
         });
     }
 }
@@ -113,4 +141,7 @@ public sealed record DotPairRequest(string? Code, string? Name, string? Room, st
 public sealed record DotHello(string? Model, string? Version);
 public sealed record DotPairCheck(string? Pairing);
 public sealed record DotPress(string? Button, bool Hold);
-public sealed record DotAsk(string? Text);
+/// <summary>Voice: the voiceprint of what was said (256 numbers from the voice ID service), so it knows who's talking.</summary>
+public sealed record DotAsk(string? Text, float[]? Voice = null);
+public sealed record DotVoiceSample(string? Member, float[]? Voice);
+public sealed record VoiceRequest(string? GrevId, string? AdminGrevId = null, string? AdminPin = null);

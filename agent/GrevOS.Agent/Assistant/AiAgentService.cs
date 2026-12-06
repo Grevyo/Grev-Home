@@ -45,6 +45,8 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
     {
         public List<string> Changes { get; } = [];
         public AiShow? Show { get; set; }
+        /// <summary>A guest asked (on a Dot): no family lists, supplies or calendar, and no changes to them.</summary>
+        public bool Guest { get; init; }
     }
 
     public const string HttpClientName = "ai";
@@ -175,18 +177,22 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
     }
 
     /// <summary>Answers a question or command: household commands first (offline), then the connected agent.</summary>
-    public async Task<AiReply> AskAsync(string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, CancellationToken ct)
+    public async Task<AiReply> AskAsync(string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, CancellationToken ct, bool guest = false)
     {
-        var local = commands.Run(message, memberId, viewer);
-        if (local.Handled) return new AiReply(local.Reply, "grevos", local.Changes);
-        if (lookups.Run(message, memberId, viewer, DateTime.Now) is { } quick) return new AiReply(quick, "grevos", []);
+        if (!guest)
+        {
+            var local = commands.Run(message, memberId, viewer);
+            if (local.Handled) return new AiReply(local.Reply, "grevos", local.Changes);
+            if (lookups.Run(message, memberId, viewer, DateTime.Now) is { } quick) return new AiReply(quick, "grevos", []);
+        }
         if (await smartHome.CommandAsync(message, ct) is { } device) return new AiReply(device.Reply, "grevos", device.Change.Length > 0 ? [device.Change] : []);
 
-        if (Connection is not { } connection)
+        if (Connection is not { } connected)
         {
             return new AiReply("I can look after the shopping list and home supplies (try \"we've run out of milk\") and switch smart home devices (\"turn off the kitchen lights\"). For anything else, connect your AI in Settings → Local AI.", "grevos", []);
         }
-        var turn = new Turn();
+        var turn = new Turn { Guest = guest };
+        var connection = guest ? connected with { ShareHousehold = false } : connected;
         try
         {
             var reply = connection.Type switch
@@ -216,7 +222,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         {
             // Thinking off: small models that think (Qwen, DeepSeek) answer in a second instead of ten. Servers that don't know it ignore it.
             var request = new JsonObject { ["model"] = c.Model, ["messages"] = messages.DeepClone(), ["stream"] = false, ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false } };
-            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools(c.ShareHousehold);
+            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools(c.ShareHousehold, !turn.Guest);
             var body = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/chat/completions", request, ct);
             var reply = body?["choices"]?[0]?["message"] ?? throw new InvalidOperationException("The agent sent an answer GrevOS doesn't understand.");
             var calls = reply["tool_calls"]?.AsArray();
@@ -241,7 +247,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         for (var round = 0; ; round++)
         {
             var request = new JsonObject { ["model"] = c.Model, ["messages"] = messages.DeepClone(), ["stream"] = false };
-            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools(c.ShareHousehold);
+            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools(c.ShareHousehold, !turn.Guest);
             var body = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/api/chat", request, ct);
             var reply = body?["message"] ?? throw new InvalidOperationException("The agent sent an answer GrevOS doesn't understand.");
             var calls = reply["tool_calls"]?.AsArray();
@@ -271,7 +277,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
             ["history"] = new JsonArray(history.TakeLast(20).Select(m => (JsonNode)new JsonObject { ["role"] = m.Role, ["content"] = m.Content }).ToArray()),
             ["memberId"] = memberId,
             ["household"] = c.ShareHousehold ? HouseholdContext() : null,
-            ["tools"] = c.AllowActions ? Tools(c.ShareHousehold) : new JsonArray(),
+            ["tools"] = c.AllowActions ? Tools(c.ShareHousehold, !turn.Guest) : new JsonArray(),
             ["source"] = "grev-home",
         };
         using var content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json");
@@ -282,7 +288,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         try { body = JsonNode.Parse(text); }
         catch (JsonException) { return text; }
         if (body is JsonValue) return body.ToString();
-        if (c.AllowActions && body?["actions"] is JsonArray actions)
+        if (c.AllowActions && !turn.Guest && body?["actions"] is JsonArray actions)
         {
             foreach (var action in actions)
             {
@@ -366,7 +372,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
     }
 
     /// <summary>What the agent can look up and do (OpenAI tool format, which Ollama shares). Looking in the house needs ShareHousehold.</summary>
-    public static JsonArray Tools(bool household = true)
+    public static JsonArray Tools(bool household = true, bool changes = true)
     {
         static JsonObject Tool(string name, string description, JsonObject properties, params string[] required) => new()
         {
@@ -426,7 +432,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
                     ["location"] = Str("Where (optional)"),
                 }, "title", "start"),
         ];
-        return [.. lookups, .. always, .. actions];
+        return changes ? [.. lookups, .. always, .. actions] : [.. lookups, .. always];
     }
 
     /// <summary>The pages show_on_screen opens, and where they are.</summary>
@@ -450,7 +456,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
     private async Task<string> RunToolAsync(string name, JsonObject args, string? memberId, string? viewer, Turn turn, CancellationToken ct)
     {
         string Arg(string key) => args[key]?.ToString()?.Trim() ?? "";
-        var household = Connection?.ShareHousehold ?? false;
+        var household = !turn.Guest && (Connection?.ShareHousehold ?? false);
         var now = DateTime.Now;
         switch (name)
         {
@@ -481,6 +487,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
                 turn.Show = new AiShow(page.Screen, page.Part, page.Title);
                 return $"{page.Title} is open on the screen.";
         }
+        if (turn.Guest) return "Guests can't change the family's lists, supplies or calendar.";
         var changes = turn.Changes;
         double Amount() => double.TryParse(Arg("amount"), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && a > 0 && a < 1000 ? a : 1;
         CommandResult? result = name switch

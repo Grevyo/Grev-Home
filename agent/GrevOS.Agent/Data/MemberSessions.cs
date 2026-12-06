@@ -28,6 +28,14 @@ public sealed class MemberSessions
 
     public void End(HttpRequest request) => _sessions.TryRemove(request.Headers[Header].ToString(), out _);
 
+    private (string? GrevId, DateTimeOffset Seen) _screen;
+
+    /// <summary>The screen says who's unlocked on it (null on the lock screen and for the Family account), every minute and whenever it changes.</summary>
+    public void OnScreen(string? grevId) => _screen = (grevId, DateTimeOffset.UtcNow);
+
+    /// <summary>Who's unlocked on the screen right now, if the screen has said so lately.</summary>
+    public string? OnScreenNow => _screen is { GrevId: { } id } screen && DateTimeOffset.UtcNow - screen.Seen < TimeSpan.FromMinutes(3) ? id : null;
+
     public void Forget(string grevId)
     {
         foreach (var (key, session) in _sessions) if (session.GrevId == grevId) _sessions.TryRemove(key, out _);

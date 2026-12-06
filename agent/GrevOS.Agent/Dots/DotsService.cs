@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using GrevOS.Agent.Assistant;
+using GrevOS.Agent.Data;
 using Microsoft.Data.Sqlite;
 
 namespace GrevOS.Agent.Dots;
@@ -22,7 +23,8 @@ public sealed record DotRing(string Colour, int Brightness, bool Listening, bool
 /// <summary>Volume 0 to 10; between QuietFrom and QuietTo (HH:mm) it's no louder than QuietVolume and the ring is dimmed.</summary>
 public sealed record DotSound(int Volume, bool Chime, bool QuietHours, string QuietFrom, string QuietTo, int QuietVolume);
 
-/// <summary>The wake word, how easily it wakes (1 to 10), who it answers as (a member, or null for the household) and whether it says answers out loud.</summary>
+/// <summary>The wake word, how easily it wakes (1 to 10), who it answers as and whether it says answers out loud.
+/// MemberId: null works out who's asking (see DotsService.AskAsync), "family" is always the household, or a member's id is always them.</summary>
 public sealed record DotVoice(string WakeWord, int Sensitivity, string? MemberId, bool SpeakAnswers);
 
 public sealed record DotSettings(string Name, string Room, DotRing Ring, DotSound Sound, DotVoice Voice,
@@ -33,8 +35,16 @@ public sealed record DotState(int? Volume = null, bool? Muted = null, string? Ve
 
 public sealed record GrevDot(string Id, DotSettings Settings, long Revision, DateTimeOffset Added, DateTimeOffset? LastSeen, DotState State, bool Online);
 
-/// <summary>Something for a Dot to do now: flash (show which Dot it is), chime, or say Text.</summary>
-public sealed record DotCommand(string Kind, string? Text = null);
+/// <summary>Something for a Dot to do now: flash (show which Dot it is), chime, say Text, or learn-voice: read out a few
+/// sentences for Member (named Text) to repeat, and send each one's voiceprint to POST /dots/me/voice.</summary>
+public sealed record DotCommand(string Kind, string? Text = null, string? Member = null);
+
+/// <summary>Who's talking to a Dot: a member (GrevId), the household ("family") or a guest.</summary>
+public sealed record DotSpeaker(string Kind, string? GrevId = null, string? Name = null)
+{
+    public static readonly DotSpeaker Family = new("family");
+    public static readonly DotSpeaker Guest = new("guest");
+}
 
 /// <summary>A Dot waiting to be added: it shows or says Code, which is typed in on the screen.</summary>
 public sealed record DotPairing(string Id, string Code, string? Model, string? Version, string? Address, DateTimeOffset Expires)
@@ -61,8 +71,19 @@ public sealed partial class DotsService
     public const int MaxDots = 20;
     public static readonly TimeSpan OnlineFor = TimeSpan.FromSeconds(90);
 
+    /// <summary>How long a Dot remembers who's talking to it, after each question.</summary>
+    public static readonly TimeSpan RememberSpeaker = TimeSpan.FromMinutes(10);
+    /// <summary>How long it waits for an answer to "Who's asking?", and to finish learning a voice.</summary>
+    public static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(45), LearnWithin = TimeSpan.FromMinutes(5);
+
     private readonly string _connectionString;
     private readonly AiAgentService _ai;
+    private readonly HomeStore _store;
+    private readonly MemberSessions _sessions;
+    private readonly VoiceService _voices;
+    private readonly ConcurrentDictionary<string, (DotSpeaker Speaker, DateTimeOffset Until)> _speakers = new();
+    private readonly ConcurrentDictionary<string, (string Question, int Tries, DateTimeOffset Until)> _asking = new();
+    private readonly ConcurrentDictionary<string, (string GrevId, DateTimeOffset Until)> _learning = new();
     private readonly ILogger<DotsService> _logger;
     private readonly Lock _gate = new();
     private readonly ConcurrentDictionary<string, DotPairing> _pairings = new();
@@ -74,9 +95,12 @@ public sealed partial class DotsService
     private readonly SystemServices.PressCounter _shows = new();
     private DotShow? _lastShow;
 
-    public DotsService(AgentOptions options, AiAgentService ai, ILogger<DotsService> logger)
+    public DotsService(AgentOptions options, AiAgentService ai, HomeStore store, MemberSessions sessions, VoiceService voices, ILogger<DotsService> logger)
     {
         _ai = ai;
+        _store = store;
+        _sessions = sessions;
+        _voices = voices;
         _logger = logger;
         Directory.CreateDirectory(options.DataDirectory);
         _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = false }.ToString();
@@ -322,19 +346,91 @@ public sealed partial class DotsService
         };
     }
 
-    /// <summary>Something was said to the Dot (already turned into words): a shortcut, or anything Grev Home can answer.</summary>
-    public async Task<DotReply> AskAsync(string id, string text, CancellationToken ct)
+    /// <summary>
+    /// Something was said to the Dot (already turned into words), with its voiceprint when the Dot sends one: a
+    /// shortcut, or anything Grev Home can answer. It answers as whoever's asking: the Dot's own setting if it has one;
+    /// otherwise whoever's unlocked on the screen, then whose voice it is, then whoever it was talking to in the last few
+    /// minutes. If it still doesn't know, it asks "Who's asking?" and listens: a name, "guest" or "family".
+    /// </summary>
+    public async Task<DotReply> AskAsync(string id, string text, IReadOnlyList<float>? voice, CancellationToken ct)
     {
         if (Get(id) is not { } dot || string.IsNullOrWhiteSpace(text)) return new();
         text = text.Trim();
         if (text.Length > 500) text = text[..500];
+        var now = DateTimeOffset.UtcNow;
+
+        if (_asking.TryRemove(id, out var asked) && asked.Until > now)
+        {
+            if (SpeakerIn(text) is { } answer) return await AnswerAsync(dot, asked.Question, Remember(id, answer), ct);
+            if (asked.Tries == 0)
+            {
+                _asking[id] = (asked.Question, 1, now + AnswerWithin);
+                return new(Say: $"Sorry, I didn't catch that. Say your name, or guest, or family.", Listen: true);
+            }
+            return await AnswerAsync(dot, asked.Question, Remember(id, DotSpeaker.Guest), ct);
+        }
+
         var said = Normalise(text);
         if (dot.Settings.Shortcuts.FirstOrDefault(s => Normalise(s.Phrase) == said) is { } shortcut)
             return await RunAsync(dot, shortcut.Run.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), ct);
-        var reply = await _ai.AskAsync(text, [], dot.Settings.Voice.MemberId, null, ct);
+
+        if (WhoIsAsking(dot, voice) is { } speaker) return await AnswerAsync(dot, text, Remember(id, speaker), ct);
+        _asking[id] = (text, 0, now + AnswerWithin);
+        return new(Say: "Who's asking?", Listen: true);
+    }
+
+    /// <summary>Who's talking to this Dot, if it can tell without asking.</summary>
+    public DotSpeaker? WhoIsAsking(GrevDot dot, IReadOnlyList<float>? voice)
+    {
+        var members = _store.GetMembers();
+        DotSpeaker? Member(string? grevId) => members.FirstOrDefault(m => m.GrevId == grevId) is { } m ? new DotSpeaker("member", m.GrevId, m.Name) : null;
+        if (dot.Settings.Voice.MemberId is { } fixedTo) return fixedTo == "family" ? DotSpeaker.Family : Member(fixedTo) ?? DotSpeaker.Family;
+        if (Member(_sessions.OnScreenNow) is { } onScreen) return onScreen;
+        if (Member(_voices.Match(voice)) is { } heard) return heard;
+        return _speakers.TryGetValue(dot.Id, out var last) && last.Until > DateTimeOffset.UtcNow ? last.Speaker : null;
+    }
+
+    private DotSpeaker Remember(string id, DotSpeaker speaker)
+    {
+        _speakers[id] = (speaker, DateTimeOffset.UtcNow + RememberSpeaker);
+        return speaker;
+    }
+
+    /// <summary>A name, "guest" or "family" in the answer to "Who's asking?".</summary>
+    public DotSpeaker? SpeakerIn(string text)
+    {
+        var words = WordPattern().Matches(Normalise(text)).Select(m => m.Value).ToHashSet();
+        foreach (var m in _store.GetMembers())
+        {
+            var first = Normalise(m.Name).Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            if (first is not null && (words.Contains(first) || Normalise(text).Contains(Normalise(m.Name)))) return new DotSpeaker("member", m.GrevId, m.Name);
+        }
+        if (words.Overlaps(["guest", "visitor", "friend", "visiting"])) return DotSpeaker.Guest;
+        if (words.Overlaps(["family", "everyone", "everybody", "household", "us"])) return DotSpeaker.Family;
+        return null;
+    }
+
+    private async Task<DotReply> AnswerAsync(GrevDot dot, string question, DotSpeaker speaker, CancellationToken ct)
+    {
+        var reply = await _ai.AskAsync(question, [], speaker.GrevId, speaker.GrevId, ct, guest: speaker.Kind == "guest");
         if (reply.Show is { } show) ShowOnScreen(show, reply.Reply, dot.Settings.Name);
         return new(Say: reply.Reply, Show: reply.Show);
     }
+
+    // ---- learning a voice ------------------------------------------------------------------------
+
+    /// <summary>Asks a Dot to learn someone's voice: it reads out a few sentences for them to repeat.</summary>
+    public bool StartLearning(string id, Member member)
+    {
+        if (!Send(id, new DotCommand("learn-voice", member.Name, member.GrevId))) return false;
+        _learning[id] = (member.GrevId, DateTimeOffset.UtcNow + LearnWithin);
+        return true;
+    }
+
+    /// <summary>One sentence's voiceprint, from a Dot that was asked to learn this person's voice.</summary>
+    public bool Learn(string id, string? grevId, IReadOnlyList<float>? voice) =>
+        grevId is not null && _learning.TryGetValue(id, out var learning) && learning.GrevId == grevId && learning.Until > DateTimeOffset.UtcNow
+        && _voices.Add(grevId, voice);
 
     private async Task<DotReply> RunAsync(GrevDot dot, IEnumerable<string> lines, CancellationToken ct)
     {
@@ -342,7 +438,8 @@ public sealed partial class DotsService
         AiShow? shown = null;
         foreach (var line in lines.Take(10))
         {
-            var reply = await _ai.AskAsync(line, [], dot.Settings.Voice.MemberId, null, ct);
+            var member = dot.Settings.Voice.MemberId is { } m && m != "family" ? m : null;
+            var reply = await _ai.AskAsync(line, [], member, member, ct);
             said.Add(reply.Reply);
             if (reply.Show is { } show) { shown = show; ShowOnScreen(show, reply.Reply, dot.Settings.Name); }
         }
@@ -376,6 +473,9 @@ public sealed partial class DotsService
 
     [GeneratedRegex("^#[0-9A-Fa-f]{6}$")]
     private static partial Regex ColourPattern();
+
+    [GeneratedRegex(@"[\p{L}\p{N}']+")]
+    private static partial Regex WordPattern();
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex SpacePattern();
