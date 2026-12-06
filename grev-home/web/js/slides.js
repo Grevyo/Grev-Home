@@ -69,6 +69,10 @@ export function slides(changed) {
   let at = 0;
   let timer = 0;
   let motionTimer = 0;
+  /** Held still while someone types their PIN over it: a playing video makes the keys slow. */
+  let held = false;
+  /** The next photo was due while it was held. */
+  let due = false;
   let slide = 0;
   let loading = 0;
   let showingAt = 0;
@@ -146,6 +150,7 @@ export function slides(changed) {
   const next = () => {
     clearTimeout(timer);
     timer = 0;
+    if (held) { due = true; return; }
     if (!items.length) return;
     hear(null);
     for (const video of el.querySelectorAll('video')) { video.oncanplaythrough = null; video.muted = true; video.pause(); }
@@ -301,6 +306,18 @@ export function slides(changed) {
       load();
     },
     pause() { slide++; clearTimeout(timer); hear(null); key = ''; items = []; clear(); },
+    /** Keeps what's showing still (videos paused, panning stopped), or lets it carry on. @param {boolean} on */
+    hold(on) {
+      if (on === held) return;
+      held = on;
+      el.classList.toggle('held', on);
+      if (on) {
+        for (const video of el.querySelectorAll('video')) video.pause();
+        return;
+      }
+      for (const video of el.querySelectorAll('video.show')) /** @type {HTMLVideoElement} */ (video).play().catch(() => {});
+      if (due) { due = false; next(); }
+    },
     stop() { slide++; clearTimeout(timer); clearInterval(refresh); key = ''; clear(); },
   };
 }

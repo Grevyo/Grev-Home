@@ -138,6 +138,8 @@ export function lockScene(screen, weather) {
     weather(latest) { report = latest; paint(); },
     /** @param {boolean} is */
     night(is) { night = is; paint(); },
+    /** Keeps the photos still while a PIN is typed. @param {boolean} on */
+    hold(on) { photos.hold(on); },
     stop() { clearInterval(timer); photos.stop(); },
   };
 }

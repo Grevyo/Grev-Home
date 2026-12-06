@@ -172,7 +172,10 @@ export function renderLock(root) {
       if (problem) toast(problem); else enter(member, session);
       return;
     }
-    if (await askPin(member, `Hi ${member.name}`, check)) enter(member, session);
+    // A video playing behind the PIN pad makes the keys slow on the tablet, so it waits.
+    scene.hold(true);
+    const pin = await askPin(member, `Hi ${member.name}`, check).finally(() => scene.hold(false));
+    if (pin) enter(member, session);
   };
 
   const stopParts = lockParts(scene);
