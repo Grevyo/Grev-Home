@@ -191,6 +191,30 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
     }
 
     [Fact]
+    public async Task The_ai_hears_what_the_house_has_apart_from_the_shopping_list()
+    {
+        (await Client.PostAsJsonAsync("/api/inventory", new { name = "Baked beans", location = "cupboard", quantity = 4, unit = "" })).EnsureSuccessStatusCode();
+        (await Client.PostAsJsonAsync("/api/inventory", new { name = "Bin bags", location = "cupboard", quantity = 0, unit = "" })).EnsureSuccessStatusCode();
+        await Connect("openai", "http://supplies.test/v1", "gm-home-1");
+        var url = "http://supplies.test/v1/chat/completions";
+        var queue = agent.Feeds.Queued.GetOrAdd(url, _ => new());
+        queue.Enqueue(JsonSerializer.Serialize(new
+        {
+            choices = new[] { new { message = new { role = "assistant", content = (string?)null, tool_calls = new[] { new { id = "s1", type = "function", function = new { name = "get_home_supplies", arguments = "{}" } } } } } },
+        }));
+        queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "You've got baked beans." } } } }));
+
+        await Ask("What have we got in the home supplies?");
+        var sent = JsonNode.Parse(agent.Feeds.Seen.Last(s => s.Url == url).Body)!;
+        var result = sent["messages"]!.AsArray()[^1]!["content"]!.GetValue<string>();
+        Assert.StartsWith("Home supplies (what's in the house, not the shopping list):", result);
+        Assert.Contains("Baked beans (4)", result);
+        Assert.Contains("Run out of", result);
+        Assert.DoesNotContain("Bin bags (", result);
+        Assert.Contains("never mix them up", sent["messages"]![0]!["content"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task The_ai_is_found_again_after_it_moves_on_its_server()
     {
         agent.Services.GetRequiredService<GrevOS.Agent.Assistant.AiAgentService>().ReconnectWait = TimeSpan.Zero;
