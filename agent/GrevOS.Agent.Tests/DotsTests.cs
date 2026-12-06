@@ -239,6 +239,15 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.Contains(sent, m => m!["content"]?.GetValue<string>() == "What time is it at?");
         Assert.False(GrevOS.Agent.Dots.DotsService.LooksCutOff("turn the lights on"));
         Assert.True(GrevOS.Agent.Dots.DotsService.LooksCutOff("remind me to"));
+        Assert.False(GrevOS.Agent.Dots.DotsService.LooksCutOff("What can you play?"));
+        Assert.False(GrevOS.Agent.Dots.DotsService.LooksCutOff("what are you called"));
+
+        // "Stop" drops a request it was waiting to hear the rest of.
+        Assert.Equal("Go on.", (await Ask(dot, "Remind me to")).GetProperty("say").GetString());
+        Assert.True((await Ask(dot, "stop")).GetProperty("stop").GetBoolean());
+        queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Sunny." } } } }));
+        await Ask(dot, "Tell me the weather");
+        Assert.DoesNotContain("Remind me", Last());
     }
 
     private static async Task<JsonElement> Ask(HttpClient dot, string text, float[]? voice = null) =>

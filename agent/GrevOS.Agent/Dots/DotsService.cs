@@ -351,7 +351,7 @@ public sealed partial class DotsService
         return action.Kind switch
         {
             "listen" => new(Listen: true),
-            "stop" => Stopped(),
+            "stop" => Stopped(id),
             "run" when action.Text is { Length: > 0 } text => await RunAsync(dot, text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), ct),
             "none" => new(),
             _ => new(Own: true),
@@ -375,7 +375,7 @@ public sealed partial class DotsService
         if (StopWords.Contains(Normalise(text).TrimEnd(',', ' ').Replace(" please", "")))
         {
             _asking.TryRemove(id, out _);
-            return Stopped();
+            return Stopped(id);
         }
 
         if (_asking.TryRemove(id, out var asked) && asked.Until > now)
@@ -470,8 +470,9 @@ public sealed partial class DotsService
     {
         var now = DateTimeOffset.UtcNow;
         // Cut off part way ("add to the calendar", "remind me to"): ask them to go on, and put the two together.
-        if (_started.TryRemove(dot.Id, out var started) && started.Until > now) question = started.Text + " " + question;
-        if (LooksCutOff(question))
+        var joined = _started.TryRemove(dot.Id, out var started) && started.Until > now;
+        if (joined) question = started.Text + " " + question;
+        if (!joined && LooksCutOff(question))
         {
             _started[dot.Id] = (question, now + TimeSpan.FromSeconds(30));
             return new(Say: "Go on.", Listen: true);
@@ -492,13 +493,16 @@ public sealed partial class DotsService
     /// <summary>What someone was cut off saying: it ends on a word that can't end a request, or is a request with nothing in it.</summary>
     internal static bool LooksCutOff(string text)
     {
+        // A question is whole ("What can you play?"), and so is anything that starts like one.
+        if (text.TrimEnd().EndsWith('?')) return false;
         var words = WordPattern().Matches(Normalise(text)).Select(m => m.Value).ToList();
-        if (words.Count == 0) return false;
+        if (words.Count == 0 || Asking.Contains(words[0])) return false;
         if (words.Count > 1 && Unfinished.Contains(words[^1])) return true;
         return Bare.Contains(string.Join(' ', words));
     }
 
     private static readonly HashSet<string> Unfinished = ["to", "for", "at", "and", "the", "a", "an", "of", "with", "my", "called", "says", "saying", "add", "remind", "play"];
+    private static readonly HashSet<string> Asking = ["what", "what's", "whats", "who", "who's", "where", "where's", "when", "why", "how", "which", "is", "are", "do", "does", "did", "will", "would", "should", "have", "has"];
     private static readonly HashSet<string> Bare = ["add", "add to the calendar", "add to calendar", "add to my calendar", "add to the list", "add to the shopping list", "put on the calendar", "remind me", "set a timer", "set a reminder", "play", "can you", "could you", "please"];
 
     // ---- learning a voice ------------------------------------------------------------------------
@@ -581,8 +585,11 @@ public sealed partial class DotsService
     }
 
     /// <summary>Stops the Dot, and a song playing on the tablet (asked for while it was locked), however it's asked.</summary>
-    private DotReply Stopped()
+    private DotReply Stopped(string id)
     {
+        // Whatever it was part way through is dropped, so the next request starts afresh.
+        _started.TryRemove(id, out _);
+        _talks.TryRemove(id, out _);
         if (_soundOn) { _soundOn = false; ShowOnScreen(new AiShow("sound", "", ""), "", ""); }
         return new(Stop: true);
     }
