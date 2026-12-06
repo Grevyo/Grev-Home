@@ -367,7 +367,8 @@ public sealed partial class DotsService
                 _asking[id] = (asked.Question, 1, now + AnswerWithin);
                 return new(Say: $"Sorry, I didn't catch that. Say your name, or guest, or family.", Listen: true);
             }
-            return await AnswerAsync(dot, asked.Question, Remember(id, DotSpeaker.Guest), ct);
+            var asGuest = await AnswerAsync(dot, asked.Question, Remember(id, DotSpeaker.Guest), ct);
+            return asGuest with { Say = $"I didn't catch the name, so I'll answer as a guest. {asGuest.Say}".Trim() };
         }
 
         var said = Normalise(text);
@@ -410,7 +411,40 @@ public sealed partial class DotsService
         }
         if (words.Overlaps(["guest", "visitor", "friend", "visiting"])) return DotSpeaker.Guest;
         if (words.Overlaps(["family", "everyone", "everybody", "household", "us"])) return DotSpeaker.Family;
+
+        // Speech to text often gets a name a letter or two wrong ("Grev" heard as "Grave" or "Brev"): the closest name,
+        // if it's close and no one else's is as close.
+        var close = _store.GetMembers()
+            .Select(m => (Member: m, First: WordPattern().Matches(Normalise(m.Name)).Select(x => x.Value).FirstOrDefault() ?? ""))
+            .Where(m => m.First.Length >= 2)
+            .SelectMany(m => said.Where(w => !Filler.Contains(w) && Math.Abs(w.Length - m.First.Length) <= 2)
+                .Select(w => (m.Member, Distance: Distance(w, m.First), Allowed: m.First.Length <= 3 ? 1 : 2)))
+            .Where(x => x.Distance <= x.Allowed)
+            .GroupBy(x => x.Member.GrevId).Select(g => g.OrderBy(x => x.Distance).First())
+            .OrderBy(x => x.Distance).ToList();
+        if (close.Count > 0 && (close.Count == 1 || close[1].Distance > close[0].Distance))
+            return new DotSpeaker("member", close[0].Member.GrevId, close[0].Member.Name);
         return null;
+    }
+
+    private static readonly HashSet<string> Filler = ["it's", "its", "it", "is", "this", "i'm", "im", "i", "am", "me", "the", "a", "hi", "hello", "yes", "yeah", "erm", "um", "umm", "hmm", "uh", "oh", "no", "who", "and"];
+
+    /// <summary>How many letters to change, add or take away to turn one word into the other.</summary>
+    private static int Distance(string a, string b)
+    {
+        var row = Enumerable.Range(0, b.Length + 1).ToArray();
+        for (var i = 1; i <= a.Length; i++)
+        {
+            var previous = row[0];
+            row[0] = i;
+            for (var j = 1; j <= b.Length; j++)
+            {
+                var kept = row[j];
+                row[j] = Math.Min(Math.Min(row[j] + 1, row[j - 1] + 1), previous + (a[i - 1] == b[j - 1] ? 0 : 1));
+                previous = kept;
+            }
+        }
+        return row[b.Length];
     }
 
     private async Task<DotReply> AnswerAsync(GrevDot dot, string question, DotSpeaker speaker, CancellationToken ct)
