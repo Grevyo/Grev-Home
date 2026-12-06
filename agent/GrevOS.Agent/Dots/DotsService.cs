@@ -21,7 +21,7 @@ public sealed record DotShortcut(string Phrase, string Run);
 public sealed record DotRing(string Colour, int Brightness, bool Listening, bool Thinking, bool Timers, bool Alerts, bool NightLight, string NightColour);
 
 /// <summary>Volume 0 to 10; between QuietFrom and QuietTo (HH:mm) it's no louder than QuietVolume and the ring is dimmed.</summary>
-public sealed record DotSound(int Volume, bool Chime, bool QuietHours, string QuietFrom, string QuietTo, int QuietVolume);
+public sealed record DotSound(int Volume, bool Chime, bool QuietHours, string QuietFrom, string QuietTo, int QuietVolume, string MusicOn = "dot");
 
 /// <summary>The wake word, how easily it wakes (1 to 10), who it answers as and whether it says answers out loud.
 /// MemberId: null works out who's asking (see DotsService.AskAsync), "family" is always the household, or a member's id is always them.</summary>
@@ -29,6 +29,10 @@ public sealed record DotVoice(string WakeWord, int Sensitivity, string? MemberId
 
 public sealed record DotSettings(string Name, string Room, DotRing Ring, DotSound Sound, DotVoice Voice,
     IReadOnlyDictionary<string, DotAction> Buttons, IReadOnlyList<DotShortcut> Shortcuts);
+
+/// <summary>A song for the Dot to play itself: YouTube video ids, best first (stream each from the voice server's audio
+/// service, GET :10600/audio/{id}, trying the next if one fails), and what it is.</summary>
+public sealed record DotPlay(IReadOnlyList<string> Youtube, string Title);
 
 /// <summary>What the Dot last said about itself.</summary>
 public sealed record DotState(int? Volume = null, bool? Muted = null, string? Version = null, string? Address = null, string? Model = null);
@@ -65,6 +69,10 @@ public sealed record DotShow(long Id, AiShow Show, string Text, string Dot);
 public sealed partial class DotsService
 {
     public static readonly string[] Buttons = ["action", "up", "down", "mute"];
+    /// <summary>Where songs asked of a Dot play: on the Dot itself, or on the screen (YouTube Music).</summary>
+    public static readonly string[] MusicPlaces = ["dot", "screen"];
+    /// <summary>Said to a Dot, these stop what it's saying or playing.</summary>
+    private static readonly HashSet<string> StopWords = ["stop", "stop it", "stop the music", "stop music", "stop playing", "pause", "pause the music", "be quiet", "quiet", "enough", "turn it off", "turn the music off"];
     public static readonly string[] ActionKinds = ["default", "listen", "run", "stop", "none"];
     /// <summary>Wake words the GrevDots program knows (openWakeWord models).</summary>
     public static readonly string[] WakeWords = ["alexa", "hey_jarvis", "hey_mycroft", "hey_rhasspy"];
@@ -218,7 +226,7 @@ public sealed partial class DotsService
         }
         return new DotSettings(Text(s.Name, 40) is { Length: > 0 } name ? name : "Dot", Text(s.Room, 40),
             new DotRing(Colour(ring.Colour, "#2FC7FF"), Range(ring.Brightness, 0, 100), ring.Listening, ring.Thinking, ring.Timers, ring.Alerts, ring.NightLight, Colour(ring.NightColour, "#FF9A3C")),
-            new DotSound(Range(sound.Volume, 0, 10), sound.Chime, sound.QuietHours, Time(sound.QuietFrom, "21:00"), Time(sound.QuietTo, "07:00"), Range(sound.QuietVolume, 0, 10)),
+            new DotSound(Range(sound.Volume, 0, 10), sound.Chime, sound.QuietHours, Time(sound.QuietFrom, "21:00"), Time(sound.QuietTo, "07:00"), Range(sound.QuietVolume, 0, 10), MusicPlaces.Contains(sound.MusicOn) ? sound.MusicOn : "dot"),
             new DotVoice(WakeWords.Contains(voice.WakeWord) ? voice.WakeWord : "alexa", Range(voice.Sensitivity, 1, 10), Text(voice.MemberId, 40) is { Length: > 0 } m ? m : null, voice.SpeakAnswers),
             buttons,
             [.. (s.Shortcuts ?? []).Select(x => new DotShortcut(Text(x.Phrase, 60), Text(x.Run, 600))).Where(x => x.Phrase.Length > 0 && x.Run.Length > 0).Take(30)]);
@@ -328,8 +336,8 @@ public sealed partial class DotsService
         command.ExecuteNonQuery();
     }
 
-    /// <summary>What a Dot does or says: Say is spoken (when its settings say to); Listen wakes it to hear a question; Stop stops it talking or playing; Own leaves it to the Dot.</summary>
-    public sealed record DotReply(string? Say = null, bool Listen = false, bool Stop = false, bool Own = false, AiShow? Show = null);
+    /// <summary>What a Dot does or says: Say is spoken (when its settings say to); Listen wakes it to hear a question; Stop stops it talking or playing; Own leaves it to the Dot; Play is a song for it to play after saying Say.</summary>
+    public sealed record DotReply(string? Say = null, bool Listen = false, bool Stop = false, bool Own = false, AiShow? Show = null, DotPlay? Play = null);
 
     /// <summary>A button was pressed (or held).</summary>
     public async Task<DotReply> PressAsync(string id, string button, bool hold, CancellationToken ct)
@@ -372,6 +380,7 @@ public sealed partial class DotsService
         }
 
         var said = Normalise(text);
+        if (StopWords.Contains(said.TrimEnd(',', ' ').Replace(" please", ""))) return new(Stop: true);
         if (dot.Settings.Shortcuts.FirstOrDefault(s => Normalise(s.Phrase) == said) is { } shortcut)
             return await RunAsync(dot, shortcut.Run.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), ct);
 
@@ -450,8 +459,7 @@ public sealed partial class DotsService
     private async Task<DotReply> AnswerAsync(GrevDot dot, string question, DotSpeaker speaker, CancellationToken ct)
     {
         var reply = await _ai.AskAsync(question, [], speaker.GrevId, speaker.GrevId, ct, guest: speaker.Kind == "guest");
-        if (reply.Show is { } show) ShowOnScreen(show, reply.Reply, dot.Settings.Name);
-        return new(Say: reply.Reply, Show: reply.Show);
+        return Shown(dot, reply.Reply, reply.Show);
     }
 
     // ---- learning a voice ------------------------------------------------------------------------
@@ -482,14 +490,33 @@ public sealed partial class DotsService
     {
         var said = new List<string>();
         AiShow? shown = null;
+        DotPlay? play = null;
         foreach (var line in lines.Take(10))
         {
             var member = dot.Settings.Voice.MemberId is { } m && m != "family" ? m : null;
             var reply = await _ai.AskAsync(line, [], member, member, ct);
             said.Add(reply.Reply);
-            if (reply.Show is { } show) { shown = show; ShowOnScreen(show, reply.Reply, dot.Settings.Name); }
+            if (reply.Show is null) continue;
+            var done = Shown(dot, reply.Reply, reply.Show);
+            if (done.Play is not null) play = done.Play;
+            else shown = done.Show;
         }
-        return new(Say: string.Join(" ", said), Show: shown);
+        return new(Say: string.Join(" ", said), Show: shown, Play: play);
+    }
+
+    /// <summary>
+    /// Something the answer opens: a song plays on the Dot that was asked (unless its settings say the screen), and
+    /// anything else opens on the screen.
+    /// </summary>
+    private DotReply Shown(GrevDot dot, string say, AiShow? show)
+    {
+        if (show is { Screen: "music" } && dot.Settings.Sound.MusicOn == "dot")
+        {
+            var ids = show.Part[(show.Part.IndexOf(':') + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries);
+            if (ids.Length > 0) return new(Say: say, Play: new DotPlay(ids, show.Title));
+        }
+        if (show is not null) ShowOnScreen(show, say, dot.Settings.Name);
+        return new(Say: say, Show: show);
     }
 
     // ---- the screen ------------------------------------------------------------------------------

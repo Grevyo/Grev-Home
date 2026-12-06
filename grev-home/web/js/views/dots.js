@@ -12,7 +12,7 @@ import { numberField, timeField } from '../pickers.js';
  * @typedef {{ phrase: string, run: string }} DotShortcut
  * @typedef {{ name: string, room: string,
  *   ring: { colour: string, brightness: number, listening: boolean, thinking: boolean, timers: boolean, alerts: boolean, nightLight: boolean, nightColour: string },
- *   sound: { volume: number, chime: boolean, quietHours: boolean, quietFrom: string, quietTo: string, quietVolume: number },
+ *   sound: { volume: number, chime: boolean, quietHours: boolean, quietFrom: string, quietTo: string, quietVolume: number, musicOn: 'dot' | 'screen' },
  *   voice: { wakeWord: string, sensitivity: number, memberId: string | null, speakAnswers: boolean },
  *   buttons: Record<string, DotAction>, shortcuts: DotShortcut[] }} DotSettings
  * @typedef {{ id: string, settings: DotSettings, revision: number, added: string, lastSeen: string | null, online: boolean,
@@ -277,8 +277,11 @@ export function renderDots(root) {
           h('p', { class: 'muted small-text' }, 'What each button does when it’s pressed, and when it’s held down.'),
           ...BUTTONS.flatMap(([id, icon, label]) => [h('h3', { class: 'group-head dots-button-name', 'data-fold': `Dot button ${id}`, 'data-fold-start': id === 'action' ? null : 'shut' }, `${icon}  ${label}`), ...buttonChoice(`${id}.press`, 'Press'), ...buttonChoice(`${id}.hold`, 'Hold')])),
         part('shortcuts', '💬', 'Shortcut phrases', draft.shortcuts.length ? draft.shortcuts.map((x) => x.phrase).join(', ') : 'None', ...shortcutList()),
-        part('sound', '🔊', 'Sound', `Volume ${s.volume}${s.quietHours ? `, quiet ${s.quietFrom}–${s.quietTo}` : ''}`,
+        part('sound', '🔊', 'Sound', `Volume ${s.volume}${s.musicOn === 'screen' ? ', songs on the screen' : ''}${s.quietHours ? `, quiet ${s.quietFrom}–${s.quietTo}` : ''}`,
           h('label', null, 'Volume'), numberField({ title: 'Volume', value: s.volume, min: 0, max: 10, onChange: (n) => { s.volume = n ?? 5; paint(); } }),
+          h('label', null, 'Songs it’s asked for play on'),
+          h('div', { class: 'choices' }, choice('This Dot', s.musicOn !== 'screen', () => { s.musicOn = 'dot'; }),
+            choice('The screen (YouTube Music)', s.musicOn === 'screen', () => { s.musicOn = 'screen'; })),
           yesNo('Chime when it hears its wake word', s.chime, (on) => { s.chime = on; }),
           yesNo('Quiet hours', s.quietHours, (on) => { s.quietHours = on; }),
           s.quietHours ? h('div', { class: 'times' },
