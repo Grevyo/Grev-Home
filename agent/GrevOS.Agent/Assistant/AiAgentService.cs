@@ -36,7 +36,7 @@ public sealed record AiShow(string Screen, string Part, string Title);
 /// commands are tried first and work offline; anything else goes to the agent, which can use the same household
 /// actions as tools.
 /// </summary>
-public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, HouseholdCommands commands, InventoryService inventory,
+public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory http, HouseholdCommands commands, InventoryService inventory,
     OrganiserService organiser, CalendarService calendar, SmartHome.SmartHomeService smartHome, HomeLookups lookups, VideoService videos,
     RecipeFinder recipes, CalendarAccountService accounts, TabletControl tablet, GrevOS.Agent.Entertainment.RadioService radio, GrevOS.Agent.Store.StoreService apps, ILogger<AiAgentService> logger)
 {
@@ -51,7 +51,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
 
     public const string HttpClientName = "ai";
     public static readonly string[] Types = ["openai", "ollama", "webhook", "homeassistant"];
-    private const int MaxToolRounds = 4;
+    private const int MaxToolRounds = 8; // finding a call, looking something up, then doing it takes three or four
 
     public AiConnection? Connection
     {
@@ -226,7 +226,15 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
             var body = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/chat/completions", request, ct);
             var reply = body?["choices"]?[0]?["message"] ?? throw new InvalidOperationException("The agent sent an answer GrevOS doesn't understand.");
             var calls = reply["tool_calls"]?.AsArray();
-            if (calls is null || calls.Count == 0) return reply["content"]?.GetValue<string>() ?? "";
+            if (calls is null || calls.Count == 0)
+            {
+                var text = reply["content"]?.GetValue<string>() ?? "";
+                // Some small models write a tool call as text instead (Qwen's XML form): do it, as if they'd asked properly.
+                if (!WrittenCalls(text, out var written)) return Finished(text);
+                if (round >= MaxToolRounds + 2) return "I couldn't finish that. Try asking in a simpler way.";
+                reply = new JsonObject { ["role"] = "assistant", ["content"] = "", ["tool_calls"] = written };
+                calls = written;
+            }
             messages.Add(reply.DeepClone());
             foreach (var call in calls)
             {
@@ -237,6 +245,41 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
             }
         }
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"<function=([\w.-]+)>(.*?)</function>", System.Text.RegularExpressions.RegexOptions.Singleline)]
+    private static partial System.Text.RegularExpressions.Regex WrittenCall();
+    [System.Text.RegularExpressions.GeneratedRegex(@"<parameter=([\w.-]+)>\s*(.*?)\s*</parameter>", System.Text.RegularExpressions.RegexOptions.Singleline)]
+    private static partial System.Text.RegularExpressions.Regex WrittenParameter();
+
+    /// <summary>Tool calls written out as text (&lt;tool_call&gt;&lt;function=…&gt;&lt;parameter=…&gt;), in the OpenAI form.</summary>
+    internal static bool WrittenCalls(string text, out JsonArray calls)
+    {
+        calls = [];
+        foreach (System.Text.RegularExpressions.Match call in WrittenCall().Matches(text))
+        {
+            var args = new JsonObject();
+            foreach (System.Text.RegularExpressions.Match p in WrittenParameter().Matches(call.Groups[2].Value)) args[p.Groups[1].Value] = WrittenValue(p.Groups[2].Value);
+            calls.Add(new JsonObject
+            {
+                ["id"] = $"written{calls.Count}",
+                ["type"] = "function",
+                ["function"] = new JsonObject { ["name"] = call.Groups[1].Value, ["arguments"] = args.ToJsonString() },
+            });
+        }
+        return calls.Count > 0;
+    }
+
+    /// <summary>A written value as what it looks like: a number, true/false, a list or object, or else text.</summary>
+    private static JsonNode? WrittenValue(string value)
+    {
+        if (value.Length > 0 && (char.IsDigit(value[0]) || value[0] is '-' or '[' or '{' || value is "true" or "false"))
+            try { return JsonNode.Parse(value); } catch (System.Text.Json.JsonException) { }
+        return JsonValue.Create(value);
+    }
+
+    /// <summary>A reply with no tool-call text left in it.</summary>
+    internal static string Finished(string text) =>
+        text.Contains("<tool_call>", StringComparison.Ordinal) || text.Contains("<function=", StringComparison.Ordinal) ? "I couldn't finish that. Try asking in a simpler way." : text;
 
     // ---- Ollama ---------------------------------------------------------------------------------
 
@@ -251,7 +294,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
             var body = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/api/chat", request, ct);
             var reply = body?["message"] ?? throw new InvalidOperationException("The agent sent an answer GrevOS doesn't understand.");
             var calls = reply["tool_calls"]?.AsArray();
-            if (calls is null || calls.Count == 0) return reply["content"]?.GetValue<string>() ?? "";
+            if (calls is null || calls.Count == 0) return Finished(reply["content"]?.GetValue<string>() ?? "");
             messages.Add(reply.DeepClone());
             foreach (var call in calls)
             {
@@ -335,8 +378,13 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         else if (c.ShareHousehold) system.Append("\n\nHousehold right now (JSON): ").Append(HouseholdContext().ToJsonString());
         if (c.AllowActions)
         {
-            var who = c.ShareHousehold && store.GetMembers().FirstOrDefault(m => m.GrevId == memberId) is { } member ? $" Asking: {member.Name}." : "";
-            message = $"[{DateTime.Now.ToString("dddd d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture)}.{who}]\n{message}";
+            IReadOnlyList<Member> members = c.ShareHousehold ? store.GetMembers() : [];
+            var who = members.FirstOrDefault(m => m.GrevId == memberId) is { } member ? $" Asking: {member.Name}." : "";
+            // Calls on the tablet name people by their GrevID.
+            if (members.Count > 0) who += " Family: " + string.Join(", ", members.Select(m => $"{m.Name} ({m.GrevId})")) + ".";
+            // The coming week's dates, so "next Tuesday" is the same day whenever it's worked out.
+            var week = string.Join(", ", Enumerable.Range(1, 7).Select(d => DateTime.Today.AddDays(d).ToString("ddd yyyy-MM-dd", CultureInfo.InvariantCulture)));
+            message = $"[{DateTime.Now.ToString("dddd d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture)}. Coming days: {week}.{who}]\n{message}";
         }
         var messages = new JsonArray { new JsonObject { ["role"] = "system", ["content"] = system.ToString() } };
         foreach (var m in history.TakeLast(20).Where(m => m.Role is "user" or "assistant" && !string.IsNullOrWhiteSpace(m.Content)))
@@ -610,7 +658,15 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         var exact = onDay.Where(e => e.Title.Equals(title, StringComparison.OrdinalIgnoreCase)).ToList();
         var found = (exact.Count > 0 ? exact : onDay.Where(e => e.Title.Contains(title, StringComparison.OrdinalIgnoreCase) || title.Contains(e.Title, StringComparison.OrdinalIgnoreCase)).ToList())
             .DistinctBy(e => (e.SourceId, e.EventId)).ToList();
-        if (found.Count == 0) return $"Nothing called '{title}' is on the calendar on {spoken}. Nothing was removed.";
+        if (found.Count == 0)
+        {
+            // Often the day was worked out differently: say where it really is, so it can be removed there.
+            var near = calendar.GetEvents(DateTime.Today.ToUniversalTime(), DateTime.Today.AddDays(31).ToUniversalTime(), viewer)
+                .Where(e => !e.Shift && (e.Title.Contains(title, StringComparison.OrdinalIgnoreCase) || title.Contains(e.Title, StringComparison.OrdinalIgnoreCase)))
+                .Take(3).Select(e => $"'{e.Title}' on {e.Start[..Math.Min(10, e.Start.Length)]}").ToList();
+            return $"Nothing called '{title}' is on the calendar on {spoken}. Nothing was removed."
+                + (near.Count > 0 ? $" Coming up: {string.Join(", ", near)}." : "");
+        }
         if (found.Count > 1) return $"More than one event matches on {spoken}: {string.Join(", ", found.Select(e => e.Title))}. Nothing was removed: ask which one.";
         var ev = found[0];
         if (ev.Repeat is not null) return $"'{ev.Title}' repeats, so it wasn't removed: remove it on the calendar itself, where you can choose which days.";

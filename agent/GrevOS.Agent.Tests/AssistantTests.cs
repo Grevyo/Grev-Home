@@ -422,3 +422,29 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         Assert.Contains("can't be reached", down.GetProperty("error").GetString());
     }
 }
+
+public sealed class WrittenToolCallTests
+{
+    [Fact]
+    public void A_tool_call_written_as_text_is_still_done()
+    {
+        const string text = "<tool_call>\n<function=set_volume>\n<parameter=level>\n40\n</parameter>\n</function>\n</tool_call>"
+            + "<tool_call><function=add_chore><parameter=title>Bins</parameter><parameter=memberId>GH-ABC</parameter></function></tool_call>";
+        Assert.True(GrevOS.Agent.Assistant.AiAgentService.WrittenCalls(text, out var calls));
+        Assert.Equal(2, calls.Count);
+        Assert.Equal("set_volume", calls[0]!["function"]!["name"]!.GetValue<string>());
+        var volume = JsonNode.Parse(calls[0]!["function"]!["arguments"]!.GetValue<string>())!;
+        Assert.Equal(40, volume["level"]!.GetValue<int>());
+        var chore = JsonNode.Parse(calls[1]!["function"]!["arguments"]!.GetValue<string>())!;
+        Assert.Equal("Bins", chore["title"]!.GetValue<string>());
+        Assert.Equal("GH-ABC", chore["memberId"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Leftover_tool_call_text_is_never_read_out()
+    {
+        Assert.False(GrevOS.Agent.Assistant.AiAgentService.WrittenCalls("Done, the bins are on Sam's list.", out _));
+        Assert.Equal("Done.", GrevOS.Agent.Assistant.AiAgentService.Finished("Done."));
+        Assert.DoesNotContain("<tool_call>", GrevOS.Agent.Assistant.AiAgentService.Finished("<tool_call>{\"name\":\"x\"}</tool_call>"));
+    }
+}
