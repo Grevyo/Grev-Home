@@ -224,7 +224,8 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         Assert.Equal("Playing Mr Brightside.", reply.GetProperty("reply").GetString());
         var show = reply.GetProperty("show");
         Assert.Equal("videos", show.GetProperty("screen").GetString());
-        Assert.Equal("yt:gGdGFtwCNBE", show.GetProperty("part").GetString());
+        Assert.StartsWith("yt:gGdGFtwCNBE", show.GetProperty("part").GetString());
+        Assert.Matches("^yt:[A-Za-z0-9_-]{11}(,[A-Za-z0-9_-]{11})*$", show.GetProperty("part").GetString());
         Assert.Equal("The Killers - Mr. Brightside (Official Music Video)", show.GetProperty("title").GetString());
         var told = JsonNode.Parse(agent.Feeds.Seen.Last(s => s.Url == gm + "/chat/completions").Body)!["messages"]!.AsArray()[^1]!;
         Assert.Contains("from TheKillersMusic", told["content"]!.GetValue<string>());

@@ -7,7 +7,7 @@ import { state, go, onBack } from '../main.js';
 import { startMedia, stopMedia, paintMedia } from '../media-controls.js';
 import { startTimer, stopTimer, timerSummaries } from './kitchen.js';
 
-/** @typedef {{ id: string, kind: 'video' | 'playlist', youtubeId: string, title: string, channel: string | null, thumbnail: string }} Video */
+/** @typedef {{ id: string, kind: 'video' | 'playlist', youtubeId: string, title: string, channel: string | null, thumbnail: string, others?: string[] }} Video */
 
 let playing = false;
 let paused = false;
@@ -17,7 +17,7 @@ export function videoPlaying() { return playing && !paused; }
 /** Titles of videos the assistant found on YouTube, by id. @type {Map<string, string>} */
 const foundTitles = new Map();
 /** The assistant found a video to play: its title, for the player. @param {string} part @param {string} title */
-export function foundVideo(part, title) { if (part.startsWith('yt:')) foundTitles.set(part.slice(3), title); }
+export function foundVideo(part, title) { if (part.startsWith('yt:')) foundTitles.set(part.slice(3, 14), title); }
 
 /** @param {Video} v */
 function embedUrl(v) {
@@ -57,8 +57,9 @@ export function renderVideos(root) {
     let videos;
     try { videos = await api.videos(); } catch (e) { body.replaceChildren(h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); return; }
     if (!body.isConnected || turn !== revision) return; // another page was opened meanwhile
-    // "yt:VIDEOID": one the assistant found on YouTube, not saved here.
-    const found = open && /^yt:[A-Za-z0-9_-]{11}$/.test(open) ? /** @type {Video} */ ({ id: open, kind: 'video', youtubeId: open.slice(3), title: foundTitles.get(open.slice(3)) || 'YouTube', channel: null, thumbnail: '' }) : null;
+    // "yt:VIDEOID,VIDEOID…": what the assistant found on YouTube, not saved here, best first.
+    const ids = open && /^yt:[A-Za-z0-9_-]{11}(,[A-Za-z0-9_-]{11})*$/.test(open) ? open.slice(3).split(',') : [];
+    const found = ids.length ? /** @type {Video} */ ({ id: open, kind: 'video', youtubeId: ids[0], title: foundTitles.get(ids[0]) || 'YouTube', channel: null, thumbnail: '', others: ids.slice(1) }) : null;
     const asked = found || (open && videos.find((v) => v.id === open));
     if (asked) { play(asked); return; }
     const grid = h('div', { class: 'video-grid' },
@@ -119,6 +120,16 @@ export function renderVideos(root) {
       if (e.origin !== origin || e.source !== iframe.contentWindow || typeof e.data !== 'string') return;
       let data;
       try { data = JSON.parse(e.data); } catch { return; }
+      // Some videos won't play outside YouTube (often official music videos): the next one found is tried.
+      if (data?.event === 'onError') {
+        const next = v.others?.shift();
+        if (next) { v.youtubeId = next; iframe.src = embedUrl(v); }
+        else toast('YouTube won’t let that one play here. Try asking for a lyric video or another version.');
+        return;
+      }
+      // Its real title, which a video found by the assistant may not have yet.
+      const named = data?.info?.videoData?.title;
+      if (typeof named === 'string' && named && named !== v.title && v.id.startsWith('yt:')) { v.title = named; title.textContent = named; iframe.title = named; paintMedia(); }
       const value = data?.info?.playerState;
       if ((value === 1 || value === 2 || value === 0) && paused !== (value !== 1)) { paused = value !== 1; paintMedia(); }
     };
