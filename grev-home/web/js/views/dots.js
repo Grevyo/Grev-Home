@@ -228,7 +228,7 @@ export function renderDots(root) {
           r.nightLight ? h('div', null, h('label', null, 'Night light colour'), colourPicker(r.nightColour, (c) => { r.nightColour = c; paint(); })) : null),
         part('buttons', '🔘', 'Buttons', `● ${actionText('action.press')}`,
           h('p', { class: 'muted small-text' }, 'What each button does when it’s pressed, and when it’s held down.'),
-          ...BUTTONS.flatMap(([id, icon, label]) => [h('h3', { class: 'dots-button-name' }, `${icon}  ${label}`), ...buttonChoice(`${id}.press`, 'Press'), ...buttonChoice(`${id}.hold`, 'Hold')])),
+          ...BUTTONS.flatMap(([id, icon, label]) => [h('h3', { class: 'group-head dots-button-name', 'data-fold': `Dot button ${id}`, 'data-fold-start': id === 'action' ? null : 'shut' }, `${icon}  ${label}`), ...buttonChoice(`${id}.press`, 'Press'), ...buttonChoice(`${id}.hold`, 'Hold')])),
         part('shortcuts', '💬', 'Shortcut phrases', draft.shortcuts.length ? draft.shortcuts.map((x) => x.phrase).join(', ') : 'None', ...shortcutList()),
         part('sound', '🔊', 'Sound', `Volume ${s.volume}${s.quietHours ? `, quiet ${s.quietFrom}–${s.quietTo}` : ''}`,
           h('label', null, 'Volume'), numberField({ title: 'Volume', value: s.volume, min: 0, max: 10, onChange: (n) => { s.volume = n ?? 5; paint(); } }),

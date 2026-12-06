@@ -2,6 +2,7 @@
 // Settings → Sound, Bluetooth and Power.
 import { api } from '../api.js';
 import { h, toast } from '../ui.js';
+import { touchSounds, setTouchSounds } from '../feel.js';
 
 /**
  * @typedef {{ width: number, height: number, refresh: number }} ScreenMode
@@ -94,6 +95,16 @@ export function soundCard() {
   }).catch((e) => { label.textContent = e.message; });
   return h('div', { class: 'card' }, h('h2', null, 'Volume'), slider, h('div', { class: 'row' }, label, h('span', { class: 'spacer' }), mute),
     h('p', { class: 'muted small-text' }, 'For everything: Grev Home, radio, videos and apps.'), microphone);
+}
+
+/** The light sounds when the screen is used. Kept on this screen. @returns {HTMLElement} */
+export function touchSoundsCard() {
+  const choices = h('div', { class: 'choices' });
+  const paint = () => choices.replaceChildren(...(/** @type {['off' | 'soft' | 'normal', string][]} */ ([['off', 'Off'], ['soft', 'Soft'], ['normal', 'Clearer']]))
+    .map(([v, label]) => h('button', { class: touchSounds() === v ? 'choice on' : 'choice', onClick: () => { setTouchSounds(v); paint(); } }, label)));
+  paint();
+  return h('div', { class: 'card' }, h('h2', null, 'Touch sounds'), choices,
+    h('p', { class: 'muted small-text' }, 'A soft tick when you tap, a little note when a panel opens or minimises, and when a PIN is right or wrong.'));
 }
 
 /** @returns {HTMLElement} */

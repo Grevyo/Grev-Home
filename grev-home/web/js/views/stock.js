@@ -149,7 +149,7 @@ export function renderStock(root) {
         h('button', { class: 'choice', onClick: () => paintForm(null) }, '+ Something else'))] : []),
       ...(!shown.length ? [h('p', { class: 'muted' }, search ? `Nothing called “${search}”.` : inArea ? 'Nothing here yet. Tap something above to add it.' : rows.length ? 'Nothing here.' : 'Nothing yet. Tap + Add to start.')]
         : inArea || view === 'expiring' ? [grid(shown)]
-          : locations.map((l) => ({ l, here: shown.filter((r) => r.item.location === l) })).filter((x) => x.here.length).flatMap(({ l, here }) => [h('h3', null, placeName(l)), grid(here)])));
+          : locations.map((l) => ({ l, here: shown.filter((r) => r.item.location === l) })).filter((x) => x.here.length).flatMap(({ l, here }) => [h('h3', { class: 'group-head' }, placeName(l)), grid(here)])));
   }
 
   /** @param {{ item: StockItem, runsOut: string | null }} row */
