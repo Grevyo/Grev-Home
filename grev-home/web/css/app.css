@@ -1361,3 +1361,5 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .dots-grid { grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); }
 .dot-card .row { flex-wrap: nowrap; }
 .dot-card .row button { white-space: nowrap; }
+/* The photos stay still while a PIN is typed over them (slides.js hold). */
+.held, .held * { animation-play-state: paused !important; }
