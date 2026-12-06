@@ -9,6 +9,7 @@ added, every call sends its key in the `X-GrevDot-Key` header. Its speech servic
 | Whisper | 10300 | speech to text (Wyoming) |
 | Piper | 10200 | text to speech (Wyoming) |
 | Voice ID | 10500 | who's talking: `POST /embed` with 16 kHz 16-bit mono audio (WAV, or raw PCM with `?rate=`) → `{ "embedding": [256 numbers], "seconds": n }` |
+| Audio | 10600 | a song's sound: `GET /audio/<YouTube video id>` streams MP3 (it starts after a few seconds) |
 
 Voice ID (WeSpeaker ResNet34) keeps nothing. Grev Home keeps each person's voiceprints, never recordings.
 
@@ -40,12 +41,16 @@ Commands:
   - `text` is what Whisper heard.
   - `voice` is the Voice ID embedding of the same audio. It's optional, but without it Grev Home can't tell who's talking.
 
-Both answer `{ say, listen, stop, own, show }`:
+Both answer `{ say, listen, stop, own, show, play }`:
 
 - Say `say` (if the settings say to speak answers).
 - **`listen: true`: after speaking, listen again straight away, with no wake word.** Grev Home uses this to ask
   "Who's asking?" and hear the answer. Send that answer to `/dots/me/ask` as normal, with its `voice` too.
-- `stop`: stop talking or playing.
+- `stop`: stop talking or playing. Grev Home also answers "stop", "stop the music", "pause" and similar with `stop`.
+- **`play: { youtube: [video ids], title }`: a song to play on this Dot** (unless its settings say songs play on the
+  screen; then it opens on the tablet instead). Say `say` first, then stream
+  `http://<voice server>:10600/audio/<first id>` and play it through the Dot's own speaker at its volume. If that one
+  fails, try the next id. Duck the song while the Dot listens or speaks, and stop it on `stop` or a long press.
 - `own`: do the button's usual job (volume, mute).
 
 ## Listening

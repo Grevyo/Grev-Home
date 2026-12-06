@@ -114,6 +114,66 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.Contains("Jelly", (await Ask(dot, "what's on the shopping list")).GetProperty("say").GetString());
     }
 
+    [Fact]
+    public async Task A_song_plays_on_the_dot_that_was_asked_unless_it_is_set_to_the_screen()
+    {
+        var (id, dot) = await AddDot("Lounge Dot");
+        const string gm = "http://gm-home-dot-music.test:8090/v1";
+        (await Client.PutAsJsonAsync("/api/ai", new
+        {
+            connection = new { type = "openai", url = gm, model = "gm-home-1", name = "GM", shareHousehold = true, allowActions = true },
+            adminGrevId = adminId, adminPin = "4321",
+        })).EnsureSuccessStatusCode();
+        var settings = JsonNode.Parse((await dot.GetFromJsonAsync<JsonElement>("/dots/me")).GetProperty("settings").GetRawText())!;
+        Assert.Equal("dot", settings["sound"]!["musicOn"]!.GetValue<string>());
+        settings["voice"]!["memberId"] = "family";
+        (await Client.PutAsJsonAsync($"/api/dots/{id}", settings)).EnsureSuccessStatusCode();
+
+        void Song()
+        {
+            var queue = agent.Feeds.Queued.GetOrAdd(gm + "/chat/completions", _ => new());
+            queue.Enqueue(JsonSerializer.Serialize(new
+            {
+                choices = new[] { new { message = new { role = "assistant", content = (string?)null, tool_calls = new[] { new { id = "c1", type = "function", function = new { name = "play_youtube", arguments = "{\"search\":\"starry eyed\",\"what\":\"song\"}" } } } } } },
+            }));
+            queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Playing Starry Eyed." } } } }));
+            agent.Feeds.Queued.GetOrAdd(GrevOS.Agent.Kitchen.VideoService.MusicSearchUrl, _ => new()).Enqueue(JsonSerializer.Serialize(new
+            {
+                contents = new { tabbedSearchResultsRenderer = new { tabs = new[] { new { content = new { sections = new[] { new { musicShelfRenderer = new { contents = new[] { new
+                {
+                    musicResponsiveListItemRenderer = new
+                    {
+                        playlistItemData = new { videoId = "U7bcxUC18Jg" },
+                        flexColumns = new object[]
+                        {
+                            new { musicResponsiveListItemFlexColumnRenderer = new { text = new { runs = new[] { new { text = "Starry Eyed" } } } } },
+                            new { musicResponsiveListItemFlexColumnRenderer = new { text = new { runs = new[] { new { text = "Ellie Goulding" } } } } },
+                        },
+                    },
+                } } } } } } } } } },
+            }));
+        }
+
+        var dots = agent.Services.GetRequiredService<DotsService>();
+        var shows = dots.Shows;
+        Song();
+        var here = await Ask(dot, "play starry eyed");
+        Assert.Equal("Playing Starry Eyed.", here.GetProperty("say").GetString());
+        Assert.Equal("U7bcxUC18Jg", here.GetProperty("play").GetProperty("youtube")[0].GetString());
+        Assert.Equal("Starry Eyed · Ellie Goulding", here.GetProperty("play").GetProperty("title").GetString());
+        Assert.Equal(shows, dots.Shows); // nothing opened on the screen
+
+        Assert.True((await Ask(dot, "Stop the music.")).GetProperty("stop").GetBoolean());
+
+        settings["sound"]!["musicOn"] = "screen";
+        (await Client.PutAsJsonAsync($"/api/dots/{id}", settings)).EnsureSuccessStatusCode();
+        Song();
+        var there = await Ask(dot, "play starry eyed");
+        Assert.Equal(JsonValueKind.Null, there.GetProperty("play").ValueKind);
+        Assert.Equal("music", there.GetProperty("show").GetProperty("screen").GetString());
+        Assert.Equal(shows + 1, dots.Shows);
+    }
+
     private static async Task<JsonElement> Ask(HttpClient dot, string text, float[]? voice = null) =>
         await (await dot.PostAsJsonAsync("/dots/me/ask", new { text, voice })).Content.ReadFromJsonAsync<JsonElement>();
 
