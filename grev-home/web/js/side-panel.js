@@ -104,6 +104,9 @@ function paint() {
   if (apps) apps.classList.toggle('still', apps.scrollHeight <= apps.clientHeight);
 }
 
+/** Fetches the open apps again: an app opened while another was on the screen may not be on the side bar yet. */
+export function reloadSide() { return load().catch(() => {}); }
+
 async function load() {
   const whose = owner;
   const { layout } = await api.layout('side', whose);

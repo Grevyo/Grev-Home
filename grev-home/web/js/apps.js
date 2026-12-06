@@ -8,7 +8,7 @@ import { h, toast } from './ui.js';
 import { shareNotifications } from './notifications.js';
 import { state, go } from './main.js';
 import { openAssistant } from './assistant.js';
-import { openSide, sideButtons } from './side-panel.js';
+import { openSide, sideButtons, reloadSide } from './side-panel.js';
 
 /**
  * @typedef {{ id: string, name: string, kind: 'browser' | 'web' | 'flatpak', icon: string, colour: string,
@@ -116,6 +116,7 @@ export async function openApp(app, link) {
   stopRadio(); // the app has the speakers now
   shareNotifications();
   try {
+    await reloadSide(); // so the app's side bar has every open app, even one opened while another was on the screen
     const { request } = await api.openApp(app.id, state.member ? state.member.grevId : null, sideButtons(app), link);
     watchApp();
     // The kiosk's launcher answers within a second or two.
