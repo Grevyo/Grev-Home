@@ -3,6 +3,7 @@
 // from the bottom edge or a tap on the power button minimises it, and it stays on the side bar until it's closed.
 import { api } from './api.js';
 import { stop as stopRadio } from './player.js';
+import { stopMedia } from './media-controls.js';
 import { h, toast } from './ui.js';
 import { shareNotifications } from './notifications.js';
 import { state, go } from './main.js';
@@ -146,6 +147,7 @@ const MUSIC = /** @type {StoreApp} */ (/** @type {unknown} */ ({ id: 'youtube-mu
 export async function playSong(part) {
   const ids = part.slice(4).split(',').filter((id) => /^[\w-]{11}$/.test(id));
   if (!ids.length) return;
+  stopMedia(); // the song has the speakers now
   if (await openApp(MUSIC, `https://music.youtube.com/watch?v=${ids[0]}`)) return;
   go('videos', `yt:${ids.join(',')}`);
 }

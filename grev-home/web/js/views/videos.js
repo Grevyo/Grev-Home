@@ -123,7 +123,12 @@ export function renderVideos(root) {
       const r = page.getBoundingClientRect();
       Object.assign(player.style, { inset: 'auto', top: `${r.top}px`, left: `${r.left}px`, width: `${r.width}px`, height: `${r.height}px` });
     };
-    const shrink = (/** @type {boolean} */ small) => { player.classList.toggle('mini', small); place(); };
+    const shrink = (/** @type {boolean} */ small) => {
+      // Made big from another page: back to the video page, where it sits.
+      if (!small && !document.querySelector('#app .videos-body')) go('videos');
+      player.classList.toggle('mini', small);
+      place();
+    };
     window.addEventListener('resize', place);
     const iframe = /** @type {HTMLIFrameElement} */ (frame);
     const origin = 'https://www.youtube-nocookie.com';

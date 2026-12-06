@@ -268,6 +268,25 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
+    public async Task A_web_app_opens_at_a_link_on_its_own_site_and_comes_back_while_open()
+    {
+        LauncherSays("idle");
+        // YouTube Music isn't on the home screen: a song asked for still opens it, at that song.
+        Assert.Equal(HttpStatusCode.Conflict, (await Client.PostAsync("/api/apps/youtube-music/open", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await Client.PostAsJsonAsync("/api/apps/youtube-music/open", new { link = "https://music.youtube.com/watch?v=U7bcxUC18Jg" })).StatusCode);
+        Assert.Equal("https://music.youtube.com/watch?v=U7bcxUC18Jg", LastRequest().GetProperty("url").GetString());
+        foreach (var link in new[] { "https://evil.example/watch", "http://music.youtube.com/watch?v=U7bcxUC18Jg", "file:///etc/passwd" })
+            Assert.Equal(HttpStatusCode.Conflict, (await Client.PostAsJsonAsync("/api/apps/youtube-music/open", new { link })).StatusCode);
+
+        // Minimised, it comes back from the side bar without the link.
+        Directory.CreateDirectory(Path.GetDirectoryName(LauncherFile)!);
+        File.WriteAllText(LauncherFile, JsonSerializer.Serialize(new { state = "idle", app = (string?)null, message = "", request = "", time = DateTimeOffset.UtcNow.ToString("O"),
+            open = new[] { new { app = "youtube-music", profile = "family" } } }));
+        Assert.Equal(HttpStatusCode.Accepted, (await Client.PostAsync("/api/apps/youtube-music/open", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Client.PostAsJsonAsync("/api/apps/youtube-music/open", new { memberId = adminId })).StatusCode); // not theirs
+    }
+
+    [Fact]
     public async Task The_terminal_opens_only_for_an_admin()
     {
         LauncherSays("idle");

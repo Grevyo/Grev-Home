@@ -75,8 +75,10 @@ public sealed class AppSessionService
         if (link is not null && (app.Kind != "web" || !Uri.TryCreate(link, UriKind.Absolute, out var page) || !Uri.TryCreate(app.Url, UriKind.Absolute, out var site)
             || page.Scheme != Uri.UriSchemeHttps || page.Host != site.Host || link.Length > 300))
             return (null, "That page isn't on the app's own site.");
-        if (!store.CanOpen(id) && !(link is not null && app.Kind == "web")) return (null, $"{app.Name} isn't on this screen yet. Add it in GrevStore.");
-        if (Status() is null) return (null, "Apps can't open right now. Restart the screen and try again.");
+        // A web app opened at a link (a song asked for) can come back from the side bar without one while it's open.
+        if (Status() is not { } status) return (null, "Apps can't open right now. Restart the screen and try again.");
+        var open = status.Open?.Any(o => o.App == id && o.Profile == Profile(memberId)) == true;
+        if (!store.CanOpen(id) && !(link is not null && app.Kind == "web") && !open) return (null, $"{app.Name} isn't on this screen yet. Add it in GrevStore.");
         lock (gate) WriteFile("side.json", side ?? []);
         return (Write("open", id, Profile(memberId), link), null);
     }
