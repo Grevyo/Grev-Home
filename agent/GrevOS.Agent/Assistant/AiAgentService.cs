@@ -483,7 +483,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
                 // "ytm:" also carries the rest, for the screen's own player if YouTube Music can't open.
                 turn.Show = songs.Count > 0
                     ? new AiShow("music", "ytm:" + string.Join(',', results.Select(r => r.YoutubeId)), video.Channel is { } by ? $"{video.Title} · {by}" : video.Title)
-                    : new AiShow("videos", "yt:" + string.Join(',', results.Select(r => r.YoutubeId)), video.Title);
+                    : new AiShow("youtube", "yt:" + string.Join(',', results.Select(r => r.YoutubeId)), video.Title);
                 return $"Playing \"{video.Title}\"{(video.Channel is null ? "" : $" from {video.Channel}")} on the screen.";
             case "find_recipes_online":
                 if (Arg("search") is not { Length: > 0 and <= 120 } dish) return "Say what to look for.";

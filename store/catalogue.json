@@ -31,7 +31,7 @@
       "colour": "#FF0033",
       "category": "Watch",
       "summary": "Videos and music videos",
-      "description": "The full YouTube website, full screen. For a Linux app, install FreeTube from GrevStore. For recipes with timers, use YouTube Kitchen on the home screen."
+      "description": "The full YouTube website, full screen. Ask Local AI or a Dot to play a video and it opens here. For a Linux app, install FreeTube from GrevStore. For recipes with timers, use YouTube Kitchen on the home screen."
     },
     {
       "id": "youtube-music",
