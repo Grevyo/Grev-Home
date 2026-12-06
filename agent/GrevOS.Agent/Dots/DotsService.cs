@@ -367,6 +367,13 @@ public sealed partial class DotsService
         if (text.Length > 500) text = text[..500];
         var now = DateTimeOffset.UtcNow;
 
+        // "Stop" stops, even while it's waiting to hear who's asking (which it then forgets).
+        if (StopWords.Contains(Normalise(text).TrimEnd(',', ' ').Replace(" please", "")))
+        {
+            _asking.TryRemove(id, out _);
+            return new(Stop: true);
+        }
+
         if (_asking.TryRemove(id, out var asked) && asked.Until > now)
         {
             if (SpeakerIn(text) is { } answer) return await AnswerAsync(dot, asked.Question, Remember(id, answer), ct);
@@ -380,7 +387,6 @@ public sealed partial class DotsService
         }
 
         var said = Normalise(text);
-        if (StopWords.Contains(said.TrimEnd(',', ' ').Replace(" please", ""))) return new(Stop: true);
         if (dot.Settings.Shortcuts.FirstOrDefault(s => Normalise(s.Phrase) == said) is { } shortcut)
             return await RunAsync(dot, shortcut.Run.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), ct);
 
