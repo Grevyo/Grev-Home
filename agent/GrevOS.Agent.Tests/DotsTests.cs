@@ -179,6 +179,12 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.True((await Ask(dot, "stop the music")).GetProperty("stop").GetBoolean());
         Assert.Equal(++shows, dots.Shows);
         Assert.Equal("", (await dots.WaitShowAsync(shows - 1, TimeSpan.Zero, CancellationToken.None))!.Show.Part);
+        // The Dot's stop button stops it too.
+        Song();
+        await Ask(dot, "play starry eyed");
+        shows++;
+        Assert.True((await dots.PressAsync(id, "action", true, CancellationToken.None)).Stop);
+        Assert.Equal(++shows, dots.Shows);
         sessions.OnScreen(null);
 
         (await dot.PostAsJsonAsync("/dots/me/state", new { volume = 5, can = new[] { "play", "fly" } })).EnsureSuccessStatusCode();

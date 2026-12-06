@@ -351,7 +351,7 @@ public sealed partial class DotsService
         return action.Kind switch
         {
             "listen" => new(Listen: true),
-            "stop" => new(Stop: true),
+            "stop" => Stopped(),
             "run" when action.Text is { Length: > 0 } text => await RunAsync(dot, text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), ct),
             "none" => new(),
             _ => new(Own: true),
@@ -375,9 +375,7 @@ public sealed partial class DotsService
         if (StopWords.Contains(Normalise(text).TrimEnd(',', ' ').Replace(" please", "")))
         {
             _asking.TryRemove(id, out _);
-            // A song playing on the tablet (asked for while it was locked) stops too.
-            if (_soundOn) { _soundOn = false; ShowOnScreen(new AiShow("sound", "", ""), "", ""); }
-            return new(Stop: true);
+            return Stopped();
         }
 
         if (_asking.TryRemove(id, out var asked) && asked.Until > now)
@@ -551,6 +549,13 @@ public sealed partial class DotsService
         if (!Uri.TryCreate(_ai.Connection?.Url, UriKind.Absolute, out var ai) || !SongId().IsMatch(id)) return null;
         var station = new { id = "song:" + id, name = title, url = $"http://{ai.Host}:{AudioPort}/audio/{id}", favicon = (string?)null, country = (string?)null, tags = (string?)null };
         return new AiShow("sound", JsonSerializer.Serialize(station), title);
+    }
+
+    /// <summary>Stops the Dot, and a song playing on the tablet (asked for while it was locked), however it's asked.</summary>
+    private DotReply Stopped()
+    {
+        if (_soundOn) { _soundOn = false; ShowOnScreen(new AiShow("sound", "", ""), "", ""); }
+        return new(Stop: true);
     }
 
     private const int AudioPort = 10600;
