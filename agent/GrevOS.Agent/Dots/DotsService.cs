@@ -71,7 +71,7 @@ public sealed partial class DotsService
 {
     public static readonly string[] Buttons = ["action", "up", "down", "mute"];
     /// <summary>What a Dot's program can say it does (DotState.Can).</summary>
-    public static readonly string[] Abilities = ["play"];
+    public static readonly string[] Abilities = ["play", "speaker"];
     /// <summary>Where songs asked of a Dot play: on the Dot itself, or on the screen (YouTube Music).</summary>
     public static readonly string[] MusicPlaces = ["dot", "screen"];
     /// <summary>Said to a Dot, these stop what it's saying or playing.</summary>
@@ -113,6 +113,8 @@ public sealed partial class DotsService
         _sessions = sessions;
         _voices = voices;
         _logger = logger;
+        _options = options;
+        StartSoundOut();
         Directory.CreateDirectory(options.DataDirectory);
         _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = false }.ToString();
         using var connection = Open();
@@ -565,11 +567,13 @@ public sealed partial class DotsService
             {
                 ShowOnScreen(sound, "", dot.Settings.Name);
                 _soundOn = true;
+                HearOn(dot);
                 return new(Say: $"Playing {show.Title} on the tablet.");
             }
             return new(Say: $"I found {show.Title}, but the screen's locked, so it can't open. Unlock it and ask again.");
         }
         ShowOnScreen(show, say, dot.Settings.Name);
+        if (show.Screen is "music" or "youtube") HearOn(dot);
         return new(Say: show.Screen == "music" ? $"Playing {show.Title} on the screen." : say, Show: show);
     }
 

@@ -1,0 +1,89 @@
+#!/bin/sh
+# Sends the tablet's sound to a GrevDot when Grev Home chooses one, and brings it back to the tablet's own speaker.
+# Runs in the kiosk as grevhome, whose sound it is.
+#   The agent writes /run/grevos-apps/speaker.json   {"dot": id or null, "address": "...", "port": 8472, "token": "..."}
+#   This writes      /run/grevos-kiosk/speaker.json  {"dot": id or null, "sending": true|false, "playing": true|false}
+# While a Dot is chosen, a silent "GrevDot" output is the default, so everything (Grev Home, apps, videos) plays into it,
+# and what plays into it goes to the Dot as 48 kHz 16-bit mono: PUT http://<dot>:<port>/speaker, sent as it plays.
+set -u
+wanted=/run/grevos-apps/speaker.json
+status="${RUNTIME_DIRECTORY:-/run/grevos-kiosk}/speaker.json"
+before="${RUNTIME_DIRECTORY:-/run/grevos-kiosk}/speaker-before"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+out=grevdot
+
+# Without a time limit these wait forever if the sound system doesn't answer.
+t() { timeout -k 1 5 "$@"; }
+
+node() { # the id of the node called $1, or nothing
+    t pw-dump 2>/dev/null | jq -r --arg n "$1" '[.[] | select(.type == "PipeWire:Interface:Node" and .info.props["node.name"] == $n) | .id][0] // empty'
+}
+
+playing() { # true while anything plays (not counting this program's own recording)
+    if t pw-dump 2>/dev/null | jq -e '[.[] | select(.type == "PipeWire:Interface:Node" and .info.props["media.class"] == "Stream/Output/Audio" and .info.state == "running")] | length > 0' >/dev/null; then
+        echo true
+    else
+        echo false
+    fi
+}
+
+stop_sending() {
+    [ -n "${sender:-}" ] && kill "$sender" 2>/dev/null
+    sender=
+    pkill -u "$(id -u)" -f 'node.name=grevdot-send' 2>/dev/null
+    pkill -u "$(id -u)" -f 'X-GrevDot-Speaker' 2>/dev/null
+}
+
+to_tablet() {
+    stop_sending
+    if [ -s "$before" ] && id="$(node "$(cat "$before")")" && [ -n "$id" ]; then t wpctl set-default "$id" 2>/dev/null; fi
+    rm -f "$before"
+    id="$(node "$out")" && [ -n "$id" ] && t pw-cli destroy "$id" >/dev/null 2>&1
+    dot=null
+}
+
+to_dot() { # dot address port token
+    stop_sending
+    if [ -z "$(node "$out")" ]; then
+        t pw-cli create-node adapter "{ factory.name=support.null-audio-sink node.name=$out node.description=GrevDot media.class=Audio/Sink audio.position=[ FL FR ] object.linger=true }" >/dev/null 2>&1
+        sleep 1
+    fi
+    id="$(node "$out")"
+    [ -n "$id" ] || return 1
+    if [ ! -s "$before" ]; then
+        t wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n 's/^.*node\.name = "\(.*\)".*$/\1/p' | head -n 1 | grep -vx "$out" > "$before.tmp" && mv "$before.tmp" "$before"
+        rm -f "$before.tmp"
+    fi
+    t wpctl set-default "$id" 2>/dev/null
+    (
+        while :; do
+            pw-record --target "$out" -P '{ stream.capture.sink=true node.name=grevdot-send }' --rate 48000 --channels 1 --format s16 --raw - 2>/dev/null |
+                curl -sS --fail --connect-timeout 3 -o /dev/null -T - -H "X-GrevDot-Speaker: $4" -H 'Content-Type: audio/L16; rate=48000; channels=1' "http://$2:$3/speaker" 2>/dev/null
+            sleep 2 # the Dot was busy or restarting: try again
+        done
+    ) &
+    sender=$!
+    dot="\"$1\""
+}
+
+sender=
+dot=null
+last=
+reported=
+to_tablet
+while :; do
+    want="$(jq -r 'if (.dot | type) == "string" and (.address | type) == "string" and (.token | type) == "string" then "\(.dot) \(.address) \(.port // 8472) \(.token)" else "" end' "$wanted" 2>/dev/null)"
+    if [ "$want" != "$last" ]; then
+        last="$want"
+        # shellcheck disable=SC2086 # four words
+        if [ -n "$want" ]; then to_dot $want || to_tablet; else to_tablet; fi
+    fi
+    sending=false
+    [ "$dot" != null ] && pgrep -u "$(id -u)" -f 'X-GrevDot-Speaker' >/dev/null && sending=true
+    now="{\"dot\": $dot, \"sending\": $sending, \"playing\": $(playing)}"
+    if [ "$now" != "$reported" ]; then
+        reported="$now"
+        printf '%s\n' "$now" > "$status.tmp" && mv "$status.tmp" "$status"
+    fi
+    inotifywait -qq -t 5 -e moved_to /run/grevos-apps >/dev/null 2>&1 || [ -d /run/grevos-apps ] || sleep 5
+done

@@ -137,6 +137,10 @@ export const api = {
   battery: () => request('GET', '/api/battery'),
   /** @param {number} volume @param {boolean} muted */
   setSound: (volume, muted) => request('PUT', '/api/sound', { volume, muted }),
+  /** Where the tablet's sound comes out. @returns {Promise<import('./views/device-settings.js').SoundOut>} */
+  soundOut: () => request('GET', '/api/sound/out'),
+  /** @param {string | null} dot a Dot, or null for the tablet's own speaker */
+  setSoundOut: (dot) => request('PUT', '/api/sound/out', { dot }),
   bluetooth: () => request('GET', '/api/bluetooth'),
   /** @param {string} action on, off, scan, connect, disconnect or forget @param {string | null} address */
   bluetoothAction: (action, address) => request('POST', `/api/bluetooth/${action}`, { address }),

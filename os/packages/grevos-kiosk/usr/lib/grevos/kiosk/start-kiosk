@@ -20,7 +20,7 @@ if [ -f "$profile/Default/Preferences" ]; then
 fi
 
 # 0.3.7 ran in sway, which can outlive the update from it and keep the screen.
-pkill -KILL -u "$(id -u)" -x 'sway|chromium|app-launcher|kiosk-session|sound-level|screen-mode|remote-control|wayvnc|internal-displa' && sleep 1
+pkill -KILL -u "$(id -u)" -x 'sway|chromium|app-launcher|kiosk-session|sound-level|dot-speaker|screen-mode|remote-control|wayvnc|internal-displa' && sleep 1
 
 # Video (TV, YouTube Kitchen, Live Photos) is decoded by the graphics chip (intel-media-va-driver) rather than the
 # processor, which uses far less power and keeps the tablet cool. The graphics chip also draws the page itself (GPU

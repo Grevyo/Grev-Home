@@ -18,6 +18,13 @@ public static partial class AgentHost
             wakeWords = DotsService.WakeWords,
         }));
 
+        // Where the tablet's sound comes out: its own speaker (dot null) or a Dot.
+        api.MapGet("/sound/out", (DotsService dots) => Results.Ok(dots.SoundOutNow()));
+        api.MapPut("/sound/out", (SoundOutRequest request, DotsService dots) =>
+            dots.UseSoundOut(string.IsNullOrWhiteSpace(request.Dot) ? null : request.Dot)
+                ? Results.Ok(dots.SoundOutNow())
+                : Results.BadRequest(new { error = "That Dot can't play the tablet's sound right now. Check it's on." }));
+
         api.MapPost("/dots/pair", (DotPairRequest request, HomeStore store, DotsService dots) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin)) return Problem("An admin needs to approve this.", StatusCodes.Status403Forbidden);
@@ -106,7 +113,7 @@ public static partial class AgentHost
             if (dots.Who(request.Headers[DotTokenHeader]) is not { } id) return Results.Unauthorized();
             var found = await dots.WaitAsync(id, revision, TimeSpan.FromSeconds(Math.Clamp(wait ?? 0, 0, 50)), ct);
             if (found is not { } got) return Results.Unauthorized();
-            return Results.Ok(new { id, revision = got.Dot.Revision, settings = got.Dot.Settings, commands = got.Commands });
+            return Results.Ok(new { id, revision = got.Dot.Revision, settings = got.Dot.Settings, commands = got.Commands, speaker = dots.SpeakerFor(id) });
         });
 
         dot.MapPost("/me/state", (DotState state, HttpRequest request, DotsService dots) =>
@@ -145,3 +152,5 @@ public sealed record DotPress(string? Button, bool Hold);
 public sealed record DotAsk(string? Text, float[]? Voice = null);
 public sealed record DotVoiceSample(string? Member, float[]? Voice);
 public sealed record VoiceRequest(string? GrevId, string? AdminGrevId = null, string? AdminPin = null);
+
+public sealed record SoundOutRequest(string? Dot);
