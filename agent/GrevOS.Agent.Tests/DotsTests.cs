@@ -207,6 +207,40 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.Equal(["play"], dots.Get(id)!.State.Can);
     }
 
+    [Fact]
+    public async Task A_dot_listens_for_the_answer_to_its_question_and_waits_when_cut_off()
+    {
+        var (id, dot) = await AddDot("Kitchen Dot");
+        const string gm = "http://gm-home-dot-talk.test:8090/v1";
+        (await Client.PutAsJsonAsync("/api/ai", new
+        {
+            connection = new { type = "openai", url = gm, model = "gm-home-1", name = "GM", shareHousehold = true, allowActions = true },
+            adminGrevId = adminId, adminPin = "4321",
+        })).EnsureSuccessStatusCode();
+        var settings = JsonNode.Parse((await dot.GetFromJsonAsync<JsonElement>("/dots/me")).GetProperty("settings").GetRawText())!;
+        settings["voice"]!["memberId"] = "family";
+        (await Client.PutAsJsonAsync($"/api/dots/{id}", settings)).EnsureSuccessStatusCode();
+        var queue = agent.Feeds.Queued.GetOrAdd(gm + "/chat/completions", _ => new());
+        string Last() => JsonNode.Parse(agent.Feeds.Seen.Last(x => x.Url == gm + "/chat/completions").Body)!["messages"]!.AsArray()[^1]!["content"]!.GetValue<string>();
+
+        // Cut off part way: it asks them to go on, and puts the two parts together.
+        var cut = await Ask(dot, "Add to the calendar");
+        Assert.Equal("Go on.", cut.GetProperty("say").GetString());
+        Assert.True(cut.GetProperty("listen").GetBoolean());
+        queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "What time is it at?" } } } }));
+        var asked = await Ask(dot, "Santa Claus");
+        Assert.EndsWith("Add to the calendar Santa Claus", Last());
+        // It asked something back: the Dot listens for the answer, which goes with what was said before.
+        Assert.True(asked.GetProperty("listen").GetBoolean());
+        queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Done." } } } }));
+        var done = await Ask(dot, "3pm");
+        Assert.False(done.GetProperty("listen").GetBoolean());
+        var sent = JsonNode.Parse(agent.Feeds.Seen.Last(x => x.Url == gm + "/chat/completions").Body)!["messages"]!.AsArray();
+        Assert.Contains(sent, m => m!["content"]?.GetValue<string>() == "What time is it at?");
+        Assert.False(GrevOS.Agent.Dots.DotsService.LooksCutOff("turn the lights on"));
+        Assert.True(GrevOS.Agent.Dots.DotsService.LooksCutOff("remind me to"));
+    }
+
     private static async Task<JsonElement> Ask(HttpClient dot, string text, float[]? voice = null) =>
         await (await dot.PostAsJsonAsync("/dots/me/ask", new { text, voice })).Content.ReadFromJsonAsync<JsonElement>();
 

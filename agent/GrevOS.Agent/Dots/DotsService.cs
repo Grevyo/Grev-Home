@@ -468,9 +468,38 @@ public sealed partial class DotsService
 
     private async Task<DotReply> AnswerAsync(GrevDot dot, string question, DotSpeaker speaker, CancellationToken ct)
     {
-        var reply = await _ai.AskAsync(question, [], speaker.GrevId, speaker.GrevId, ct, guest: speaker.Kind == "guest");
-        return Shown(dot, reply.Reply, reply.Show);
+        var now = DateTimeOffset.UtcNow;
+        // Cut off part way ("add to the calendar", "remind me to"): ask them to go on, and put the two together.
+        if (_started.TryRemove(dot.Id, out var started) && started.Until > now) question = started.Text + " " + question;
+        if (LooksCutOff(question))
+        {
+            _started[dot.Id] = (question, now + TimeSpan.FromSeconds(30));
+            return new(Say: "Go on.", Listen: true);
+        }
+        // A conversation: the answer to its question goes with what was said before (the same person, for a little while).
+        var history = _talks.TryGetValue(dot.Id, out var talk) && talk.Until > now && talk.Who == speaker.GrevId ? talk.Said : [];
+        var reply = await _ai.AskAsync(question, history, speaker.GrevId, speaker.GrevId, ct, guest: speaker.Kind == "guest");
+        _talks[dot.Id] = (speaker.GrevId, [.. history.TakeLast(8), new AiMessage("user", question), new AiMessage("assistant", reply.Reply)], now + Conversation);
+        var done = Shown(dot, reply.Reply, reply.Show);
+        // It asked something back: the Dot listens straight away, with no wake word.
+        return done.Play is null && done.Show is null && reply.Reply.TrimEnd().EndsWith('?') ? done with { Listen = true } : done;
     }
+
+    private static readonly TimeSpan Conversation = TimeSpan.FromMinutes(2);
+    private readonly ConcurrentDictionary<string, (string? Who, List<AiMessage> Said, DateTimeOffset Until)> _talks = new();
+    private readonly ConcurrentDictionary<string, (string Text, DateTimeOffset Until)> _started = new();
+
+    /// <summary>What someone was cut off saying: it ends on a word that can't end a request, or is a request with nothing in it.</summary>
+    internal static bool LooksCutOff(string text)
+    {
+        var words = WordPattern().Matches(Normalise(text)).Select(m => m.Value).ToList();
+        if (words.Count == 0) return false;
+        if (words.Count > 1 && Unfinished.Contains(words[^1])) return true;
+        return Bare.Contains(string.Join(' ', words));
+    }
+
+    private static readonly HashSet<string> Unfinished = ["to", "for", "at", "and", "the", "a", "an", "of", "with", "my", "called", "says", "saying", "add", "remind", "play"];
+    private static readonly HashSet<string> Bare = ["add", "add to the calendar", "add to calendar", "add to my calendar", "add to the list", "add to the shopping list", "put on the calendar", "remind me", "set a timer", "set a reminder", "play", "can you", "could you", "please"];
 
     // ---- learning a voice ------------------------------------------------------------------------
 
