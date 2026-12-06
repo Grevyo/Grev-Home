@@ -51,7 +51,8 @@ Both answer `{ say, listen, stop, own, show, play }`:
 - `stop`: stop talking or playing. Grev Home also answers "stop", "stop the music", "pause" and similar with `stop`.
 - **`play: { youtube: [video ids], title }`: a song to play on this Dot.** Only sent once the Dot's state says
   `can: ["play"]`, and its settings don't say songs play on the screen; otherwise the song opens on the tablet (or,
-  if the tablet's locked, `say` says so). Say `say` first, then stream
+  if the tablet's locked, its sound plays on the tablet behind the lock screen, from the audio service on the AI's
+  server, and "stop" stops it). Say `say` first, then stream
   `http://<voice server>:10600/audio/<first id>` and play it through the Dot's own speaker at its volume. If that one
   fails, try the next id. Duck the song while the Dot listens or speaks, and stop it on `stop` or a long press.
 - `own`: do the button's usual job (volume, mute).

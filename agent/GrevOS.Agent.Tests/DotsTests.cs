@@ -166,12 +166,19 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.Equal(JsonValueKind.Null, cant.GetProperty("play").ValueKind);
         Assert.Equal(++shows, dots.Shows);
 
-        // The screen's locked: nothing can open there, so it says so instead of pretending.
+        // The screen's locked: nothing opens over it, but the song's sound plays on the tablet behind it, from the
+        // audio service on the AI's server, and "stop" stops it.
         sessions.OnScreen(null, locked: true);
         Song();
         var locked = await Ask(dot, "play starry eyed");
-        Assert.Contains("the screen's locked", locked.GetProperty("say").GetString());
-        Assert.Equal(shows, dots.Shows);
+        Assert.Equal("Playing Starry Eyed · Ellie Goulding on the tablet.", locked.GetProperty("say").GetString());
+        Assert.Equal(++shows, dots.Shows);
+        var sound = (await dots.WaitShowAsync(shows - 1, TimeSpan.Zero, CancellationToken.None))!.Show;
+        Assert.Equal("sound", sound.Screen);
+        Assert.Equal("http://gm-home-dot-music.test:10600/audio/U7bcxUC18Jg", JsonNode.Parse(sound.Part)!["url"]!.GetValue<string>());
+        Assert.True((await Ask(dot, "stop the music")).GetProperty("stop").GetBoolean());
+        Assert.Equal(++shows, dots.Shows);
+        Assert.Equal("", (await dots.WaitShowAsync(shows - 1, TimeSpan.Zero, CancellationToken.None))!.Show.Part);
         sessions.OnScreen(null);
 
         (await dot.PostAsJsonAsync("/dots/me/state", new { volume = 5, can = new[] { "play", "fly" } })).EnsureSuccessStatusCode();

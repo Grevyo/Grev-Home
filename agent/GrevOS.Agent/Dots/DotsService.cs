@@ -375,6 +375,8 @@ public sealed partial class DotsService
         if (StopWords.Contains(Normalise(text).TrimEnd(',', ' ').Replace(" please", "")))
         {
             _asking.TryRemove(id, out _);
+            // A song playing on the tablet (asked for while it was locked) stops too.
+            if (_soundOn) { _soundOn = false; ShowOnScreen(new AiShow("sound", "", ""), "", ""); }
             return new(Stop: true);
         }
 
@@ -521,19 +523,41 @@ public sealed partial class DotsService
     private DotReply Shown(GrevDot dot, string say, AiShow? show)
     {
         if (show is null) return new(Say: say);
-        if (show.Screen == "music")
+        var ids = show.Screen is "music" or "youtube" && show.Part.StartsWith("yt", StringComparison.Ordinal)
+            ? show.Part[(show.Part.IndexOf(':') + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries) : [];
+        if (show.Screen == "music" && ids.Length > 0 && dot.Settings.Sound.MusicOn == "dot" && dot.State.Can?.Contains("play") == true)
+            return new(Say: $"Playing {show.Title}.", Play: new DotPlay(ids, show.Title));
+        if (_sessions.LockedNow)
         {
-            var ids = show.Part[(show.Part.IndexOf(':') + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries);
-            if (ids.Length > 0 && dot.Settings.Sound.MusicOn == "dot" && dot.State.Can?.Contains("play") == true)
-                return new(Say: $"Playing {show.Title}.", Play: new DotPlay(ids, show.Title));
-            if (_sessions.LockedNow) return new(Say: $"I found {show.Title}, but the screen's locked, so it can't play. Unlock it and ask again.");
-            ShowOnScreen(show, say, dot.Settings.Name);
-            return new(Say: $"Playing {show.Title} on the screen.", Show: show);
+            // Nothing opens over the lock screen, but a song's sound can play behind it.
+            if (ids.Length > 0 && SongSound(ids[0], show.Title) is { } sound)
+            {
+                ShowOnScreen(sound, "", dot.Settings.Name);
+                _soundOn = true;
+                return new(Say: $"Playing {show.Title} on the tablet.");
+            }
+            return new(Say: $"I found {show.Title}, but the screen's locked, so it can't open. Unlock it and ask again.");
         }
-        if (_sessions.LockedNow) return new(Say: $"{say} The screen's locked, so unlock it to see it.".Trim());
         ShowOnScreen(show, say, dot.Settings.Name);
-        return new(Say: say, Show: show);
+        return new(Say: show.Screen == "music" ? $"Playing {show.Title} on the screen." : say, Show: show);
     }
+
+    /// <summary>
+    /// A song's sound for the screen to play on its own (its "sound" page: a station, like the radio), from the GrevDots
+    /// audio service on the voice server, which is the server the AI is on. Null when there's no AI to find it by.
+    /// </summary>
+    private AiShow? SongSound(string id, string title)
+    {
+        if (!Uri.TryCreate(_ai.Connection?.Url, UriKind.Absolute, out var ai) || !SongId().IsMatch(id)) return null;
+        var station = new { id = "song:" + id, name = title, url = $"http://{ai.Host}:{AudioPort}/audio/{id}", favicon = (string?)null, country = (string?)null, tags = (string?)null };
+        return new AiShow("sound", JsonSerializer.Serialize(station), title);
+    }
+
+    private const int AudioPort = 10600;
+    private volatile bool _soundOn;
+
+    [GeneratedRegex(@"^[\w-]{11}$")]
+    private static partial Regex SongId();
 
     // ---- the screen ------------------------------------------------------------------------------
 
