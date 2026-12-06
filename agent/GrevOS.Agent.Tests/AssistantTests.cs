@@ -225,6 +225,9 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         Assert.Equal(200, (await tablet.CallAsync("GET", $"api/calendar/events/{id}", null, adminId, CancellationToken.None)).Status);
         Assert.Equal(403, (await tablet.CallAsync("POST", "/api/power/off", null, adminId, CancellationToken.None)).Status);
         Assert.Equal(403, (await tablet.CallAsync("PUT", "/api/ai", "{}", adminId, CancellationToken.None)).Status);
+        Assert.Equal(403, (await tablet.CallAsync("POST", "/api/wifi/connect", "{}", adminId, CancellationToken.None)).Status);
+        Assert.Equal(403, (await tablet.CallAsync("GET", "/api/stream?url=http://radio.test/live", null, adminId, CancellationToken.None)).Status);
+        Assert.DoesNotContain("/api/stream", tablet.Actions("stream"));
         Assert.Equal(404, (await tablet.CallAsync("GET", "/api/nothing-here", null, null, CancellationToken.None)).Status);
 
         // Through the AI: it finds the call and makes it, and the change is reported.
