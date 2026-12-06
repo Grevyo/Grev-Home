@@ -49,7 +49,7 @@ public static partial class AgentHost
         });
 
         // Voices: who has taught a Dot their voice. Teaching and forgetting is for that person (unlocked) or an admin.
-        api.MapGet("/voices", (VoiceService voices) => Results.Ok(new { voices = voices.Counts() }));
+        api.MapGet("/voices", (VoiceService voices, DotsService dots) => Results.Ok(new { voices = voices.Counts(), heard = dots.Heard() }));
 
         api.MapPost("/dots/{id}/learn-voice", (string id, VoiceRequest request, HttpRequest http, HomeStore store, MemberSessions sessions, DotsService dots) =>
         {
