@@ -155,10 +155,29 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         }
 
         var dots = agent.Services.GetRequiredService<DotsService>();
+        var sessions = agent.Services.GetRequiredService<GrevOS.Agent.Data.MemberSessions>();
+        sessions.OnScreen(null);
         var shows = dots.Shows;
+
+        // A Dot whose program can't play songs yet: it plays on the screen, and says so.
+        Song();
+        var cant = await Ask(dot, "play starry eyed");
+        Assert.Equal("Playing Starry Eyed · Ellie Goulding on the screen.", cant.GetProperty("say").GetString());
+        Assert.Equal(JsonValueKind.Null, cant.GetProperty("play").ValueKind);
+        Assert.Equal(++shows, dots.Shows);
+
+        // The screen's locked: nothing can open there, so it says so instead of pretending.
+        sessions.OnScreen(null, locked: true);
+        Song();
+        var locked = await Ask(dot, "play starry eyed");
+        Assert.Contains("the screen's locked", locked.GetProperty("say").GetString());
+        Assert.Equal(shows, dots.Shows);
+        sessions.OnScreen(null);
+
+        (await dot.PostAsJsonAsync("/dots/me/state", new { volume = 5, can = new[] { "play", "fly" } })).EnsureSuccessStatusCode();
         Song();
         var here = await Ask(dot, "play starry eyed");
-        Assert.Equal("Playing Starry Eyed.", here.GetProperty("say").GetString());
+        Assert.Equal("Playing Starry Eyed · Ellie Goulding.", here.GetProperty("say").GetString());
         Assert.Equal("U7bcxUC18Jg", here.GetProperty("play").GetProperty("youtube")[0].GetString());
         Assert.Equal("Starry Eyed · Ellie Goulding", here.GetProperty("play").GetProperty("title").GetString());
         Assert.Equal(shows, dots.Shows); // nothing opened on the screen
@@ -172,6 +191,7 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.Equal(JsonValueKind.Null, there.GetProperty("play").ValueKind);
         Assert.Equal("music", there.GetProperty("show").GetProperty("screen").GetString());
         Assert.Equal(shows + 1, dots.Shows);
+        Assert.Equal(["play"], dots.Get(id)!.State.Can);
     }
 
     private static async Task<JsonElement> Ask(HttpClient dot, string text, float[]? voice = null) =>

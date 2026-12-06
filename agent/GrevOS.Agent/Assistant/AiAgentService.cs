@@ -38,7 +38,7 @@ public sealed record AiShow(string Screen, string Part, string Title);
 /// </summary>
 public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, HouseholdCommands commands, InventoryService inventory,
     OrganiserService organiser, CalendarService calendar, SmartHome.SmartHomeService smartHome, HomeLookups lookups, VideoService videos,
-    RecipeFinder recipes, ILogger<AiAgentService> logger)
+    RecipeFinder recipes, CalendarAccountService accounts, ILogger<AiAgentService> logger)
 {
     /// <summary>What one question's tools did: what changed, and a page to open.</summary>
     private sealed class Turn
@@ -328,7 +328,8 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         if (c.AllowActions)
         {
             system.Append(" Use the tools to look things up and to do what's asked. Never make up what's in the house, recipes, events or videos: ")
-                  .Append("if a tool finds nothing, say so. When a tool plays or opens something, just say what's on the screen. Say what you changed.");
+                  .Append("if a tool finds nothing, say so. When a tool plays or opens something, just say what's playing or open. Say what you changed. ")
+                  .Append("Only say something is done if a tool did it and said so: if no tool can do it, or a tool says it couldn't, say that plainly.");
         }
         else if (c.ShareHousehold) system.Append("\n\nHousehold right now (JSON): ").Append(HouseholdContext().ToJsonString());
         if (c.AllowActions)
@@ -435,6 +436,8 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
                     ["end"] = Str("End, same format (optional)"),
                     ["location"] = Str("Where (optional)"),
                 }, "title", "start"),
+            Tool("remove_calendar_event", "Remove an event from the family calendar. Only this removes one.",
+                new JsonObject { ["title"] = Str("Its title, as get_calendar gives it"), ["date"] = Str("The day it's on, yyyy-mm-dd") }, "title", "date"),
         ];
         return changes ? [.. lookups, .. always, .. actions] : [.. lookups, .. always];
     }
@@ -485,7 +488,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
                 turn.Show = songs.Count > 0 || Arg("what") == "song"
                     ? new AiShow("music", "ytm:" + string.Join(',', results.Select(r => r.YoutubeId)), video.Channel is { } by ? $"{video.Title} · {by}" : video.Title)
                     : new AiShow("youtube", "yt:" + string.Join(',', results.Select(r => r.YoutubeId)), video.Title);
-                return $"Playing \"{video.Title}\"{(video.Channel is null ? "" : $" from {video.Channel}")} on the screen.";
+                return $"Playing \"{video.Title}\"{(video.Channel is null ? "" : $" from {video.Channel}")}.";
             case "find_recipes_online":
                 if (Arg("search") is not { Length: > 0 and <= 120 } dish) return "Say what to look for.";
                 var search = await recipes.SearchAsync(dish, ct);
@@ -516,6 +519,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
             return result.Reply;
         }
         if (name == "add_calendar_event") return AddEvent(Arg("title"), Arg("start"), Arg("end"), Arg("location"), changes);
+        if (name == "remove_calendar_event") return await RemoveEventAsync(Arg("title"), Arg("date"), viewer, changes, ct);
         return $"Unknown or incomplete action: {name}";
     }
 
@@ -537,6 +541,39 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         }
         changes.Add($"Calendar: {title} ({start})");
         return $"Added '{title}' to the calendar.";
+    }
+
+    /// <summary>Removes one event the family made or can change, found by its title on a day. Repeating ones are left to the calendar itself.</summary>
+    private async Task<string> RemoveEventAsync(string title, string date, string? viewer, List<string> changes, CancellationToken ct)
+    {
+        if (title.Length is 0 or > 120) return "Say which event to remove.";
+        if (!DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return "Say which day the event is on.";
+        var spoken = day.ToString("dddd d MMMM", CultureInfo.InvariantCulture);
+        var onDay = calendar.GetEvents(day.ToUniversalTime(), day.AddDays(1).ToUniversalTime(), viewer).Where(e => !e.Shift).ToList();
+        var exact = onDay.Where(e => e.Title.Equals(title, StringComparison.OrdinalIgnoreCase)).ToList();
+        var found = (exact.Count > 0 ? exact : onDay.Where(e => e.Title.Contains(title, StringComparison.OrdinalIgnoreCase) || title.Contains(e.Title, StringComparison.OrdinalIgnoreCase)).ToList())
+            .DistinctBy(e => (e.SourceId, e.EventId)).ToList();
+        if (found.Count == 0) return $"Nothing called '{title}' is on the calendar on {spoken}. Nothing was removed.";
+        if (found.Count > 1) return $"More than one event matches on {spoken}: {string.Join(", ", found.Select(e => e.Title))}. Nothing was removed: ask which one.";
+        var ev = found[0];
+        if (ev.Repeat is not null) return $"'{ev.Title}' repeats, so it wasn't removed: remove it on the calendar itself, where you can choose which days.";
+        if (!ev.Editable) return $"'{ev.Title}' can't be changed from here{(ev.SourceName is { } from ? $" (it comes from {from})" : "")}, so it wasn't removed.";
+        if (ev.SourceId is null)
+        {
+            if (!calendar.DeleteLocalEvent(ev.EventId)) return $"'{ev.Title}' couldn't be removed.";
+            organiser.OffCalendar(ev.EventId);
+        }
+        else
+        {
+            try { await accounts.DeleteAsync(ev.SourceId, ev.EventId, ct); }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                logger.LogWarning(e, "Couldn't remove a calendar event");
+                return $"'{ev.Title}' couldn't be removed from {ev.SourceName ?? "its calendar"} just now.";
+            }
+        }
+        changes.Add($"Calendar: removed {ev.Title} ({date})");
+        return $"Removed '{ev.Title}' on {spoken} from the calendar.";
     }
 
     private static string? NullIfEmpty(string s) => s.Length == 0 ? null : s;

@@ -38,10 +38,12 @@ async function request(method, path, body, extra) {
 
 /** Whoever unlocked the screen: their private things come back with it. Empty for the Family account. */
 let memberSession = '';
-/** @param {string} session */
-export function setMemberSession(session) { memberSession = session; reportScreen(); }
+/** Whether the lock screen is showing (so a Dot knows nothing can open on it). */
+let screenLocked = true;
+/** @param {string} session @param {boolean} [locked] the lock screen is showing */
+export function setMemberSession(session, locked = false) { memberSession = session; screenLocked = locked; reportScreen(); }
 /** Tells Grev Home who's unlocked on the screen (no one on the lock screen), so a Dot knows who's asking. */
-export function reportScreen() { request('POST', '/api/screen').catch(() => {}); }
+export function reportScreen() { request('POST', '/api/screen', { locked: screenLocked }).catch(() => {}); }
 
 /** Unlock for bills and medicines, from an admin's PIN (kept in memory only, for ten minutes). */
 let unlock = { token: '', until: 0 };
