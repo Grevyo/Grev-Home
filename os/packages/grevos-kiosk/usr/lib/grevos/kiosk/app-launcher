@@ -96,6 +96,15 @@ hide_apps() { # [id]
     done
 }
 
+# Pauses whatever the open apps are playing (Firefox and most Flathub apps say what they play over MPRIS), so a song or
+# video asked for doesn't play over another.
+pause_players() {
+    local name
+    busctl --user list --no-legend 2>/dev/null | awk '$1 ~ /^org\.mpris\.MediaPlayer2\./ { print $1 }' | while read -r name; do
+        busctl --user call "$name" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Pause >/dev/null 2>&1 || true
+    done
+}
+
 # Brings an open app back to the screen.
 show_app() { # id
     local i=0
@@ -158,6 +167,7 @@ prepare_firefox() { # profile-dir kind
         echo 'user_pref("browser.warnOnQuit", false);'
         echo 'user_pref("full-screen-api.warning.timeout", 0);'
         echo 'user_pref("media.autoplay.default", 0);' # a song asked for plays straight away
+        echo 'user_pref("media.hardwaremediakeys.enabled", true);' # so it can be paused when another app plays
         echo 'user_pref("intl.locale.requested", "en-GB");'
         echo 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'
         echo 'user_pref("browser.tabs.inTitlebar", 0);'
@@ -215,6 +225,7 @@ open_app() { # id profile [link: a page on the web app's own site]
             ;;
     esac
     stop_app "$id" # someone else's
+    if [ -n "$link" ]; then pause_players; fi # something asked for: it plays alone
     hide_apps
     if [ "$kind" != flatpak ]; then prepare_firefox "$dir" "$kind"; fi
     # Voice chat: the app's own site may use the microphone, as the question Firefox asks is hidden with its toolbar.
