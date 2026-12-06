@@ -5,7 +5,8 @@
 # a frame with a Home button and a keyboard (app-frame).
 #
 #   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|hide|close|forget|forget-member|terminal|sign-in",
-#                                                      "app": "netflix", "profile": "family|gh-0a1b2c3d4e5f"}
+#                                                      "app": "netflix", "profile": "family|gh-0a1b2c3d4e5f", "url": "..."}
+#   ("url", with "open", is a page of a web app's own site to open it at: a song in YouTube Music.)
 #   This writes       /run/grevos-kiosk/apps.json     {"state": "idle|running|failed", "app": ..., "request": ..., "message": ...,
 #                                                      "open": [{"app", "profile"}]}
 #   (state and app say what is on the screen, open is every open app, message says why the last request could not be done)
@@ -156,6 +157,7 @@ prepare_firefox() { # profile-dir kind
         echo 'user_pref("browser.tabs.warnOnClose", false);'
         echo 'user_pref("browser.warnOnQuit", false);'
         echo 'user_pref("full-screen-api.warning.timeout", 0);'
+        echo 'user_pref("media.autoplay.default", 0);' # a song asked for plays straight away
         echo 'user_pref("intl.locale.requested", "en-GB");'
         echo 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'
         echo 'user_pref("browser.tabs.inTitlebar", 0);'
@@ -167,19 +169,26 @@ profile_dir() { # id profile
     if [ "$2" = family ]; then echo "$data/$1/firefox"; else echo "$data/$1/people/$2/firefox"; fi
 }
 
-open_app() { # id profile
-    local id="$1" profile="${2:-family}" viewer="${2:-family}" entry kind url dir flatpak_ref="" command=()
+open_app() { # id profile [link: a page on the web app's own site]
+    local id="$1" profile="${2:-family}" viewer="${2:-family}" link="${3:-}" entry kind url dir flatpak_ref="" command=()
     if ! [[ "$profile" =~ ^(family|gh-[0-9a-f]{12})$ ]]; then refuse "Whose app that is isn't clear."; return; fi
     entry="$(jq -c --arg id "$id" 'first(.apps[] | select(.id == $id)) // empty' "$catalogue" 2>/dev/null)"
     if [ -z "$entry" ] && [[ "$id" == *.*.* ]]; then entry="$(jq -cn --arg id "$id" '{kind: "flatpak", flatpak: $id}')"; fi # found on Flathub
     if [ -z "$entry" ]; then refuse "That app is not in GrevStore."; return; fi
     kind="$(jq -r '.kind' <<<"$entry")"
     if [ "$kind" = flatpak ] && ! jq -e '.own == true' <<<"$entry" >/dev/null; then profile=family; fi
-    if running "$id" && [ "${who[$id]}" = "$profile" ]; then show_app "$id"; return; fi
+    if running "$id" && [ "${who[$id]}" = "$profile" ] && [ -z "$link" ]; then show_app "$id"; return; fi
     case "$kind" in
         web)
             url="$(jq -r '.url // empty' <<<"$entry")"
             case "$url" in https://*) ;; *) refuse "That app has no web address."; return ;; esac
+            if [ -n "$link" ]; then
+                if ! [[ "$link" =~ ^https://[A-Za-z0-9.-]+/[A-Za-z0-9._~%/?\&=+-]*$ ]] || [ "$(cut -d/ -f1-3 <<<"$link")" != "$(cut -d/ -f1-3 <<<"$url")" ]; then
+                    refuse "That page isn't on the app's own site."
+                    return
+                fi
+                url="$link"
+            fi
             dir="$(profile_dir "$id" "$profile")"
             command=(firefox-esr --no-remote --profile "$dir" "$url")
             ;;
@@ -313,7 +322,7 @@ while :; do
     target="$(jq -r '.app // empty' "$requests" 2>/dev/null || true)"
     profile="$(jq -r '.profile // "family"' "$requests" 2>/dev/null || echo family)"
     case "$action" in
-        open) open_app "$target" "$profile" ;;
+        open) open_app "$target" "$profile" "$(jq -r '.url // empty' "$requests" 2>/dev/null || true)" ;;
         hide) hide_apps; write_status ;;
         close) if [ -n "$target" ]; then stop_app "$target"; else stop_shown; fi; write_status ;;
         forget) forget_app "$target" ;;
