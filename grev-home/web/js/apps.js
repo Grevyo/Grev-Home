@@ -156,3 +156,13 @@ export async function playOnYouTube(which, part) {
   if (await openApp(app, page + ids[0])) return;
   go('videos', `yt:${ids.join(',')}`);
 }
+
+/** Opens a GrevStore app the AI was asked for, by its id. @param {string} id */
+export async function openAppById(id) {
+  try {
+    const data = /** @type {StoreData} */ (await api.store());
+    const app = data.apps.find((a) => a.id === id);
+    if (app) await openApp(app);
+    else toast('That app isn’t in GrevStore.');
+  } catch (e) { toast(/** @type {Error} */ (e).message); }
+}

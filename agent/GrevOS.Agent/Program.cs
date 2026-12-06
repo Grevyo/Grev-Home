@@ -163,6 +163,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<FlathubService>();
         builder.Services.AddSingleton<GrevOS.Agent.Entertainment.TvService>();
         builder.Services.AddSingleton<GrevOS.Agent.Files.FilesService>();
+        builder.Services.AddSingleton<TabletControl>();
         builder.Services.AddSingleton<AiAgentService>();
         builder.Services.AddHostedService<CalendarSyncWorker>();
         configureServices?.Invoke(builder.Services);
