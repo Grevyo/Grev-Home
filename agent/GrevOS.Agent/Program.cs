@@ -397,9 +397,12 @@ public static partial class AgentHost
         });
 
         // Who's unlocked on the screen, for a Dot that's asked something.
-        api.MapPost("/screen", (HttpRequest http, MemberSessions sessions) =>
+        api.MapPost("/screen", async (HttpRequest http, MemberSessions sessions) =>
         {
-            sessions.OnScreen(sessions.Who(http));
+            var locked = false;
+            if (http.HasJsonContentType())
+                try { locked = (await http.ReadFromJsonAsync<ScreenReport>())?.Locked ?? false; } catch (System.Text.Json.JsonException) { }
+            sessions.OnScreen(sessions.Who(http), locked);
             return Results.Ok(new { ok = true });
         });
 
@@ -622,3 +625,6 @@ public sealed record HeatRequest(bool On);
 public sealed record WifiConnectRequest(string? Ssid, string? Password);
 public sealed record WifiForgetRequest(string? Ssid);
 public sealed record TimeFormatRequest(string? Format);
+
+/// <summary>What the screen says about itself for the Dots: whether it's on the lock screen.</summary>
+public sealed record ScreenReport(bool Locked);

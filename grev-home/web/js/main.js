@@ -172,7 +172,7 @@ export function lock() {
     end();
   }
   state.member = null;
-  setMemberSession('');
+  setMemberSession('', true);
   document.querySelectorAll('.reminder.private').forEach((el) => el.remove());
   forgetPrivateNotifications();
   go('lock');

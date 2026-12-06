@@ -32,7 +32,9 @@ Commands:
   and send the result to `POST /dots/me/voice` `{ member, voice: [256 numbers] }`. Finish by saying "Got it". Grev Home
   only accepts these for five minutes after it asked.
 
-`POST /dots/me/state` `{ volume, muted, version, address, model }` whenever they change.
+`POST /dots/me/state` `{ volume, muted, version, address, model, can }` whenever they change. `can` lists what the
+program does beyond the basics: `["play"]` once it plays songs itself (see `play` below). Until it says so, songs
+play on the screen.
 
 ## Buttons and questions
 
@@ -47,8 +49,9 @@ Both answer `{ say, listen, stop, own, show, play }`:
 - **`listen: true`: after speaking, listen again straight away, with no wake word.** Grev Home uses this to ask
   "Who's asking?" and hear the answer. Send that answer to `/dots/me/ask` as normal, with its `voice` too.
 - `stop`: stop talking or playing. Grev Home also answers "stop", "stop the music", "pause" and similar with `stop`.
-- **`play: { youtube: [video ids], title }`: a song to play on this Dot** (unless its settings say songs play on the
-  screen; then it opens on the tablet instead). Say `say` first, then stream
+- **`play: { youtube: [video ids], title }`: a song to play on this Dot.** Only sent once the Dot's state says
+  `can: ["play"]`, and its settings don't say songs play on the screen; otherwise the song opens on the tablet (or,
+  if the tablet's locked, `say` says so). Say `say` first, then stream
   `http://<voice server>:10600/audio/<first id>` and play it through the Dot's own speaker at its volume. If that one
   fails, try the next id. Duck the song while the Dot listens or speaks, and stop it on `stop` or a long press.
 - `own`: do the button's usual job (volume, mute).

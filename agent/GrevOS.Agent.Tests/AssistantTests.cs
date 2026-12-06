@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GrevOS.Agent.Kitchen;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GrevOS.Agent.Tests;
 
@@ -184,7 +185,7 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         Assert.DoesNotContain("shoppingList", first["messages"]![0]!["content"]!.GetValue<string>());
         Assert.StartsWith("[", first["messages"]!.AsArray()[^1]!["content"]!.GetValue<string>());
         Assert.False(first["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
-        Assert.Equal(13, first["tools"]!.AsArray().Count);
+        Assert.Equal(14, first["tools"]!.AsArray().Count);
         var second = JsonNode.Parse(sent[^1].Body)!;
         Assert.Equal("tool", second["messages"]!.AsArray()[^1]!["role"]!.GetValue<string>());
     }
@@ -204,6 +205,37 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         var week = await Ask("Hey Grev, what have we got on this week?");
         Assert.Equal("grevos", week.GetProperty("source").GetString());
         Assert.DoesNotContain("Settings", week.GetProperty("reply").GetString());
+    }
+
+    [Fact]
+    public async Task Removing_an_event_really_removes_it_and_says_when_it_cannot()
+    {
+        const string gm = "http://gm-home-remove.test:8090/v1";
+        await Connect("openai", gm, "gm-home-1");
+        var calendar = agent.Services.GetRequiredService<GrevOS.Agent.Calendar.CalendarService>();
+        calendar.SaveLocalEvent(new GrevOS.Agent.Calendar.LocalEvent("", "Dentist", false, new DateTime(2027, 3, 2, 10, 0, 0, DateTimeKind.Utc), new DateTime(2027, 3, 2, 11, 0, 0, DateTimeKind.Utc), null, null, null, null));
+        var queue = agent.Feeds.Queued.GetOrAdd(gm + "/chat/completions", _ => new());
+        void Remove(string title)
+        {
+            queue.Enqueue(JsonSerializer.Serialize(new
+            {
+                choices = new[] { new { message = new { role = "assistant", content = (string?)null, tool_calls = new[] { new { id = "c1", type = "function", function = new { name = "remove_calendar_event", arguments = JsonSerializer.Serialize(new { title, date = "2027-03-02" }) } } } } } },
+            }));
+            queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Done." } } } }));
+        }
+
+        Remove("dentist");
+        var reply = await Ask("remove the dentist on 2 March");
+        Assert.DoesNotContain(calendar.GetLocalEvents(), e => e.Title == "Dentist");
+        Assert.Contains("Calendar: removed Dentist", reply.GetProperty("changes")[0].GetString());
+        var told = JsonNode.Parse(agent.Feeds.Seen.Last(x => x.Url == gm + "/chat/completions").Body)!["messages"]!.AsArray()[^1]!;
+        Assert.Contains("Removed 'Dentist'", told["content"]!.GetValue<string>());
+
+        // Gone already: the AI is told plainly that nothing was removed.
+        Remove("dentist");
+        await Ask("remove the dentist on 2 March");
+        told = JsonNode.Parse(agent.Feeds.Seen.Last(x => x.Url == gm + "/chat/completions").Body)!["messages"]!.AsArray()[^1]!;
+        Assert.Contains("Nothing was removed", told["content"]!.GetValue<string>());
     }
 
     [Fact]

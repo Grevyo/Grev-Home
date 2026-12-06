@@ -35,7 +35,8 @@ public sealed record DotSettings(string Name, string Room, DotRing Ring, DotSoun
 public sealed record DotPlay(IReadOnlyList<string> Youtube, string Title);
 
 /// <summary>What the Dot last said about itself.</summary>
-public sealed record DotState(int? Volume = null, bool? Muted = null, string? Version = null, string? Address = null, string? Model = null);
+/// <param name="Can">What its program can do beyond the basics: "play" (play a song itself).</param>
+public sealed record DotState(int? Volume = null, bool? Muted = null, string? Version = null, string? Address = null, string? Model = null, IReadOnlyList<string>? Can = null);
 
 public sealed record GrevDot(string Id, DotSettings Settings, long Revision, DateTimeOffset Added, DateTimeOffset? LastSeen, DotState State, bool Online);
 
@@ -69,6 +70,8 @@ public sealed record DotShow(long Id, AiShow Show, string Text, string Dot);
 public sealed partial class DotsService
 {
     public static readonly string[] Buttons = ["action", "up", "down", "mute"];
+    /// <summary>What a Dot's program can say it does (DotState.Can).</summary>
+    public static readonly string[] Abilities = ["play"];
     /// <summary>Where songs asked of a Dot play: on the Dot itself, or on the screen (YouTube Music).</summary>
     public static readonly string[] MusicPlaces = ["dot", "screen"];
     /// <summary>Said to a Dot, these stop what it's saying or playing.</summary>
@@ -325,7 +328,8 @@ public sealed partial class DotsService
 
     public void Report(string id, DotState state)
     {
-        var tidy = new DotState(state.Volume is { } v ? Math.Clamp(v, 0, 10) : null, state.Muted, Clip(state.Version, 30), Clip(state.Address, 60), Clip(state.Model, 60));
+        var tidy = new DotState(state.Volume is { } v ? Math.Clamp(v, 0, 10) : null, state.Muted, Clip(state.Version, 30), Clip(state.Address, 60), Clip(state.Model, 60),
+            state.Can?.Where(Abilities.Contains).Distinct().ToList() is { Count: > 0 } can ? can : null);
         _states[id] = tidy;
         _seen[id] = DateTimeOffset.UtcNow;
         using var connection = Open();
@@ -511,17 +515,24 @@ public sealed partial class DotsService
     }
 
     /// <summary>
-    /// Something the answer opens: a song plays on the Dot that was asked (unless its settings say the screen), and
-    /// anything else opens on the screen.
+    /// Something the answer opens: a song plays on the Dot that was asked (if its program can, and its settings don't say
+    /// the screen), and anything else opens on the screen. What it says is where it really is: nothing opens on the lock
+    /// screen, so it says so instead.
     /// </summary>
     private DotReply Shown(GrevDot dot, string say, AiShow? show)
     {
-        if (show is { Screen: "music" } && dot.Settings.Sound.MusicOn == "dot")
+        if (show is null) return new(Say: say);
+        if (show.Screen == "music")
         {
             var ids = show.Part[(show.Part.IndexOf(':') + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries);
-            if (ids.Length > 0) return new(Say: say, Play: new DotPlay(ids, show.Title));
+            if (ids.Length > 0 && dot.Settings.Sound.MusicOn == "dot" && dot.State.Can?.Contains("play") == true)
+                return new(Say: $"Playing {show.Title}.", Play: new DotPlay(ids, show.Title));
+            if (_sessions.LockedNow) return new(Say: $"I found {show.Title}, but the screen's locked, so it can't play. Unlock it and ask again.");
+            ShowOnScreen(show, say, dot.Settings.Name);
+            return new(Say: $"Playing {show.Title} on the screen.", Show: show);
         }
-        if (show is not null) ShowOnScreen(show, say, dot.Settings.Name);
+        if (_sessions.LockedNow) return new(Say: $"{say} The screen's locked, so unlock it to see it.".Trim());
+        ShowOnScreen(show, say, dot.Settings.Name);
         return new(Say: say, Show: show);
     }
 
