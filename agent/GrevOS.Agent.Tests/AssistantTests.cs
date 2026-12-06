@@ -207,6 +207,29 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
     }
 
     [Fact]
+    public async Task A_secure_ai_is_never_followed_to_plain_http()
+    {
+        var ai = agent.Services.GetRequiredService<GrevOS.Agent.Assistant.AiAgentService>();
+        ai.ReconnectWait = TimeSpan.Zero;
+        await Connect("openai", "https://secure.test:8443/v1", "gm-home-1", key: "k7");
+        agent.Feeds.Responses["http://secure.test:1234/v1/models"] = (HttpStatusCode.OK, "{\"data\":[{\"id\":\"gm-home-1\"}]}");
+        Assert.Null(await ai.ReconnectAsync(ai.Connection!, CancellationToken.None));
+        Assert.DoesNotContain(agent.Feeds.Seen, s => s.Url.StartsWith("http://secure.test", StringComparison.Ordinal) && s.Auth is not null);
+    }
+
+    [Fact]
+    public async Task Ollama_used_the_openai_way_is_followed_to_its_new_port()
+    {
+        var ai = agent.Services.GetRequiredService<GrevOS.Agent.Assistant.AiAgentService>();
+        ai.ReconnectWait = TimeSpan.Zero;
+        await Connect("openai", "http://ollama-moved.test:8080/v1", "qwen3:4b");
+        agent.Feeds.Responses["http://ollama-moved.test:11434/api/tags"] = (HttpStatusCode.OK, "{\"models\":[{\"name\":\"qwen3:4b\"}]}");
+        var found = await ai.ReconnectAsync(ai.Connection!, CancellationToken.None);
+        Assert.Equal("http://ollama-moved.test:11434/v1", found?.Url);
+        Assert.Equal("openai", found?.Type);
+    }
+
+    [Fact]
     public async Task The_shopping_list_what_is_low_and_the_week_are_answered_straight_away()
     {
         await Client.PostAsJsonAsync("/api/ai/remove", new { adminGrevId = adminId, adminPin = "4321" });

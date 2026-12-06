@@ -245,7 +245,12 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         }
         // Moved: the same server, another port.
         var found = await FindAsync($"{url.Scheme}://{url.Host}", null, ct) ?? [];
-        var usable = found.Where(f => !f.NeedsKey && f.Type == saved.Type && f.Models.Count > 0).ToList();
+        // Ollama also answers the OpenAI way at /v1. Never from https to plain http: the key would go unprotected.
+        var usable = found
+            .Select(f => f.Type == "ollama" && saved.Type == "openai" ? f with { Type = "openai", Url = f.Url.TrimEnd('/') + "/v1" } : f)
+            .Where(f => !f.NeedsKey && f.Type == saved.Type && f.Models.Count > 0
+                && Uri.TryCreate(f.Url, UriKind.Absolute, out var at) && at.Scheme == url.Scheme)
+            .ToList();
         var same = usable.Where(f => saved.Model is { } m && f.Models.Contains(m)).ToList();
         var chosen = same.Count == 1 ? same[0] : usable.Count == 1 ? usable[0] : null;
         return chosen is null ? null : Keep(Pick(chosen.Models, saved with { Url = chosen.Url.TrimEnd('/') }));
