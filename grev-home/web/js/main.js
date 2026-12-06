@@ -38,7 +38,7 @@ import { renderGuests } from './views/guests.js';
 import { renderSchool } from './views/school.js';
 import { renderAccount } from './views/account.js';
 import { stopMedia } from './media-controls.js';
-import { setRadioOpener, play as playStation } from './player.js';
+import { setRadioOpener, play as playStation, stop as stopStation, nowPlaying } from './player.js';
 import { startReminders } from './reminders.js';
 import { offerUpdate } from './update-prompt.js';
 
@@ -230,6 +230,12 @@ async function watchDots() {
       if (seen < 0) { seen = (await api.dotShow()).id; continue; }
       const { id, show } = await api.dotShow(seen);
       seen = id;
+      // A song's sound asked for while the screen is locked: it plays behind the lock screen ("" stops it).
+      if (show?.show.screen === 'sound') {
+        if (!show.show.part) { if (nowPlaying()?.id.startsWith('song:')) stopStation(); }
+        else { try { playStation(JSON.parse(show.show.part)); } catch { /* not a station */ } }
+        continue;
+      }
       if (!show || !state.status || state.screen === 'lock' || state.screen === 'installer' || state.screen === 'setup') continue;
       foundVideo(show.show.part, show.show.title);
       go(show.show.screen, show.show.part);
