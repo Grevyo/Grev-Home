@@ -56,6 +56,28 @@ public sealed partial class HomeLookups(HomeStore store, OrganiserService organi
         return parts.Count == 0 ? "Nothing's running low." : string.Join(" ", parts);
     }
 
+    /// <summary>
+    /// For the AI: everything in the home supplies (what the house has, and how much), then what's run out, low or to use
+    /// soon. Labelled so it's never taken for the shopping list, which is what to buy.
+    /// </summary>
+    public string HomeSupplies(DateTime now)
+    {
+        var all = inventory.List();
+        if (all.Count == 0) return "Home supplies (what's in the house): nothing's been added yet.";
+        var have = all.Where(i => i.Quantity > 0).OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(i => $"{i.Name} ({Amount(i.Quantity)}{(i.Unit is "" or "item" or "items" ? "" : " " + i.Unit)})").ToList();
+        var text = new List<string>
+        {
+            have.Count == 0 ? "Home supplies (what's in the house, not the shopping list): nothing left in."
+                : $"Home supplies (what's in the house, not the shopping list): {Join(have.Take(60))}{(have.Count > 60 ? $" and {have.Count - 60} more" : "")}.",
+        };
+        var details = Supplies(now);
+        if (details != "Nothing's running low.") text.Add(details);
+        return string.Join(" ", text);
+    }
+
+    private static string Amount(double n) => n.ToString(n % 1 == 0 ? "0" : "0.##", CultureInfo.InvariantCulture);
+
     /// <summary>What's on from one day up to (not including) another, a day at a time. With a member, theirs and the whole family's.</summary>
     public string Calendar(DateTime from, DateTime to, string? viewer, string? memberId, DateTime now)
     {

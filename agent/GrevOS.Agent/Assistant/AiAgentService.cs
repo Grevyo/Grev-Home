@@ -429,6 +429,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                   .Append("if a tool finds nothing, say so. When a tool plays or opens something, just say what's playing or open. Say what you changed. ")
                   .Append("Only say something is done if a tool did it and said so: if no tool can do it, or a tool says it couldn't, say that plainly. ")
                   .Append("If something you need is missing, ask one short question and stop; their answer comes next. ")
+                  .Append("The shopping list (what to buy) and the home supplies (what's in the house) are separate: never mix them up. ")
                   .Append("You can do anything the tablet can: for anything without its own tool, find the call with tablet_actions and make it with tablet_do.");
         }
         else if (c.ShareHousehold) system.Append("\n\nHousehold right now (JSON): ").Append(HouseholdContext().ToJsonString());
@@ -459,8 +460,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         string Who(string? id) => members.FirstOrDefault(m => m.GrevId == id)?.Name ?? "family";
         var events = calendar.GetEvents(DateTime.UtcNow.Date, DateTime.UtcNow.Date.AddDays(2))
             .Where(e => !e.Missed).Take(20).Select(e => (JsonNode)new JsonObject { ["title"] = e.Title, ["start"] = e.Start, ["allDay"] = e.AllDay, ["who"] = Who(e.MemberId) }).ToArray();
-        var shopping = organiser.GetLists().FirstOrDefault(l => l.Name.Equals("Shopping", StringComparison.OrdinalIgnoreCase)) ?? organiser.GetLists().FirstOrDefault();
-        var items = shopping is null ? [] : organiser.GetItems(shopping.Id).Where(i => !i.Done).Take(40).Select(i => (JsonNode)JsonValue.Create(i.Text)!).ToArray();
+        var items = organiser.ShoppingList().Take(40).Select(i => (JsonNode)JsonValue.Create(i)!).ToArray();
         var low = inventory.List().Where(i => i.Quantity <= 0 || (i.Min is { } m && i.Quantity <= m)).Take(30).Select(i => (JsonNode)JsonValue.Create(i.Name)!).ToArray();
         var expiring = inventory.Expiring(3, DateOnly.FromDateTime(now)).Take(20).Select(i => (JsonNode)new JsonObject { ["name"] = i.Name, ["date"] = i.Expires }).ToArray();
         var meals = organiser.GetMeals(DateOnly.FromDateTime(now), 2).Select(m => (JsonNode)new JsonObject { ["day"] = m.Day, ["meal"] = m.Slot, ["what"] = m.Text }).ToArray();
@@ -505,8 +505,8 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         List<JsonObject> lookups = household
             ?
             [
-                Tool("get_shopping_list", "What's on the shopping list.", new JsonObject()),
-                Tool("get_home_supplies", "What has run out, what's running low and what to use up soon in the kitchen and home supplies.", new JsonObject()),
+                Tool("get_shopping_list", "The shopping list: things the family still needs to buy. Not what's in the house (that's get_home_supplies).", new JsonObject()),
+                Tool("get_home_supplies", "The home supplies: what the house has in (and how much), what's run out, running low or to use up soon. Not the shopping list (that's get_shopping_list).", new JsonObject()),
                 Tool("get_calendar", "What's on the family calendar from one day up to another.",
                     new JsonObject { ["from"] = Str("First day, yyyy-mm-dd"), ["to"] = Str("Day after the last, yyyy-mm-dd") }, "from", "to"),
                 Tool("meal_ideas", "Our saved meals we could cook now with what's in the house, and what each still needs.", new JsonObject()),
@@ -600,7 +600,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         switch (name)
         {
             case "get_shopping_list" when household: return lookups.ShoppingList();
-            case "get_home_supplies" when household: return lookups.Supplies(now);
+            case "get_home_supplies" when household: return lookups.HomeSupplies(now);
             case "meal_ideas" when household: return lookups.MealIdeas(now);
             case "find_our_recipes" when household: return lookups.FindOurRecipes(Arg("search"), now);
             case "get_calendar" when household:
