@@ -38,7 +38,7 @@ public sealed record AiShow(string Screen, string Part, string Title);
 /// </summary>
 public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, HouseholdCommands commands, InventoryService inventory,
     OrganiserService organiser, CalendarService calendar, SmartHome.SmartHomeService smartHome, HomeLookups lookups, VideoService videos,
-    RecipeFinder recipes, CalendarAccountService accounts, ILogger<AiAgentService> logger)
+    RecipeFinder recipes, CalendarAccountService accounts, TabletControl tablet, GrevOS.Agent.Entertainment.RadioService radio, GrevOS.Agent.Store.StoreService apps, ILogger<AiAgentService> logger)
 {
     /// <summary>What one question's tools did: what changed, and a page to open.</summary>
     private sealed class Turn
@@ -329,7 +329,8 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         {
             system.Append(" Use the tools to look things up and to do what's asked. Never make up what's in the house, recipes, events or videos: ")
                   .Append("if a tool finds nothing, say so. When a tool plays or opens something, just say what's playing or open. Say what you changed. ")
-                  .Append("Only say something is done if a tool did it and said so: if no tool can do it, or a tool says it couldn't, say that plainly.");
+                  .Append("Only say something is done if a tool did it and said so: if no tool can do it, or a tool says it couldn't, say that plainly. ")
+                  .Append("You can do anything the tablet can: for anything without its own tool, find the call with tablet_actions and make it with tablet_do.");
         }
         else if (c.ShareHousehold) system.Append("\n\nHousehold right now (JSON): ").Append(HouseholdContext().ToJsonString());
         if (c.AllowActions)
@@ -438,6 +439,17 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
                 }, "title", "start"),
             Tool("remove_calendar_event", "Remove an event from the family calendar. Only this removes one.",
                 new JsonObject { ["title"] = Str("Its title, as get_calendar gives it"), ["date"] = Str("The day it's on, yyyy-mm-dd") }, "title", "date"),
+            Tool("play_radio", "Play a radio station on the screen, e.g. 'BBC Radio 2'.", new JsonObject { ["station"] = Str("The station's name") }, "station"),
+            Tool("open_app", "Open an app full screen, e.g. Netflix, YouTube, Spotify, Discord, Firefox.", new JsonObject { ["app"] = Str("The app's name") }, "app"),
+            Tool("tablet_actions", "Everything else the tablet can do (chores, lists, meals, money, school, rewards, votes, smart home, settings, sound, apps, files, Dots…): " +
+                "lists the calls in one area for tablet_do. Call it with no area to see the areas.", new JsonObject { ["area"] = Str("An area, e.g. 'chores' or 'sound'") }),
+            Tool("tablet_do", "Make one call that tablet_actions listed, to look something up (GET) or change it. Fill in {ids} from what GET calls returned.",
+                new JsonObject
+                {
+                    ["method"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("GET", "POST", "PUT", "DELETE") },
+                    ["path"] = Str("e.g. /api/chores or /api/chores/abc123/toggle, with any ?query"),
+                    ["body"] = Str("The JSON body, for POST and PUT (optional)"),
+                }, "method", "path"),
         ];
         return changes ? [.. lookups, .. always, .. actions] : [.. lookups, .. always];
     }
@@ -457,6 +469,22 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         ["weather"] = ("weather", "", "Weather"),
         ["photos"] = ("photos", "", "Photos"),
         ["today"] = ("today", "", "Today"),
+        ["home"] = ("home", "", "Home"),
+        ["radio"] = ("radio", "", "Radio"),
+        ["tv"] = ("tv", "", "TV"),
+        ["smart home"] = ("smarthome", "", "Smart home"),
+        ["grevdots"] = ("dots", "", "GrevDots"),
+        ["settings"] = ("settings", "", "Settings"),
+        ["grevstore"] = ("store", "", "GrevStore"),
+        ["pocket money"] = ("money", "", "Pocket money"),
+        ["family votes"] = ("votes", "", "Family votes"),
+        ["school"] = ("school", "", "School"),
+        ["files"] = ("files", "", "Files"),
+        ["routines"] = ("routines", "", "Routines"),
+        ["guests"] = ("guests", "", "Guests"),
+        ["my account"] = ("account", "", "Account settings"),
+        ["emergency"] = ("emergency", "", "Emergency"),
+        ["family hub"] = ("hub", "", "Family"),
     };
 
     /// <summary>Runs one tool for the agent and returns a short result for it to read.</summary>
@@ -520,6 +548,35 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         }
         if (name == "add_calendar_event") return AddEvent(Arg("title"), Arg("start"), Arg("end"), Arg("location"), changes);
         if (name == "remove_calendar_event") return await RemoveEventAsync(Arg("title"), Arg("date"), viewer, changes, ct);
+        if (name == "play_radio")
+        {
+            if (Arg("station").Length is 0 or > 80) return "Say which station.";
+            var (stations, error) = await radio.SearchAsync(new GrevOS.Agent.Entertainment.RadioSearch(Arg("station"), null, null, null, null, 0), ct);
+            if (stations.FirstOrDefault(s => !string.IsNullOrEmpty(s.Url)) is not { } station) return error ?? $"No station called '{Arg("station")}' was found. Nothing is playing.";
+            turn.Show = new AiShow("radio", JsonSerializer.Serialize(station, WebJson), station.Name);
+            return $"Playing {station.Name}.";
+        }
+        if (name == "open_app")
+        {
+            var wanted = Arg("app");
+            var all = apps.List();
+            var app = all.FirstOrDefault(a => a.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase))
+                ?? all.FirstOrDefault(a => a.Name.Contains(wanted, StringComparison.OrdinalIgnoreCase) && wanted.Length >= 3);
+            if (app is null) return $"There's no app called '{wanted}' in GrevStore. Nothing was opened.";
+            if (app.State != "installed" && app.Kind != "web") return $"{app.Name} isn't installed yet: add it in GrevStore. Nothing was opened.";
+            turn.Show = new AiShow("app", app.Id, app.Name);
+            return $"Opening {app.Name}.";
+        }
+        if (name is "tablet_actions" or "tablet_do" && !household) return "Sharing the household with the AI is off in Settings → Local AI, so it can't use the tablet.";
+        if (name == "tablet_actions") return tablet.Actions(Arg("area"));
+        if (name == "tablet_do")
+        {
+            var method = Arg("method").ToUpperInvariant();
+            var (status, text) = await tablet.CallAsync(method, Arg("path"), Arg("body"), memberId, ct);
+            var ok = status is >= 200 and < 300;
+            if (ok && method != "GET") changes.Add($"{method} {Arg("path")}");
+            return ok ? (method == "GET" ? text : $"Done ({status}). {text}") : $"It didn't work ({status}), so nothing changed: {text}";
+        }
         return $"Unknown or incomplete action: {name}";
     }
 
@@ -577,6 +634,8 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
     }
 
     private static string? NullIfEmpty(string s) => s.Length == 0 ? null : s;
+
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     private static JsonObject ParseArgs(string text)
     {

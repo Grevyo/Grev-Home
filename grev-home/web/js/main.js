@@ -17,7 +17,7 @@ import { renderOrganiser } from './views/organiser.js';
 import { renderMeals, cooking } from './views/meals.js';
 import { renderKitchen, activeTimers } from './views/kitchen.js';
 import { renderVideos, videoPlaying, foundVideo } from './views/videos.js';
-import { playOnYouTube } from './apps.js';
+import { playOnYouTube, openAppById } from './apps.js';
 import { renderInstaller } from './views/installer.js';
 import { renderStore } from './views/store.js';
 import { renderStock } from './views/stock.js';
@@ -38,7 +38,7 @@ import { renderGuests } from './views/guests.js';
 import { renderSchool } from './views/school.js';
 import { renderAccount } from './views/account.js';
 import { stopMedia } from './media-controls.js';
-import { setRadioOpener } from './player.js';
+import { setRadioOpener, play as playStation } from './player.js';
 import { startReminders } from './reminders.js';
 import { offerUpdate } from './update-prompt.js';
 
@@ -100,12 +100,17 @@ export function travel(step) {
 }
 
 /** Shows a screen, or one part of it.
- * @param {'category' | 'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'admin' | 'calendar' | 'organiser' | 'meals' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'dots' | 'weather' | 'radio' | 'tv' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'money' | 'votes' | 'guests' | 'school' | 'account' | 'music' | 'youtube'} screen @param {string} [part] */
+ * @param {'category' | 'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'admin' | 'calendar' | 'organiser' | 'meals' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'dots' | 'weather' | 'radio' | 'tv' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'money' | 'votes' | 'guests' | 'school' | 'account' | 'music' | 'youtube' | 'app'} screen @param {string} [part] */
 export function go(screen, part = '') {
-  if (screen === 'music' || screen === 'youtube') { // full screen in the app, with nothing left over Grev Home
+  if (screen === 'music' || screen === 'youtube' || screen === 'app') { // full screen in the app, with nothing left over Grev Home
     document.querySelectorAll('body > .assistant-layer').forEach((el) => el.remove());
-    playOnYouTube(screen, part);
+    if (screen === 'app') openAppById(part);
+    else playOnYouTube(screen, part);
     return;
+  }
+  if (screen === 'radio' && part.startsWith('{')) { // a station the AI found: play it, on the radio page
+    try { playStation(JSON.parse(part)); } catch { /* not a station */ }
+    part = '';
   }
   const from = { screen: state.screen, part: state.part, side: state.side };
   const to = { screen, part, side: screen === 'category' ? `page:${part}` : screen === 'home' || screen === 'settings' || screen === 'admin' ? screen : state.side };

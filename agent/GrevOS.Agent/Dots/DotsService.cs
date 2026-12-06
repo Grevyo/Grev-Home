@@ -505,11 +505,10 @@ public sealed partial class DotsService
         {
             var member = dot.Settings.Voice.MemberId is { } m && m != "family" ? m : null;
             var reply = await _ai.AskAsync(line, [], member, member, ct);
-            said.Add(reply.Reply);
-            if (reply.Show is null) continue;
             var done = Shown(dot, reply.Reply, reply.Show);
+            said.Add(done.Say ?? reply.Reply); // where it really is (or that the screen's locked)
             if (done.Play is not null) play = done.Play;
-            else shown = done.Show;
+            else if (done.Show is not null) shown = done.Show;
         }
         return new(Say: string.Join(" ", said), Show: shown, Play: play);
     }

@@ -185,7 +185,7 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         Assert.DoesNotContain("shoppingList", first["messages"]![0]!["content"]!.GetValue<string>());
         Assert.StartsWith("[", first["messages"]!.AsArray()[^1]!["content"]!.GetValue<string>());
         Assert.False(first["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
-        Assert.Equal(14, first["tools"]!.AsArray().Count);
+        Assert.Equal(18, first["tools"]!.AsArray().Count);
         var second = JsonNode.Parse(sent[^1].Body)!;
         Assert.Equal("tool", second["messages"]!.AsArray()[^1]!["role"]!.GetValue<string>());
     }
@@ -205,6 +205,40 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         var week = await Ask("Hey Grev, what have we got on this week?");
         Assert.Equal("grevos", week.GetProperty("source").GetString());
         Assert.DoesNotContain("Settings", week.GetProperty("reply").GetString());
+    }
+
+    [Fact]
+    public async Task The_ai_can_use_anything_the_tablet_can_but_not_the_dangerous_calls()
+    {
+        var tablet = agent.Services.GetRequiredService<GrevOS.Agent.Assistant.TabletControl>();
+        Assert.Contains("chores", tablet.Actions(null));
+        var calendarCalls = tablet.Actions("calendar");
+        Assert.Contains("POST /api/calendar/events", calendarCalls);
+        Assert.Contains("title: text", calendarCalls);
+        Assert.DoesNotContain("POST /api/power/off", tablet.Actions("power"));
+        Assert.DoesNotContain("POST /api/members", tablet.Actions("members"));
+
+        var (status, text) = await tablet.CallAsync("POST", "/api/calendar/events", "{\"title\":\"Swimming\",\"start\":\"2027-04-03T09:00:00Z\",\"end\":\"2027-04-03T10:00:00Z\"}", adminId, CancellationToken.None);
+        Assert.True(status is >= 200 and < 300, text);
+        Assert.Contains(agent.Services.GetRequiredService<GrevOS.Agent.Calendar.CalendarService>().GetLocalEvents(), e => e.Title == "Swimming");
+        var id = JsonNode.Parse(text)!["id"]!.GetValue<string>();
+        Assert.Equal(200, (await tablet.CallAsync("GET", $"api/calendar/events/{id}", null, adminId, CancellationToken.None)).Status);
+        Assert.Equal(403, (await tablet.CallAsync("POST", "/api/power/off", null, adminId, CancellationToken.None)).Status);
+        Assert.Equal(403, (await tablet.CallAsync("PUT", "/api/ai", "{}", adminId, CancellationToken.None)).Status);
+        Assert.Equal(404, (await tablet.CallAsync("GET", "/api/nothing-here", null, null, CancellationToken.None)).Status);
+
+        // Through the AI: it finds the call and makes it, and the change is reported.
+        const string gm = "http://gm-home-tablet.test:8090/v1";
+        await Connect("openai", gm, "gm-home-1");
+        var queue = agent.Feeds.Queued.GetOrAdd(gm + "/chat/completions", _ => new());
+        queue.Enqueue(JsonSerializer.Serialize(new
+        {
+            choices = new[] { new { message = new { role = "assistant", content = (string?)null, tool_calls = new[] { new { id = "c1", type = "function", function = new { name = "tablet_do", arguments = JsonSerializer.Serialize(new { method = "DELETE", path = $"/api/calendar/events/{id}" }) } } } } } },
+        }));
+        queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Removed swimming." } } } }));
+        var reply = await Ask("remove swimming");
+        Assert.DoesNotContain(agent.Services.GetRequiredService<GrevOS.Agent.Calendar.CalendarService>().GetLocalEvents(), e => e.Title == "Swimming");
+        Assert.Equal($"DELETE /api/calendar/events/{id}", reply.GetProperty("changes")[0].GetString());
     }
 
     [Fact]

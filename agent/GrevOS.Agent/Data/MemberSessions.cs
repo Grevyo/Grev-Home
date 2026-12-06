@@ -23,8 +23,11 @@ public sealed class MemberSessions
     }
 
     /// <summary>The member a request comes from, or null for the Family account and the lock screen.</summary>
-    public string? Who(HttpRequest request) =>
-        _sessions.TryGetValue(request.Headers[Header].ToString(), out var session) && session.Until > DateTimeOffset.UtcNow ? session.GrevId : null;
+    public string? Who(HttpRequest request) => WhoFor(request.Headers[Header].ToString());
+
+    /// <summary>The member a session belongs to, while it lasts.</summary>
+    public string? WhoFor(string session) =>
+        _sessions.TryGetValue(session, out var found) && found.Until > DateTimeOffset.UtcNow ? found.GrevId : null;
 
     public void End(HttpRequest request) => _sessions.TryRemove(request.Headers[Header].ToString(), out _);
 
