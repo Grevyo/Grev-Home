@@ -102,7 +102,11 @@ export function travel(step) {
 /** Shows a screen, or one part of it.
  * @param {'category' | 'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'admin' | 'calendar' | 'organiser' | 'meals' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'dots' | 'weather' | 'radio' | 'tv' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'money' | 'votes' | 'guests' | 'school' | 'account' | 'music' | 'youtube'} screen @param {string} [part] */
 export function go(screen, part = '') {
-  if (screen === 'music' || screen === 'youtube') { playOnYouTube(screen, part); return; } // full screen in the app
+  if (screen === 'music' || screen === 'youtube') { // full screen in the app, with nothing left over Grev Home
+    document.querySelectorAll('body > .assistant-layer').forEach((el) => el.remove());
+    playOnYouTube(screen, part);
+    return;
+  }
   const from = { screen: state.screen, part: state.part, side: state.side };
   const to = { screen, part, side: screen === 'category' ? `page:${part}` : screen === 'home' || screen === 'settings' || screen === 'admin' ? screen : state.side };
   if (FULL.includes(screen)) {
