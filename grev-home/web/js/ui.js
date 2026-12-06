@@ -1,5 +1,6 @@
 // @ts-check
 // Small UI helpers: element builder, toast, on-screen keyboard and PIN pad (the screen has no keyboard).
+import { feel } from './feel.js';
 
 /**
  * Build an element. Attributes starting with "on" become event listeners.
@@ -55,6 +56,11 @@ for (const end of /** @type {const} */ (['touchend', 'touchcancel'])) {
 }
 window.addEventListener('scroll', () => { if (performance.now() - touch.scrolled < 150) touch.scrolled = performance.now(); }, listening); // still rolling
 window.addEventListener('click', (e) => { if (!touch.taps && e.detail) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+// A soft tick for a real tap (the scrolls stopped just above never get here). Minimising makes its own sound.
+window.addEventListener('click', (e) => {
+  const hit = e.detail && e.target instanceof Element ? e.target.closest('button, a, [data-press]') : null;
+  if (hit && !(hit instanceof HTMLButtonElement && hit.disabled)) feel.tap();
+}, true);
 /** For something that was held: letting go of it doesn't tap what's there. */
 export function dontTap() { touch.taps = false; }
 
@@ -248,7 +254,7 @@ export function openPinPad(options) {
         checking = true;
         const problem = await options.check(pin);
         checking = false;
-        if (problem) { error.textContent = problem; pin = ''; paint(); return; }
+        if (problem) { error.textContent = problem; pin = ''; paint(); feel.no(); return; }
       }
       closeOverlay();
       resolve(pin);
@@ -284,7 +290,8 @@ function openPassword(options) {
       onDone: async (typed) => {
         const value = typed.trim();
         const problem = !value ? 'Type the password.' : options.check ? await options.check(value) : null;
-        if (problem) { toast(problem); ask(); return; }
+        if (problem) { toast(problem); feel.no(); ask(); return; }
+        feel.yes();
         resolve(value);
       },
     });
@@ -300,6 +307,7 @@ export function askPin(member, title, check) {
   return member.pinKind === 'words' ? openPassword({ title, check })
     : openPinPad({ title, check, length: member.pinKind ? Number(member.pinKind) : undefined }).then((pin) => {
       if (pin) member.pinKind = String(pin.length); // an old PIN, from before its length was kept
+      if (pin) feel.yes();
       return pin;
     });
 }

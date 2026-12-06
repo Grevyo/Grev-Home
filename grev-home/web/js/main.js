@@ -2,6 +2,7 @@
 // Grev Home app entry: loads state from the GrevOS Agent and switches between screens.
 import { api, setMemberSession } from './api.js';
 import { closeOverlay, h, setDateFormat, toast } from './ui.js';
+import { startMinimise } from './minimise.js';
 import { applyAppearance } from './appearance.js';
 import { renderSetup } from './views/setup.js';
 import { renderLock } from './views/lock.js';
@@ -40,6 +41,7 @@ import { setRadioOpener } from './player.js';
 import { startReminders } from './reminders.js';
 import { offerUpdate } from './update-prompt.js';
 
+startMinimise();
 
 /**
  * Shared app state.

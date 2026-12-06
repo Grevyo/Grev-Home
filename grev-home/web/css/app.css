@@ -769,6 +769,14 @@ button.ask-grev { background: linear-gradient(135deg, rgba(47, 199, 255, 0.25), 
 
 /* ---- Smart home ---- */
 .device-group { font-weight: 400; color: var(--muted); margin: 10px 0 0; }
+/* Minimise and open (minimise.js): tap a heading. The arrow points down when it's open. */
+.fold-head { display: flex; align-items: center; gap: 12px; cursor: pointer; user-select: none; -webkit-user-select: none; min-height: 44px; }
+.fold-head::after { content: '›'; margin-left: auto; padding: 0 6px; color: var(--muted); font-size: 1.1em; line-height: 1; transform: rotate(90deg); transition: transform 0.18s ease; }
+.fold-head.shut::after { transform: rotate(0deg); }
+.fold-head:active { opacity: 0.7; }
+.card.folded > :not(.fold-top), .fold-away { display: none !important; }
+.group-head { margin: 10px 0 0; }
+h3.fold-head { padding: 6px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, 0.03); }
 .device-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
 .device-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); }
 .device-card.on { border-color: rgba(247, 208, 70, 0.6); background: linear-gradient(135deg, rgba(247, 208, 70, 0.16), var(--panel)); }
