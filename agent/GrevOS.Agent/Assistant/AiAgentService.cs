@@ -28,7 +28,7 @@ public sealed record AiMessage(string Role, string Content);
 /// <param name="Show">A page for the screen to open with the answer, e.g. a YouTube video to play.</param>
 public sealed record AiReply(string Reply, string Source, IReadOnlyList<string> Changes, AiShow? Show = null);
 
-/// <summary>A page the assistant opens: a screen, the part of it (e.g. "yt:VIDEOID" plays a YouTube video) and what it is.</summary>
+/// <summary>A page the assistant opens: a screen, the part of it (e.g. "yt:VIDEOID,VIDEOID" plays a YouTube video, or the next if it won't play) and what it is.</summary>
 public sealed record AiShow(string Screen, string Part, string Title);
 
 /// <summary>
@@ -464,8 +464,10 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
                 return lookups.Calendar(from, to > from.AddDays(31) ? from.AddDays(31) : to, viewer, null, now);
             case "play_youtube":
                 if (Arg("search") is not { Length: > 0 and <= 120 } song) return "Say what to play.";
-                if ((await videos.SearchAsync(song, ct)).FirstOrDefault() is not { } video) return "YouTube didn't find it, or can't be reached.";
-                turn.Show = new AiShow("videos", "yt:" + video.YoutubeId, video.Title);
+                var results = await videos.SearchAsync(song, ct);
+                if (results.FirstOrDefault() is not { } video) return "YouTube didn't find it, or can't be reached.";
+                // The rest come too: some videos (often official music videos) won't play outside YouTube, and the player tries the next.
+                turn.Show = new AiShow("videos", "yt:" + string.Join(',', results.Select(r => r.YoutubeId)), video.Title);
                 return $"Playing \"{video.Title}\"{(video.Channel is null ? "" : $" from {video.Channel}")} on the screen.";
             case "find_recipes_online":
                 if (Arg("search") is not { Length: > 0 and <= 120 } dish) return "Say what to look for.";
