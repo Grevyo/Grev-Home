@@ -426,6 +426,8 @@ public sealed partial class DotsService
     public bool StartLearning(string id, Member member)
     {
         if (!Send(id, new DotCommand("learn-voice", member.Name, member.GrevId))) return false;
+        // One at a time for each person, so "heard" is this one's progress.
+        foreach (var (dot, learning) in _learning) if (learning.GrevId == member.GrevId) _learning.TryRemove(dot, out _);
         _learning[id] = (member.GrevId, DateTimeOffset.UtcNow + LearnWithin, 0);
         return true;
     }
