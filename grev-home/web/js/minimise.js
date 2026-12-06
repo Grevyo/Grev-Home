@@ -41,7 +41,19 @@ function apply(head) {
 let queued = false;
 function scan() {
   queued = false;
+  // What was minimised but has lost its heading (redrawn as a message, say) shows again: nothing could open it.
+  const before = new Set(app().querySelectorAll('.folded, .fold-away'));
   for (const head of app().querySelectorAll(`${PANEL}, ${GROUP}`)) apply(/** @type {HTMLElement} */ (head));
+  for (const el of before) {
+    const card = el.classList.contains('folded') && !el.querySelector(':scope > .fold-top > .fold-head, :scope > .fold-head');
+    let group = false;
+    if (el.classList.contains('fold-away')) {
+      group = true;
+      for (let prev = el.previousElementSibling; prev; prev = prev.previousElementSibling) if (prev.matches(GROUP)) { group = false; break; }
+    }
+    if (card) el.classList.remove('folded');
+    if (group) el.classList.remove('fold-away');
+  }
 }
 
 /** Starts watching the screen for headings. */
