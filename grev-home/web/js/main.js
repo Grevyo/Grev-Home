@@ -1,6 +1,6 @@
 // @ts-check
 // Grev Home app entry: loads state from the GrevOS Agent and switches between screens.
-import { api, setMemberSession } from './api.js';
+import { api, setMemberSession, reportScreen } from './api.js';
 import { closeOverlay, h, setDateFormat, toast } from './ui.js';
 import { startMinimise } from './minimise.js';
 import { applyAppearance } from './appearance.js';
@@ -262,7 +262,7 @@ async function start() {
       go(status.installer ? 'installer' : status.setupComplete ? 'lock' : 'setup');
       resetIdle();
       watchPowerButton();
-      if (!status.installer) { startReminders(); startStatusBar(); watchDots(); setInterval(offerUpdate, 10 * 60 * 1000); }
+      if (!status.installer) { startReminders(); startStatusBar(); watchDots(); setInterval(offerUpdate, 10 * 60 * 1000); reportScreen(); setInterval(reportScreen, 60 * 1000); }
       return;
     } catch {
       root.textContent = attempt < 3 ? '' : 'Waiting for Grevbian…';

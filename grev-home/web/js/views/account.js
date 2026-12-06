@@ -8,6 +8,7 @@ import { birthdaySheet, birthdayText } from './settings.js';
 import { routinesCard } from './work.js';
 import { grevDadCard } from './grevdad.js';
 import { editSidePanel } from '../side-panel.js';
+import { voiceCard } from './dots.js';
 
 export const LOCK_TIMES = /** @type {[number, string][]} */ ([[1, '1 minute'], [2, '2 minutes'], [3, '3 minutes'], [5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours']]);
 
@@ -87,6 +88,7 @@ export function renderAccount(root) {
         h('div', { class: 'row' },
           h('button', { class: 'primary', onClick: changePin }, me.hasPin ? 'Change' : 'Set a PIN or password'),
           me.hasPin ? h('button', { class: 'danger', onClick: removePin }, 'Remove') : null)),
+      voiceCard(me),
       routinesCard(me, (id, routine, times) => save(() => api.saveRoutine(id, routine, times), times ? 'Saved. It’s on the calendar.' : 'Removed from the calendar')),
       lockCard(me.autoLock, (minutes) => profile({ autoLock: minutes })),
       sideBar(),

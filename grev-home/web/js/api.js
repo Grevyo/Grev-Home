@@ -39,7 +39,9 @@ async function request(method, path, body, extra) {
 /** Whoever unlocked the screen: their private things come back with it. Empty for the Family account. */
 let memberSession = '';
 /** @param {string} session */
-export function setMemberSession(session) { memberSession = session; }
+export function setMemberSession(session) { memberSession = session; reportScreen(); }
+/** Tells Grev Home who's unlocked on the screen (no one on the lock screen), so a Dot knows who's asking. */
+export function reportScreen() { request('POST', '/api/screen').catch(() => {}); }
 
 /** Unlock for bills and medicines, from an admin's PIN (kept in memory only, for ten minutes). */
 let unlock = { token: '', until: 0 };
@@ -326,6 +328,12 @@ export const api = {
   /** @param {string} id @param {'flash' | 'chime' | 'say'} kind @param {string} [text] */
   testDot: (id, kind, text) => request('POST', `/api/dots/${encodeURIComponent(id)}/test`, { kind, text: text || null }),
   /** Waits for something said to a Dot that opens a page. @param {number} [after] */
+  /** How many sentences each person has taught a Dot, by GrevID. */
+  voices: () => request('GET', '/api/voices'),
+  /** @param {string} dotId @param {string} grevId */
+  learnVoice: (dotId, grevId) => request('POST', `/api/dots/${encodeURIComponent(dotId)}/learn-voice`, { grevId }),
+  /** @param {string} grevId */
+  forgetVoice: (grevId) => request('POST', '/api/voices/forget', { grevId }),
   dotShow: (after) => request('GET', after === undefined ? '/api/dots/show' : `/api/dots/show?after=${after}`),
   // ---- household records (message board, countdowns, contacts, rewards, plants, parcels, bills, medicines) ----
   /** @param {string} kind */

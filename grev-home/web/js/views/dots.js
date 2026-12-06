@@ -19,6 +19,52 @@ import { numberField, timeField } from '../pickers.js';
  *   state: { volume: number | null, muted: boolean | null, version: string | null, address: string | null, model: string | null } }} GrevDot
  */
 
+/**
+ * Your voice, in Account settings: teach a Dot it (it reads a few sentences for you to repeat), so the Dots know when
+ * it's you asking. Only a voiceprint is kept. @param {{ grevId: string, name: string }} me @returns {HTMLElement}
+ */
+export function voiceCard(me) {
+  const card = h('div', { class: 'card' }, h('h2', null, '🎙️ Your voice'), h('p', { class: 'muted' }, 'Loading…'));
+  /** @type {string | null} the Dot learning it now */
+  let learning = null;
+  let started = 0;
+  let poll = 0;
+  const paint = async () => {
+    /** @type {GrevDot[]} */
+    let dots = [];
+    let count = 0;
+    try {
+      const [got, voices] = await Promise.all([api.dots(), api.voices()]);
+      dots = got.dots;
+      count = voices.voices[me.grevId] || 0;
+    } catch (e) { card.replaceChildren(h('h2', null, '🎙️ Your voice'), h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); return; }
+    if (!card.isConnected && poll) { clearInterval(poll); poll = 0; return; }
+    if (learning && count >= started + 3) { learning = null; clearInterval(poll); poll = 0; toast('Learned: the Dots know your voice now'); }
+    const dot = dots.find((d) => d.id === learning);
+    card.replaceChildren(h('h2', null, '🎙️ Your voice'),
+      h('p', { class: 'muted' }, count ? `A Dot has learned your voice (${count} sentences). When you ask a Dot something, it knows it’s you: your calendar, your lists.`
+        : 'Teach a Dot your voice and it knows when it’s you asking, without asking who it is.'),
+      learning && dot ? h('p', null, `Go to ${dot.settings.name}: it reads out a few short sentences. Say each one back to it.`) : '',
+      !dots.length ? h('p', { class: 'muted small-text' }, 'Add a Dot first, in GrevDots.') : h('div', { class: 'row wrap' },
+        ...dots.map((d) => h('button', { disabled: !d.online || !!learning, onClick: async () => {
+          try {
+            await api.learnVoice(d.id, me.grevId);
+            learning = d.id; started = count;
+            clearInterval(poll);
+            const until = Date.now() + 5 * 60 * 1000;
+            poll = window.setInterval(() => { if (Date.now() > until) { learning = null; clearInterval(poll); poll = 0; } paint(); }, 3000);
+            paint();
+          } catch (e) { toast(/** @type {Error} */ (e).message); }
+        } }, `${count ? 'Teach it more on' : 'Teach'} ${d.settings.name}${d.online ? '' : ' (offline)'}`)),
+        count ? h('button', { class: 'danger', onClick: async () => {
+          try { await api.forgetVoice(me.grevId); toast('Forgotten'); paint(); } catch (e) { toast(/** @type {Error} */ (e).message); }
+        } }, 'Forget my voice') : null),
+      h('p', { class: 'muted small-text' }, 'Only a voiceprint is kept (numbers worked out from how you sound), never a recording.'));
+  };
+  paint();
+  return card;
+}
+
 const ROOMS = ['Kitchen', 'Living room', 'Dining room', 'Bedroom', 'Kids’ room', 'Hall', 'Office', 'Bathroom'];
 const BUTTONS = /** @type {[string, string, string][]} */ ([['action', '●', 'Action button'], ['up', '＋', 'Volume up'], ['down', '−', 'Volume down'], ['mute', '🎙️', 'Microphone off']]);
 const WAKE = /** @type {Record<string, string>} */ ({ alexa: 'Alexa', hey_jarvis: 'Hey Jarvis', hey_mycroft: 'Hey Mycroft', hey_rhasspy: 'Hey Rhasspy' });
@@ -239,15 +285,17 @@ export function renderDots(root) {
             h('div', null, h('label', null, 'Until'), timeField({ title: 'Quiet until', value: s.quietTo, small: true, onChange: (t) => { if (t) s.quietTo = t; paint(); } }))) : null,
           s.quietHours ? h('div', null, h('label', null, 'Volume in quiet hours (the ring dims too)'),
             numberField({ title: 'Quiet volume', value: s.quietVolume, min: 0, max: 10, onChange: (n) => { s.quietVolume = n ?? 2; paint(); } })) : null),
-        part('voice', '🗣️', 'Voice', `${WAKE[v.wakeWord] || v.wakeWord}${who ? `, as ${who.name}` : ''}`,
+        part('voice', '🗣️', 'Voice', `${WAKE[v.wakeWord] || v.wakeWord}${who ? `, as ${who.name}` : v.memberId === 'family' ? ', as the household' : ''}`,
           h('label', null, 'Wake word'),
           h('div', { class: 'choices' }, ...Object.entries(WAKE).map(([id, label]) => choice(label, v.wakeWord === id, () => { v.wakeWord = id; }))),
           h('label', null, 'How easily it wakes'),
           numberField({ title: 'How easily it wakes', value: v.sensitivity, min: 1, max: 10, unit: (n) => (n <= 3 ? `${n}: only when it’s sure` : n >= 8 ? `${n}: very easily` : String(n)), onChange: (n) => { v.sensitivity = n ?? 5; paint(); } }),
           h('label', null, 'It answers as'),
-          h('div', { class: 'choices' }, choice('The household', !v.memberId, () => { v.memberId = null; }),
+          h('div', { class: 'choices' }, choice('Whoever’s asking', !v.memberId, () => { v.memberId = null; }),
+            choice('The household', v.memberId === 'family', () => { v.memberId = 'family'; }),
             ...members.map((m) => choice(m.name, v.memberId === m.grevId, () => { v.memberId = m.grevId; }))),
-          h('p', { class: 'muted small-text' }, 'For “what have I got on?” and private lists. A Dot in someone’s bedroom can answer as them.'),
+          h('p', { class: 'muted small-text' }, v.memberId ? 'For “what have I got on?” and private lists. A Dot in someone’s bedroom can answer as them.'
+            : 'Whoever’s unlocked on the screen, or whose voice it knows (Account settings → Your voice). Otherwise it asks who it is: say your name, “guest” or “family”.'),
           yesNo('Say answers out loud', v.speakAnswers, (on) => { v.speakAnswers = on; })),
         part('about', 'ℹ️', 'This Dot', dot.online ? 'Online' : 'Offline',
           h('div', { class: 'small-text muted' }, [seen(dot), dot.state.model, dot.state.version && `GrevDots ${dot.state.version}`, dot.state.address].filter(Boolean).join(' · ')),
