@@ -572,7 +572,7 @@ public sealed class AiAgentService(HomeStore store, IHttpClientFactory http, Hou
         if (name == "tablet_do")
         {
             var method = Arg("method").ToUpperInvariant();
-            var (status, text) = await tablet.CallAsync(method, Arg("path"), Arg("body"), memberId, ct);
+            var (status, text) = await tablet.CallAsync(method, Arg("path"), Arg("body"), viewer, ct); // who really unlocked, never who the question names
             var ok = status is >= 200 and < 300;
             if (ok && method != "GET") changes.Add($"{method} {Arg("path")}");
             return ok ? (method == "GET" ? text : $"Done ({status}). {text}") : $"It didn't work ({status}), so nothing changed: {text}";

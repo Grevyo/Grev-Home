@@ -20,8 +20,14 @@ public sealed partial class TabletControl(IServiceProvider services, MemberSessi
     private readonly Lock _gate = new();
 
     /// <summary>Calls the AI may not make: power, setup and installing, accounts and people, connections, the AI itself.</summary>
-    [GeneratedRegex(@"^(POST|PUT|DELETE|PATCH) /api/(ai(/|$)|setup|installer|power|updates/install|server|members(/|$)|wifi/(forget|disconnect)|store/[^/]+/remove|files/delete|apps/terminal|dots/[^/]+/remove|dots/pair|records/(lock|unlock)|grevdad|remote|screen$|display/sleep|smarthome(/remove)?$|calendar/sources/[^/]+$|calendar/accounts|guest$)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(POST|PUT|DELETE|PATCH) /api/(ai(/|$)|setup|installer|power|updates/install|server|members(/|$)|wifi/(forget|disconnect|connect)|store/[^/]+/remove|files/delete|apps/terminal|dots/[^/]+/remove|dots/pair|records/(lock|unlock)|grevdad|remote|screen$|display/sleep|smarthome(/remove)?$|calendar/sources/[^/]+$|calendar/accounts|guest$)", RegexOptions.IgnoreCase)]
     private static partial Regex Kept();
+
+    /// <summary>Calls that send a stream or a file rather than an answer: no use to the AI, and a live stream never ends.</summary>
+    [GeneratedRegex(@"^\w+ /api/(stream|files/raw|photos/[^/]+(/video)?$|media/pictures/[^/]+/file|media/local|media/library)", RegexOptions.IgnoreCase)]
+    private static partial Regex Streams();
+
+    private static bool Refused(string call) => Kept().IsMatch(call) || Streams().IsMatch(call);
 
     private sealed record Route(string Method, string Path, RouteEndpoint Endpoint, string Area, string Shape, int Parameters);
 
@@ -42,7 +48,7 @@ public sealed partial class TabletControl(IServiceProvider services, MemberSessi
             var shape = Shape(endpoint, path, isService);
             foreach (var method in methods)
             {
-                if (Kept().IsMatch($"{method} {path}")) continue;
+                if (Refused($"{method} {path}")) continue;
                 routes.Add(new Route(method, path, endpoint, area, shape, endpoint.RoutePattern.Parameters.Count));
             }
         }
@@ -106,6 +112,7 @@ public sealed partial class TabletControl(IServiceProvider services, MemberSessi
         if (!path.StartsWith("/api/", StringComparison.Ordinal)) path = "/api" + path;
         if (path.Contains("..", StringComparison.Ordinal)) return (400, "That isn't a Grev Home call.");
         if (Kept().IsMatch($"{method} {path}")) return (403, "Only someone at the screen can do that.");
+        if (Streams().IsMatch($"{method} {path}")) return (403, "That sends a file or a stream, which the AI can't use.");
         var match = Routes()
             .Where(r => r.Method == method)
             .Select(r => (Route: r, Values: Match(r, path)))
@@ -132,13 +139,21 @@ public sealed partial class TabletControl(IServiceProvider services, MemberSessi
             request.Body = new MemoryStream(bytes);
             context.Features.Set<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>(new HasBody());
         }
-        var response = new MemoryStream();
+        // However the call answers, it stops after a little text or a few seconds, or when the question is cancelled.
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        stop.CancelAfter(TimeSpan.FromSeconds(20));
+        context.RequestAborted = stop.Token;
+        var response = new Capped(MostText * 4, stop);
         context.Response.Body = response;
         foreach (var (key, value) in match.Values!) request.RouteValues[key] = value;
         context.SetEndpoint(match.Route.Endpoint);
         try
         {
             await match.Route.Endpoint.RequestDelegate!(context);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            if (response.Length == 0) return (504, "That call took too long.");
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -163,6 +178,22 @@ public sealed partial class TabletControl(IServiceProvider services, MemberSessi
         {
             if (_sessions.TryGetValue(memberId, out var session) && sessions.WhoFor(session) == memberId) return session;
             return _sessions[memberId] = sessions.Start(memberId);
+        }
+    }
+
+    /// <summary>Keeps the first part of an answer, and stops the call once it has enough.</summary>
+    private sealed class Capped(int most, CancellationTokenSource stop) : MemoryStream
+    {
+        public override void Write(byte[] buffer, int offset, int count) => Keep(buffer.AsSpan(offset, count));
+        public override void Write(ReadOnlySpan<byte> buffer) => Keep(buffer);
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken ct) { Keep(buffer.AsSpan(offset, count)); return Task.CompletedTask; }
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default) { Keep(buffer.Span); return ValueTask.CompletedTask; }
+
+        private void Keep(ReadOnlySpan<byte> bytes)
+        {
+            var room = most - (int)Length;
+            if (room > 0) { var kept = bytes[..Math.Min(room, bytes.Length)].ToArray(); base.Write(kept, 0, kept.Length); }
+            if (bytes.Length >= room) stop.Cancel();
         }
     }
 
