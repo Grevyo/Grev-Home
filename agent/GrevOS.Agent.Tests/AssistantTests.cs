@@ -191,6 +191,22 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
     }
 
     [Fact]
+    public async Task The_ai_is_found_again_after_it_moves_on_its_server()
+    {
+        agent.Services.GetRequiredService<GrevOS.Agent.Assistant.AiAgentService>().ReconnectWait = TimeSpan.Zero;
+        await Connect("openai", "http://moved.test:8080/v1", "gm-home-1", key: "k9");
+        // The server was changed: the AI now answers on another port, and the old address is gone.
+        agent.Feeds.Responses["http://moved.test:1234/v1/models"] = (HttpStatusCode.OK, "{\"data\":[{\"id\":\"gm-home-1\"}]}");
+        agent.Feeds.Queued.GetOrAdd("http://moved.test:1234/v1/chat/completions", _ => new())
+            .Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Still here." } } } }));
+
+        var reply = await Ask("Are you there?");
+        Assert.Equal("Still here.", reply.GetProperty("reply").GetString());
+        Assert.Equal("Bearer k9", agent.Feeds.Seen.Last(s => s.Url == "http://moved.test:1234/v1/chat/completions").Auth);
+        Assert.Contains("moved.test:1234/v1", await Client.GetStringAsync("/api/ai"));
+    }
+
+    [Fact]
     public async Task The_shopping_list_what_is_low_and_the_week_are_answered_straight_away()
     {
         await Client.PostAsJsonAsync("/api/ai/remove", new { adminGrevId = adminId, adminPin = "4321" });

@@ -192,25 +192,75 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             return new AiReply("I can look after the shopping list and home supplies (try \"we've run out of milk\") and switch smart home devices (\"turn off the kitchen lights\"). For anything else, connect your AI in Settings → Local AI.", "grevos", []);
         }
         var turn = new Turn { Guest = guest };
-        var connection = guest ? connected with { ShareHousehold = false } : connected;
-        try
+        for (var attempt = 0; ; attempt++)
         {
-            var reply = connection.Type switch
+            var connection = guest ? connected with { ShareHousehold = false } : connected;
+            try
             {
-                "openai" => await OpenAiAsync(connection, message, history, memberId, viewer, turn, ct),
-                "ollama" => await OllamaAsync(connection, message, history, memberId, viewer, turn, ct),
-                "homeassistant" => await HomeAssistantAsync(connection, message, ct),
-                _ => await WebhookAsync(connection, message, history, memberId, viewer, turn, ct),
-            };
-            return new AiReply(string.IsNullOrWhiteSpace(reply) ? (turn.Show is { } shown ? shown.Title : "(The agent didn't say anything.)") : reply.Trim(), "agent", turn.Changes, turn.Show);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
-        {
-            if (ct.IsCancellationRequested) throw;
-            logger.LogWarning("AI agent did not answer: {Message}", ex.Message);
-            return new AiReply($"{connection.Name ?? "Your AI"} didn't answer: {Describe(ex)}", "error", turn.Changes);
+                var reply = connection.Type switch
+                {
+                    "openai" => await OpenAiAsync(connection, message, history, memberId, viewer, turn, ct),
+                    "ollama" => await OllamaAsync(connection, message, history, memberId, viewer, turn, ct),
+                    "homeassistant" => await HomeAssistantAsync(connection, message, ct),
+                    _ => await WebhookAsync(connection, message, history, memberId, viewer, turn, ct),
+                };
+                return new AiReply(string.IsNullOrWhiteSpace(reply) ? (turn.Show is { } shown ? shown.Title : "(The agent didn't say anything.)") : reply.Trim(), "agent", turn.Changes, turn.Show);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
+            {
+                if (ct.IsCancellationRequested) throw;
+                logger.LogWarning("AI agent did not answer: {Message}", ex.Message);
+                // The server was restarted, or its AI moved or was renamed: find it again and ask once more, unless
+                // something was already done (asking again could do it twice).
+                if (attempt == 0 && ex is HttpRequestException && turn.Changes.Count == 0 && turn.Show is null
+                    && await ReconnectAsync(connected, ct) is { } found)
+                {
+                    connected = found;
+                    continue;
+                }
+                return new AiReply($"{connection.Name ?? "Your AI"} didn't answer: {Describe(ex)}", "error", turn.Changes);
+            }
         }
     }
+
+    /// <summary>
+    /// Finds the family's AI again after a change on its server, so the tablet never has to be set up again: it waits
+    /// for one that is restarting, follows a model that was renamed, and finds one that moved to another port on the
+    /// same server. The saved key goes with it (only to that server). Null when it can't be found.
+    /// </summary>
+    internal async Task<AiConnection?> ReconnectAsync(AiConnection saved, CancellationToken ct)
+    {
+        if (saved.Type is not ("openai" or "ollama") || !Uri.TryCreate(saved.Url, UriKind.Absolute, out var url)) return null;
+        AiConnection? Pick(IReadOnlyList<string> models, AiConnection at) =>
+            saved.Model is { } model && models.Contains(model) ? at with { Model = model }
+            : models.Count == 1 ? at with { Model = models[0] }
+            : null;
+        // Restarting: a model takes a few seconds to load.
+        for (var i = 0; i < 4; i++)
+        {
+            var (models, error) = await ModelsAsync(saved, null, ct);
+            if (error is null) return Keep(Pick(models, saved));
+            if (error.Contains("(check the key)", StringComparison.Ordinal)) return null;
+            await Task.Delay(ReconnectWait, ct);
+        }
+        // Moved: the same server, another port.
+        var found = await FindAsync($"{url.Scheme}://{url.Host}", null, ct) ?? [];
+        var usable = found.Where(f => !f.NeedsKey && f.Type == saved.Type && f.Models.Count > 0).ToList();
+        var same = usable.Where(f => saved.Model is { } m && f.Models.Contains(m)).ToList();
+        var chosen = same.Count == 1 ? same[0] : usable.Count == 1 ? usable[0] : null;
+        return chosen is null ? null : Keep(Pick(chosen.Models, saved with { Url = chosen.Url.TrimEnd('/') }));
+
+        AiConnection? Keep(AiConnection? now)
+        {
+            if (now is null || now == saved) return now;
+            logger.LogInformation("The AI moved: now {Url}, model {Model}", now.Url, now.Model);
+            Save(now, null);
+            return now;
+        }
+    }
+
+    /// <summary>How long to wait between looks for an AI that is restarting.</summary>
+    internal TimeSpan ReconnectWait { get; set; } = TimeSpan.FromSeconds(3);
 
     // ---- OpenAI-compatible ----------------------------------------------------------------------
 
