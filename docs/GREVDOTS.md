@@ -21,20 +21,22 @@ Voice ID (WeSpeaker ResNet34) keeps nothing. Grev Home keeps each person's voice
 
 ## Staying up to date
 
-`GET /dots/me?revision=<last>&wait=50` waits until something changes, then returns `{ id, revision, settings, commands }`.
-Commands:
+`GET /dots/me?revision=<last>&wait=50` waits until something changes, then returns `{ id, revision, settings, commands, speaker }`
+(`speaker`: see [The tablet's speaker](#the-tablets-speaker)). Commands:
 
 - `flash`: show which Dot it is.
 - `chime`.
 - `say`: say `text`.
+- `speaker`: `speaker` has changed. It's in this same answer, so there's nothing else to do.
 - `learn-voice`: learn `member`'s voice (`text` is their name). Say something like "Hi Sam, say each of these after
   me", then read out four or five short sentences. Record about four seconds of each one, `POST /embed` it to Voice ID,
   and send the result to `POST /dots/me/voice` `{ member, voice: [256 numbers] }`. Finish by saying "Got it". Grev Home
   only accepts these for five minutes after it asked.
 
 `POST /dots/me/state` `{ volume, muted, version, address, model, can }` whenever they change. `can` lists what the
-program does beyond the basics: `["play"]` once it plays songs itself (see `play` below). Until it says so, songs
-play on the screen.
+program does beyond the basics: `"play"` once it plays songs itself (see `play` below), and `"speaker"` once it can
+play the tablet's sound (see [The tablet's speaker](#the-tablets-speaker)). Until it says so, songs play on the screen.
+`address` is the Dot's IP address on the home network.
 
 ## Buttons and questions
 
@@ -56,6 +58,24 @@ Both answer `{ say, listen, stop, own, show, play }`:
   `http://<voice server>:10600/audio/<first id>` and play it through the Dot's own speaker at its volume. If that one
   fails, try the next id. Duck the song while the Dot listens or speaks, and stop it on `stop` or a long press.
 - `own`: do the button's usual job (volume, mute).
+
+## The tablet's speaker
+
+A Dot can be the tablet's speaker: songs and videos open on the tablet, and their sound comes out of the Dot. It moves
+there by itself when a song or video is asked for on that Dot, and back to the tablet once nothing has played for 10
+minutes. On the tablet, tap the time: "Sound comes out of" switches between the tablet and any Dot at any time.
+
+- Say `"speaker"` in `can`, with `address`, in `POST /dots/me/state`. Until then, the Dot isn't offered.
+- **While it's the speaker, `/dots/me` has `speaker: { port: 8472, token }`**; otherwise `speaker` is null.
+- Listen on that port for `PUT /speaker`. Take it only if its `X-GrevDot-Speaker` header is that token, and only while
+  `speaker` isn't null; otherwise answer 403. A newer connection replaces an older one.
+- The body is the sound as it plays, sent until the tablet stops: raw 48 kHz 16-bit signed little-endian mono
+  (`Content-Type: audio/L16; rate=48000; channels=1`), with no header. Play it through the Dot's own speaker at its
+  volume, keeping no more than about 150 ms buffered, so it stays in step with the video. When nothing's playing, the
+  tablet sends silence or nothing.
+- Duck it while the Dot listens or speaks, as for a song. `stop` and a long press stop the Dot's own talking or song,
+  not this: the tablet keeps control of what it plays.
+- When `speaker` goes back to null, close the connection and stop playing.
 
 ## Listening
 

@@ -7,6 +7,7 @@ if ! grep -qw grevos.installer /proc/cmdline 2>/dev/null; then
     /usr/lib/grevos/kiosk/internal-display-only &
     /usr/lib/grevos/kiosk/app-launcher &
     /usr/lib/grevos/kiosk/sound-level &
+    /usr/lib/grevos/kiosk/dot-speaker &
     /usr/lib/grevos/kiosk/screen-mode &
     /usr/lib/grevos/kiosk/remote-control &
 fi

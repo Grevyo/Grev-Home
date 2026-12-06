@@ -16,6 +16,7 @@ export function setTouchSounds(v) { localStorage.setItem(KEY, v); }
 
 /** @type {AudioContext | null} */
 let audio = null;
+let rest = 0;
 
 /** @param {[number, number][]} notes frequency and start (seconds) of each @param {number} length seconds each @param {OscillatorType} [wave] */
 function play(notes, length, wave = 'sine') {
@@ -37,6 +38,10 @@ function play(notes, length, wave = 'sine') {
       tone.start(now + at);
       tone.stop(now + at + length + 0.02);
     }
+    // Rests between taps, so the tablet's sound isn't kept open (a Dot playing it can tell when nothing's playing).
+    clearTimeout(rest);
+    const ctx = audio;
+    rest = setTimeout(() => { ctx.suspend().catch(() => {}); }, 3000);
   } catch { /* no sound on this screen */ }
 }
 

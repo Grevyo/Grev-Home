@@ -5,6 +5,8 @@ import { h, toast } from '../ui.js';
 import { touchSounds, setTouchSounds } from '../feel.js';
 
 /**
+ * @typedef {{ id: string, name: string, room: string, online: boolean }} SoundOutDot
+ * @typedef {{ dot: string | null, auto: boolean, sending: boolean, dots: SoundOutDot[] }} SoundOut
  * @typedef {{ width: number, height: number, refresh: number }} ScreenMode
  * @typedef {{ current: ScreenMode | null, modes: ScreenMode[], trying: boolean }} ScreenInfo
  */
@@ -94,7 +96,29 @@ export function soundCard() {
     microphone.textContent = s.microphone ? 'The microphone is ready.' : 'No microphone was found yet.';
   }).catch((e) => { label.textContent = e.message; });
   return h('div', { class: 'card' }, h('h2', null, 'Volume'), slider, h('div', { class: 'row' }, label, h('span', { class: 'spacer' }), mute),
-    h('p', { class: 'muted small-text' }, 'For everything: Grev Home, radio, videos and apps.'), microphone);
+    h('p', { class: 'muted small-text' }, 'For everything: Grev Home, radio, videos and apps.'), microphone, soundOutChoice());
+}
+
+/** Where the sound comes out: the tablet, or a Dot. Only there once a Dot can play it. @returns {HTMLElement} */
+function soundOutChoice() {
+  const box = h('div');
+  /** @param {SoundOut} out */
+  const paint = (out) => {
+    if (!out.dots.length) { box.replaceChildren(); return; }
+    const pick = (/** @type {string | null} */ dot) => api.setSoundOut(dot).then(paint).catch((e) => toast(e.message));
+    const on = out.dots.find((d) => d.id === out.dot);
+    box.replaceChildren(
+      h('h3', null, 'Sound comes out of'),
+      h('div', { class: 'choices' },
+        h('button', { class: out.dot ? 'choice' : 'choice on', onClick: () => pick(null) }, 'This tablet'),
+        ...out.dots.map((d) => h('button', { class: out.dot === d.id ? 'choice on' : 'choice', disabled: !d.online && out.dot !== d.id, onClick: () => pick(d.id) },
+          d.online ? d.name : `${d.name} (off)`))),
+      h('p', { class: 'muted small-text' }, on
+        ? `${out.sending ? 'Playing through' : 'Connecting to'} ${on.name}.${out.auto ? ' It comes back to the tablet when nothing’s played for 10 minutes.' : ''}`
+        : 'A song or video asked for on a Dot plays through that Dot by itself.'));
+  };
+  api.soundOut().then(paint).catch(() => {});
+  return box;
 }
 
 /** The light sounds when the screen is used. Kept on this screen. @returns {HTMLElement} */

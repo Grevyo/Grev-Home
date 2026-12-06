@@ -129,30 +129,7 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         settings["voice"]!["memberId"] = "family";
         (await Client.PutAsJsonAsync($"/api/dots/{id}", settings)).EnsureSuccessStatusCode();
 
-        void Song()
-        {
-            var queue = agent.Feeds.Queued.GetOrAdd(gm + "/chat/completions", _ => new());
-            queue.Enqueue(JsonSerializer.Serialize(new
-            {
-                choices = new[] { new { message = new { role = "assistant", content = (string?)null, tool_calls = new[] { new { id = "c1", type = "function", function = new { name = "play_youtube", arguments = "{\"search\":\"starry eyed\",\"what\":\"song\"}" } } } } } },
-            }));
-            queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Playing Starry Eyed." } } } }));
-            agent.Feeds.Queued.GetOrAdd(GrevOS.Agent.Kitchen.VideoService.MusicSearchUrl, _ => new()).Enqueue(JsonSerializer.Serialize(new
-            {
-                contents = new { tabbedSearchResultsRenderer = new { tabs = new[] { new { content = new { sections = new[] { new { musicShelfRenderer = new { contents = new[] { new
-                {
-                    musicResponsiveListItemRenderer = new
-                    {
-                        playlistItemData = new { videoId = "U7bcxUC18Jg" },
-                        flexColumns = new object[]
-                        {
-                            new { musicResponsiveListItemFlexColumnRenderer = new { text = new { runs = new[] { new { text = "Starry Eyed" } } } } },
-                            new { musicResponsiveListItemFlexColumnRenderer = new { text = new { runs = new[] { new { text = "Ellie Goulding" } } } } },
-                        },
-                    },
-                } } } } } } } } } },
-            }));
-        }
+        void Song() => QueueSong(gm);
 
         var dots = agent.Services.GetRequiredService<DotsService>();
         var sessions = agent.Services.GetRequiredService<GrevOS.Agent.Data.MemberSessions>();
@@ -208,6 +185,71 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
     }
 
     [Fact]
+    public async Task A_song_asked_for_on_a_dot_plays_through_it_until_it_is_switched_back_or_goes_quiet()
+    {
+        var (id, dot) = await AddDot("Kitchen Speaker");
+        const string gm = "http://gm-home-dot-speaker.test:8090/v1";
+        (await Client.PutAsJsonAsync("/api/ai", new
+        {
+            connection = new { type = "openai", url = gm, model = "gm-home-1", name = "GM", shareHousehold = true, allowActions = true },
+            adminGrevId = adminId, adminPin = "4321",
+        })).EnsureSuccessStatusCode();
+        var settings = JsonNode.Parse((await dot.GetFromJsonAsync<JsonElement>("/dots/me")).GetProperty("settings").GetRawText())!;
+        settings["voice"]!["memberId"] = "family";
+        settings["sound"]!["musicOn"] = "screen";
+        (await Client.PutAsJsonAsync($"/api/dots/{id}", settings)).EnsureSuccessStatusCode();
+        agent.Services.GetRequiredService<GrevOS.Agent.Data.MemberSessions>().OnScreen(null);
+        var dots = agent.Services.GetRequiredService<DotsService>();
+        var request = Path.Combine(agent.SysRoot, "run/grevos-apps/speaker.json");
+        var status = Path.Combine(agent.SysRoot, "run/grevos-kiosk/speaker.json");
+        async Task<JsonElement> Out() => await Client.GetFromJsonAsync<JsonElement>("/api/sound/out");
+
+        // Until its program says it can be a speaker, it isn't offered.
+        Assert.DoesNotContain((await Out()).GetProperty("dots").EnumerateArray(), d => d.GetProperty("id").GetString() == id);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PutAsJsonAsync("/api/sound/out", new { dot = id })).StatusCode);
+        (await dot.PostAsJsonAsync("/dots/me/state", new { volume = 5, address = "192.168.1.70", can = new[] { "speaker" } })).EnsureSuccessStatusCode();
+        Assert.Contains((await Out()).GetProperty("dots").EnumerateArray(), d => d.GetProperty("id").GetString() == id);
+
+        // A song asked for on it opens on the screen, and its sound comes out of the Dot, with a key only it hears.
+        QueueSong(gm);
+        Assert.Equal("music", (await Ask(dot, "play starry eyed")).GetProperty("show").GetProperty("screen").GetString());
+        var now = await Out();
+        Assert.Equal(id, now.GetProperty("dot").GetString());
+        Assert.True(now.GetProperty("auto").GetBoolean());
+        var sent = JsonNode.Parse(File.ReadAllText(request))!;
+        Assert.Equal("192.168.1.70", sent["address"]!.GetValue<string>());
+        Assert.Equal(DotsService.SpeakerPort, sent["port"]!.GetValue<int>());
+        var me = await dot.GetFromJsonAsync<JsonElement>("/dots/me");
+        Assert.Equal(sent["token"]!.GetValue<string>(), me.GetProperty("speaker").GetProperty("token").GetString());
+
+        // If the Dot comes back on another address, the sound follows it, with the same key.
+        (await dot.PostAsJsonAsync("/dots/me/state", new { volume = 5, address = "192.168.1.71", can = new[] { "speaker" } })).EnsureSuccessStatusCode();
+        var moved = JsonNode.Parse(File.ReadAllText(request))!;
+        Assert.Equal("192.168.1.71", moved["address"]!.GetValue<string>());
+        Assert.Equal(sent["token"]!.GetValue<string>(), moved["token"]!.GetValue<string>());
+
+        // It stays while something plays, and comes back to the tablet once nothing has for a while.
+        var later = DateTimeOffset.UtcNow + DotsService.SoundOutQuiet + TimeSpan.FromMinutes(1);
+        Directory.CreateDirectory(Path.GetDirectoryName(status)!);
+        File.WriteAllText(status, $$"""{"dot": "{{id}}", "sending": true, "playing": true}""");
+        dots.CheckSoundOut(later);
+        Assert.Equal(id, (await Out()).GetProperty("dot").GetString());
+        File.WriteAllText(status, $$"""{"dot": "{{id}}", "sending": true, "playing": false}""");
+        dots.CheckSoundOut(later + DotsService.SoundOutQuiet);
+        Assert.Equal(JsonValueKind.Null, (await Out()).GetProperty("dot").ValueKind);
+        Assert.Null(JsonNode.Parse(File.ReadAllText(request))!["dot"]);
+        Assert.Equal(JsonValueKind.Null, (await dot.GetFromJsonAsync<JsonElement>("/dots/me")).GetProperty("speaker").ValueKind);
+
+        // Chosen on the screen, it stays until it's switched back.
+        (await Client.PutAsJsonAsync("/api/sound/out", new { dot = id })).EnsureSuccessStatusCode();
+        Assert.False((await Out()).GetProperty("auto").GetBoolean());
+        dots.CheckSoundOut(DateTimeOffset.UtcNow + DotsService.SoundOutQuiet * 3);
+        Assert.Equal(id, (await Out()).GetProperty("dot").GetString());
+        (await Client.PutAsJsonAsync("/api/sound/out", new { dot = (string?)null })).EnsureSuccessStatusCode();
+        Assert.Equal(JsonValueKind.Null, (await Out()).GetProperty("dot").ValueKind);
+    }
+
+    [Fact]
     public async Task A_dot_listens_for_the_answer_to_its_question_and_waits_when_cut_off()
     {
         var (id, dot) = await AddDot("Kitchen Dot");
@@ -248,6 +290,32 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Sunny." } } } }));
         await Ask(dot, "Tell me the weather");
         Assert.DoesNotContain("Remind me", Last());
+    }
+
+    /// <summary>The AI and YouTube Music answer the next "play starry eyed" with Starry Eyed.</summary>
+    private void QueueSong(string gm)
+    {
+        var queue = agent.Feeds.Queued.GetOrAdd(gm + "/chat/completions", _ => new());
+        queue.Enqueue(JsonSerializer.Serialize(new
+        {
+            choices = new[] { new { message = new { role = "assistant", content = (string?)null, tool_calls = new[] { new { id = "c1", type = "function", function = new { name = "play_youtube", arguments = "{\"search\":\"starry eyed\",\"what\":\"song\"}" } } } } } },
+        }));
+        queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Playing Starry Eyed." } } } }));
+        agent.Feeds.Queued.GetOrAdd(GrevOS.Agent.Kitchen.VideoService.MusicSearchUrl, _ => new()).Enqueue(JsonSerializer.Serialize(new
+        {
+            contents = new { tabbedSearchResultsRenderer = new { tabs = new[] { new { content = new { sections = new[] { new { musicShelfRenderer = new { contents = new[] { new
+            {
+                musicResponsiveListItemRenderer = new
+                {
+                    playlistItemData = new { videoId = "U7bcxUC18Jg" },
+                    flexColumns = new object[]
+                    {
+                        new { musicResponsiveListItemFlexColumnRenderer = new { text = new { runs = new[] { new { text = "Starry Eyed" } } } } },
+                        new { musicResponsiveListItemFlexColumnRenderer = new { text = new { runs = new[] { new { text = "Ellie Goulding" } } } } },
+                    },
+                },
+            } } } } } } } } } },
+        }));
     }
 
     private static async Task<JsonElement> Ask(HttpClient dot, string text, float[]? voice = null) =>
