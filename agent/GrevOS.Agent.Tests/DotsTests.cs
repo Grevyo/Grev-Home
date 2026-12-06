@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GrevOS.Agent.Dots;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GrevOS.Agent.Tests;
 
@@ -137,6 +138,11 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.Contains("didn't catch", again.GetProperty("say").GetString());
         Assert.True(again.GetProperty("listen").GetBoolean());
         var guest = await Ask(dot, "I'm a guest");
+        // "Everyone" is the household, even with an Eve in the family.
+        (await Client.PostAsJsonAsync("/api/members", new { name = "Eve", colour = "#FF8800", adminGrevId = adminId, adminPin = "4321" })).EnsureSuccessStatusCode();
+        var dots = agent.Services.GetRequiredService<DotsService>();
+        Assert.Equal("family", dots.SpeakerIn("everyone")!.Kind);
+        Assert.Equal("Eve", dots.SpeakerIn("it's eve")!.Name);
         Assert.DoesNotContain("Who's asking", guest.GetProperty("say").GetString());
         Assert.DoesNotContain("Jelly", guest.GetProperty("say").GetString());
     }
@@ -154,7 +160,9 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.Equal("learn-voice", learn.GetProperty("kind").GetString());
         Assert.Equal(adminId, learn.GetProperty("member").GetString());
         for (var n = 0; n < 3; n++) (await dot.PostAsJsonAsync("/dots/me/voice", new { member = adminId, voice = Voice(1, 0.2) })).EnsureSuccessStatusCode();
-        Assert.Equal(3, (await Client.GetFromJsonAsync<JsonElement>("/api/voices")).GetProperty("voices").GetProperty(adminId).GetInt32());
+        var voices = await Client.GetFromJsonAsync<JsonElement>("/api/voices");
+        Assert.Equal(3, voices.GetProperty("voices").GetProperty(adminId).GetInt32());
+        Assert.Equal(3, voices.GetProperty("heard").GetProperty(adminId).GetInt32());
 
         // A stranger's voice is asked who they are; the admin's is answered straight away.
         Assert.Equal("Who's asking?", (await Ask(dot, "what's the shopping list", Voice(2))).GetProperty("say").GetString());

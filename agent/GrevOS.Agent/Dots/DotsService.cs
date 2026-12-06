@@ -83,7 +83,7 @@ public sealed partial class DotsService
     private readonly VoiceService _voices;
     private readonly ConcurrentDictionary<string, (DotSpeaker Speaker, DateTimeOffset Until)> _speakers = new();
     private readonly ConcurrentDictionary<string, (string Question, int Tries, DateTimeOffset Until)> _asking = new();
-    private readonly ConcurrentDictionary<string, (string GrevId, DateTimeOffset Until)> _learning = new();
+    private readonly ConcurrentDictionary<string, (string GrevId, DateTimeOffset Until, int Heard)> _learning = new();
     private readonly ILogger<DotsService> _logger;
     private readonly Lock _gate = new();
     private readonly ConcurrentDictionary<string, DotPairing> _pairings = new();
@@ -399,11 +399,14 @@ public sealed partial class DotsService
     /// <summary>A name, "guest" or "family" in the answer to "Who's asking?".</summary>
     public DotSpeaker? SpeakerIn(string text)
     {
-        var words = WordPattern().Matches(Normalise(text)).Select(m => m.Value).ToHashSet();
+        var said = WordPattern().Matches(Normalise(text)).Select(m => m.Value).ToList();
+        var words = said.ToHashSet();
+        var spoken = $" {string.Join(' ', said)} ";
         foreach (var m in _store.GetMembers())
         {
-            var first = Normalise(m.Name).Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-            if (first is not null && (words.Contains(first) || Normalise(text).Contains(Normalise(m.Name)))) return new DotSpeaker("member", m.GrevId, m.Name);
+            // Whole words only: "everyone" isn't Eve.
+            var name = WordPattern().Matches(Normalise(m.Name)).Select(x => x.Value).ToList();
+            if (name.Count > 0 && (words.Contains(name[0]) || spoken.Contains($" {string.Join(' ', name)} "))) return new DotSpeaker("member", m.GrevId, m.Name);
         }
         if (words.Overlaps(["guest", "visitor", "friend", "visiting"])) return DotSpeaker.Guest;
         if (words.Overlaps(["family", "everyone", "everybody", "household", "us"])) return DotSpeaker.Family;
@@ -423,14 +426,21 @@ public sealed partial class DotsService
     public bool StartLearning(string id, Member member)
     {
         if (!Send(id, new DotCommand("learn-voice", member.Name, member.GrevId))) return false;
-        _learning[id] = (member.GrevId, DateTimeOffset.UtcNow + LearnWithin);
+        _learning[id] = (member.GrevId, DateTimeOffset.UtcNow + LearnWithin, 0);
         return true;
     }
 
+    /// <summary>How many sentences each person has said since a Dot was last asked to learn their voice.</summary>
+    public IReadOnlyDictionary<string, int> Heard() => _learning.Values.Where(l => l.Until > DateTimeOffset.UtcNow)
+        .GroupBy(l => l.GrevId).ToDictionary(g => g.Key, g => g.Max(l => l.Heard));
+
     /// <summary>One sentence's voiceprint, from a Dot that was asked to learn this person's voice.</summary>
-    public bool Learn(string id, string? grevId, IReadOnlyList<float>? voice) =>
-        grevId is not null && _learning.TryGetValue(id, out var learning) && learning.GrevId == grevId && learning.Until > DateTimeOffset.UtcNow
-        && _voices.Add(grevId, voice);
+    public bool Learn(string id, string? grevId, IReadOnlyList<float>? voice)
+    {
+        if (grevId is null || !_learning.TryGetValue(id, out var learning) || learning.GrevId != grevId || learning.Until <= DateTimeOffset.UtcNow || !_voices.Add(grevId, voice)) return false;
+        _learning[id] = learning with { Heard = learning.Heard + 1 };
+        return true;
+    }
 
     private async Task<DotReply> RunAsync(GrevDot dot, IEnumerable<string> lines, CancellationToken ct)
     {

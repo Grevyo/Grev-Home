@@ -27,19 +27,20 @@ export function voiceCard(me) {
   const card = h('div', { class: 'card' }, h('h2', null, '🎙️ Your voice'), h('p', { class: 'muted' }, 'Loading…'));
   /** @type {string | null} the Dot learning it now */
   let learning = null;
-  let started = 0;
   let poll = 0;
   const paint = async () => {
     /** @type {GrevDot[]} */
     let dots = [];
     let count = 0;
+    let heard = 0;
     try {
       const [got, voices] = await Promise.all([api.dots(), api.voices()]);
       dots = got.dots;
       count = voices.voices[me.grevId] || 0;
+      heard = voices.heard[me.grevId] || 0;
     } catch (e) { card.replaceChildren(h('h2', null, '🎙️ Your voice'), h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); return; }
     if (!card.isConnected && poll) { clearInterval(poll); poll = 0; return; }
-    if (learning && count >= started + 3) { learning = null; clearInterval(poll); poll = 0; toast('Learned: the Dots know your voice now'); }
+    if (learning && heard >= 3) { learning = null; clearInterval(poll); poll = 0; toast('Learned: the Dots know your voice now'); }
     const dot = dots.find((d) => d.id === learning);
     card.replaceChildren(h('h2', null, '🎙️ Your voice'),
       h('p', { class: 'muted' }, count ? `A Dot has learned your voice (${count} sentences). When you ask a Dot something, it knows it’s you: your calendar, your lists.`
@@ -49,7 +50,7 @@ export function voiceCard(me) {
         ...dots.map((d) => h('button', { disabled: !d.online || !!learning, onClick: async () => {
           try {
             await api.learnVoice(d.id, me.grevId);
-            learning = d.id; started = count;
+            learning = d.id;
             clearInterval(poll);
             const until = Date.now() + 5 * 60 * 1000;
             poll = window.setInterval(() => { if (Date.now() > until) { learning = null; clearInterval(poll); poll = 0; } paint(); }, 3000);
