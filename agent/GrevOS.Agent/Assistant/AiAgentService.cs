@@ -428,6 +428,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             system.Append(" Use the tools to look things up and to do what's asked. Never make up what's in the house, recipes, events or videos: ")
                   .Append("if a tool finds nothing, say so. When a tool plays or opens something, just say what's playing or open. Say what you changed. ")
                   .Append("Only say something is done if a tool did it and said so: if no tool can do it, or a tool says it couldn't, say that plainly. ")
+                  .Append("If something you need is missing, ask one short question and stop; their answer comes next. ")
                   .Append("You can do anything the tablet can: for anything without its own tool, find the call with tablet_actions and make it with tablet_do.");
         }
         else if (c.ShareHousehold) system.Append("\n\nHousehold right now (JSON): ").Append(HouseholdContext().ToJsonString());
@@ -532,7 +533,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 new JsonObject { ["item"] = Str("e.g. 'eggs'"), ["amount"] = Num("How many or how much (default 1)") }, "item"),
             Tool("bought_stock", "Record shopping that was bought, adding it to the home supplies.",
                 new JsonObject { ["item"] = Str("e.g. 'yoghurts'"), ["amount"] = Num("How many (default 1)"), ["location"] = Str("fridge, freezer, cupboard, drinks, cleaning or toiletries") }, "item"),
-            Tool("add_calendar_event", "Add an event to the family calendar.",
+            Tool("add_calendar_event", "Add an event to the family calendar. If they didn't say what it is or when, ask them first (one short question): never guess a time.",
                 new JsonObject
                 {
                     ["title"] = Str("What it is"),

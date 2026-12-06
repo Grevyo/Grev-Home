@@ -61,11 +61,14 @@ Both answer `{ say, listen, stop, own, show, play }`:
 
 These make talking to a Dot feel natural:
 
-- **Answering a question (`listen: true`): start recording the moment playback of `say` ends.** Keep the microphone
+- **Answering a question (`listen: true`): start recording the moment playback of `say` ends.** Grev Home sends
+  `listen: true` after "Who's asking?", whenever the AI asks something back, and with "Go on." when someone was cut
+  off part way (it puts the two parts together). Keep the microphone
   open while speaking and start keeping audio as soon as the speaker stops; don't wait for a wake word, a chime or the
   microphone to restart. The person usually starts to answer within half a second.
 - Drop the Dot's own voice: ignore the first ~150 ms after playback ends (echo), not more.
-- **Don't stop on a short pause.** Stop recording after about 1.2 seconds of quiet once speech has started, or after
+- **Don't stop on a short pause.** Stop recording after about 1.5 seconds of quiet once speech has started (people pause between words for
+  half a second or more: a quarter-second gap is never the end), or after
   about 5 seconds if nobody has started talking (so "Who's asking?" gets its answer even after a moment's thought).
   Never stop before 1.5 seconds, and stop at 15 seconds at the most.
 - Judge quiet against the room's own noise (measured just before listening), not a fixed level, so a quiet voice or a
