@@ -73,6 +73,8 @@ export function slides(changed) {
   let held = false;
   /** The next photo was due while it was held. */
   let due = false;
+  /** Videos that were going to start while it was held. @type {Set<HTMLVideoElement>} */
+  const waiting = new Set();
   let slide = 0;
   let loading = 0;
   let showingAt = 0;
@@ -111,13 +113,14 @@ export function slides(changed) {
   };
   /** @param {HTMLVideoElement} video */
   const playBuffered = (video) => {
+    if (held) { waiting.add(video); return; }
     if (!look.preload || video.readyState >= HTMLMediaElement.HAVE_ENOUGH_DATA) {
       video.play().catch(() => {});
       return;
     }
     video.oncanplaythrough = () => {
       video.oncanplaythrough = null;
-      if (el.contains(video)) video.play().catch(() => {});
+      if (el.contains(video)) playBuffered(video);
     };
   };
   const discard = (/** @type {Element} */ node) => {
@@ -316,6 +319,8 @@ export function slides(changed) {
         return;
       }
       for (const video of el.querySelectorAll('video.show')) /** @type {HTMLVideoElement} */ (video).play().catch(() => {});
+      for (const video of waiting) if (el.contains(video)) playBuffered(video);
+      waiting.clear();
       if (due) { due = false; next(); }
     },
     stop() { slide++; clearTimeout(timer); clearInterval(refresh); key = ''; clear(); },
