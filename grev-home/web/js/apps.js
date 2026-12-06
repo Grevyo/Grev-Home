@@ -136,18 +136,22 @@ export async function openApp(app, link) {
   return opened;
 }
 
-/** The YouTube Music app, for songs asked for by voice. */
-const MUSIC = /** @type {StoreApp} */ (/** @type {unknown} */ ({ id: 'youtube-music', icon: '🎶', name: 'YouTube Music' }));
+/** The YouTube apps, for songs and videos asked for by voice. */
+const YOUTUBE = {
+  music: { app: /** @type {StoreApp} */ (/** @type {unknown} */ ({ id: 'youtube-music', icon: '🎶', name: 'YouTube Music' })), page: 'https://music.youtube.com/watch?v=' },
+  youtube: { app: /** @type {StoreApp} */ (/** @type {unknown} */ ({ id: 'youtube', icon: '▶️', name: 'YouTube' })), page: 'https://www.youtube.com/watch?v=' },
+};
 
 /**
- * Plays a song found on YouTube Music ("ytm:ID,ID…"), full screen in the YouTube Music app. Where that can't open,
- * it plays in the video player instead, trying each one in turn.
- * @param {string} part
+ * Plays a song found on YouTube Music ("ytm:ID,ID…") or a video found on YouTube ("yt:ID,ID…"), full screen in the
+ * YouTube Music or YouTube app. Where that can't open, it plays in the video player instead, trying each one in turn.
+ * @param {'music' | 'youtube'} which @param {string} part
  */
-export async function playSong(part) {
-  const ids = part.slice(4).split(',').filter((id) => /^[\w-]{11}$/.test(id));
+export async function playOnYouTube(which, part) {
+  const ids = part.slice(part.indexOf(':') + 1).split(',').filter((id) => /^[\w-]{11}$/.test(id));
   if (!ids.length) return;
-  stopMedia(); // the song has the speakers now
-  if (await openApp(MUSIC, `https://music.youtube.com/watch?v=${ids[0]}`)) return;
+  stopMedia(); // it has the speakers now
+  const { app, page } = YOUTUBE[which];
+  if (await openApp(app, page + ids[0])) return;
   go('videos', `yt:${ids.join(',')}`);
 }

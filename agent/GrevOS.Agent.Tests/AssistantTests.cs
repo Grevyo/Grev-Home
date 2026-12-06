@@ -258,7 +258,7 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         var reply = await Ask("play mr brightside on youtube");
         Assert.Equal("Playing Mr Brightside.", reply.GetProperty("reply").GetString());
         var show = reply.GetProperty("show");
-        Assert.Equal("videos", show.GetProperty("screen").GetString());
+        Assert.Equal("youtube", show.GetProperty("screen").GetString());
         Assert.StartsWith("yt:gGdGFtwCNBE", show.GetProperty("part").GetString());
         Assert.Matches("^yt:[A-Za-z0-9_-]{11}(,[A-Za-z0-9_-]{11})*$", show.GetProperty("part").GetString());
         Assert.Equal("The Killers - Mr. Brightside (Official Music Video)", show.GetProperty("title").GetString());
