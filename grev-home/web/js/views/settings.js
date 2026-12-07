@@ -75,6 +75,11 @@ export function renderSettings(root) {
     ['about', 'ℹ️  About'],
     ['power', '⏻  Power'],
   ];
+  /** Headings in the list, before the part each group starts with. @type {Record<string, string>} */
+  const GROUPS = { display: 'Screen and sound', wifi: 'Connections', family: 'Family and home', ai: 'Extras', updates: 'This device' };
+  // In those groups: Connections and Smart home sit with Wi-Fi and Bluetooth.
+  const ORDER = ['display', 'sound', 'wifi', 'bluetooth', 'connections', 'smarthome', 'family', 'calendars', 'location', 'grevdad', 'ai', 'photos', 'files', 'updates', 'about', 'power'];
+  sections.sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
   let current = sections.some(([id]) => id === state.part) ? state.part : 'display';
   /** @type {(() => void) | null} */
   let paneCleanup = null;
@@ -83,8 +88,8 @@ export function renderSettings(root) {
 
   const show = () => {
     if (paneCleanup) { paneCleanup(); paneCleanup = null; }
-    nav.replaceChildren(...sections.map(([id, label]) =>
-      h('button', { class: id === current ? 'active' : '', onClick: () => { current = state.part = id; show(); } }, label)));
+    nav.replaceChildren(...sections.flatMap(([id, label]) => [GROUPS[id] ? h('span', { class: 'nav-group' }, GROUPS[id]) : '',
+      h('button', { class: id === current ? 'active' : '', onClick: () => { current = state.part = id; show(); } }, label)]));
     pane.replaceChildren(...renderPane(current));
   };
 

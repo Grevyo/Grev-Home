@@ -4,7 +4,7 @@
   "position": "top",
   "height": 108,
   "modules-left": ["custom/home", "custom/back", "custom/forward", "custom/drawn"],
-  "modules-right": ["custom/ask", "group/account", "group/status", "custom/keyboard"],
+  "modules-right": ["custom/ask", "group/account", "group/status", "group/edit", "custom/keyboard"],
   "custom/home": { "format": " ", "tooltip": false, "on-click-release": "kill -USR1 \"$GREVOS_FRAME_PID\"" },
   "custom/drawn": { "format": "", "tooltip": false, "interval": "once", "exec": ": > \"$GREVOS_FRAME/drawn\"" },
   "custom/back": { "format": "←", "tooltip": false, "on-click-release": "wtype -M alt -k Left -m alt" },
@@ -19,5 +19,11 @@
   "network": { "format": " ", "format-ethernet": "", "format-disconnected": "No Wi-Fi", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --panel" },
   "battery": { "format": "🔋 {capacity}%", "format-charging": "", "format-plugged": "", "format-full": "", "format-not-charging": "", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --panel" },
   "clock": { "format": "{:%H:%M}", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --panel" },
+  "group/edit": { "orientation": "inherit", "drawer": {"click-to-reveal": true, "transition-duration": 250, "transition-left-to-right": false}, "modules": ["custom/edit", "custom/selectall", "custom/copy", "custom/cut", "custom/paste"] },
+  "custom/edit": { "format": "✂ Edit", "tooltip": false },
+  "custom/selectall": { "format": "Select all", "tooltip": false, "on-click-release": "wtype -M ctrl a -m ctrl" },
+  "custom/copy": { "format": "Copy", "tooltip": false, "on-click-release": "wtype -M ctrl c -m ctrl" },
+  "custom/cut": { "format": "Cut", "tooltip": false, "on-click-release": "wtype -M ctrl x -m ctrl" },
+  "custom/paste": { "format": "Paste", "tooltip": false, "on-click-release": "wtype -M ctrl v -m ctrl" },
   "custom/keyboard": { "format": "⌨ Keyboard", "tooltip": false, "on-click-release": "/usr/lib/grevos/kiosk/app-frame --keyboard" }
 }

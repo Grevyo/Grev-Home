@@ -5,6 +5,7 @@ import { h, toast, openKeyboard, textField, dateText, folds } from '../ui.js';
 import { state, go, onBack } from '../main.js';
 import { startOfDay, addDays, dayKey } from '../cal.js';
 import { numberField } from '../pickers.js';
+import { emojiChoices } from '../emoji.js';
 import { dishIcon } from '../tiles.js';
 import { openMade } from './made.js';
 import { startTimer } from './kitchen.js';
@@ -406,7 +407,7 @@ export function renderMeals(root) {
         part('steps', '👩‍🍳', 'Steps', data.steps.length ? String(data.steps.length) : 'None yet', ...rows(data.steps, 'Step'), add(data.steps, 'Step, e.g. Fry the onions for 5 minutes', '+ Add a step')),
         part('picture', '🖼️', 'Picture', data.photo ? 'Photo' : data.emoji || dishIcon(data.title),
           data.photo ? h('button', { onClick: () => { data.photo = null; draw(); } }, 'Remove the photo') : '',
-          h('div', { class: 'choices' }, ...PICTURES.map((p) => h('button', { class: data.emoji === p ? 'choice on' : 'choice', onClick: () => { data.emoji = p; draw(); } }, p)))),
+          emojiChoices({ value: data.emoji, suggested: PICTURES, title: 'A picture for it', onPick: (e) => { data.emoji = e; draw(); } })),
         part('size', '👪', 'Serves and time', [data.serves ? `Serves ${data.serves}` : '', data.time].filter(Boolean).join(' · ') || 'Not set',
           h('label', null, 'How many it serves'),
           numberField({ title: 'Serves', value: data.serves ? Number(data.serves) : null, none: 'Not set', min: 1, steps: [-1, 1], onChange: (n) => { data.serves = n ? String(n) : null; draw(); } }),

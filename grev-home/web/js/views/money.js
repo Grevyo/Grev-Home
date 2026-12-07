@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { h, toast, avatar, textField, dateText } from '../ui.js';
 import { state, go, onBack } from '../main.js';
 import { adminApproval } from '../admin.js';
+import { emojiChoices } from '../emoji.js';
 import { confirmSheet } from './files.js';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -188,9 +189,7 @@ export function renderMoney(root) {
     let goalTitle = '';
     let emoji = GOAL_EMOJI[0];
     const layer = h('div', { class: 'assistant-layer centre' });
-    const emojiRow = h('div', { class: 'chips' });
-    const paintEmoji = () => emojiRow.replaceChildren(...GOAL_EMOJI.map((e) => h('button', { class: e === emoji ? 'chip active emoji' : 'chip emoji', onClick: () => { emoji = e; paintEmoji(); } }, e)));
-    paintEmoji();
+    const emojiRow = emojiChoices({ value: emoji, suggested: GOAL_EMOJI, title: 'A picture for the goal', onPick: (e) => { emoji = e; } });
     layer.append(h('div', { class: 'sheet' },
       h('h2', null, '🎯 A new goal'),
       textField({ placeholder: 'What is it? e.g. Lego set', maxLength: 60, onChange: (v) => { goalTitle = v; } }).el,

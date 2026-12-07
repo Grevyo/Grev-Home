@@ -16,7 +16,14 @@ const GROUP = 'h3.device-group, h3.group-head';
 
 const app = () => /** @type {HTMLElement} */ (document.getElementById('app'));
 const nameOf = (/** @type {HTMLElement} */ head) => (head.dataset.fold || head.textContent || '').trim();
-const isShut = (/** @type {HTMLElement} */ head) => chosen[nameOf(head)] ?? head.dataset.foldStart === 'shut';
+/** Where more than two panels sit together, only the first starts open, so a long page starts as a list of headings. @param {HTMLElement} head */
+const startsShut = (head) => {
+  if (head.dataset.foldStart) return head.dataset.foldStart === 'shut';
+  const card = head.matches(GROUP) ? null : head.closest('.card');
+  const all = card && card.parentElement ? card.parentElement.querySelectorAll(':scope > .card') : [];
+  return all.length > 2 && all[0] !== card;
+};
+const isShut = (/** @type {HTMLElement} */ head) => chosen[nameOf(head)] ?? startsShut(head);
 
 /** @param {HTMLElement} head */
 function apply(head) {
