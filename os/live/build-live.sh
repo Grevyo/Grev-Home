@@ -70,7 +70,9 @@ printf '127.0.0.1\tlocalhost\n127.0.1.1\tgrevos\n::1\tlocalhost ip6-localhost ip
 in_root adduser --disabled-password --gecos "GrevOS admin" grev >/dev/null
 in_root adduser grev sudo >/dev/null
 in_root passwd -l grev >/dev/null
-in_root systemctl enable NetworkManager ssh >/dev/null 2>&1 || true
+in_root systemctl enable NetworkManager >/dev/null 2>&1 || true
+# Remote login (SSH) starts when someone connects, rather than waiting all day.
+in_root systemctl enable ssh.socket >/dev/null 2>&1 || in_root systemctl enable ssh >/dev/null 2>&1 || true
 
 # The installer parts (removed again by the installer when it copies the system to the disk).
 cp -a "$overlay"/. "$root"/

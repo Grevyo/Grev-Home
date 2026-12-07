@@ -122,6 +122,26 @@ jobs:
             -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReadyToRun=true -p:DebugType=none \
             -p:Version="$(tr -d '[:space:]' < os/VERSION)" --output build/agent
 
+      - name: Bundle Grev Home
+        # One minified file for the tablet to load instead of ~50 modules, and minified styles. The separate files
+        # stay too: if the bundle doesn't start within 15 seconds, the page loads them instead.
+        run: |
+          rm -rf build/web && mkdir -p build && cp -a grev-home/web build/web
+          npx --yes esbuild@0.25.10 grev-home/web/js/main.js --bundle --format=esm --minify --target=chrome120 --outfile=build/web/js/app.min.js
+          npx --yes esbuild@0.25.10 grev-home/web/css/app.css --minify --target=chrome120 --outfile=build/web/css/app.css
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('build/web/index.html')
+          s = p.read_text()
+          old = '<script type="module" src="js/main.js"></script>'
+          new = ('<script type="module" src="js/app.min.js"></script>'
+                 '<script>setTimeout(() => { if (!document.documentElement.hasAttribute("data-started")) {'
+                 ' const s = document.createElement("script"); s.type = "module"; s.src = "js/main.js"; document.body.append(s); } }, 15000);</script>')
+          assert old in s
+          p.write_text(s.replace(old, new))
+          PY
+          ls -la build/web/js/app.min.js build/web/css/app.css
+
       - name: Build Debian packages
         env: # calendar sign-in (docs/CALENDARS.md)
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
@@ -130,7 +150,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq dpkg-dev apt-utils >/dev/null
-          bash os/build-packages.sh build/agent grev-home/web dist
+          bash os/build-packages.sh build/agent build/web dist
           ls -la dist
 
       - uses: actions/upload-artifact@v4

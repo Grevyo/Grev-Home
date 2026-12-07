@@ -29,6 +29,16 @@ if [ -d /run/systemd/system ]; then
     # The previous version's unpacked libraries (each version unpacks its own).
     rm -rf /var/cache/grevos/bundle
     systemctl restart grevos-agent.service || true
+    # Remote login (SSH) starts when someone connects instead of waiting all day. Connections already open stay open.
+    # Only on its usual port, and put back if the socket doesn't start.
+    if systemctl is-enabled --quiet ssh.service 2>/dev/null && systemctl cat ssh.socket >/dev/null 2>&1 &&
+        ! grep -qsiE '^[[:space:]]*(Port|ListenAddress)[[:space:]]' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf; then
+        systemctl disable --now ssh.service >/dev/null 2>&1 || true
+        if ! systemctl enable --now ssh.socket >/dev/null 2>&1; then
+            systemctl disable ssh.socket >/dev/null 2>&1 || true
+            systemctl enable --now ssh.service >/dev/null 2>&1 || true
+        fi
+    fi
     # A small journal (journald.conf.d/90-grevos.conf).
     systemctl restart systemd-journald >/dev/null 2>&1 || true
     # Power button: tap locks, hold turns off (logind.conf.d/90-grevos.conf).

@@ -123,6 +123,16 @@ export function clockTile(format) {
   return { el, stop: () => timers.forEach(clearInterval), choices: CLOCK_SHOWN, restyle: own.restyle };
 }
 
+/**
+ * Puts a tile's new contents in, unless they'd look just the same: the tiles reload every few minutes, and most of the
+ * time nothing has changed, so redrawing them would only cost the screen a repaint.
+ * @param {HTMLElement} body @param {...(Node | string | null | undefined | false)} children
+ */
+function refill(body, ...children) {
+  const next = h('div', null, ...children);
+  if (next.innerHTML !== body.innerHTML) body.replaceChildren(...next.childNodes);
+}
+
 /** @type {Choice[]} */
 const WEATHER_SHOWN = [
   ['show', 'Show', [['', 'Everything'], ['now', 'Just now'], ['days', 'Just the days ahead']]],
@@ -153,11 +163,11 @@ export function weatherTile(open) {
     const report = latest;
     el.classList.toggle('with-sky', !!report && !own.look.sky);
     if (!report) {
-      body.replaceChildren(h('div', { class: 'medium' }, 'No location set'), h('div', { class: 'small' }, 'Choose your town in Settings → Location.'));
+      refill(body, h('div', { class: 'medium' }, 'No location set'), h('div', { class: 'small' }, 'Choose your town in Settings → Location.'));
       return;
     }
     scene.paint(report, true, own.look.scene);
-    body.replaceChildren(
+    refill(body, 
       own.look.show === 'days' ? '' : h('div', { class: 'row', style: { gap: '14px' } },
         h('span', { class: 'icon' }, report.now.icon),
         h('span', { class: 'big' }, `${Math.round(report.now.temperature)}°`),
@@ -173,7 +183,7 @@ export function weatherTile(open) {
       latest = await api.weather();
       draw();
     } catch (e) {
-      body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message));
+      refill(body, h('div', { class: 'small' }, /** @type {Error} */ (e).message));
     }
   };
   const el = h(open ? 'button' : 'div', { class: 'tile wide', onClick: open }, scene.el, h('div', { class: 'label' }, 'Weather'), body);
@@ -221,9 +231,9 @@ export function agendaTile(members, format, open) {
       };
       const lines = Array.from({ length: days }, (_, i) => addDays(today, i)).flatMap((day, i) =>
         group(day, ['Today', 'Tomorrow'][i] || day.toLocaleDateString('en-GB', { weekday: 'long' })));
-      body.replaceChildren(own.look.day ? '' : dayLine(all, members), ...(lines.length ? lines : [h('div', { class: 'medium' }, 'Nothing coming up'), h('div', { class: 'small' }, 'Tap to add something to the family calendar.')]));
+      refill(body, own.look.day ? '' : dayLine(all, members), ...(lines.length ? lines : [h('div', { class: 'medium' }, 'Nothing coming up'), h('div', { class: 'small' }, 'Tap to add something to the family calendar.')]));
     } catch (e) {
-      body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message));
+      refill(body, h('div', { class: 'small' }, /** @type {Error} */ (e).message));
     }
   };
   const own = ownLook(load);
@@ -248,7 +258,8 @@ export function choresTile(members, open) {
   let asked = 0;
   const people = [...members.map((m) => ({ id: /** @type {string | null} */ (m.grevId), name: m.name, colour: m.colour })), { id: null, name: 'Anyone', colour: '#7b8bc4' }];
   /** @param {import('./chores.js').Chore[]} chores @param {string} day */
-  const list = (chores, day) => h('div', { class: 'tile-chores' }, ...[...chores].sort((a, b) => Number(a.done) - Number(b.done)).map((c) => h('div', { class: c.done ? 'tile-chore done' : 'tile-chore',
+  // The day and each chore's id are in the page too, so a list that looks the same on another day is still redrawn (its taps are for that day).
+  const list = (chores, day) => h('div', { class: 'tile-chores', 'data-day': day }, ...[...chores].sort((a, b) => Number(a.done) - Number(b.done)).map((c) => h('div', { class: c.done ? 'tile-chore done' : 'tile-chore', 'data-id': c.id,
     onClick: async (/** @type {Event} */ e) => { e.stopPropagation(); if (await tickChore(c, day)) load(); } },
     h('span', { class: 'tick' }, c.done ? '✓' : ''), h('span', { class: 'what' }, nameOfChore(c)),
     ...ownersOf(c).map((id) => h('span', { class: 'dot', style: { background: (people.find((p) => p.id === id) || people[people.length - 1]).colour } })), h('span', { class: 'points' }, earns(c)))));
@@ -273,14 +284,14 @@ export function choresTile(members, open) {
       const left = chores.filter((c) => !c.done && !c.anytime);
       label.textContent = show === 'leaders' ? `🏆 ${(PERIODS.find(([id]) => id === period) || PERIODS[1])[1]}` : 'Chores';
       const none = withList && !chores.length;
-      body.replaceChildren(...[
+      refill(body, ...[
         none ? h('div', { class: 'medium' }, 'No chores today') : withList ? h('div', { class: 'ring-row' }, own.look.ring ? '' : doneRing(chores.filter((c) => c.done), left.length),
           h('div', { class: 'medium' }, left.length ? `${left.length} left to do` : 'All done! 🎉')) : '',
         none ? h('div', { class: 'small' }, 'Tap to set some up.') : show && withList ? list(chores, day) : '',
         ...(show ? [] : people.map((p) => ({ p, n: left.filter((c) => ownersOf(c).includes(p.id)).length })).filter((x) => x.n)
           .map(({ p, n }) => h('div', { class: 'agenda-line' }, h('span', { class: 'dot', style: { background: p.colour } }), h('span', { class: 'what' }, `${p.name}: ${n}`)))),
         board]);
-    } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
+    } catch (e) { refill(body, h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
   };
   const own = ownLook(load);
   load();
@@ -313,15 +324,15 @@ export function dinnerTile(open) {
       const { meals } = await api.mealPlan(dayKey(new Date()), show === 'days' ? 4 : 1);
       const listed = show ? meals.filter((/** @type {any} */ m) => show === 'day' || m.slot === 'dinner') : [];
       if (listed.length) {
-        body.replaceChildren(...listed.map((/** @type {any} */ m) => h('div', { class: 'agenda-line' }, h('span', { class: 'when' },
+        refill(body, ...listed.map((/** @type {any} */ m) => h('div', { class: 'agenda-line' }, h('span', { class: 'when' },
           show === 'day' ? m.slot[0].toUpperCase() + m.slot.slice(1) : new Date(`${m.day}T12:00`).toLocaleDateString('en-GB', { weekday: 'short' })), h('span', { class: 'what' }, m.text))));
         return;
       }
       const dinner = meals.find((/** @type {any} */ m) => m.slot === 'dinner');
       const missing = dinner ? [...new Set(dinner.needs.filter((/** @type {any} */ n) => n.state === 'out' || n.state === 'short').map((/** @type {any} */ n) => n.name))] : [];
-      body.replaceChildren(h('div', { class: 'ring-row' }, dinner && !own.look.plate ? plate(dinner.text) : '', h('div', null,
+      refill(body, h('div', { class: 'ring-row' }, dinner && !own.look.plate ? plate(dinner.text) : '', h('div', null,
         h('div', { class: 'medium' }, dinner ? dinner.text : 'Not planned'), h('div', { class: 'small' }, missing.length ? `⚠️ Needs ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? '…' : ''}` : dinner ? 'Dinner tonight' : 'Tap to plan the week'))));
-    } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
+    } catch (e) { refill(body, h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
   };
   const own = ownLook(load);
   load();
@@ -418,11 +429,11 @@ export function notesTile(open) {
       const { records } = await api.records('note');
       const today = dayKey(new Date());
       const notes = records.map((/** @type {any} */ x) => x.record).filter((/** @type {any} */ n) => !n.date || n.date >= today).slice(0, Number(own.look.count || 3));
-      body.replaceChildren(...(notes.length
+      refill(body, ...(notes.length
         ? own.look.pins ? notes.map((/** @type {any} */ n) => h('div', { class: 'mini-note', style: { borderColor: n.extra.colour || '#F7D046' } }, `${n.pinned ? '📌 ' : ''}${n.title}`))
           : [h('div', { class: 'pinned-notes' }, ...notes.map((/** @type {any} */ n) => h('div', { class: 'pinned-note', style: { background: n.extra.colour || '#F7D046' } }, n.title)))]
         : [h('div', { class: 'medium' }, 'No notes'), h('div', { class: 'small' }, 'Tap to leave one for the family.')]));
-    } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
+    } catch (e) { refill(body, h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
   };
   const own = ownLook(load);
   load();
@@ -447,9 +458,9 @@ export function weekTile(open) {
       };
       const first = items.find((/** @type {any} */ x) => x.days > 0);
       const lines = items.slice(0, Number(own.look.count || 4)).map(line);
-      body.replaceChildren(...(items.length ? [h('div', { class: 'ring-row' }, first && !own.look.page ? page(first.days === 1 ? 'day' : 'days', first.days) : '', h('div', { class: 'agenda-tile' }, ...lines))]
+      refill(body, ...(items.length ? [h('div', { class: 'ring-row' }, first && !own.look.page ? page(first.days === 1 ? 'day' : 'days', first.days) : '', h('div', { class: 'agenda-tile' }, ...lines))]
         : [h('div', { class: 'medium' }, 'Nothing due'), h('div', { class: 'small' }, 'Birthdays, plants and parcels show here.')]));
-    } catch (e) { body.replaceChildren(h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
+    } catch (e) { refill(body, h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
   };
   const own = ownLook(load);
   load();
