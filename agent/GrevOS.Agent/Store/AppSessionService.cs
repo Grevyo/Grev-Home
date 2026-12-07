@@ -101,6 +101,20 @@ public sealed class AppSessionService
     /// <summary>Asks the launcher to close an app, or the one on the screen. Returns the request id.</summary>
     public string Close(string? id = null) => Write("close", id);
 
+    /// <summary>Asks the launcher to pause whatever the open apps are playing (a song in YouTube Music, a video).</summary>
+    public void Pause()
+    {
+        if (Status() is not null) Write("pause", null);
+    }
+
+    /// <summary>The open apps with their names, oldest first, and the one on the screen (if any).</summary>
+    public (IReadOnlyList<(string Id, string Name)> Open, string? Shown) OpenNamed()
+    {
+        if (Status() is not { } status) return ([], null);
+        var open = (status.Open ?? []).Select(o => o.App).Distinct().Select(id => (id, store.Find(id)?.Name ?? id)).ToList();
+        return (open, status.State == "running" ? status.App : null);
+    }
+
     /// <summary>Asks the launcher to delete what a web app kept (sign-ins, history) after it was removed.</summary>
     public void Forget(string id)
     {

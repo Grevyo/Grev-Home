@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using GrevOS.Agent.Assistant;
 using GrevOS.Agent.Data;
+using GrevOS.Agent.Store;
 using Microsoft.Data.Sqlite;
 
 namespace GrevOS.Agent.Dots;
@@ -74,8 +75,12 @@ public sealed partial class DotsService
     public static readonly string[] Abilities = ["play", "speaker"];
     /// <summary>Where songs asked of a Dot play: on the Dot itself, or on the screen (YouTube Music).</summary>
     public static readonly string[] MusicPlaces = ["dot", "screen"];
-    /// <summary>Said to a Dot, these stop what it's saying or playing.</summary>
+    /// <summary>Said to a Dot, these stop what it's saying or playing, and pause what's playing on the tablet.</summary>
     private static readonly HashSet<string> StopWords = ["stop", "stop it", "stop the music", "stop music", "stop playing", "pause", "pause the music", "be quiet", "quiet", "enough", "turn it off", "turn the music off"];
+    /// <summary>"Close …" with these closes whatever's playing or open, rather than an app by name.</summary>
+    private static readonly HashSet<string> CloseAnything = ["", "it", "that", "this", "everything", "all", "music", "song", "video", "player", "radio"];
+    /// <summary>"Close …" with one of these is about something playing, even when no open app has that name.</summary>
+    private static readonly string[] MediaWords = ["youtube", "music", "video", "song", "radio"];
     public static readonly string[] ActionKinds = ["default", "listen", "run", "stop", "none"];
     /// <summary>Wake words the GrevDots program knows (openWakeWord models).</summary>
     public static readonly string[] WakeWords = ["alexa", "hey_jarvis", "hey_mycroft", "hey_rhasspy"];
@@ -106,9 +111,12 @@ public sealed partial class DotsService
     private readonly SystemServices.PressCounter _shows = new();
     private DotShow? _lastShow;
 
-    public DotsService(AgentOptions options, AiAgentService ai, HomeStore store, MemberSessions sessions, VoiceService voices, ILogger<DotsService> logger)
+    private readonly AppSessionService _apps;
+
+    public DotsService(AgentOptions options, AiAgentService ai, HomeStore store, MemberSessions sessions, VoiceService voices, AppSessionService apps, ILogger<DotsService> logger)
     {
         _ai = ai;
+        _apps = apps;
         _store = store;
         _sessions = sessions;
         _voices = voices;
@@ -374,11 +382,17 @@ public sealed partial class DotsService
         if (text.Length > 500) text = text[..500];
         var now = DateTimeOffset.UtcNow;
 
-        // "Stop" stops, even while it's waiting to hear who's asking (which it then forgets).
-        if (StopWords.Contains(Normalise(text).TrimEnd(',', ' ').Replace(" please", "")))
+        // "Stop" and "pause" stop, and "close" closes, even while it's waiting to hear who's asking (which it then forgets).
+        var command = Command(text);
+        if (StopWords.Contains(command) || PausePattern().IsMatch(command))
         {
             _asking.TryRemove(id, out _);
             return Stopped(id);
+        }
+        if (ClosePattern().Match(command) is { Success: true } close && Closed(id, close.Groups["what"].Value) is { } closed)
+        {
+            _asking.TryRemove(id, out _);
+            return closed;
         }
 
         if (_asking.TryRemove(id, out var asked) && asked.Until > now)
@@ -567,7 +581,6 @@ public sealed partial class DotsService
             if (ids.Length > 0 && SongSound(ids[0], show.Title) is { } sound)
             {
                 ShowOnScreen(sound, "", dot.Settings.Name);
-                _soundOn = true;
                 HearOn(dot);
                 return new(Say: $"Playing {show.Title} on the tablet.");
             }
@@ -589,18 +602,61 @@ public sealed partial class DotsService
         return new AiShow("sound", JsonSerializer.Serialize(station), title);
     }
 
-    /// <summary>Stops the Dot, and a song playing on the tablet (asked for while it was locked), however it's asked.</summary>
+    /// <summary>
+    /// Stops the Dot, however it's asked, and pauses everything playing on the tablet: songs and videos in the apps
+    /// (YouTube Music, YouTube), and Grev Home's own player and radio. A song playing behind the lock screen stops.
+    /// </summary>
     private DotReply Stopped(string id)
     {
         // Whatever it was part way through is dropped, so the next request starts afresh.
         _started.TryRemove(id, out _);
         _talks.TryRemove(id, out _);
-        if (_soundOn) { _soundOn = false; ShowOnScreen(new AiShow("sound", "", ""), "", ""); }
+        _apps.Pause();
+        ShowOnScreen(new AiShow("pause", "", ""), "", "");
         return new(Stop: true);
     }
 
+    /// <summary>
+    /// "Close YouTube" closes that app; "close it", "close the app" or "close the music" closes the app on the screen (or
+    /// the newest one open, if it's minimised) and Grev Home's own player. Null when it isn't about an app or something
+    /// playing ("close the blinds"), so the AI can answer it.
+    /// </summary>
+    private DotReply? Closed(string id, string what)
+    {
+        var (open, shown) = _apps.OpenNamed();
+        var anything = CloseAnything.Contains(what);
+        var named = anything ? null
+            : open.Where(a => Command(a.Name) == what || a.Id == what).Concat(open.Where(a => Command(a.Name).Contains(what)))
+                .Select(a => ((string Id, string Name)?)a).FirstOrDefault();
+        if (named is null && !anything && !MediaWords.Any(what.Contains)) return null;
+        var app = named ?? open.Where(a => a.Id == shown).Concat(open.TakeLast(1)).Select(a => ((string Id, string Name)?)a).FirstOrDefault();
+        _started.TryRemove(id, out _);
+        _talks.TryRemove(id, out _);
+        if (app is { } closing) _apps.Close(closing.Id);
+        ShowOnScreen(new AiShow("close", "", ""), "", "");
+        return new(Say: app is { } closed ? $"Closed {closed.Name}." : "Closed.", Stop: true);
+    }
+
+    /// <summary>What was said, as a command: lower case words only, without "please", "can you" and the like.</summary>
+    internal static string Command(string text)
+    {
+        var said = string.Join(' ', WordPattern().Matches(Normalise(text)).Select(m => m.Value));
+        return PoliteEnd().Replace(PoliteStart().Replace(said, ""), "");
+    }
+
+    [GeneratedRegex(@"^(?:(?:please|hey|ok|okay|can you|could you|would you|will you) )+")]
+    private static partial Regex PoliteStart();
+
+    [GeneratedRegex(@"(?: (?:please|for me|now|thanks|thank you))+$")]
+    private static partial Regex PoliteEnd();
+
+    [GeneratedRegex(@"^(?:pause|stop)(?: (?:the|that|this|it|my|all|everything|playing|music|song|songs|video|videos|youtube|radio|tv|telly|film|movie|show))*$")]
+    private static partial Regex PausePattern();
+
+    [GeneratedRegex(@"^(?:close|exit|quit)(?: (?:the|that|this|my))?(?: (?<what>.+?))??(?: (?:app|apps))?$")]
+    private static partial Regex ClosePattern();
+
     private const int AudioPort = 10600;
-    private volatile bool _soundOn;
 
     [GeneratedRegex(@"^[\w-]{11}$")]
     private static partial Regex SongId();

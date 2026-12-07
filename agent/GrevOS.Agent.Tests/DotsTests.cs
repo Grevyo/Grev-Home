@@ -155,7 +155,7 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.Equal("http://gm-home-dot-music.test:10600/audio/U7bcxUC18Jg", JsonNode.Parse(sound.Part)!["url"]!.GetValue<string>());
         Assert.True((await Ask(dot, "stop the music")).GetProperty("stop").GetBoolean());
         Assert.Equal(++shows, dots.Shows);
-        Assert.Equal("", (await dots.WaitShowAsync(shows - 1, TimeSpan.Zero, CancellationToken.None))!.Show.Part);
+        Assert.Equal("pause", (await dots.WaitShowAsync(shows - 1, TimeSpan.Zero, CancellationToken.None))!.Show.Screen);
         // The Dot's stop button stops it too.
         Song();
         await Ask(dot, "play starry eyed");
@@ -173,6 +173,7 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.Equal(shows, dots.Shows); // nothing opened on the screen
 
         Assert.True((await Ask(dot, "Stop the music.")).GetProperty("stop").GetBoolean());
+        Assert.Equal(++shows, dots.Shows); // the screen pauses whatever it's playing too
 
         settings["sound"]!["musicOn"] = "screen";
         (await Client.PutAsJsonAsync($"/api/dots/{id}", settings)).EnsureSuccessStatusCode();
@@ -182,6 +183,61 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.Equal("music", there.GetProperty("show").GetProperty("screen").GetString());
         Assert.Equal(shows + 1, dots.Shows);
         Assert.Equal(["play"], dots.Get(id)!.State.Can);
+    }
+
+    [Fact]
+    public async Task Pause_and_close_said_to_a_dot_pause_and_close_what_plays_on_the_tablet()
+    {
+        var (_, dot) = await AddDot("Lounge Dot");
+        var dots = agent.Services.GetRequiredService<DotsService>();
+        var kiosk = Path.Combine(agent.SysRoot, "run", "grevos-kiosk");
+        var request = Path.Combine(agent.SysRoot, "run", "grevos-apps", "request.json");
+        JsonElement Request() => JsonDocument.Parse(File.ReadAllText(request)).RootElement;
+        Directory.CreateDirectory(kiosk);
+        var catalogue = Path.Combine(agent.SysRoot, "usr", "share", "grevos", "store", "catalogue.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(catalogue)!);
+        if (!File.Exists(catalogue)) File.Copy(StoreApiTests.ShippedCatalogue(), catalogue);
+        // YouTube is minimised, and YouTube Music is on the screen.
+        File.WriteAllText(Path.Combine(kiosk, "apps.json"), """
+            {"state":"running","app":"youtube-music","open":[{"app":"youtube","profile":"family"},{"app":"youtube-music","profile":"family"}]}
+            """);
+        try
+        {
+            var shows = dots.Shows;
+            foreach (var said in new[] { "Pause.", "Pause the music, please.", "Can you pause YouTube?", "stop the video", "Stop." })
+            {
+                Assert.True((await Ask(dot, said)).GetProperty("stop").GetBoolean());
+                Assert.Equal("pause", Request().GetProperty("action").GetString());
+                Assert.Equal(++shows, dots.Shows);
+                Assert.Equal("pause", (await dots.WaitShowAsync(shows - 1, TimeSpan.Zero, CancellationToken.None))!.Show.Screen);
+            }
+
+            async Task Closes(string said, string app, string say)
+            {
+                var reply = await Ask(dot, said);
+                Assert.Equal(say, reply.GetProperty("say").GetString());
+                Assert.True(reply.GetProperty("stop").GetBoolean());
+                Assert.Equal("close", Request().GetProperty("action").GetString());
+                Assert.Equal(app, Request().GetProperty("app").GetString());
+                Assert.Equal(++shows, dots.Shows);
+                Assert.Equal("close", (await dots.WaitShowAsync(shows - 1, TimeSpan.Zero, CancellationToken.None))!.Show.Screen);
+            }
+            await Closes("Close the app.", "youtube-music", "Closed YouTube Music.");
+            await Closes("close it please", "youtube-music", "Closed YouTube Music.");
+            await Closes("Close YouTube.", "youtube", "Closed YouTube.");
+            await Closes("Could you close YouTube Music?", "youtube-music", "Closed YouTube Music.");
+
+            // Nothing on the screen: the newest open app closes.
+            File.WriteAllText(Path.Combine(kiosk, "apps.json"), """{"state":"idle","open":[{"app":"youtube","profile":"family"}]}""");
+            await Closes("close the music", "youtube", "Closed YouTube.");
+
+            // Not about an app or anything playing: it isn't taken as closing anything.
+            var before = Request().GetProperty("id").GetString();
+            var blinds = await Ask(dot, "close the blinds");
+            Assert.NotEqual("Closed.", blinds.GetProperty("say").GetString());
+            Assert.Equal(before, Request().GetProperty("id").GetString());
+        }
+        finally { File.Delete(Path.Combine(kiosk, "apps.json")); }
     }
 
     [Fact]

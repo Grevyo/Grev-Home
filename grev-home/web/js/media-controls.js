@@ -21,6 +21,11 @@ export function stopMedia() {
   old?.close();
   paintMedia();
 }
+/** Pauses what's playing, if anything ("pause" said to a Dot). */
+export function pauseMedia() {
+  if (active && !active.paused()) active.toggle();
+  paintMedia();
+}
 /** @param {Playback} item */
 export function startMedia(item) { stopMedia(); active = item; paintMedia(); }
 /** @param {Playback} item */

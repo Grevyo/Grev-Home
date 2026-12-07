@@ -50,7 +50,8 @@ Both answer `{ say, listen, stop, own, show, play }`:
 - Say `say` (if the settings say to speak answers).
 - **`listen: true`: after speaking, listen again straight away, with no wake word.** Grev Home uses this to ask
   "Who's asking?" and hear the answer. Send that answer to `/dots/me/ask` as normal, with its `voice` too.
-- `stop`: stop talking or playing. Grev Home also answers "stop", "stop the music", "pause" and similar with `stop`.
+- `stop`: stop talking or playing. Grev Home also answers "stop", "stop the music", "pause" and similar with `stop`, and
+  pauses whatever plays on the tablet. "Close the app", "close it" or "close YouTube" closes it on the tablet (with `stop`).
 - **`play: { youtube: [video ids], title }`: a song to play on this Dot.** Only sent once the Dot's state says
   `can: ["play"]`, and its settings don't say songs play on the screen; otherwise the song opens on the tablet (or,
   if the tablet's locked, its sound plays on the tablet behind the lock screen, from the audio service on the AI's
