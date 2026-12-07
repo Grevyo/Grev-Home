@@ -377,6 +377,14 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
 
         Assert.Equal("No one called 'Zed' is in the family. Nothing was added.", await Shift(new { person = "Zed", date = "2027-03-20" }));
         Assert.Equal(2, Shifts().Length);
+
+        // Only an end said: their usual start, finishing then.
+        Assert.Equal("Added Admin's shift on Saturday 27 March, 09:00 to 13:00.", await Shift(new { person = "Admin", date = "2027-03-27", end = "13:00" }));
+
+        // A night shift (22:00 to 08:00) with only a start said keeps its ten hours, across midnight.
+        store.SetWork(adminId, new GrevOS.Agent.Data.WorkPattern("22:00", "08:00", "weekly", [1]));
+        Assert.Equal("Added Admin's shift on Saturday 20 March, 21:00 to 07:00.", await Shift(new { person = "Admin", date = "2027-03-20", start = "21:00" }));
+        Assert.Contains(Shifts(), e => e.Start == Local(20, 21) && e.End == Local(21, 7));
         store.SetWork(adminId, null);
     }
 

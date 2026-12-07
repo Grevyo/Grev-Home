@@ -706,19 +706,18 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             return person.Length == 0 ? "Whose shift is it? Ask them. Nothing was added." : $"No one called '{person}' is in the family. Nothing was added.";
         if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return "The date isn't valid. Nothing was added.";
         var usual = member.Work?.HoursOn(day);
-        TimeOnly from, to;
-        if (start.Length > 0)
+        TimeOnly from = default, to = default;
+        if (start.Length > 0 && !TimeOnly.TryParse(start, CultureInfo.InvariantCulture, out from)) return "The start time isn't valid. Nothing was added.";
+        if (end.Length > 0 && !TimeOnly.TryParse(end, CultureInfo.InvariantCulture, out to)) return "The end time isn't valid. Nothing was added.";
+        if (usual is { } hours)
         {
-            if (!TimeOnly.TryParse(start, CultureInfo.InvariantCulture, out from)) return "The start time isn't valid. Nothing was added.";
-            if (end.Length > 0)
-            {
-                if (!TimeOnly.TryParse(end, CultureInfo.InvariantCulture, out to)) return "The end time isn't valid. Nothing was added.";
-            }
-            else if (usual is { } hours) to = from.Add(hours.End - hours.Start is { Ticks: > 0 } length ? length : TimeSpan.FromHours(24) - TimeSpan.FromMinutes(1));
-            else return $"What time does {member.Name}'s shift end? Ask them. Nothing was added.";
+            // Only the times said are changed: a start keeps their usual length (clock times subtract round the clock,
+            // so a night shift's length crosses midnight), and an end keeps their usual start.
+            if (start.Length == 0) from = hours.Start;
+            if (end.Length == 0) to = start.Length == 0 ? hours.End : from.Add(hours.End - hours.Start);
         }
-        else if (usual is { } hours) (from, to) = hours;
-        else return $"{member.Name} has no usual shift hours set, so ask what time the shift starts and ends. Nothing was added.";
+        else if (start.Length == 0 || end.Length == 0)
+            return $"{member.Name} has no usual shift hours set, so ask what time the shift starts and ends. Nothing was added.";
 
         var startUtc = DateTime.SpecifyKind(day.ToDateTime(from), DateTimeKind.Local).ToUniversalTime();
         var endUtc = DateTime.SpecifyKind((to > from ? day : day.AddDays(1)).ToDateTime(to), DateTimeKind.Local).ToUniversalTime();
