@@ -173,6 +173,28 @@ async function getClipboard() {
   return typeof text === 'string' && text ? text : clipboard;
 }
 
+/** Where each character (an emoji with its skin tone counts as one) starts and ends in a string. @param {string} s */
+function edges(s) {
+  /** @type {number[]} */
+  const at = [0];
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    for (const { index, segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)) at.push(index + segment.length);
+  } else {
+    let i = 0;
+    for (const ch of s) at.push((i += ch.length));
+  }
+  return at;
+}
+/** The character edge one step left (by < 0) or right of pos, so the cursor never lands inside an emoji. @param {string} s @param {number} pos @param {number} by */
+function step(s, pos, by) {
+  const at = edges(s);
+  return by < 0 ? [...at].reverse().find((e) => e < pos) ?? 0 : at.find((e) => e > pos) ?? s.length;
+}
+/** The last character edge at or before n, for cutting text to fit without splitting an emoji. @param {string} s @param {number} n */
+function cutAt(s, n) {
+  return n >= s.length ? s.length : [...edges(s)].reverse().find((e) => e <= n) ?? 0;
+}
+
 /**
  * Show the on-screen keyboard.
  * @param {{ value?: string, password?: boolean, maxLength?: number, onDone: (value: string) => void, onCancel?: () => void, title?: string, multiline?: boolean }} options
@@ -197,7 +219,7 @@ export function openKeyboard(options) {
   const insert = (text) => {
     if (all) { value = ''; caret = 0; all = false; }
     const room = options.maxLength ? options.maxLength - value.length : text.length;
-    const add = text.slice(0, Math.max(0, room));
+    const add = text.slice(0, cutAt(text, Math.max(0, room)));
     value = value.slice(0, caret) + add + value.slice(caret);
     caret += add.length;
     updatePreview();
@@ -208,11 +230,11 @@ export function openKeyboard(options) {
     if (shift) { shift = false; render(); }
   };
   const erase = () => {
-    if (all) { value = ''; caret = 0; all = false; } else if (caret > 0) { value = value.slice(0, caret - 1) + value.slice(caret); caret--; }
+    if (all) { value = ''; caret = 0; all = false; } else if (caret > 0) { const from = step(value, caret, -1); value = value.slice(0, from) + value.slice(caret); caret = from; }
     updatePreview();
   };
   /** @param {number} by */
-  const move = (by) => { caret = all ? (by < 0 ? 0 : value.length) : Math.max(0, Math.min(value.length, caret + by)); all = false; updatePreview(); };
+  const move = (by) => { caret = all ? (by < 0 ? 0 : value.length) : step(value, caret, by); all = false; updatePreview(); };
   const copy = () => { if (!options.password && value) { setClipboard(value); toast('Copied'); } };
   const edit = h('div', { class: 'keys edit' },
     h('button', { class: 'wide', 'aria-label': 'Move left', onClick: () => move(-1) }, '◀'),
