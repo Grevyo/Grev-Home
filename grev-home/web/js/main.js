@@ -42,6 +42,9 @@ import { setRadioOpener, play as playStation, stop as stopStation, nowPlaying } 
 import { startReminders } from './reminders.js';
 import { offerUpdate } from './update-prompt.js';
 
+// Everything it needs has loaded: the page only falls back to the separate files if the bundled copy never gets here.
+document.documentElement.dataset.started = '';
+
 startMinimise();
 
 /**
