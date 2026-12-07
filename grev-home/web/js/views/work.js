@@ -4,7 +4,7 @@
 import { h, toast, dateText } from '../ui.js';
 import { dateField, numberField, timeField } from '../pickers.js';
 import { state } from '../main.js';
-import { addDays, dayKey, eventStart, loadEvents, startOfDay, timeLabel } from '../cal.js';
+import { addDays, atSchool, dayKey, eventStart, loadEvents, startOfDay, timeLabel } from '../cal.js';
 
 /**
  * @typedef {{ start: string, end: string, kind: 'none' | 'weekly' | 'rotating', days: number[] | null, on: number, off: number, first: string | null }} Hours
@@ -135,7 +135,7 @@ function hoursForm(me, routine, save) {
   if (saved) {
     const today = startOfDay(new Date());
     loadEvents(today, addDays(today, 28)).then((events) => {
-      const shifts = events.filter((e) => e.shift && e.eventId.startsWith('school:') === school && e.memberId === me.grevId && eventStart(e) >= today).slice(0, 6);
+      const shifts = events.filter((e) => e.shift && atSchool(e) === school && e.memberId === me.grevId && eventStart(e) >= today).slice(0, 6);
       if (shifts.length) next.textContent = `Next: ${shifts.map((e) => `${dateText(eventStart(e), { weekday: 'short', day: 'numeric', month: 'short' })} ${timeLabel(e, format)}`).join(', ')}`;
     }, () => {});
   }
