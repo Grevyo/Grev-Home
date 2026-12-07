@@ -245,7 +245,9 @@ export function slides(changed) {
       shapes.set(screenSrc(item), img.naturalWidth / img.naturalHeight);
       // An upright photo filling a wide screen is cut to a strip from its middle, so it goes beside another upright one
       // instead (any photo already beside it is swapped for one that suits). With none, it's shown whole.
-      if (el.dataset.fit !== 'whole' && img.naturalHeight > img.naturalWidth * 1.1 && el.clientWidth > el.clientHeight * 1.1) {
+      // The frame is hidden until its first photo shows, so then it's the space around it that's measured.
+      const space = el.clientWidth ? el : el.parentElement;
+      if (el.dataset.fit !== 'whole' && img.naturalHeight > img.naturalWidth * 1.1 && space && space.clientWidth > space.clientHeight * 1.1) {
         const beside = await uprightPartner(item);
         if (gone()) return;
         card.querySelectorAll('.photo-pane:not(:first-child)').forEach((pane) => pane.remove());

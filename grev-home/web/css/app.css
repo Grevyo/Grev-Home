@@ -858,7 +858,7 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 /* A tile of photos. */
 .photo-tile:not(.showing) .photo-frame, .photo-tile.showing .no-photos, .photo-tile:not(.with-time) .photo-words { display: none; }
 .photo-frame video.live { object-fit: cover; background: none; transition-duration: 0.4s; }
-.photo-frame[data-fit='whole'] :is(img, video.live), .photo-slide.whole :is(img, video.live) { object-fit: contain; }
+.photo-frame[data-fit='whole'] :is(img, video.live), .photo-frame .photo-slide.whole :is(img, video.live) { object-fit: contain; }
 .sound { position: absolute !important; top: 26px; right: 26px; z-index: 3 !important; width: 72px; height: 72px; min-height: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; font-size: 30px; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(255, 255, 255, 0.35); }
 .photo-tile .sound { top: 12px; right: 12px; width: 60px; height: 60px; }
 .sound[hidden], .editing .sound, .look-preview .sound { display: none; }
