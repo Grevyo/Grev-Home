@@ -80,10 +80,12 @@ while :; do
     fi
     sending=false
     [ "$dot" != null ] && pgrep -u "$(id -u)" -f 'X-GrevDot-Speaker' >/dev/null && sending=true
-    now="{\"dot\": $dot, \"sending\": $sending, \"playing\": $(playing)}"
+    # Whether anything is playing only matters while a Dot is chosen (to bring the sound back when it's been quiet).
+    if [ "$dot" != null ]; then now="{\"dot\": $dot, \"sending\": $sending, \"playing\": $(playing)}"; else now='{"dot": null, "sending": false, "playing": false}'; fi
     if [ "$now" != "$reported" ]; then
         reported="$now"
         printf '%s\n' "$now" > "$status.tmp" && mv "$status.tmp" "$status"
     fi
-    inotifywait -qq -t 5 -e moved_to /run/grevos-apps >/dev/null 2>&1 || [ -d /run/grevos-apps ] || sleep 5
+    wait=5; [ "$dot" = null ] && wait=60
+    inotifywait -qq -t "$wait" -e moved_to /run/grevos-apps >/dev/null 2>&1 || [ -d /run/grevos-apps ] || sleep "$wait"
 done

@@ -31,7 +31,7 @@ public sealed class MoneyService
     {
         _time = time ?? TimeProvider.System;
         Directory.CreateDirectory(options.DataDirectory);
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = false }.ToString();
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = true }.ToString();
         Execute("""
             CREATE TABLE IF NOT EXISTS money_accounts (
                 member_id TEXT PRIMARY KEY, weekly INTEGER NOT NULL DEFAULT 0, pay_day INTEGER NOT NULL DEFAULT 6, last_paid TEXT);

@@ -2,7 +2,8 @@
 # Sets the volume chosen in Grev Home's settings, and says what it is. Runs in the kiosk as grevhome, whose sound it is.
 #   The agent writes /run/grevos-apps/sound.json    {"volume": 0-100, "muted": true|false}
 #   This writes      /run/grevos-kiosk/sound.json   {"volume": 0-100, or null without a speaker, "muted": ..., "microphone": true|false}
-# It keeps checking, so a speaker connected later gets the same volume.
+# A change asked for is made straight away; otherwise it checks every half a minute, so a speaker connected later gets
+# the same volume.
 set -u
 wanted=/run/grevos-apps/sound.json
 status="${RUNTIME_DIRECTORY:-/run/grevos-kiosk}/sound.json"
@@ -32,5 +33,5 @@ while :; do
         # shellcheck disable=SC2086 # three words
         printf '{"volume": %s, "muted": %s, "microphone": %s}\n' $now > "$status.tmp" && mv "$status.tmp" "$status"
     fi
-    inotifywait -qq -t 5 -e moved_to /run/grevos-apps >/dev/null 2>&1 || [ -d /run/grevos-apps ] || sleep 5
+    inotifywait -qq -t 30 -e moved_to /run/grevos-apps >/dev/null 2>&1 || [ -d /run/grevos-apps ] || sleep 30
 done

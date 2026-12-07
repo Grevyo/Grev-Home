@@ -49,7 +49,7 @@ public sealed class InventoryService
     {
         this.organiser = organiser;
         Directory.CreateDirectory(options.DataDirectory);
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = false }.ToString();
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = true }.ToString();
         Execute("""
             CREATE TABLE IF NOT EXISTS inventory (
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, location TEXT NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL,

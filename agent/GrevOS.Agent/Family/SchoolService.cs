@@ -29,7 +29,7 @@ public sealed class SchoolService
     {
         _time = time ?? TimeProvider.System;
         Directory.CreateDirectory(options.DataDirectory);
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = false }.ToString();
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = true }.ToString();
         Execute("""
             CREATE TABLE IF NOT EXISTS homework (
                 id TEXT PRIMARY KEY, member_id TEXT NOT NULL, subject TEXT NOT NULL, title TEXT NOT NULL, due TEXT NOT NULL,

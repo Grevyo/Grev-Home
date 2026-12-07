@@ -99,6 +99,26 @@ function at(day, hhmm) {
 
 const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
+// The times are checked every 15 seconds so nothing rings late, but what's due is only fetched once a minute: building
+// the calendar is the agent's heaviest job, and the tablet asks around the clock.
+const FETCH_EVERY = 60 * 1000;
+/** @type {Map<string, { at: number, value: Promise<any> }>} */
+const fetched = new Map();
+/**
+ * @template T
+ * @param {string} key
+ * @param {() => Promise<T>} load
+ * @returns {Promise<T>}
+ */
+function recent(key, load) {
+  const kept = fetched.get(key);
+  if (kept && Date.now() - kept.at < FETCH_EVERY) return kept.value;
+  const value = load();
+  fetched.set(key, { at: Date.now(), value });
+  value.catch(() => fetched.delete(key)); // try again next time
+  return value;
+}
+
 async function check() {
   const status = state.status;
   if (!status || !status.setupComplete || state.screen === 'installer' || state.screen === 'setup') return;
@@ -109,7 +129,8 @@ async function check() {
     const today = startOfDay(new Date());
     const unlocked = () => (state.member ? state.member.grevId : null);
     const asker = unlocked();
-    const events = await loadEvents(today, addDays(today, 2)); // an event can have a reminder the day before
+    const events = await recent(`events:${asker || ''}`, // kept per person: private events are only ever theirs
+       () => loadEvents(today, addDays(today, 2))); // an event can have a reminder the day before
     for (const e of events) {
       if (e.allDay || e.eventId.startsWith('home:') || e.shift || e.missed || (e.private && unlocked() !== asker)) continue; // locked, or someone else unlocked, while this was loading
       const start = eventStart(e).getTime();
@@ -124,7 +145,7 @@ async function check() {
     }
   } catch { /* calendar not reachable just now */ }
   try {
-    const { records } = await api.records('reminder');
+    const { records } = await recent('reminder', () => api.records('reminder'));
     for (const { record, due } of records) {
       if (record.done || !due || due !== todayKey() || !record.extra.time) continue;
       const when = at(due, record.extra.time).getTime();
@@ -137,7 +158,7 @@ async function check() {
     }
   } catch { /* agent restarting */ }
   try {
-    const { records: alarms } = await api.records('alarm');
+    const { records: alarms } = await recent('alarm', () => api.records('alarm'));
     const day = todayKey();
     const weekday = String(new Date().getDay());
     for (const { record } of alarms) {
@@ -179,5 +200,5 @@ export function startReminders() {
   if (started) return;
   started = true;
   check();
-  setInterval(() => { check(); checkRain(); }, 20 * 1000);
+  setInterval(() => { check(); checkRain(); }, 15 * 1000);
 }

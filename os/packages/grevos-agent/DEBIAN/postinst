@@ -26,7 +26,11 @@ systemctl enable grevos-agent.service >/dev/null 2>&1 || true
 systemctl enable grevos-update.timer >/dev/null 2>&1 || true
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
+    # The previous version's unpacked libraries (each version unpacks its own).
+    rm -rf /var/cache/grevos/bundle
     systemctl restart grevos-agent.service || true
+    # A small journal (journald.conf.d/90-grevos.conf).
+    systemctl restart systemd-journald >/dev/null 2>&1 || true
     # Power button: tap locks, hold turns off (logind.conf.d/90-grevos.conf).
     systemctl reload systemd-logind >/dev/null 2>&1 || systemctl kill -s HUP systemd-logind >/dev/null 2>&1 || true
     # The processor's speed setting (tmpfiles.d/grevos-power.conf); it is also set at every start.

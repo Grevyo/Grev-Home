@@ -4,12 +4,13 @@ set -u
 
 url="http://127.0.0.1:8470/"
 
-# Wait (up to a minute) for the GrevOS Agent so the first thing shown is Grev Home, not an error page.
+# Wait (up to a minute) for the GrevOS Agent so the first thing shown is Grev Home, not an error page. Asked four
+# times a second, so the screen starts as soon as the agent is ready.
 i=0
-while [ "$i" -lt 60 ]; do
-    if curl -fs "${url}api/health" >/dev/null 2>&1; then break; fi
+while [ "$i" -lt 240 ]; do
+    if curl -fs --max-time 1 "${url}api/health" >/dev/null 2>&1; then break; fi
     i=$((i + 1))
-    sleep 1
+    sleep 0.25
 done
 
 profile="${HOME}/.config/grevos-chromium"
@@ -25,6 +26,8 @@ pkill -KILL -u "$(id -u)" -x 'sway|chromium|app-launcher|kiosk-session|sound-lev
 # Video (TV, YouTube Kitchen, Live Photos) is decoded by the graphics chip (intel-media-va-driver) rather than the
 # processor, which uses far less power and keeps the tablet cool. The graphics chip also draws the page itself (GPU
 # rasterisation, straight into its own memory), so the 2736x1824 screen isn't drawn by the processor.
+# Chromium's own background work (checking for component updates, sync, crash reports) is switched off: the screen
+# only shows Grev Home, and GrevOS updates it. Its disk cache is kept small.
 exec cage -d -s -- /usr/lib/grevos/kiosk/kiosk-session chromium \
     --kiosk \
     --ozone-platform=wayland \
@@ -40,6 +43,6 @@ exec cage -d -s -- /usr/lib/grevos/kiosk/kiosk-session chromium \
     --overscroll-history-navigation=0 \
     --disable-pinch \
     --password-store=basic \
-    --check-for-update-interval=31536000 \
+    --check-for-update-interval=31536000     --disable-background-networking     --disable-component-update     --disable-sync     --disable-breakpad     --disk-cache-size=52428800 \
     --autoplay-policy=no-user-gesture-required \
     "$url"

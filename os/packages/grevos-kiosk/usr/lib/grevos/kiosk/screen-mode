@@ -2,6 +2,7 @@
 # Sets the resolution and refresh rate chosen in Grev Home's settings, and says what the screen can do. Runs inside cage.
 #   The agent writes /run/grevos-apps/screen.json   {"mode": {"width": 1920, "height": 1280, "refresh": 60}}, or null for the screen's own
 #   This writes      /run/grevos-kiosk/screen.json  {"builtIn": true, "current": a mode, "modes": [modes]}
+# A change asked for is made straight away; otherwise it looks at the screen every half a minute.
 # The agent puts the old mode back if nobody says the new one works, so nothing here needs to.
 set -u
 wanted=/run/grevos-apps/screen.json
@@ -38,5 +39,5 @@ while :; do
     if [ -n "$said" ] && { [ "$said" != "$last" ] || [ ! -f "$status" ]; }; then
         printf '%s\n' "$said" > "$status.tmp" && mv "$status.tmp" "$status" && last="$said"
     fi
-    inotifywait -qq -t 5 -e moved_to /run/grevos-apps >/dev/null 2>&1 || [ -d /run/grevos-apps ] || sleep 5
+    inotifywait -qq -t 30 -e moved_to /run/grevos-apps >/dev/null 2>&1 || [ -d /run/grevos-apps ] || sleep 30
 done
