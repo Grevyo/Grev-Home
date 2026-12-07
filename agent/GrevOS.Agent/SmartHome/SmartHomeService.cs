@@ -306,7 +306,7 @@ public sealed partial class SmartHomeService(HomeStore store, IHttpClientFactory
     [GeneratedRegex(@"^[a-z_]+\.[a-z0-9_]+$")]
     private static partial Regex EntityPattern();
 
-    [GeneratedRegex(@"^(?:(?:hey|ok|okay)\s+)?grev[,!]?\s*|^please\s+|^can you\s+")]
+    [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay|oi|oy|yo)[,!]?\s+)?(?:grev\s*mind|grev)[,!]?\s*|^please\s+|^can you\s+")]
     private static partial Regex WakePattern();
 
     [GeneratedRegex(@"^(?:turn|switch|put)\s+(?<on>on|off)\s+(?<what>.+)$")]

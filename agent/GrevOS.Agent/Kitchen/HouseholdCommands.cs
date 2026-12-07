@@ -280,7 +280,7 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         return list.Count <= 1 ? string.Concat(list) : string.Join(", ", list.Take(list.Count - 1)) + " and " + list[^1];
     }
 
-    [GeneratedRegex(@"^(?:(?:hey|ok|okay)\s+)?(?:grev|jarvis|alexa|mycroft|rhasspy)[,!]?\s*|^please\s+")]
+    [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay|oi|oy|yo)[,!]?\s+)?(?:grev\s*mind|grev|jarvis|alexa|mycroft|rhasspy)[,!]?\s*|^please\s+")]
     private static partial Regex WakePattern();
 
     [GeneratedRegex(@"^(?:we(?:'ve| have)?|i(?:'ve| have)?)?\s*(?:just\s+)?(?:run|ran)\s+out\s+of\s+(?<items>.+)$|^(?:we(?:'re| are)\s+|i(?:'m| am)\s+)?(?:all\s+)?out\s+of\s+(?<items>.+)$|^there(?:'s| is| are)\s+no\s+(?:more\s+)?(?<items>.+?)(?:\s+left)?$|^(?:we(?:'ve| have)\s+|i(?:'ve| have)\s+)?(?:finished|used up)\s+(?:all\s+)?(?:the\s+)?(?<items>.+)$|^no\s+more\s+(?<items>.+)$")]

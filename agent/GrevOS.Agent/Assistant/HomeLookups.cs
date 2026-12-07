@@ -157,7 +157,7 @@ public sealed partial class HomeLookups(HomeStore store, OrganiserService organi
     [GeneratedRegex(@"\s+")]
     private static partial Regex SpacePattern();
 
-    [GeneratedRegex(@"^(?:(?:hey|ok|okay)\s+)?(?:grev|gm)[,!]?\s*")]
+    [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay|oi|oy|yo)[,!]?\s+)?(?:grev\s*mind|grev|gm)[,!]?\s*")]
     private static partial Regex WakePattern();
 
     [GeneratedRegex(@"^(?:what(?:'s|s| is)\s+on\s+(?:the|our)\s+shopping\s+list|(?:read|show|tell)\s+(?:me\s+)?(?:the|our)\s+shopping\s+list|(?:the\s+)?shopping\s+list|what(?:'s|s| is)\s+the\s+shopping\s+list|what\s+do\s+(?:we|i)\s+need\s+to\s+(?:buy|get)(?:\s+from\s+the\s+shops?)?)$")]
