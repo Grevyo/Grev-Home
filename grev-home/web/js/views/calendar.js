@@ -9,7 +9,7 @@ import { dateField, numberField, timeField } from '../pickers.js';
 import { timeOn, shiftMinutes, hoursOn } from './work.js';
 import {
   startOfDay, addDays, startOfWeek, dayKey, parseDay, sameDay, eventStart, eventsOnDay,
-  eventColour, personColour, eventWho, eventEnd, timeLabel, loadEvents, duration, FAMILY_COLOUR, EVENT_KINDS, ABSENCES, eventPeople, PEOPLE_GROUPS, guestColour, WEEK, shortDay, daysText, repeatDays,
+  eventColour, personColour, eventWho, eventEnd, timeLabel, loadEvents, duration, FAMILY_COLOUR, EVENT_KINDS, ABSENCES, atSchool, eventPeople, PEOPLE_GROUPS, guestColour, WEEK, shortDay, daysText, repeatDays,
 } from '../cal.js';
 
 /** @typedef {import('../cal.js').CalEvent} CalEvent @typedef {import('../cal.js').CalMember} CalMember @typedef {{ name: string, colour: string, group: string }} SavedPerson */
@@ -39,7 +39,7 @@ const KEPT_IN = {
   reminder: ['Reminders', 'Reminders', () => go('records', 'reminder')],
 };
 /** "work" or "school", for the times that come from routines. @param {CalEvent} e */
-const routineOf = (e) => (e.eventId.startsWith('school:') || (e.shift && e.kind === 'school-day') ? 'school' : e.shift || e.eventId.startsWith('off:') ? 'work' : null);
+const routineOf = (e) => (atSchool(e) ? 'school' : e.shift || e.eventId.startsWith('off:') ? 'work' : null);
 const sameName = (/** @type {string} */ a, /** @type {string} */ b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const calendarOf = (/** @type {CalEvent} */ e) => routineOf(e) || e.sourceId || 'screen';
 
@@ -500,7 +500,7 @@ export function renderCalendar(root) {
     const day = eventStart(e);
     const dayOff = e.eventId.startsWith('off:');
     const kept = e.eventId.startsWith('home:') ? KEPT_IN[e.eventId.split(':')[1]] : null;
-    const school = e.eventId.startsWith('school:');
+    const school = atSchool(e);
     const pattern = dayOff || e.eventId.startsWith('work:');
     const last = e.allDay ? addDays(eventEnd(e), -1) : eventEnd(e);
     const link = e.url ? qrCanvas(e.url, 180) : null;

@@ -8,7 +8,7 @@ import { h, avatar, askPin, toast, formatTime } from '../ui.js';
 import { state, unlockAs, recentSession } from '../main.js';
 import { isNightTime } from '../appearance.js';
 import { lockLayout, lockParts, lockScene } from '../lock-scene.js';
-import { ABSENCES, startOfDay, addDays, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
+import { ABSENCES, atSchool, startOfDay, addDays, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
 
 const NIGHT_BRIGHTNESS = 8;
 
@@ -113,7 +113,7 @@ export function renderLock(root) {
     ...status.members.map((m) => {
       const waiting = forMember(m.grevId).length;
       const shift = working.find((e) => e.memberId === m.grevId);
-      const school = !!shift && shift.eventId.startsWith('school:');
+      const school = !!shift && atSchool(shift);
       const away = shift && (shift.absences || []).find((a) => !a.memberId || a.memberId === m.grevId);
       return h('button', { class: 'member', onClick: () => tryUnlock(m) },
         h('span', { class: 'member-pic' }, avatar(m, true), waiting ? h('span', { class: 'member-mail', title: `${waiting} message${waiting === 1 ? '' : 's'}` }, '💌') : ''), m.name,
