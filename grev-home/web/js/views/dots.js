@@ -68,7 +68,7 @@ export function voiceCard(me) {
 
 const ROOMS = ['Kitchen', 'Living room', 'Dining room', 'Bedroom', 'Kids’ room', 'Hall', 'Office', 'Bathroom'];
 const BUTTONS = /** @type {[string, string, string][]} */ ([['action', '●', 'Action button'], ['up', '＋', 'Volume up'], ['down', '−', 'Volume down'], ['mute', '🎙️', 'Microphone off']]);
-const WAKE = /** @type {Record<string, string>} */ ({ alexa: 'Alexa', hey_jarvis: 'Hey Jarvis', hey_mycroft: 'Hey Mycroft', hey_rhasspy: 'Hey Rhasspy' });
+const WAKE = /** @type {Record<string, string>} */ ({ grevmind: 'GrevMind', alexa: 'Alexa', hey_jarvis: 'Hey Jarvis', hey_mycroft: 'Hey Mycroft', hey_rhasspy: 'Hey Rhasspy' });
 const KINDS = /** @type {[DotAction['kind'], string][]} */ ([['default', 'Its usual job'], ['listen', 'Listen'], ['run', 'Do something'], ['stop', 'Stop talking'], ['none', 'Nothing']]);
 /** What a button does when nobody's changed it. */
 const USUAL = /** @type {Record<string, string>} */ ({ action: 'listen', up: 'turn it up', down: 'turn it down', mute: 'turn the microphone off and on' });

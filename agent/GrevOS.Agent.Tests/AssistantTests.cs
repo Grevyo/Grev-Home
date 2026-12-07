@@ -80,7 +80,8 @@ public sealed class KitchenStockTests(AgentFixture agent) : IClassFixture<AgentF
         Assert.Contains("2 packs + 6 cans left", (await Command("I took a pepsi from the fridge")).GetProperty("reply").GetString());
         Assert.Contains("2 packs + 5 cans left", (await Command("we've had a pepsi")).GetProperty("reply").GetString());
         Assert.Contains("2 packs + 3 cans left", (await Command("I've taken two pepsis out of the fridge")).GetProperty("reply").GetString());
-        Assert.Equal(19, await Left());
+        Assert.Contains("2 packs + 2 cans left", (await Command("Oi Grev Mind, I've taken a pepsi out the fridge")).GetProperty("reply").GetString());
+        Assert.Equal(18, await Left());
     }
 
     [Fact]

@@ -5,7 +5,7 @@ added, every call sends its key in the `X-GrevDot-Key` header. Its speech servic
 
 | Service | Port | What |
 | --- | --- | --- |
-| openWakeWord | 10400 | wake word (Wyoming) |
+| openWakeWord | 10400 | wake word (Wyoming): `grevmind` (ours, from `--custom-model-dir /custom`), alexa, hey_jarvis, hey_mycroft, hey_rhasspy |
 | Whisper | 10300 | speech to text (Wyoming) |
 | Piper | 10200 | text to speech (Wyoming) |
 | Voice ID | 10500 | who's talking: `POST /embed` with 16 kHz 16-bit mono audio (WAV, or raw PCM with `?rate=`) → `{ "embedding": [256 numbers], "seconds": n }` |

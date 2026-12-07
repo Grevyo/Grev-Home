@@ -82,8 +82,8 @@ public sealed partial class DotsService
     /// <summary>"Close …" with one of these is about something playing, even when no open app has that name.</summary>
     private static readonly string[] MediaWords = ["youtube", "music", "video", "song", "radio"];
     public static readonly string[] ActionKinds = ["default", "listen", "run", "stop", "none"];
-    /// <summary>Wake words the GrevDots program knows (openWakeWord models).</summary>
-    public static readonly string[] WakeWords = ["alexa", "hey_jarvis", "hey_mycroft", "hey_rhasspy"];
+    /// <summary>Wake words the server's openWakeWord knows: grevmind is our own model (in its custom-model folder), the rest are built in.</summary>
+    public static readonly string[] WakeWords = ["grevmind", "alexa", "hey_jarvis", "hey_mycroft", "hey_rhasspy"];
     public const int MaxDots = 20;
     public static readonly TimeSpan OnlineFor = TimeSpan.FromSeconds(90);
 
@@ -145,7 +145,7 @@ public sealed partial class DotsService
     public static DotSettings Defaults(string name, string room) => new(name, room,
         new DotRing("#2FC7FF", 70, Listening: true, Thinking: true, Timers: true, Alerts: true, NightLight: false, NightColour: "#FF9A3C"),
         new DotSound(Volume: 5, Chime: true, QuietHours: false, QuietFrom: "21:00", QuietTo: "07:00", QuietVolume: 2),
-        new DotVoice("alexa", 5, null, SpeakAnswers: true),
+        new DotVoice("grevmind", 5, null, SpeakAnswers: true),
         new Dictionary<string, DotAction>
         {
             ["action.press"] = new("listen"), ["action.hold"] = new("stop"),
