@@ -10,6 +10,12 @@ import { grevDadCard } from './grevdad.js';
 import { editSidePanel } from '../side-panel.js';
 import { voiceCard } from './dots.js';
 
+/** The parts of your account, down the left. */
+const PARTS = /** @type {[string, string, string][]} */ ([['profile', '👤', 'Profile'], ['pin', '🔒', 'PIN and privacy'], ['voice', '🗣️', 'Your voice'],
+  ['routine', '💼', 'Work and school'], ['side', '🧭', 'Side bar'], ['grevdad', '🌐', 'grev.dad']]);
+/** The part that's open, kept while you're on the page. */
+let open = 'profile';
+
 export const LOCK_TIMES = /** @type {[number, string][]} */ ([[1, '1 minute'], [2, '2 minutes'], [3, '3 minutes'], [5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours']]);
 
 /** @param {HTMLElement} root */
@@ -76,25 +82,31 @@ export function renderAccount(root) {
     };
 
     const name = textField({ value: me.name, placeholder: 'Name', maxLength: 40, onChange: (v) => { if (v.trim()) save(() => profile({ name: v }), 'Name saved'); else paint(); } });
-    body.replaceChildren(
-      h('div', { class: 'card' }, h('h2', null, 'Profile'),
+    /** @type {Record<string, () => (Node | null)[]>} */
+    const parts = {
+      profile: () => [h('div', { class: 'card' }, h('h2', null, 'Profile'),
         h('div', { class: 'row' }, avatar(me, true), h('div', { style: { flex: '1' } }, name.el)),
         colourPicker(me.colour, (c) => save(() => profile({ colour: c }), 'Colour saved')),
         h('div', { class: 'row' },
-          h('button', { onClick: () => birthdaySheet(me, () => save(async () => {}, 'Saved')) }, me.birthday ? `🎂 ${birthdayText(me.birthday)}` : '🎂 Add birthday'))),
-      h('div', { class: 'card' }, h('h2', null, 'PIN or password'),
+          h('button', { onClick: () => birthdaySheet(me, () => save(async () => {}, 'Saved')) }, me.birthday ? `🎂 ${birthdayText(me.birthday)}` : '🎂 Add birthday')))],
+      pin: () => [h('div', { class: 'card' }, h('h2', null, 'PIN or password'),
         h('p', { class: 'muted' }, !me.hasPin ? 'Not set: anyone can tap your picture and see your private things.'
           : me.pinKind === 'words' ? 'You unlock with a password.' : me.pinKind ? `You unlock with ${me.pinKind} digits.` : 'You unlock with a PIN.'),
         h('div', { class: 'row' },
           h('button', { class: 'primary', onClick: changePin }, me.hasPin ? 'Change' : 'Set a PIN or password'),
           me.hasPin ? h('button', { class: 'danger', onClick: removePin }, 'Remove') : null)),
-      voiceCard(me),
-      routinesCard(me, (id, routine, times) => save(() => api.saveRoutine(id, routine, times), times ? 'Saved. It’s on the calendar.' : 'Removed from the calendar')),
-      lockCard(me.autoLock, (minutes) => profile({ autoLock: minutes })),
-      sideBar(),
-      grevDad,
-      h('div', { class: 'card' }, h('h2', null, 'Private things'),
-        h('p', { class: 'muted' }, 'What you add is shared with the Family account. Mark an event, list, note or your own calendar link as private and only you see it, once you have unlocked.')));
+        lockCard(me.autoLock, (minutes) => profile({ autoLock: minutes })),
+        h('div', { class: 'card' }, h('h2', null, 'Private things'),
+          h('p', { class: 'muted' }, 'What you add is shared with the Family account. Mark an event, list, note or your own calendar link as private and only you see it, once you have unlocked.'))],
+      voice: () => [voiceCard(me)],
+      routine: () => [routinesCard(me, (id, routine, times) => save(() => api.saveRoutine(id, routine, times), times ? 'Saved. It’s on the calendar.' : 'Removed from the calendar'))],
+      side: () => [sideBar()],
+      grevdad: () => [grevDad],
+    };
+    if (!parts[open]) open = 'profile';
+    body.replaceChildren(h('div', { class: 'settings' },
+      h('nav', null, ...PARTS.map(([id, icon, label]) => h('button', { class: id === open ? 'active' : '', onClick: () => { open = id; paint(); } }, `${icon} ${label}`))),
+      h('div', { class: 'pane' }, ...parts[open]())));
   }
 
   root.append(h('div', { class: 'screen' },

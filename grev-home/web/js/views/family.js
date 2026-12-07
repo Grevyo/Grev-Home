@@ -4,13 +4,14 @@
 import { api, unlocked } from '../api.js';
 import { h, toast, textField, avatar, dateText } from '../ui.js';
 import { dateField, numberField, timeField } from '../pickers.js';
+import { emojiChoices } from '../emoji.js';
 import { state, go } from '../main.js';
 import { adminApproval } from '../admin.js';
 
 /**
  * @typedef {{ id: string, kind: string, title: string, body: string | null, date: string | null, repeat: string, amount: number | null,
  *   memberId: string | null, pinned: boolean, done: boolean, extra: Record<string, string>, created: string, updated: string }} FamilyRecord
- * @typedef {{ key: string, label: string, kind?: 'text' | 'number' | 'choice' | 'colour' | 'days' | 'member' | 'time', options?: string[], max?: number }} ExtraField
+ * @typedef {{ key: string, label: string, kind?: 'text' | 'number' | 'choice' | 'emoji' | 'colour' | 'days' | 'member' | 'time', options?: string[], max?: number }} ExtraField
  * @typedef {{ name: string, icon: string, blurb: string, add: string, titleLabel: string, titleMax?: number, body?: string,
  *   date?: string, dateRequired?: boolean, repeat?: boolean, amount?: string, money?: boolean, member?: string, pin?: boolean,
  *   extra?: ExtraField[], doneLabel?: string, locked?: boolean, empty: string }} KindInfo
@@ -32,7 +33,7 @@ export const KINDS = {
   countdown: {
     name: 'Countdowns', icon: '🎂', blurb: 'Birthdays, holidays, big days', add: '+ Countdown', titleLabel: "What, e.g. Mia's birthday",
     date: 'Date', dateRequired: true, repeat: true, member: 'Whose (optional)',
-    extra: [{ key: 'emoji', label: 'Picture', kind: 'choice', options: ['🎂', '🎄', '✈️', '🎉', '💍', '🏖️', '🎃', '🎓', '⚽', '📅'] }],
+    extra: [{ key: 'emoji', label: 'Picture', kind: 'emoji', options: ['🎂', '🎄', '✈️', '🎉', '💍', '🏖️', '🎃', '🎓', '⚽', '📅'] }],
     empty: 'Add birthdays, holidays and anything worth counting down to.',
   },
   contact: {
@@ -45,12 +46,12 @@ export const KINDS = {
   },
   info: {
     name: 'Household info', icon: '🏠', blurb: 'Bin day, guest Wi-Fi, how-tos', add: '+ Info', titleLabel: 'Title, e.g. Bin day', body: 'Details',
-    extra: [{ key: 'emoji', label: 'Picture', kind: 'choice', options: ['🗑️', '📶', '🔥', '🚰', '🔌', '🐾', '🚗', '🔑', '📋', '🧺'] }],
+    extra: [{ key: 'emoji', label: 'Picture', kind: 'emoji', options: ['🗑️', '📶', '🔥', '🚰', '🔌', '🐾', '🚗', '🔑', '📋', '🧺'] }],
     empty: 'Write down things everyone needs to know: bin days, the guest Wi-Fi, where the stopcock is.',
   },
   reward: {
     name: 'Rewards', icon: '🎁', blurb: 'Rewards to give, and points to spend', add: '+ Reward', titleLabel: 'Reward, e.g. Pick the film', amount: 'Cost in points',
-    extra: [{ key: 'emoji', label: 'Picture', kind: 'choice', options: ['🎬', '🍦', '🎮', '📱', '🛝', '🍕', '💷', '🧸', '🌙', '🎁'] }],
+    extra: [{ key: 'emoji', label: 'Picture', kind: 'emoji', options: ['🎬', '🍦', '🎮', '📱', '🛝', '🍕', '💷', '🧸', '🌙', '🎁'] }],
     empty: 'Add rewards the children can spend their chore points on.',
   },
   plant: {
@@ -66,20 +67,20 @@ export const KINDS = {
   alarm: {
     name: 'Alarms', icon: '⏰', blurb: 'Wake-up and school-run alarms', add: '+ Alarm', titleLabel: 'Label, e.g. Wake up',
     extra: [{ key: 'time', label: 'Time', kind: 'time' }, { key: 'days', label: 'Days (none chosen: every day)', kind: 'days' },
-      { key: 'emoji', label: 'Picture', kind: 'choice', options: ['⏰', '🌅', '🏫', '🚗', '💊', '🍳', '🛏️', '🏃'] }],
+      { key: 'emoji', label: 'Picture', kind: 'emoji', options: ['⏰', '🌅', '🏫', '🚗', '💊', '🍳', '🛏️', '🏃'] }],
     doneLabel: '🔕 Turn off',
     empty: 'Set an alarm and Grev Home rings until someone taps Stop (or Snooze for 9 minutes), even on the lock screen.',
   },
   bag: {
     name: 'School bags', icon: '🎒', blurb: 'PE kit, library books, swimming', add: '+ Something to take', titleLabel: 'What, e.g. PE kit',
     member: 'Whose', body: 'Notes (optional)',
-    extra: [{ key: 'days', label: 'Needed on', kind: 'days' }, { key: 'emoji', label: 'Picture', kind: 'choice', options: ['🎒', '👟', '📚', '🏊', '🎻', '🍎', '💷', '🧥', '⚽', '🩰'] }],
+    extra: [{ key: 'days', label: 'Needed on', kind: 'days' }, { key: 'emoji', label: 'Picture', kind: 'emoji', options: ['🎒', '👟', '📚', '🏊', '🎻', '🍎', '💷', '🧥', '⚽', '🩰'] }],
     empty: 'Add what the children need to take on each day, like PE kit on Mondays. The Today screen says what to pack the evening before.',
   },
   reminder: {
     name: 'Reminders', icon: '🔔', blurb: 'A chime and a message at a time', add: '+ Reminder', titleLabel: 'Remind us to…, e.g. Call the dentist',
     date: 'Day', dateRequired: true, repeat: true, member: 'For (optional)', body: 'Details (optional)',
-    extra: [{ key: 'time', label: 'Time', kind: 'time' }, { key: 'emoji', label: 'Picture', kind: 'choice', options: ['🔔', '💊', '📞', '🦷', '🚗', '🎒', '🐾', '💧', '🏃', '🧺'] }],
+    extra: [{ key: 'time', label: 'Time', kind: 'time' }, { key: 'emoji', label: 'Picture', kind: 'emoji', options: ['🔔', '💊', '📞', '🦷', '🚗', '🎒', '🐾', '💧', '🏃', '🧺'] }],
     empty: 'Set a reminder and Grev Home chimes and shows it at that time, on any screen.',
   },
   bin: {
@@ -337,6 +338,10 @@ export function renderRecords(root) {
           }, avatar(m), m.name)));
         paint();
         fields.push(h('label', null, f.label), box);
+        continue;
+      }
+      if (f.kind === 'emoji') {
+        fields.push(h('label', null, f.label), emojiChoices({ value: data.extra[f.key], suggested: f.options || [], onPick: (e) => { data.extra[f.key] = e; } }));
         continue;
       }
       if (f.kind === 'choice' || f.kind === 'colour') {

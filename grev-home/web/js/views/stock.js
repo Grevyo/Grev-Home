@@ -44,6 +44,24 @@ const LEVELS = [
   ['low', '🛒', 'Running low', (i) => i.quantity > 0 && isLow(i)],
   ['loads', '📦', 'Loads of', (i) => !isLow(i) && isLoads(i)],
 ];
+/** A picture for a thing from its name, or its place's. @type {[RegExp, string][]} */
+const ITEM_ICONS = [
+  [/milk/, '🥛'], [/egg/, '🥚'], [/cheese|cheddar|mozzarella/, '🧀'], [/butter|marg/, '🧈'], [/yog/, '🥣'], [/bacon/, '🥓'], [/ham|salami|turkey slices/, '🍖'],
+  [/chicken|nugget/, '🍗'], [/mince|beef|steak|burger/, '🥩'], [/sausage|hot dog/, '🌭'], [/fish|salmon|tuna|cod/, '🐟'], [/prawn|shrimp/, '🍤'], [/pizza/, '🍕'],
+  [/chips|fries/, '🍟'], [/peas|beans|sweetcorn|corn/, '🫛'], [/ice cream|ice lolly|lolly/, '🍨'], [/bread|roll|loaf|bagel|crumpet|wrap|toast/, '🍞'],
+  [/pasta|spaghetti|penne|fusilli|lasagne|noodle/, '🍝'], [/rice/, '🍚'], [/cereal|porridge|oats|granola/, '🥣'], [/tomato/, '🍅'], [/potato/, '🥔'],
+  [/carrot/, '🥕'], [/onion/, '🧅'], [/garlic/, '🧄'], [/salad|lettuce|spinach|cabbage|kale/, '🥬'], [/cucumber/, '🥒'], [/pepper/, '🫑'], [/mushroom/, '🍄'],
+  [/broccoli/, '🥦'], [/avocado/, '🥑'], [/apple/, '🍎'], [/banana/, '🍌'], [/orange|satsuma|clementine/, '🍊'], [/lemon|lime/, '🍋'], [/grape/, '🍇'],
+  [/strawberr|berr/, '🍓'], [/pear/, '🍐'], [/melon/, '🍈'], [/pineapple/, '🍍'], [/flour|sugar|salt/, '🧂'], [/tea/, '🍵'], [/coffee/, '☕'],
+  [/crisp/, '🥔'], [/biscuit|cookie/, '🍪'], [/chocolate|choc/, '🍫'], [/sweet|candy/, '🍬'], [/cake/, '🍰'], [/honey|jam|spread|nutella/, '🍯'],
+  [/juice|squash/, '🧃'], [/water/, '💧'], [/cola|coke|pepsi|lemonade|fanta|sprite|fizzy|can of/, '🥤'], [/beer|lager|cider/, '🍺'], [/wine|prosecco/, '🍷'],
+  [/toilet roll|loo roll|toilet paper/, '🧻'], [/kitchen roll|tissue/, '🧻'], [/toothpaste|toothbrush/, '🪥'], [/shampoo|conditioner|shower gel|body wash|lotion|cream/, '🧴'],
+  [/soap/, '🧼'], [/deodorant/, '🧴'], [/razor/, '🪒'], [/nappy|nappies|diaper/, '👶'], [/wipe/, '🧻'], [/formula|baby food|pouch/, '🍼'],
+  [/washing-up|washing up|dishwasher/, '🍽️'], [/bin bag|rubbish/, '🗑️'], [/bleach|spray|cleaner|polish|disinfect/, '🧴'], [/sponge|cloth/, '🧽'],
+  [/washing powder|pods|softener|detergent|stain/, '🧺'], [/paracetamol|ibuprofen|calpol|tablet|medicine|antihistamine|cough/, '💊'], [/plaster/, '🩹'],
+  [/dog/, '🐕'], [/cat litter|litter/, '🐈'], [/cat/, '🐈'], [/poo bag/, '🐾'], [/batter/, '🔋'], [/bulb/, '💡'],
+];
+const itemIcon = (/** @type {StockItem} */ i) => (ITEM_ICONS.find(([words]) => words.test(i.name.toLowerCase())) || [null, area(i.location).icon])[1];
 const placeName = (/** @type {string} */ p) => `${area(p).icon} ${area(p).name}`;
 const today = () => new Date().toISOString().slice(0, 10);
 const daysUntil = (/** @type {string} */ day) => Math.round((Date.parse(day) - Date.parse(today())) / 86400000);
@@ -166,7 +184,11 @@ export function renderStock(root) {
     const about = [item.min !== null ? `Buy more at ${amount(item, item.min)}` : '', runsOut && item.quantity > 0 ? `Lasts until about ${dateText(new Date(runsOut), short)}` : '',
       item.frozenOn ? `Frozen ${dateText(new Date(item.frozenOn), short)}` : ''].filter(Boolean);
     return h('div', { class: item.quantity <= 0 ? 'supply out' : isLow(item) ? 'supply low' : 'supply' },
-      h('button', { class: 'supply-name', onClick: () => paintForm(item) }, h('b', null, item.name, ...people(item).map((m) => avatar(m))), about.length ? h('small', null, about.join(' · ')) : '', dateChip(item)),
+      h('button', { class: 'supply-name', onClick: () => paintForm(item) },
+        h('span', { class: 'supply-icon', 'aria-hidden': 'true' }, itemIcon(item)),
+        h('span', { class: 'supply-words' }, h('b', null, item.name, ...people(item).map((m) => avatar(m))),
+          item.quantity <= 0 ? h('span', { class: 'badge bad' }, 'Run out') : isLow(item) ? h('span', { class: 'badge busy' }, 'Running low') : '',
+          about.length ? h('small', null, about.join(' · ')) : '', dateChip(item))),
       h('div', { class: 'supply-count' },
         h('button', { class: 'round', 'aria-label': `One less ${item.name}`, onClick: () => adjust(-Math.min(step, item.quantity || step), 'used'), disabled: item.quantity <= 0 }, '−'),
         item.packSize ? h('button', { class: 'supply-amount', onClick: () => usePack(item, adjust) }, item.quantity <= 0 ? 'None' : amount(item)) : h('span', null, item.quantity <= 0 ? 'None' : amount(item)),

@@ -158,40 +158,82 @@ const symbols = [
   ['[', ']', '{', '}', '~', '^', '|', '`', '€', '£'],
 ];
 
+/** What was last copied on the keyboard, kept here too in case the system clipboard can't be used. */
+let clipboard = '';
+/** @param {string} text */
+function setClipboard(text) {
+  clipboard = text;
+  if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+}
+/** The system clipboard, if it answers quickly, or what was copied here. @returns {Promise<string>} */
+async function getClipboard() {
+  if (!navigator.clipboard || !navigator.clipboard.readText) return clipboard;
+  const quick = new Promise((resolve) => { setTimeout(() => resolve(''), 400); });
+  const text = await Promise.race([navigator.clipboard.readText().catch(() => ''), quick]);
+  return typeof text === 'string' && text ? text : clipboard;
+}
+
 /**
  * Show the on-screen keyboard.
  * @param {{ value?: string, password?: boolean, maxLength?: number, onDone: (value: string) => void, onCancel?: () => void, title?: string, multiline?: boolean }} options
  */
 export function openKeyboard(options) {
   let value = options.value || '';
+  let caret = value.length;
+  let all = false; // everything selected: typing replaces it, Copy and Cut take it
   let shift = false;
   let symbolMode = false;
   const preview = h('div', { class: options.multiline ? 'preview field focused multi' : 'preview field focused' });
   const keysHost = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
+  const shown = (/** @type {string} */ s) => (options.password ? '•'.repeat(s.length) : s);
 
   const updatePreview = () => {
-    preview.textContent = options.password ? '•'.repeat(value.length) : value;
-    if (!value) preview.textContent = options.title || '';
     preview.classList.toggle('placeholder', !value);
+    if (!value) { preview.textContent = options.title || ''; return; }
+    preview.replaceChildren(...(all ? [h('span', { class: 'sel' }, shown(value))]
+      : [shown(value.slice(0, caret)), h('span', { class: 'caret' }), shown(value.slice(caret))]));
+  };
+  /** Puts text in at the cursor, or in place of everything when it's all selected. @param {string} text */
+  const insert = (text) => {
+    if (all) { value = ''; caret = 0; all = false; }
+    const room = options.maxLength ? options.maxLength - value.length : text.length;
+    const add = text.slice(0, Math.max(0, room));
+    value = value.slice(0, caret) + add + value.slice(caret);
+    caret += add.length;
+    updatePreview();
   };
   /** @param {string} ch */
   const type = (ch) => {
-    if (options.maxLength && value.length >= options.maxLength) return;
-    value += shift ? ch.toUpperCase() : ch;
+    insert(shift ? ch.toUpperCase() : ch);
     if (shift) { shift = false; render(); }
+  };
+  const erase = () => {
+    if (all) { value = ''; caret = 0; all = false; } else if (caret > 0) { value = value.slice(0, caret - 1) + value.slice(caret); caret--; }
     updatePreview();
   };
+  /** @param {number} by */
+  const move = (by) => { caret = all ? (by < 0 ? 0 : value.length) : Math.max(0, Math.min(value.length, caret + by)); all = false; updatePreview(); };
+  const copy = () => { if (!options.password && value) { setClipboard(value); toast('Copied'); } };
+  const edit = h('div', { class: 'keys edit' },
+    h('button', { class: 'wide', 'aria-label': 'Move left', onClick: () => move(-1) }, '◀'),
+    h('button', { class: 'wide', 'aria-label': 'Move right', onClick: () => move(1) }, '▶'),
+    h('button', { class: 'wide', onClick: () => { all = !!value; updatePreview(); } }, 'Select all'),
+    options.password ? '' : h('button', { class: 'wide', onClick: copy }, 'Copy'),
+    options.password ? '' : h('button', { class: 'wide', onClick: () => { if (!value) return; copy(); value = ''; caret = 0; all = false; updatePreview(); } }, 'Cut'),
+    h('button', { class: 'wide', onClick: async () => { const text = await getClipboard(); if (text) insert(options.multiline ? text : text.replace(/\s*\n\s*/g, ' ')); else toast('Nothing copied yet'); } }, 'Paste'),
+    h('button', { class: 'wide', onClick: () => { value = ''; caret = 0; all = false; updatePreview(); } }, 'Clear'));
   const render = () => {
     const layout = symbolMode ? [rows[0], ...symbols] : rows;
     keysHost.replaceChildren(
+      edit,
       ...layout.map((row) => h('div', { class: 'keys' },
         ...row.map((ch) => h('button', { onClick: () => type(ch) }, shift ? ch.toUpperCase() : ch)))),
       h('div', { class: 'keys' },
         h('button', { class: 'wide', onClick: () => { shift = !shift; render(); } }, shift ? '⇧ ON' : '⇧'),
         h('button', { class: 'wide', onClick: () => { symbolMode = !symbolMode; render(); } }, symbolMode ? 'abc' : '#+='),
         h('button', { class: 'space', onClick: () => type(' ') }, 'space'),
-        options.multiline ? h('button', { class: 'wide', onClick: () => { if (!options.maxLength || value.length < options.maxLength) { value += '\n'; updatePreview(); } } }, '↵ New line') : '',
-        h('button', { class: 'wide', onClick: () => { value = value.slice(0, -1); updatePreview(); } }, '⌫'),
+        options.multiline ? h('button', { class: 'wide', onClick: () => insert('\n') }, '↵ New line') : '',
+        h('button', { class: 'wide', onClick: erase }, '⌫'),
         h('button', { class: 'wide ghost', onClick: () => { closeOverlay(); options.onCancel && options.onCancel(); } }, 'Cancel'),
         h('button', { class: 'wide primary', onClick: () => { closeOverlay(); options.onDone(value); } }, 'Done')),
     );

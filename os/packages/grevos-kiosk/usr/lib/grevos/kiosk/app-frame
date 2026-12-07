@@ -130,7 +130,8 @@ start_keyboard() {
         gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'gb')]"
         gsettings set sm.puri.Squeekboard scale-in-vertical-screen-orientation 0.8
         { sleep 2; gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true; } &
-        exec squeekboard
+        # Our own layouts (keyboards/gb.yaml: - on the letters page), only for the keyboard.
+        XDG_DATA_HOME=/usr/share/grevos/keyboard exec squeekboard
     ) >/dev/null 2>&1 &
     keyboard=$!
 }
@@ -248,7 +249,7 @@ make_bar() { # scale
         [$home.members[]? | select((.grevId | ascii_downcase) == $who)][0] as $me
         | .height = 108 / $scale
         | if $kind == "web" then . else ."modules-left" = ["custom/home", "custom/drawn"] end
-        | if $who == "" then ."modules-right" = ["group/status", "custom/keyboard"] else . end
+        | if $who == "" then ."modules-right" = ["group/status", "group/edit", "custom/keyboard"] else . end
         | ."custom/ask".format = "✨ " + ($home.aiButton // "" | plain)
         | if $me then ."custom/name".format = ($me.name | plain) | ."custom/avatar".format = ($me.name[:1] | ascii_upcase | plain) else . end
         | if $home.timeFormat == "12h" then .clock.format = "{:%-I:%M %p}" else . end' "$share/bar.json" > "$frame/bar.json" || cp "$share/bar.json" "$frame/bar.json"

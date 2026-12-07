@@ -4,6 +4,7 @@
 import { api } from '../api.js';
 import { h, toast, avatar, textField } from '../ui.js';
 import { state } from '../main.js';
+import { emojiChoices } from '../emoji.js';
 import { confirmSheet } from './files.js';
 import { celebrate } from './routines.js';
 
@@ -124,6 +125,8 @@ export function renderVotes(root) {
           paintSheet();
         } }, `${e} ${q}`))),
         textField({ value: question, placeholder: 'The question, e.g. What\'s for tea?', maxLength: 100, onChange: (v) => { question = v; } }).el,
+        h('label', null, 'Picture'),
+        emojiChoices({ value: emoji, suggested: ['🗳️', '🍽️', '🥡', '🎬', '🎮', '🏖️', '🎉', '🛒', '🎁', '🚗'], title: 'A picture for the vote', onPick: (e) => { emoji = e; } }),
         h('label', null, 'Answers'),
         ...options.map((o, i) => h('div', { class: 'row poll-answer' },
           textField({ value: o, placeholder: `Answer ${i + 1}`, maxLength: 60, onChange: (v) => { options[i] = v; } }).el,
