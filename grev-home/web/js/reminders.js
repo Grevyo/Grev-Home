@@ -129,7 +129,8 @@ async function check() {
     const today = startOfDay(new Date());
     const unlocked = () => (state.member ? state.member.grevId : null);
     const asker = unlocked();
-    const events = await recent('events', () => loadEvents(today, addDays(today, 2))); // an event can have a reminder the day before
+    const events = await recent(`events:${asker || ''}`, // kept per person: private events are only ever theirs
+       () => loadEvents(today, addDays(today, 2))); // an event can have a reminder the day before
     for (const e of events) {
       if (e.allDay || e.eventId.startsWith('home:') || e.shift || e.missed || (e.private && unlocked() !== asker)) continue; // locked, or someone else unlocked, while this was loading
       const start = eventStart(e).getTime();

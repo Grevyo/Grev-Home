@@ -715,17 +715,19 @@ public sealed class CalendarService : IDisposable
     public IReadOnlyList<CalendarEvent> GetEvents(DateTime fromUtc, DateTime toUtc, string? viewer = null)
     {
         var key = (fromUtc, toUtc, viewer);
+        (long, string, string) builtFrom;
         lock (_cacheLock)
         {
-            var version = EventsVersion();
-            if (version != _eventsVersion) { _events.Clear(); _eventsVersion = version; }
+            builtFrom = EventsVersion();
+            if (builtFrom != _eventsVersion) { _events.Clear(); _eventsVersion = builtFrom; }
             else if (_events.TryGetValue(key, out var kept)) return kept;
         }
         var built = BuildEvents(fromUtc, toUtc, viewer);
         lock (_cacheLock)
         {
-            // Only kept if nothing changed while it was being built.
-            if (EventsVersion() == _eventsVersion)
+            // Only kept if nothing changed while it was being built (by anyone: another request may have moved the
+            // version on meanwhile).
+            if (EventsVersion() == builtFrom && _eventsVersion == builtFrom)
             {
                 if (_events.Count >= 50) _events.Clear();
                 _events[key] = built;
