@@ -63,6 +63,27 @@ public sealed class KitchenStockTests(AgentFixture agent) : IClassFixture<AgentF
     }
 
     [Fact]
+    public async Task Taking_one_out_of_a_pack_leaves_the_rest_of_that_pack()
+    {
+        // 3 packs of 8 cans.
+        var response = await Client.PostAsJsonAsync("/api/inventory", new { name = "Pepsi Max", location = "fridge", quantity = 24, unit = "cans", packSize = 8, pack = "packs" });
+        response.EnsureSuccessStatusCode();
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+        async Task<double> Left() => (await Client.GetFromJsonAsync<JsonElement>("/api/inventory")).GetProperty("items").EnumerateArray()
+            .Select(i => i.GetProperty("item")).Single(i => i.GetProperty("id").GetString() == id).GetProperty("quantity").GetDouble();
+
+        var taken = await Command("Hey Jarvis, I've taken a Pepsi out the fridge.");
+        Assert.True(taken.GetProperty("handled").GetBoolean());
+        Assert.Contains("Pepsi Max: 2 packs + 7 cans left", taken.GetProperty("reply").GetString());
+        Assert.Equal(23, await Left());
+
+        Assert.Contains("2 packs + 6 cans left", (await Command("I took a pepsi from the fridge")).GetProperty("reply").GetString());
+        Assert.Contains("2 packs + 5 cans left", (await Command("we've had a pepsi")).GetProperty("reply").GetString());
+        Assert.Contains("2 packs + 3 cans left", (await Command("I've taken two pepsis out of the fridge")).GetProperty("reply").GetString());
+        Assert.Equal(19, await Left());
+    }
+
+    [Fact]
     public async Task Plain_words_add_to_lists_and_record_shopping()
     {
         Assert.True((await Command("We need bread, butter and bin bags")).GetProperty("handled").GetBoolean());
