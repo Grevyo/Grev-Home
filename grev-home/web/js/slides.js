@@ -147,9 +147,12 @@ export function slides(changed) {
    * @param {MediaItem} item
    */
   const uprightPartner = async (item) => {
-    const after = items.slice(showingAt + 1).concat(items.slice(0, showingAt)).filter((p) => p.kind === 'image' && p.id !== item.id).slice(0, 6);
+    const after = items.slice(showingAt + 1).concat(items.slice(0, showingAt)).filter((p) => p.kind === 'image' && p.id !== item.id);
+    // One already known to be upright first, then the next few are loaded to see.
+    const known = after.find((p) => (shapes.get(screenSrc(p)) ?? 1) < 0.9);
+    if (known) return known;
     const until = Date.now() + 4000;
-    for (const p of after) {
+    for (const p of after.filter((p) => !shapes.has(screenSrc(p))).slice(0, 6)) {
       const left = until - Date.now();
       if (left <= 0) break;
       const shape = await Promise.race([shapeOf(p), /** @type {Promise<number>} */ (new Promise((done) => setTimeout(() => done(0), left)))]);
@@ -243,8 +246,9 @@ export function slides(changed) {
     img.addEventListener('load', async () => {
       if (gone()) return;
       shapes.set(screenSrc(item), img.naturalWidth / img.naturalHeight);
-      // An upright photo filling a wide screen is cut to a strip from its middle, so it goes beside another upright one
-      // instead (any photo already beside it is swapped for one that suits). With none, it's shown whole.
+      // An upright photo filling a wide screen loses over half of itself, so it's only ever shown beside another upright
+      // one (any photo already beside it is swapped for one that suits; panning still shows what's cropped). With none
+      // to go beside, it's skipped, unless it's the only photo there is, which is shown whole.
       // The frame is hidden until its first photo shows, so then it's the space around it that's measured.
       const space = el.clientWidth ? el : el.parentElement;
       if (el.dataset.fit !== 'whole' && img.naturalHeight > img.naturalWidth * 1.1 && space && space.clientWidth > space.clientHeight * 1.1) {
@@ -255,6 +259,11 @@ export function slides(changed) {
         if (beside) {
           besideIt(beside);
           if (items[at % items.length] === beside) at++; // so it isn't shown again straight after
+        } else if (items.some((p) => p.kind === 'image' && p.id !== item.id)) {
+          discard(card);
+          clearTimeout(timer);
+          timer = window.setTimeout(next, 0);
+          return;
         } else card.classList.add('whole');
       }
       show(card);
