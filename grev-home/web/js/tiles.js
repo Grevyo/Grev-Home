@@ -258,7 +258,8 @@ export function choresTile(members, open) {
   let asked = 0;
   const people = [...members.map((m) => ({ id: /** @type {string | null} */ (m.grevId), name: m.name, colour: m.colour })), { id: null, name: 'Anyone', colour: '#7b8bc4' }];
   /** @param {import('./chores.js').Chore[]} chores @param {string} day */
-  const list = (chores, day) => h('div', { class: 'tile-chores' }, ...[...chores].sort((a, b) => Number(a.done) - Number(b.done)).map((c) => h('div', { class: c.done ? 'tile-chore done' : 'tile-chore',
+  // The day and each chore's id are in the page too, so a list that looks the same on another day is still redrawn (its taps are for that day).
+  const list = (chores, day) => h('div', { class: 'tile-chores', 'data-day': day }, ...[...chores].sort((a, b) => Number(a.done) - Number(b.done)).map((c) => h('div', { class: c.done ? 'tile-chore done' : 'tile-chore', 'data-id': c.id,
     onClick: async (/** @type {Event} */ e) => { e.stopPropagation(); if (await tickChore(c, day)) load(); } },
     h('span', { class: 'tick' }, c.done ? '✓' : ''), h('span', { class: 'what' }, nameOfChore(c)),
     ...ownersOf(c).map((id) => h('span', { class: 'dot', style: { background: (people.find((p) => p.id === id) || people[people.length - 1]).colour } })), h('span', { class: 'points' }, earns(c)))));

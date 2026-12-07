@@ -33,6 +33,9 @@ function panLayer(img) {
   img.style.setProperty('--pan-y', `${height - ht}px`);
 }
 
+/** Narrower than this (width over height), a photo is upright: it needs, and can be, a partner. */
+const UPRIGHT = 1 / 1.1;
+
 /** How long each one stays up. @type {import('./tile-look.js').Choice} */
 export const EVERY_CHOICE = ['every', 'Change photo', [['', 'Every 30 seconds'], ['10', '10 seconds'], ['60', 'Minute'], ['300', '5 minutes'], ['3600', 'Hour']]];
 /** @type {import('./tile-look.js').Choice} */
@@ -129,6 +132,8 @@ export function slides(changed) {
   const clear = () => { clearTimeout(motionTimer); for (const child of [...el.children]) discard(child); ready.clear(); };
   /** The next photos, made screen-sized by the agent and decoded while this one shows, so each change is smooth. */
   const ready = new Map();
+  /** Upright photos skipped in a row (with none to pair with): after going all the way round, one is shown whole. */
+  let skipped = 0;
   /** Each photo's width over its height, once it's been loaded. @type {Map<string, number>} */
   const shapes = new Map();
   /** @param {MediaItem} item @returns {Promise<number>} its width over its height, or 0 if it won't load */
@@ -149,14 +154,14 @@ export function slides(changed) {
   const uprightPartner = async (item) => {
     const after = items.slice(showingAt + 1).concat(items.slice(0, showingAt)).filter((p) => p.kind === 'image' && p.id !== item.id);
     // One already known to be upright first, then the next few are loaded to see.
-    const known = after.find((p) => (shapes.get(screenSrc(p)) ?? 1) < 0.9);
+    const known = after.find((p) => (shapes.get(screenSrc(p)) ?? 1) < UPRIGHT);
     if (known) return known;
     const until = Date.now() + 4000;
     for (const p of after.filter((p) => !shapes.has(screenSrc(p))).slice(0, 6)) {
       const left = until - Date.now();
       if (left <= 0) break;
       const shape = await Promise.race([shapeOf(p), /** @type {Promise<number>} */ (new Promise((done) => setTimeout(() => done(0), left)))]);
-      if (shape && shape < 0.9) return p;
+      if (shape && shape < UPRIGHT) return p;
     }
     return null;
   };
@@ -251,7 +256,7 @@ export function slides(changed) {
       // to go beside, it's skipped, unless it's the only photo there is, which is shown whole.
       // The frame is hidden until its first photo shows, so then it's the space around it that's measured.
       const space = el.clientWidth ? el : el.parentElement;
-      if (el.dataset.fit !== 'whole' && img.naturalHeight > img.naturalWidth * 1.1 && space && space.clientWidth > space.clientHeight * 1.1) {
+      if (el.dataset.fit !== 'whole' && img.naturalWidth / img.naturalHeight < UPRIGHT && space && space.clientWidth > space.clientHeight * 1.1) {
         const beside = await uprightPartner(item);
         if (gone()) return;
         card.querySelectorAll('.photo-pane:not(:first-child)').forEach((pane) => pane.remove());
@@ -259,13 +264,14 @@ export function slides(changed) {
         if (beside) {
           besideIt(beside);
           if (items[at % items.length] === beside) at++; // so it isn't shown again straight after
-        } else if (items.some((p) => p.kind === 'image' && p.id !== item.id)) {
+        } else if (items.some((p) => p.kind === 'image' && p.id !== item.id) && ++skipped < items.length) {
           discard(card);
           clearTimeout(timer);
           timer = window.setTimeout(next, 0);
           return;
         } else card.classList.add('whole');
       }
+      skipped = 0;
       show(card);
       if (card.dataset.pan && el.dataset.fit !== 'whole' && !card.classList.contains('whole')) requestAnimationFrame(() => card.querySelectorAll('img').forEach((i) => { const one = /** @type {HTMLImageElement} */ (i); if (one.complete) panLayer(one); else one.addEventListener('load', () => panLayer(one), { once: true }); }));
       if (!item.live || look.videos === 'off') return;
