@@ -129,6 +129,34 @@ export function slides(changed) {
   const clear = () => { clearTimeout(motionTimer); for (const child of [...el.children]) discard(child); ready.clear(); };
   /** The next photos, made screen-sized by the agent and decoded while this one shows, so each change is smooth. */
   const ready = new Map();
+  /** Each photo's width over its height, once it's been loaded. @type {Map<string, number>} */
+  const shapes = new Map();
+  /** @param {MediaItem} item @returns {Promise<number>} its width over its height, or 0 if it won't load */
+  const shapeOf = (item) => {
+    const src = screenSrc(item);
+    const known = shapes.get(src);
+    if (known) return Promise.resolve(known);
+    /** @type {HTMLImageElement} */
+    const img = ready.get(src) || new Image();
+    if (!img.src) { img.decoding = 'async'; img.src = src; }
+    return img.decode().then(() => { const shape = img.naturalWidth / img.naturalHeight; shapes.set(src, shape); return shape; }, () => 0);
+  };
+  /**
+   * An upright photo for beside an upright one, from the next few (each is loaded to see its shape, for up to 4 seconds
+   * in all), or null.
+   * @param {MediaItem} item
+   */
+  const uprightPartner = async (item) => {
+    const after = items.slice(showingAt + 1).concat(items.slice(0, showingAt)).filter((p) => p.kind === 'image' && p.id !== item.id).slice(0, 6);
+    const until = Date.now() + 4000;
+    for (const p of after) {
+      const left = until - Date.now();
+      if (left <= 0) break;
+      const shape = await Promise.race([shapeOf(p), /** @type {Promise<number>} */ (new Promise((done) => setTimeout(() => done(0), left)))]);
+      if (shape && shape < 0.9) return p;
+    }
+    return null;
+  };
   const ahead = () => {
     /** @type {string[]} */
     const wanted = [];
@@ -200,20 +228,37 @@ export function slides(changed) {
     const partner = look.layout === 'collage' || (look.layout === 'mix' && turn % 2 === 0)
       ? items.slice(showingAt + 1).concat(items.slice(0, showingAt)).find(p => p.kind === 'image' && p.id !== item.id)
       : null;
-    if (partner) {
+    /** @param {MediaItem} beside */
+    const besideIt = (beside) => {
       card.classList.add('collage');
-      const companion = h('img', { src: screenSrc(partner), alt: '' });
-      orOriginal(companion, partner);
+      const companion = h('img', { src: screenSrc(beside), alt: '' });
+      orOriginal(companion, beside);
       companion.addEventListener('error', () => { companion.parentElement?.remove(); card.classList.remove('collage'); });
       card.append(h('div', { class: 'photo-pane' }, companion));
-    }
+    };
+    if (partner) besideIt(partner);
     const img = /** @type {HTMLImageElement} */ (h('img', { src: screenSrc(item), alt: '' }));
     orOriginal(img, item);
     primary.append(img);
-    img.addEventListener('load', () => {
+    img.addEventListener('load', async () => {
       if (gone()) return;
+      shapes.set(screenSrc(item), img.naturalWidth / img.naturalHeight);
+      // An upright photo filling a wide screen is cut to a strip from its middle, so it goes beside another upright one
+      // instead (any photo already beside it is swapped for one that suits). With none, it's shown whole.
+      // The frame is hidden until its first photo shows, so then it's the space around it that's measured.
+      const space = el.clientWidth ? el : el.parentElement;
+      if (el.dataset.fit !== 'whole' && img.naturalHeight > img.naturalWidth * 1.1 && space && space.clientWidth > space.clientHeight * 1.1) {
+        const beside = await uprightPartner(item);
+        if (gone()) return;
+        card.querySelectorAll('.photo-pane:not(:first-child)').forEach((pane) => pane.remove());
+        card.classList.remove('collage');
+        if (beside) {
+          besideIt(beside);
+          if (items[at % items.length] === beside) at++; // so it isn't shown again straight after
+        } else card.classList.add('whole');
+      }
       show(card);
-      if (card.dataset.pan && el.dataset.fit !== 'whole') requestAnimationFrame(() => card.querySelectorAll('img').forEach((i) => { const one = /** @type {HTMLImageElement} */ (i); if (one.complete) panLayer(one); else one.addEventListener('load', () => panLayer(one), { once: true }); }));
+      if (card.dataset.pan && el.dataset.fit !== 'whole' && !card.classList.contains('whole')) requestAnimationFrame(() => card.querySelectorAll('img').forEach((i) => { const one = /** @type {HTMLImageElement} */ (i); if (one.complete) panLayer(one); else one.addEventListener('load', () => panLayer(one), { once: true }); }));
       if (!item.live || look.videos === 'off') return;
       let started = false;
       const video = videoOf({ ...item, kind: 'video', id: item.live }, () => started && !gone());
