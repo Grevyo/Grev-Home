@@ -231,8 +231,16 @@ public sealed class AccountTests(AgentFixture agent) : IClassFixture<AgentFixtur
         Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Post, "/api/calendar/events", session, extra)).Status);
         Assert.Contains(("Night working", "Thu 10 22:00", "Fri 11 08:00", true), await Shifts(id, "2026-12-10", "2026-12-12"));
 
+        // An extra school day is a shift called "School": it shows as school, not work.
+        var school = new DateTime(2026, 12, 12, 8, 45, 0, DateTimeKind.Local).ToUniversalTime();
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Post, "/api/calendar/events", session,
+            extra with { title = "School", start = school.ToString("O"), end = school.AddHours(6.5).ToString("O") })).Status);
+        var day = JsonDocument.Parse((await Send(HttpMethod.Get, "/api/calendar/events?from=2026-12-12T00:00:00Z&to=2026-12-13T00:00:00Z", null)).Body).RootElement
+            .EnumerateArray().Single(e => e.GetProperty("memberId").GetString() == id && e.GetProperty("shift").GetBoolean() && Local(e, "start") == "Sat 12 08:45");
+        Assert.Equal(("Night at school", "school-day"), (day.GetProperty("title").GetString(), day.GetProperty("kind").GetString()));
+
         Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Delete, $"/api/members/{id}/work", session)).Status);
-        Assert.Single(await Shifts(id, "2026-12-01", "2026-12-22"));
+        Assert.Equal(2, (await Shifts(id, "2026-12-01", "2026-12-22")).Count); // the extra shift and school day stay
     }
 
     [Fact]

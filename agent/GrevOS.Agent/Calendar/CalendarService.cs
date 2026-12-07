@@ -753,6 +753,11 @@ public sealed class CalendarService : IDisposable
         lock (_cacheLock) { _watch?.Dispose(); _watch = null; }
     }
 
+    /// <summary>A shift with this title is an extra school day, not work.</summary>
+    public const string SchoolDayTitle = "School";
+    /// <summary>The kind the calendar gives an extra school day, so the screen shows it with the school days.</summary>
+    public const string SchoolDay = "school-day";
+
     private IReadOnlyList<CalendarEvent> BuildEvents(DateTime fromUtc, DateTime toUtc, string? viewer)
     {
         var events = new List<CalendarEvent>();
@@ -761,6 +766,8 @@ public sealed class CalendarService : IDisposable
         // From the day before, for a night shift that is still going.
         var (first, last) = (DateOnly.FromDateTime(fromUtc.ToLocalTime()).AddDays(-1), DateOnly.FromDateTime(toUtc.ToLocalTime()));
         CalendarEvent AtWork(CalendarEvent e) => e with { Title = $"{members.FirstOrDefault(m => m.GrevId == e.MemberId)?.Name ?? "Someone"} working", Shift = true };
+        // An extra school day is kept as a shift called "School" (added from the calendar).
+        CalendarEvent AtSchool(CalendarEvent e) => e with { Title = $"{members.FirstOrDefault(m => m.GrevId == e.MemberId)?.Name ?? "Someone"} at school", Shift = true, Kind = SchoolDay };
         foreach (var member in members.Where(m => m.Work is not null))
         {
             for (var day = first; day <= last; day = day.AddDays(1))
@@ -811,7 +818,7 @@ public sealed class CalendarService : IDisposable
                 People = ev.Details?.People?.Where(p => members.Any(m => m.GrevId == p)).ToList(),
                 Guests = [.. (ev.Details?.Guests ?? []).Select(name => new EventGuest(name, null, colours.GetValueOrDefault(name.Trim())))],
             };
-            events.Add(ev.Shift ? AtWork(shown) : shown);
+            events.Add(!ev.Shift ? shown : ev.Title == SchoolDayTitle ? AtSchool(shown) : AtWork(shown));
         }
 
         foreach (var source in GetSourceRows().Where(s => s.VisibleTo(viewer)))

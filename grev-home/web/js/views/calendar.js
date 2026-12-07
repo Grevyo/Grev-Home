@@ -6,7 +6,7 @@ import { h, avatar, dontTap, toast, textField, formatTime, closeOverlay, dateTex
 import { qrCanvas } from '../qr.js';
 import { state, go, onBack } from '../main.js';
 import { dateField, numberField, timeField } from '../pickers.js';
-import { timeOn, shiftMinutes, hoursOn, allHours } from './work.js';
+import { timeOn, shiftMinutes, hoursOn } from './work.js';
 import {
   startOfDay, addDays, startOfWeek, dayKey, parseDay, sameDay, eventStart, eventsOnDay,
   eventColour, personColour, eventWho, eventEnd, timeLabel, loadEvents, duration, FAMILY_COLOUR, EVENT_KINDS, ABSENCES, eventPeople, PEOPLE_GROUPS, guestColour, WEEK, shortDay, daysText, repeatDays,
@@ -39,7 +39,7 @@ const KEPT_IN = {
   reminder: ['Reminders', 'Reminders', () => go('records', 'reminder')],
 };
 /** "work" or "school", for the times that come from routines. @param {CalEvent} e */
-const routineOf = (e) => (e.eventId.startsWith('school:') ? 'school' : e.shift || e.eventId.startsWith('off:') ? 'work' : null);
+const routineOf = (e) => (e.eventId.startsWith('school:') || (e.shift && e.kind === 'school-day') ? 'school' : e.shift || e.eventId.startsWith('off:') ? 'work' : null);
 const sameName = (/** @type {string} */ a, /** @type {string} */ b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const calendarOf = (/** @type {CalEvent} */ e) => routineOf(e) || e.sourceId || 'screen';
 
@@ -604,6 +604,8 @@ export function renderCalendar(root) {
       colour: /** @type {string | null} */ (null),
       private: false,
       shift: false,
+      routine: /** @type {'work' | 'school'} */ ('work'), // a shift is work, or an extra school day
+      usual: false, // a shift at the person's normal hours for that day
       source: /** @type {string | null} */ (existing ? existing.sourceId : null), // the connected calendar it's kept in; null: this screen
     };
     /** @type {{ id: string, name: string, memberId: string | null, canEdit: boolean }[]} */
@@ -625,6 +627,7 @@ export function renderCalendar(root) {
         draft.repeat = stored.repeat;
         draft.private = stored.private;
         draft.shift = stored.shift;
+        draft.routine = stored.shift && stored.title === 'School' ? 'school' : 'work';
         draft.location = stored.location || '';
         draft.notes = stored.notes || '';
         draft.colour = existing.sourceId ? null : stored.colour;
@@ -654,35 +657,52 @@ export function renderCalendar(root) {
     /** @template T @param {T[]} list @param {T} item */
     const toggled = (list, item) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
 
-    // Extra shifts start with that person's usual hours.
-    const workers = members.filter((m) => m.work || (state.member && m.grevId === state.member.grevId));
-    /** @param {import('../main.js').Member} m @param {import('./work.js').Hours | null} [hours] */
-    const startShift = (m, hours = m.work ? hoursOn(m.work, draft.start) : null) => {
-      draft.shift = true;
-      draft.allDay = false;
-      draft.source = null;
-      draft.people = [m.grevId];
-      draft.start = timeOn(draft.start, hours ? hours.start : '09:00');
-      draft.minutes = hours ? shiftMinutes(hours) : 480;
+    // Extra shifts and school days start with that person's normal hours for the day, unless different hours are chosen.
+    /** @param {'work' | 'school'} routine */
+    const peopleFor = (routine) => members.filter((m) => m[routine] || (state.member && m.grevId === state.member.grevId));
+    const workers = peopleFor('work');
+    const pupils = peopleFor('school');
+    /** Whoever's chosen's normal hours on the chosen day, if they have any. */
+    const normalHours = () => {
+      const pattern = members.find((m) => m.grevId === draft.people[0])?.[draft.routine];
+      return pattern ? hoursOn(pattern, draft.start) : null;
+    };
+    const useNormal = () => {
+      const hours = normalHours();
+      draft.usual = !!hours;
+      if (hours) { draft.start = timeOn(draft.start, hours.start); draft.minutes = shiftMinutes(hours); }
+    };
+    /** @param {'work' | 'school'} routine @param {import('../main.js').Member} m */
+    const startShift = (routine, m) => {
+      Object.assign(draft, { shift: true, routine, kind: null, allDay: false, source: null, people: [m.grevId] });
+      useNormal();
+      if (!draft.usual) { draft.start = timeOn(draft.start, routine === 'school' ? '08:45' : '09:00'); draft.minutes = routine === 'school' ? 390 : 480; }
+    };
+    /** @param {'work' | 'school'} routine */
+    const shiftChoice = (routine) => {
+      const people = routine === 'school' ? pupils : workers;
+      return !existing && people.length ? choice(routine === 'school' ? '🎒 School day' : '💼 Work', draft.shift && draft.routine === routine,
+        () => startShift(routine, people.find((m) => m.grevId === draft.people[0]) || people[0])) : '';
     };
 
     const kindPart = () => {
       if (existing && (draft.source || draft.shift)) return '';
-      const [icon, name] = draft.shift ? ['💼', 'Work shift'] : EVENT_KINDS[draft.kind || ''] || ['📅', 'Event'];
+      const [icon, name] = draft.shift ? (draft.routine === 'school' ? ['🎒', 'School day'] : ['💼', 'Work']) : EVENT_KINDS[draft.kind || ''] || ['📅', 'Event'];
       return part('kind', icon, 'What kind', name, h('div', { class: 'choices' },
         choice('📅 Event', !draft.kind && !draft.shift, () => { draft.kind = null; draft.shift = false; }),
+        shiftChoice('work'), shiftChoice('school'),
         ...(draft.source ? [] : Object.entries(EVENT_KINDS).map(([id, [symbol, label]]) => choice(`${symbol} ${label}`, draft.kind === id && !draft.shift, () => {
           Object.assign(draft, { kind: id, shift: false });
           if (id === 'birthday' || id === 'trip') { draft.allDay = true; draft.start = startOfDay(draft.start); }
           if (id === 'birthday') draft.repeat = 'yearly';
           if (id === 'chore') { draft.until = null; }
-        }))),
-        !existing && workers.length ? choice('💼 Work shift', draft.shift, () => startShift(workers.find((m) => m.grevId === draft.people[0]) || workers[0])) : ''));
+        })))));
     };
 
     const dateRow = () => dateField({ title: 'Date', value: dayKey(draft.start), onChange: (v) => {
       const to = parseDay(v || dayKey(draft.start));
       draft.start = new Date(to.getFullYear(), to.getMonth(), to.getDate(), draft.start.getHours(), draft.start.getMinutes());
+      if (draft.shift && draft.usual) useNormal(); // that day's normal hours (some days can differ)
       paint();
     } }).el;
     const timeRows = () => {
@@ -717,17 +737,20 @@ export function renderCalendar(root) {
     };
 
     const paintShift = () => {
-      const worker = workers.find((m) => m.grevId === draft.people[0]);
-      const usual = worker && worker.work ? allHours(worker.work) : [];
+      const people = draft.routine === 'school' ? pupils : workers;
+      const who = people.find((m) => m.grevId === draft.people[0]);
+      const hours = normalHours();
+      const span = hours ? `${formatTime(timeOn(draft.start, hours.start), format)} – ${formatTime(timeOn(draft.start, hours.end), format)}` : '';
       part.show('', [kindPart(),
-        part('people', '👥', 'Who', worker ? worker.name : '',
-          h('div', { class: 'choices' }, ...workers.map((m) => choice(m.name, draft.people[0] === m.grevId, () => startShift(m), m.colour)))),
+        part('people', '👥', 'Who', who ? who.name : '',
+          h('div', { class: 'choices' }, ...people.map((m) => choice(m.name, draft.people[0] === m.grevId, () => startShift(draft.routine, m), m.colour)))),
         part('when', '🕒', 'When', when(), dateRow(),
-          ...(worker && usual.length > 1 ? [h('label', null, 'Usual hours'), h('div', { class: 'choices' }, ...usual.map((w) =>
-            choice(`${formatTime(timeOn(draft.start, w.start), format)} – ${formatTime(timeOn(draft.start, w.end), format)}`,
-              draft.start.getTime() === timeOn(draft.start, w.start).getTime() && draft.minutes === shiftMinutes(w), () => startShift(worker, w))))] : []),
-          timeRows())],
-      actions('Add shift'));
+          // Normal hours fill themselves in for the day; different hours are typed in.
+          hours ? h('div', { class: 'choices' },
+            choice(`Normal hours (${span})`, draft.usual, useNormal),
+            choice('Different hours', !draft.usual, () => { draft.usual = false; })) : '',
+          draft.usual ? '' : timeRows())],
+      actions(draft.routine === 'school' ? 'Add school day' : 'Add shift'));
     };
 
     /** Tapping someone changes them instead of choosing them. */
@@ -833,7 +856,7 @@ export function renderCalendar(root) {
     };
 
     const save = async () => {
-      if (draft.shift) { draft.title = 'Work'; draft.repeat = null; draft.private = false; }
+      if (draft.shift) { draft.title = draft.routine === 'school' ? 'School' : 'Work'; draft.repeat = null; draft.private = false; }
       if (!draft.title.trim()) { toast('Give it a name.'); return; }
       const days = draft.shift ? null : repeatDays(draft.repeat);
       if (days && !days.length) { toast('Choose the days it repeats on.'); return; }

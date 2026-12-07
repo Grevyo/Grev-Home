@@ -18,7 +18,7 @@ export const FAMILY_COLOUR = '#7b8bc4';
 /** Kinds of event, besides an ordinary one. @type {Record<string, [string, string]>} */
 export const EVENT_KINDS = {
   appointment: ['🩺', 'Appointment'], birthday: ['🎂', 'Birthday'], party: ['🎉', 'Party'], visitors: ['👋', 'Visitors'], out: ['🎬', 'Going out'],
-  school: ['🏫', 'School'], sport: ['⚽', 'Sport or club'], trip: ['✈️', 'Trip'], chore: ['🧹', 'Chore'],
+  school: ['🏫', 'School event'], sport: ['⚽', 'Sport or club'], trip: ['✈️', 'Trip'], chore: ['🧹', 'Chore'],
 };
 
 /** Where people who aren't on this screen are from. @type {Record<string, string>} */
