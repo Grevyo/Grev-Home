@@ -229,7 +229,23 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         return new CommandResult(true, string.Join(". ", changes) + ".", changes);
     }
 
-    private static string Amount(StockItem item) => Format(item.Quantity) + (item is { PackSize: not null, Unit.Length: > 0 } ? $" {item.Unit}" : "");
+    /// <summary>
+    /// How much there is, as the screen shows it: whole packs and what's left in the open one ("2 packs + 7 cans"), or
+    /// just the number for things without a pack size.
+    /// </summary>
+    internal static string Amount(StockItem item)
+    {
+        if (item.PackSize is not { } size || size <= 0) return Format(item.Quantity) + (item.Unit is { Length: > 0 } unit ? $" {unit}" : "");
+        var packs = Math.Floor(item.Quantity / size + 1e-9);
+        var loose = Math.Max(0, item.Quantity - packs * size);
+        string Count(double n, string unit) => $"{Format(n)}{(unit.Length == 0 ? "" : " " + (n == 1 ? One(unit) : unit))}";
+        var parts = new List<string>();
+        if (packs > 0) parts.Add(Count(packs, item.Pack is { Length: > 0 } pack ? pack : "packs"));
+        if (loose > 1e-6 || packs == 0) parts.Add(Count(loose, item.Unit ?? ""));
+        return string.Join(" + ", parts);
+    }
+
+    private static string One(string unit) => unit == "boxes" ? "box" : unit.Length > 2 && unit.EndsWith('s') ? unit[..^1] : unit;
 
     /// <summary>Splits "milk, bread and eggs" into three items.</summary>
     public static IReadOnlyList<string> Items(string text) =>
@@ -264,7 +280,7 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         return list.Count <= 1 ? string.Concat(list) : string.Join(", ", list.Take(list.Count - 1)) + " and " + list[^1];
     }
 
-    [GeneratedRegex(@"^(?:(?:hey|ok|okay)\s+)?grev[,!]?\s*|^please\s+")]
+    [GeneratedRegex(@"^(?:(?:hey|ok|okay)\s+)?(?:grev|jarvis|alexa|mycroft|rhasspy)[,!]?\s*|^please\s+")]
     private static partial Regex WakePattern();
 
     [GeneratedRegex(@"^(?:we(?:'ve| have)?|i(?:'ve| have)?)?\s*(?:just\s+)?(?:run|ran)\s+out\s+of\s+(?<items>.+)$|^(?:we(?:'re| are)\s+|i(?:'m| am)\s+)?(?:all\s+)?out\s+of\s+(?<items>.+)$|^there(?:'s| is| are)\s+no\s+(?:more\s+)?(?<items>.+?)(?:\s+left)?$|^(?:we(?:'ve| have)\s+|i(?:'ve| have)\s+)?(?:finished|used up)\s+(?:all\s+)?(?:the\s+)?(?<items>.+)$|^no\s+more\s+(?<items>.+)$")]
@@ -276,7 +292,8 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
     [GeneratedRegex(@"^(?:we\s+|i\s+)?(?:need|want)\s+(?:to\s+buy\s+|to\s+get\s+)?(?!to\s)(?:some\s+|more\s+)?(?<items>.+)$|^(?:remind\s+me\s+to\s+)?buy\s+(?:some\s+|more\s+)?(?<items>.+)$")]
     private static partial Regex NeedPattern();
 
-    [GeneratedRegex(@"^(?:i|we|someone)?\s*(?:just\s+)?(?:used|ate|drank|had|opened|took)\s+(?:(?<n>\d+(?:\.\d+)?|a couple of|half a|an?|one|two|three|four|five|six|seven|eight|nine|ten|some)\s+)?(?:of\s+)?(?:the\s+)?(?<items>.+)$")]
+    // "I've taken a Pepsi out the fridge", "we just used two eggs", "someone drank the last of the milk".
+    [GeneratedRegex(@"^(?:(?:i|we|someone)(?:'ve|\s+have|\s+has)?)?\s*(?:just\s+)?(?:used|ate|eaten|drank|drunk|had|opened|took|taken|grabbed|removed)\s+(?:(?<n>\d+(?:\.\d+)?|a couple of|half a|an?|one|two|three|four|five|six|seven|eight|nine|ten|some)\s+)?(?:of\s+)?(?:the\s+)?(?<items>.+?)(?:\s+(?:out\s+of|out|from)\s+(?:the\s+|my\s+|our\s+)?(?:fridge|freezer|cupboards?|drinks(?:\s+fridge)?|pantry))?$")]
     private static partial Regex UsedPattern();
 
     [GeneratedRegex(@"^(?:i|we)?\s*(?:just\s+)?(?:bought|got|picked\s+up)\s+(?:(?<n>\d+(?:\.\d+)?|a couple of|an?|one|two|three|four|five|six|seven|eight|nine|ten|some)\s+)?(?<items>.+?)(?:\s+(?:for|in|into)\s+the\s+(?<place>fridge|freezer|cupboard|drinks|cleaning|toiletries))?$")]
