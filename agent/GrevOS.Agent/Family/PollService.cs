@@ -33,7 +33,7 @@ public sealed class PollService
     {
         _time = time ?? TimeProvider.System;
         Directory.CreateDirectory(options.DataDirectory);
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = false }.ToString();
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = true }.ToString();
         Execute("""
             CREATE TABLE IF NOT EXISTS polls (
                 id TEXT PRIMARY KEY, question TEXT NOT NULL, emoji TEXT NOT NULL, options TEXT NOT NULL, created_by TEXT,

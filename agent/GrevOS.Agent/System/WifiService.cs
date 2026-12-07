@@ -54,7 +54,20 @@ public sealed class ProcessCommandRunner(AgentOptions options) : ICommandRunner
 /// </summary>
 public sealed class WifiService(ICommandRunner runner)
 {
-    public async Task<WifiStatus> GetStatusAsync(CancellationToken cancellationToken)
+    // The status bar asks every half a minute and each answer runs nmcli up to three times, so a settled answer is kept
+    // for a little while. Joining, leaving or forgetting a network asks again straight away.
+    private (WifiStatus Status, DateTime Until)? _kept;
+
+    /// <param name="fresh">Ask NetworkManager now (just after joining, leaving or forgetting a network).</param>
+    public async Task<WifiStatus> GetStatusAsync(CancellationToken cancellationToken, bool fresh = false)
+    {
+        if (!fresh && _kept is { } kept && DateTime.UtcNow < kept.Until) return kept.Status;
+        var status = await ReadStatusAsync(cancellationToken);
+        _kept = (status, DateTime.UtcNow + (status.State == "connecting" ? TimeSpan.FromSeconds(2) : TimeSpan.FromSeconds(20)));
+        return status;
+    }
+
+    private async Task<WifiStatus> ReadStatusAsync(CancellationToken cancellationToken)
     {
         var devices = await runner.RunAsync("nmcli", ["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"], cancellationToken);
         if (devices.ExitCode != 0) return new WifiStatus(false, false, null);

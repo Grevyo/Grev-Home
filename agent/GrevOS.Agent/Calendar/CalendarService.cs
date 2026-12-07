@@ -96,7 +96,7 @@ public sealed record EventDetails(
 /// The family calendar: events made on the screen (stored in SQLite) plus calendar links, which are
 /// downloaded every 15 minutes and kept as .ics files so the calendar still shows without internet.
 /// </summary>
-public sealed class CalendarService
+public sealed class CalendarService : IDisposable
 {
     public const string HttpClientName = "calendar";
     public const long MaxFeedBytes = 5 * 1024 * 1024;
@@ -121,6 +121,13 @@ public sealed class CalendarService
     private readonly Dictionary<string, (DateTime Written, List<CalendarItem> Items)> _feedCache = [];
     private readonly Lock _cacheLock = new();
 
+    // The calendar is asked for again and again (reminders, the home tiles, the Dots) and building it means going through
+    // every member's shifts and every feed's repeating events. So the answer is kept until anything in the database or a
+    // feed changes: SQLite's data_version, read on a connection kept for it, moves whenever another connection writes.
+    private readonly Dictionary<(DateTime, DateTime, string?), IReadOnlyList<CalendarEvent>> _events = [];
+    private (long Data, string Feeds, string Zone) _eventsVersion;
+    private SqliteConnection? _watch;
+
     public CalendarService(AgentOptions options, Data.HomeStore store, Family.SchoolService school, IHttpClientFactory http, ILogger<CalendarService> log)
     {
         _store = store;
@@ -133,7 +140,7 @@ public sealed class CalendarService
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(options.DataDirectory, "grevos.db"),
-            Pooling = false,
+            Pooling = true,
         }.ToString();
         Migrate();
     }
@@ -706,6 +713,45 @@ public sealed class CalendarService
 
     /// <summary>Shared events, and with a viewer, that member's private ones too.</summary>
     public IReadOnlyList<CalendarEvent> GetEvents(DateTime fromUtc, DateTime toUtc, string? viewer = null)
+    {
+        var key = (fromUtc, toUtc, viewer);
+        lock (_cacheLock)
+        {
+            var version = EventsVersion();
+            if (version != _eventsVersion) { _events.Clear(); _eventsVersion = version; }
+            else if (_events.TryGetValue(key, out var kept)) return kept;
+        }
+        var built = BuildEvents(fromUtc, toUtc, viewer);
+        lock (_cacheLock)
+        {
+            // Only kept if nothing changed while it was being built.
+            if (EventsVersion() == _eventsVersion)
+            {
+                if (_events.Count >= 50) _events.Clear();
+                _events[key] = built;
+            }
+        }
+        return built;
+    }
+
+    /// <summary>Changes whenever the calendar could have: a database write, a feed downloaded, or the time zone.</summary>
+    private (long, string, string) EventsVersion()
+    {
+        _watch ??= Open();
+        using var command = _watch.CreateCommand();
+        command.CommandText = "PRAGMA data_version";
+        var data = (long)command.ExecuteScalar()!;
+        var feeds = string.Join(",", Directory.EnumerateFiles(_feedDirectory, "*.ics").Order(StringComparer.Ordinal)
+            .Select(f => $"{Path.GetFileName(f)}@{File.GetLastWriteTimeUtc(f).Ticks}"));
+        return (data, feeds, TimeZoneInfo.Local.Id);
+    }
+
+    public void Dispose()
+    {
+        lock (_cacheLock) { _watch?.Dispose(); _watch = null; }
+    }
+
+    private IReadOnlyList<CalendarEvent> BuildEvents(DateTime fromUtc, DateTime toUtc, string? viewer)
     {
         var events = new List<CalendarEvent>();
 

@@ -302,7 +302,8 @@ wait_for_request() {
     local dir
     dir="$(dirname "$requests")"
     if [ -d "$dir" ] && command -v inotifywait >/dev/null 2>&1; then
-        inotifywait -qq -t 2 -e close_write -e moved_to -e delete "$dir" "$hidden" >/dev/null 2>&1 || true
+        # Every 2 seconds while an app is open, to notice it closing; otherwise only a request wakes it.
+        inotifywait -qq -t "$([ "${#opened[@]}" -gt 0 ] && echo 2 || echo 60)" -e close_write -e moved_to -e delete "$dir" "$hidden" >/dev/null 2>&1 || true
     else
         sleep 1
     fi

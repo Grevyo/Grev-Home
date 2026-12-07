@@ -16,6 +16,10 @@ ExecStart=/usr/lib/grevos/agent/grevos-agent
 Environment=GREVOS_DATA=/var/lib/grevos
 Environment=GREVOS_WEBROOT=/usr/share/grev-home
 Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1
+# The agent's built-in native libraries are unpacked once here, not into a fresh /tmp every start.
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/cache/grevos/bundle
+CacheDirectory=grevos
+CacheDirectoryMode=0750
 Environment=ASPNETCORE_ENVIRONMENT=Production
 StateDirectory=grevos
 StateDirectoryMode=0750

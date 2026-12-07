@@ -21,7 +21,7 @@ public sealed class VoiceService
     public VoiceService(AgentOptions options)
     {
         Directory.CreateDirectory(options.DataDirectory);
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = false }.ToString();
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = true }.ToString();
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = "CREATE TABLE IF NOT EXISTS member_voices (grev_id TEXT PRIMARY KEY, samples TEXT NOT NULL, updated TEXT NOT NULL)";

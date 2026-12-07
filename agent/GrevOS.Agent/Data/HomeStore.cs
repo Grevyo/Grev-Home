@@ -30,7 +30,7 @@ public sealed class HomeStore
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(options.DataDirectory, "grevos.db"),
-            Pooling = false,
+            Pooling = true,
         }.ToString();
         Migrate();
     }
@@ -80,7 +80,13 @@ public sealed class HomeStore
 
     // ---- settings -------------------------------------------------------------------------------
 
-    public string? GetSetting(string key)
+    // Settings are read many times a second (every status check, the heating every few seconds) and only change when
+    // someone saves one, so they're kept in memory. Only this class writes them.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string?> _settings = new();
+
+    public string? GetSetting(string key) => _settings.GetOrAdd(key, ReadSetting);
+
+    private string? ReadSetting(string key)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
@@ -104,6 +110,7 @@ public sealed class HomeStore
         }
         command.Parameters.AddWithValue("$key", key);
         command.ExecuteNonQuery();
+        _settings[key] = value;
     }
 
     public bool SetupComplete => GetSetting("setup.complete") == "true";

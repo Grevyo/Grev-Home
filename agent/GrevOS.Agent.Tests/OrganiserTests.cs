@@ -248,7 +248,7 @@ public sealed class OrganiserApiTests(AgentFixture agent) : IClassFixture<AgentF
             Assert.DoesNotContain(organiser.ChoresMade(), c => c.Title == "Wash the car");
             Assert.Equal("Wash the car", Car().Title);
         }
-        finally { Directory.Delete(data, true); }
+        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(data, true); }
     }
 
     [Fact]

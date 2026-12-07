@@ -74,7 +74,7 @@ public sealed class RecordsService
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(options.DataDirectory, "grevos.db"),
-            Pooling = false,
+            Pooling = true,
         }.ToString();
         Execute("""
             CREATE TABLE IF NOT EXISTS records (

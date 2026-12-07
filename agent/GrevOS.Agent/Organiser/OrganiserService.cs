@@ -73,7 +73,7 @@ public sealed class OrganiserService
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(options.DataDirectory, "grevos.db"),
-            Pooling = false,
+            Pooling = true,
         }.ToString();
         Migrate();
     }

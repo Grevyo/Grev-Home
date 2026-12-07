@@ -31,6 +31,10 @@ public static partial class AgentHost
             if (options.DotsPort > 0 && options.DotsPort != options.Port) kestrel.Listen(IPAddress.Any, options.DotsPort);
         });
         builder.Logging.SetMinimumLevel(LogLevel.Information);
+        // The web server and HttpClient write several lines for every request (the screen makes many a minute), which
+        // fills the journal and keeps writing to the drive. Their problems still show.
+        builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
+        builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.Warning);
         // A background job going wrong (power button, calendar sync, grev.dad) must never stop the agent: the
         // screen depends on it.
         builder.Services.Configure<HostOptions>(host => host.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore);
@@ -520,21 +524,21 @@ public static partial class AgentHost
             try
             {
                 await wifi.ConnectAsync(request.Ssid, request.Password, ct);
-                return Results.Ok(await wifi.GetStatusAsync(ct));
+                return Results.Ok(await wifi.GetStatusAsync(ct, fresh: true));
             }
             catch (InvalidOperationException ex) { return Problem(ex.Message); }
         });
 
         api.MapPost("/wifi/disconnect", async (WifiService wifi, CancellationToken ct) =>
         {
-            try { await wifi.DisconnectAsync(ct); return Results.Ok(await wifi.GetStatusAsync(ct)); }
+            try { await wifi.DisconnectAsync(ct); return Results.Ok(await wifi.GetStatusAsync(ct, fresh: true)); }
             catch (InvalidOperationException ex) { return Problem(ex.Message); }
         });
 
         api.MapPost("/wifi/forget", async (WifiForgetRequest request, WifiService wifi, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(request.Ssid)) return Problem("Choose a network.");
-            try { await wifi.ForgetAsync(request.Ssid, ct); return Results.Ok(await wifi.GetStatusAsync(ct)); }
+            try { await wifi.ForgetAsync(request.Ssid, ct); return Results.Ok(await wifi.GetStatusAsync(ct, fresh: true)); }
             catch (InvalidOperationException ex) { return Problem(ex.Message); }
         });
 

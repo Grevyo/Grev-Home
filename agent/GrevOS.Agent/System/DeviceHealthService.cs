@@ -58,7 +58,7 @@ public sealed class DeviceHealthService
         _tasks = tasks;
         Directory.CreateDirectory(options.DataDirectory);
         _heartbeat = Path.Combine(options.DataDirectory, "health-heartbeat.json");
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = false }.ToString();
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = true }.ToString();
         Execute("""
             CREATE TABLE IF NOT EXISTS health_samples (at TEXT PRIMARY KEY, processor REAL NULL, battery INTEGER NULL, charger INTEGER NULL);
             CREATE TABLE IF NOT EXISTS health_stops (at TEXT PRIMARY KEY, clean INTEGER NOT NULL, processor REAL NULL, battery INTEGER NULL, charger INTEGER NULL, sampled TEXT NOT NULL);
