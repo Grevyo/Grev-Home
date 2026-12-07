@@ -231,6 +231,14 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
             File.WriteAllText(Path.Combine(kiosk, "apps.json"), """{"state":"idle","open":[{"app":"youtube","profile":"family"}]}""");
             await Closes("close the music", "youtube", "Closed YouTube.");
 
+            // A named app that isn't open closes no other app: only Grev Home's own player.
+            File.WriteAllText(Path.Combine(kiosk, "apps.json"), """{"state":"running","app":"netflix","open":[{"app":"netflix","profile":"family"}]}""");
+            var unrelated = Request().GetProperty("id").GetString();
+            var notOpen = await Ask(dot, "close YouTube");
+            Assert.Equal("Closed.", notOpen.GetProperty("say").GetString());
+            Assert.Equal(unrelated, Request().GetProperty("id").GetString());
+            Assert.Equal(++shows, dots.Shows);
+
             // Not about an app or anything playing: it isn't taken as closing anything.
             var before = Request().GetProperty("id").GetString();
             var blinds = await Ask(dot, "close the blinds");

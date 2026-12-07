@@ -618,7 +618,8 @@ public sealed partial class DotsService
 
     /// <summary>
     /// "Close YouTube" closes that app; "close it", "close the app" or "close the music" closes the app on the screen (or
-    /// the newest one open, if it's minimised) and Grev Home's own player. Null when it isn't about an app or something
+    /// the newest one open, if it's minimised) and Grev Home's own player. A name with no app open by it ("close YouTube"
+    /// with only Netflix open) closes no app, only Grev Home's player. Null when it isn't about an app or something
     /// playing ("close the blinds"), so the AI can answer it.
     /// </summary>
     private DotReply? Closed(string id, string what)
@@ -629,7 +630,7 @@ public sealed partial class DotsService
             : open.Where(a => Command(a.Name) == what || a.Id == what).Concat(open.Where(a => Command(a.Name).Contains(what)))
                 .Select(a => ((string Id, string Name)?)a).FirstOrDefault();
         if (named is null && !anything && !MediaWords.Any(what.Contains)) return null;
-        var app = named ?? open.Where(a => a.Id == shown).Concat(open.TakeLast(1)).Select(a => ((string Id, string Name)?)a).FirstOrDefault();
+        var app = named ?? (anything ? open.Where(a => a.Id == shown).Concat(open.TakeLast(1)).Select(a => ((string Id, string Name)?)a).FirstOrDefault() : null);
         _started.TryRemove(id, out _);
         _talks.TryRemove(id, out _);
         if (app is { } closing) _apps.Close(closing.Id);
