@@ -37,7 +37,7 @@ import { renderVotes } from './views/votes.js';
 import { renderGuests } from './views/guests.js';
 import { renderSchool } from './views/school.js';
 import { renderAccount } from './views/account.js';
-import { stopMedia } from './media-controls.js';
+import { stopMedia, pauseMedia } from './media-controls.js';
 import { setRadioOpener, play as playStation, stop as stopStation, nowPlaying } from './player.js';
 import { startReminders } from './reminders.js';
 import { offerUpdate } from './update-prompt.js';
@@ -233,10 +233,16 @@ async function watchDots() {
       if (seen < 0) { seen = (await api.dotShow()).id; continue; }
       const { id, show } = await api.dotShow(seen);
       seen = id;
-      // A song's sound asked for while the screen is locked: it plays behind the lock screen ("" stops it).
+      // A song's sound asked for while the screen is locked: it plays behind the lock screen.
       if (show?.show.screen === 'sound') {
-        if (!show.show.part) { if (nowPlaying()?.id.startsWith('song:')) stopStation(); }
-        else { try { playStation(JSON.parse(show.show.part)); } catch { /* not a station */ } }
+        try { playStation(JSON.parse(show.show.part)); } catch { /* not a station */ }
+        continue;
+      }
+      // "Pause" or "close" said to a Dot, locked or not: a song behind the lock screen stops, and Grev Home's own
+      // player pauses or closes (the apps are paused or closed by the agent).
+      if (show?.show.screen === 'pause' || show?.show.screen === 'close') {
+        if (nowPlaying()?.id.startsWith('song:')) stopStation();
+        if (show.show.screen === 'pause') pauseMedia(); else stopMedia();
         continue;
       }
       if (!show || !state.status || state.screen === 'lock' || state.screen === 'installer' || state.screen === 'setup') continue;

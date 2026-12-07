@@ -4,13 +4,14 @@
 # when the app closes or is minimised Grev Home is there again. Several can be open, one of them on the screen. Apps open in
 # a frame with a Home button and a keyboard (app-frame).
 #
-#   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|hide|close|forget|forget-member|terminal|sign-in",
+#   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|hide|close|pause|forget|forget-member|terminal|sign-in",
 #                                                      "app": "netflix", "profile": "family|gh-0a1b2c3d4e5f", "url": "..."}
 #   ("url", with "open", is a page of a web app's own site to open it at: a song in YouTube Music.)
 #   This writes       /run/grevos-kiosk/apps.json     {"state": "idle|running|failed", "app": ..., "request": ..., "message": ...,
 #                                                      "open": [{"app", "profile"}]}
 #   (state and app say what is on the screen, open is every open app, message says why the last request could not be done)
 # "open" also brings a minimised app back. "hide" minimises the app on the screen, and "close" without an app closes it.
+# "pause" pauses whatever any open app is playing.
 #
 # Only the agent can write the first and only the kiosk the second. Only apps in GrevStore open:
 # web apps in Firefox (one profile each, so sign-ins stay separate), Firefox itself, and installed Flathub apps.
@@ -336,6 +337,7 @@ while :; do
     case "$action" in
         open) open_app "$target" "$profile" "$(jq -r '.url // empty' "$requests" 2>/dev/null || true)" ;;
         hide) hide_apps; write_status ;;
+        pause) pause_players; write_status ;;
         close) if [ -n "$target" ]; then stop_app "$target"; else stop_shown; fi; write_status ;;
         forget) forget_app "$target" ;;
         forget-member) forget_member "$profile" ;;
