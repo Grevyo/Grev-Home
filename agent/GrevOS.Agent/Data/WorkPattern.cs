@@ -46,6 +46,13 @@ public sealed record WorkPattern(string Start, string End, string Kind, int[]? D
 
     private static string Text(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
+    /// <summary>The hours someone usually has on that day of the week, or their main ones (as the calendar's "Add shift" does).</summary>
+    public (TimeOnly Start, TimeOnly End) HoursOn(DateOnly day)
+    {
+        var hours = All.FirstOrDefault(p => p.Kind == "weekly" && p.Days?.Contains((int)day.DayOfWeek) == true) ?? this;
+        return (Time(hours.Start)!.Value, Time(hours.End)!.Value);
+    }
+
     /// <summary>Whether the pattern has a shift that day, taken off or not.</summary>
     public bool WorksOn(DateOnly day) => All.Any(p => p.HasShift(day));
 

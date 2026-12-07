@@ -185,7 +185,7 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         Assert.DoesNotContain("shoppingList", first["messages"]![0]!["content"]!.GetValue<string>());
         Assert.StartsWith("[", first["messages"]!.AsArray()[^1]!["content"]!.GetValue<string>());
         Assert.False(first["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
-        Assert.Equal(18, first["tools"]!.AsArray().Count);
+        Assert.Equal(19, first["tools"]!.AsArray().Count);
         var second = JsonNode.Parse(sent[^1].Body)!;
         Assert.Equal("tool", second["messages"]!.AsArray()[^1]!["role"]!.GetValue<string>());
     }
@@ -336,6 +336,48 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         await Ask("remove the dentist on 2 March");
         told = JsonNode.Parse(agent.Feeds.Seen.Last(x => x.Url == gm + "/chat/completions").Body)!["messages"]!.AsArray()[^1]!;
         Assert.Contains("Nothing was removed", told["content"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task A_shift_uses_that_persons_usual_hours_unless_times_are_said()
+    {
+        const string gm = "http://gm-home-shift.test:8090/v1";
+        await Connect("openai", gm, "gm-home-1");
+        var store = agent.Services.GetRequiredService<GrevOS.Agent.Data.HomeStore>();
+        var calendar = agent.Services.GetRequiredService<GrevOS.Agent.Calendar.CalendarService>();
+        // Monday to Thursday 09:00 to 17:00, and Fridays 08:00 to 13:00.
+        store.SetWork(adminId, new GrevOS.Agent.Data.WorkPattern("09:00", "17:00", "weekly", [1, 2, 3, 4],
+            More: [new GrevOS.Agent.Data.WorkPattern("08:00", "13:00", "weekly", [5])]));
+        var queue = agent.Feeds.Queued.GetOrAdd(gm + "/chat/completions", _ => new());
+        async Task<string> Shift(object args)
+        {
+            queue.Enqueue(JsonSerializer.Serialize(new
+            {
+                choices = new[] { new { message = new { role = "assistant", content = (string?)null, tool_calls = new[] { new { id = "c1", type = "function", function = new { name = "add_work_shift", arguments = JsonSerializer.Serialize(args) } } } } } },
+            }));
+            queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Done." } } } }));
+            await Ask("add a shift");
+            return JsonNode.Parse(agent.Feeds.Seen.Last(x => x.Url == gm + "/chat/completions").Body)!["messages"]!.AsArray()[^1]!["content"]!.GetValue<string>();
+        }
+        DateTime Local(int day, int hour) => new DateTime(2027, 3, day, hour, 0, 0, DateTimeKind.Local).ToUniversalTime();
+        GrevOS.Agent.Calendar.LocalEvent[] Shifts() => [.. calendar.GetLocalEvents().Where(e => e.Shift && e.MemberId == adminId)];
+
+        // No times said, on a Saturday: their main hours.
+        Assert.Equal("Added Admin's shift on Saturday 6 March, 09:00 to 17:00.", await Shift(new { person = "Admin's", date = "2027-03-06" }));
+        var added = Assert.Single(Shifts());
+        Assert.Equal((Local(6, 9), Local(6, 17), "Work"), (added.Start, added.End, added.Title));
+
+        // A Friday is already a shift (Friday's own hours): nothing is added.
+        Assert.Equal("Admin already has that shift (Friday 5 March, 08:00 to 13:00). Nothing was added.", await Shift(new { person = "admin", date = "2027-03-05" }));
+        Assert.Single(Shifts());
+
+        // Times said: those are used.
+        Assert.Equal("Added Admin's shift on Saturday 13 March, 18:00 to 23:00.", await Shift(new { person = "Admin", date = "2027-03-13", start = "18:00", end = "23:00" }));
+        Assert.Contains(Shifts(), e => e.Start == Local(13, 18) && e.End == Local(13, 23));
+
+        Assert.Equal("No one called 'Zed' is in the family. Nothing was added.", await Shift(new { person = "Zed", date = "2027-03-20" }));
+        Assert.Equal(2, Shifts().Length);
+        store.SetWork(adminId, null);
     }
 
     [Fact]

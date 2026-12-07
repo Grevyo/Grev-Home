@@ -430,6 +430,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                   .Append("Only say something is done if a tool did it and said so: if no tool can do it, or a tool says it couldn't, say that plainly. ")
                   .Append("If something you need is missing, ask one short question and stop; their answer comes next. ")
                   .Append("The shopping list (what to buy) and the home supplies (what's in the house) are separate: never mix them up. ")
+                  .Append("A shift (\"add Sam's shift on Friday\", \"Sam shift tomorrow\") is one add_work_shift call: give times only if they said them, never guess them. ")
                   .Append("You can do anything the tablet can: for anything without its own tool, find the call with tablet_actions and make it with tablet_do.");
         }
         else if (c.ShareHousehold) system.Append("\n\nHousehold right now (JSON): ").Append(HouseholdContext().ToJsonString());
@@ -533,7 +534,15 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 new JsonObject { ["item"] = Str("e.g. 'eggs'"), ["amount"] = Num("How many or how much (default 1)") }, "item"),
             Tool("bought_stock", "Record shopping that was bought, adding it to the home supplies.",
                 new JsonObject { ["item"] = Str("e.g. 'yoghurts'"), ["amount"] = Num("How many (default 1)"), ["location"] = Str("fridge, freezer, cupboard, drinks, cleaning or toiletries") }, "item"),
-            Tool("add_calendar_event", "Add an event to the family calendar. If they didn't say what it is or when, ask them first (one short question): never guess a time.",
+            Tool("add_work_shift", "Add a work shift for someone in the family on one day. Leave out start and end unless they said the times: their usual shift hours are used.",
+                new JsonObject
+                {
+                    ["person"] = Str("Whose shift, by name (leave out if it's the person asking)"),
+                    ["date"] = Str("The day, yyyy-mm-dd"),
+                    ["start"] = Str("Only if they said it: start time, HH:mm"),
+                    ["end"] = Str("Only if they said it: end time, HH:mm"),
+                }, "date"),
+            Tool("add_calendar_event", "Add an event to the family calendar. Not for work shifts (that's add_work_shift). If they didn't say what it is or when, ask them first (one short question): never guess a time.",
                 new JsonObject
                 {
                     ["title"] = Str("What it is"),
@@ -650,6 +659,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             changes.AddRange(result.Changes);
             return result.Reply;
         }
+        if (name == "add_work_shift") return AddShift(Arg("person"), Arg("date"), Arg("start"), Arg("end"), memberId, changes);
         if (name == "add_calendar_event") return AddEvent(Arg("title"), Arg("start"), Arg("end"), Arg("location"), changes);
         if (name == "remove_calendar_event") return await RemoveEventAsync(Arg("title"), Arg("date"), viewer, changes, ct);
         if (name == "play_radio")
@@ -682,6 +692,61 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             return ok ? (method == "GET" ? text : $"Done ({status}). {text}") : $"It didn't work ({status}), so nothing changed: {text}";
         }
         return $"Unknown or incomplete action: {name}";
+    }
+
+    /// <summary>
+    /// Adds an extra shift for someone, as the calendar's "Add shift" does: their usual hours for that day of the week,
+    /// unless times were said. Nothing is added when they already have that shift.
+    /// </summary>
+    private string AddShift(string person, string date, string start, string end, string? memberId, List<string> changes)
+    {
+        var members = store.GetMembers();
+        var member = person.Length == 0 ? members.FirstOrDefault(m => m.GrevId == memberId) : FindMember(members, person);
+        if (member is null)
+            return person.Length == 0 ? "Whose shift is it? Ask them. Nothing was added." : $"No one called '{person}' is in the family. Nothing was added.";
+        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return "The date isn't valid. Nothing was added.";
+        var usual = member.Work?.HoursOn(day);
+        TimeOnly from, to;
+        if (start.Length > 0)
+        {
+            if (!TimeOnly.TryParse(start, CultureInfo.InvariantCulture, out from)) return "The start time isn't valid. Nothing was added.";
+            if (end.Length > 0)
+            {
+                if (!TimeOnly.TryParse(end, CultureInfo.InvariantCulture, out to)) return "The end time isn't valid. Nothing was added.";
+            }
+            else if (usual is { } hours) to = from.Add(hours.End - hours.Start is { Ticks: > 0 } length ? length : TimeSpan.FromHours(24) - TimeSpan.FromMinutes(1));
+            else return $"What time does {member.Name}'s shift end? Ask them. Nothing was added.";
+        }
+        else if (usual is { } hours) (from, to) = hours;
+        else return $"{member.Name} has no usual shift hours set, so ask what time the shift starts and ends. Nothing was added.";
+
+        var startUtc = DateTime.SpecifyKind(day.ToDateTime(from), DateTimeKind.Local).ToUniversalTime();
+        var endUtc = DateTime.SpecifyKind((to > from ? day : day.AddDays(1)).ToDateTime(to), DateTimeKind.Local).ToUniversalTime();
+        var spoken = $"{day.ToString("dddd d MMMM", CultureInfo.InvariantCulture)}, {from:HH:mm} to {to:HH:mm}";
+        var already = calendar.GetEvents(startUtc.AddHours(-1), endUtc.AddHours(1)).Any(e => e.Shift && e.MemberId == member.GrevId
+            && DateTimeOffset.TryParse(e.Start, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var s) && s.UtcDateTime == startUtc);
+        if (already) return $"{member.Name} already has that shift ({spoken}). Nothing was added.";
+        calendar.SaveLocalEvent(new LocalEvent("", "Work", false, startUtc, endUtc, member.GrevId, null, null, null, Shift: true));
+        changes.Add($"Calendar: {member.Name}'s shift ({spoken})");
+        return $"Added {member.Name}'s shift on {spoken}.";
+    }
+
+    /// <summary>A family member by name: their whole name, their first name, or the start of it, if only one matches.</summary>
+    private static Member? FindMember(IReadOnlyList<Member> members, string name)
+    {
+        name = name.Trim().Replace('’', '\'');
+        if (name.EndsWith("'s", StringComparison.OrdinalIgnoreCase)) name = name[..^2]; // "Kirby's"
+        foreach (var match in new Func<Member, bool>[]
+        {
+            m => m.Name.Equals(name, StringComparison.OrdinalIgnoreCase),
+            m => m.Name.Split(' ')[0].Equals(name, StringComparison.OrdinalIgnoreCase),
+            m => m.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase),
+        })
+        {
+            var found = members.Where(match).ToList();
+            if (found.Count == 1) return found[0];
+        }
+        return null;
     }
 
     private string AddEvent(string title, string start, string end, string location, List<string> changes)
