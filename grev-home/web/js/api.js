@@ -335,6 +335,10 @@ export const api = {
   /** @param {string} id @param {'flash' | 'chime' | 'say'} kind @param {string} [text] */
   testDot: (id, kind, text) => request('POST', `/api/dots/${encodeURIComponent(id)}/test`, { kind, text: text || null }),
   /** Waits for something said to a Dot that opens a page. @param {number} [after] */
+  /** What a Dot heard and why it answered, newest first. @param {string} id @returns {Promise<{ n: number, at: string, wake: string | null, score: number | null, heard: string, why: string, said: string | null }[]>} */
+  dotHeard: (id) => request('GET', `/api/dots/heard?dot=${encodeURIComponent(id)}`),
+  /** @param {string} id */
+  clearDotHeard: (id) => request('POST', '/api/dots/heard/clear', { dot: id }),
   /** How many sentences each person has taught a Dot, by GrevID. */
   voices: () => request('GET', '/api/voices'),
   /** @param {string} dotId @param {string} grevId */

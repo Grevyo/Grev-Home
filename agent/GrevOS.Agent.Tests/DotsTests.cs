@@ -112,6 +112,19 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.Contains("Jelly", list.GetProperty("say").GetString());
         // And remembers for a while.
         Assert.Contains("Jelly", (await Ask(dot, "what's on the shopping list")).GetProperty("say").GetString());
+
+        // The screen shows what it heard and why it answered, newest first, including a wake with no words after it.
+        await dot.PostAsJsonAsync("/dots/me/ask", new { text = "", wake = "grevmind", score = 0.62 });
+        var heard = await Client.GetFromJsonAsync<JsonElement>($"/api/dots/heard?dot={id}");
+        Assert.Equal("Woke, but heard no words after it", heard[0].GetProperty("why").GetString());
+        Assert.Equal("grevmind", heard[0].GetProperty("wake").GetString());
+        Assert.Equal(0.62, heard[0].GetProperty("score").GetDouble(), 3);
+        Assert.StartsWith("Answered as", heard[1].GetProperty("why").GetString());
+        Assert.Contains("last few minutes", heard[1].GetProperty("why").GetString());
+        Assert.Contains(heard.EnumerateArray(), h => h.GetProperty("why").GetString() == "Didn't know whose voice it was, so it asked");
+        Assert.Contains(heard.EnumerateArray(), h => h.GetProperty("why").GetString() == "Matched the shortcut \"Goodnight\"");
+        (await Client.PostAsJsonAsync("/api/dots/heard/clear", new { dot = id })).EnsureSuccessStatusCode();
+        Assert.Equal(0, (await Client.GetFromJsonAsync<JsonElement>($"/api/dots/heard?dot={id}")).GetArrayLength());
     }
 
     [Fact]

@@ -131,7 +131,67 @@ public sealed partial class DotsService
             CREATE TABLE IF NOT EXISTS grev_dots (
                 id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, settings TEXT NOT NULL, revision INTEGER NOT NULL,
                 added TEXT NOT NULL, state TEXT NULL);
+            CREATE TABLE IF NOT EXISTS grev_dot_heard (
+                n INTEGER PRIMARY KEY AUTOINCREMENT, dot TEXT NOT NULL, at TEXT NOT NULL, wake TEXT NULL, score REAL NULL,
+                heard TEXT NOT NULL, why TEXT NOT NULL, said TEXT NULL);
             """;
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>One thing a Dot heard: when, the wake word and how sure it was (when the Dot says), the words, why
+    /// Grev Home did what it did, and what it said back. Kept a week, and never more than 1000.</summary>
+    public sealed record DotHeard(long N, string Dot, DateTimeOffset At, string? Wake, double? Score, string Heard, string Why, string? Said);
+
+    private void Log(string dot, string? wake, double? score, string heard, string why, DotReply? reply)
+    {
+        var said = reply is null ? null
+            : reply.Stop && string.IsNullOrEmpty(reply.Say) ? "(stopped)"
+            : reply.Say ?? (reply.Play is not null ? "(played it)" : reply.Show is not null ? "(showed it on the screen)" : null);
+        try
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO grev_dot_heard (dot, at, wake, score, heard, why, said) VALUES ($dot, $at, $wake, $score, $heard, $why, $said);
+                DELETE FROM grev_dot_heard WHERE at < $old OR n <= (SELECT MAX(n) FROM grev_dot_heard) - 1000;
+                """;
+            command.Parameters.AddWithValue("$dot", dot);
+            command.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
+            command.Parameters.AddWithValue("$wake", (object?)wake?[..Math.Min(40, wake.Length)] ?? DBNull.Value);
+            command.Parameters.AddWithValue("$score", score is { } v && double.IsFinite(v) ? Math.Clamp(v, 0, 1) : DBNull.Value);
+            command.Parameters.AddWithValue("$heard", heard.Length > 500 ? heard[..500] : heard);
+            command.Parameters.AddWithValue("$why", why);
+            command.Parameters.AddWithValue("$said", (object?)(said is { Length: > 1000 } ? said[..1000] : said) ?? DBNull.Value);
+            command.Parameters.AddWithValue("$old", DateTimeOffset.UtcNow.AddDays(-7).ToString("O"));
+            command.ExecuteNonQuery();
+        }
+        catch (SqliteException ex) { _logger.LogWarning(ex, "Couldn't keep what a Dot heard"); }
+    }
+
+    /// <summary>What the Dots heard, newest first: one Dot's, or all of them.</summary>
+    public IReadOnlyList<DotHeard> HeardLog(string? dot, int limit = 200)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT n, dot, at, wake, score, heard, why, said FROM grev_dot_heard WHERE $dot IS NULL OR dot = $dot ORDER BY n DESC LIMIT $limit";
+        command.Parameters.AddWithValue("$dot", (object?)dot ?? DBNull.Value);
+        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 1000));
+        using var reader = command.ExecuteReader();
+        var list = new List<DotHeard>();
+        while (reader.Read())
+            list.Add(new DotHeard(reader.GetInt64(0), reader.GetString(1), DateTimeOffset.Parse(reader.GetString(2)),
+                reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetDouble(4),
+                reader.GetString(5), reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7)));
+        return list;
+    }
+
+    /// <summary>Forgets what the Dots heard: one Dot's, or all of them.</summary>
+    public void ClearHeard(string? dot)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM grev_dot_heard WHERE $dot IS NULL OR dot = $dot";
+        command.Parameters.AddWithValue("$dot", (object?)dot ?? DBNull.Value);
         command.ExecuteNonQuery();
     }
 
@@ -375,10 +435,23 @@ public sealed partial class DotsService
     /// otherwise whoever's unlocked on the screen, then whose voice it is, then whoever it was talking to in the last few
     /// minutes. If it still doesn't know, it asks "Who's asking?" and listens: a name, "guest" or "family".
     /// </summary>
-    public async Task<DotReply> AskAsync(string id, string text, IReadOnlyList<float>? voice, CancellationToken ct)
+    public async Task<DotReply> AskAsync(string id, string text, IReadOnlyList<float>? voice, CancellationToken ct, string? wake = null, double? score = null)
     {
-        if (Get(id) is not { } dot || string.IsNullOrWhiteSpace(text)) return new();
-        text = text.Trim();
+        if (Get(id) is not { } dot) return new();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            // It woke (the wake word, or a button) but no words came: kept so a Dot waking by itself shows up.
+            if (wake is not null) Log(id, wake, score, "", "Woke, but heard no words after it", null);
+            return new();
+        }
+        var (reply, why) = await AskWhyAsync(dot, text.Trim(), voice, ct);
+        Log(id, wake, score, text.Trim(), why, reply);
+        return reply;
+    }
+
+    private async Task<(DotReply Reply, string Why)> AskWhyAsync(GrevDot dot, string text, IReadOnlyList<float>? voice, CancellationToken ct)
+    {
+        var id = dot.Id;
         if (text.Length > 500) text = text[..500];
         var now = DateTimeOffset.UtcNow;
 
@@ -387,44 +460,49 @@ public sealed partial class DotsService
         if (StopWords.Contains(command) || PausePattern().IsMatch(command))
         {
             _asking.TryRemove(id, out _);
-            return Stopped(id);
+            return (Stopped(id), "Heard stop or pause");
         }
         if (ClosePattern().Match(command) is { Success: true } close && Closed(id, close.Groups["what"].Value) is { } closed)
         {
             _asking.TryRemove(id, out _);
-            return closed;
+            return (closed, "Heard close");
         }
 
         if (_asking.TryRemove(id, out var asked) && asked.Until > now)
         {
-            if (SpeakerIn(text) is { } answer) return await AnswerAsync(dot, asked.Question, Remember(id, answer), ct);
+            if (SpeakerIn(text) is { } answer) return (await AnswerAsync(dot, asked.Question, Remember(id, answer), ct), $"The answer to Who's asking? ({SpeakerName(answer)}), so it answered \"{asked.Question}\"");
             if (asked.Tries == 0)
             {
                 _asking[id] = (asked.Question, 1, now + AnswerWithin);
-                return new(Say: $"Sorry, I didn't catch that. Say your name, or guest, or family.", Listen: true);
+                return (new(Say: $"Sorry, I didn't catch that. Say your name, or guest, or family.", Listen: true), "Asked who's asking, and didn't hear a name");
             }
             var asGuest = await AnswerAsync(dot, asked.Question, Remember(id, DotSpeaker.Guest), ct);
-            return asGuest with { Say = $"I didn't catch the name, so I'll answer as a guest. {asGuest.Say}".Trim() };
+            return (asGuest with { Say = $"I didn't catch the name, so I'll answer as a guest. {asGuest.Say}".Trim() }, $"Still no name, so it answered \"{asked.Question}\" as a guest");
         }
 
         var said = Normalise(text);
         if (dot.Settings.Shortcuts.FirstOrDefault(s => Normalise(s.Phrase) == said) is { } shortcut)
-            return await RunAsync(dot, shortcut.Run.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), ct);
+            return (await RunAsync(dot, shortcut.Run.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), ct), $"Matched the shortcut \"{shortcut.Phrase}\"");
 
-        if (WhoIsAsking(dot, voice) is { } speaker) return await AnswerAsync(dot, text, Remember(id, speaker), ct);
+        var (speaker, because) = Identify(dot, voice);
+        if (speaker is not null) return (await AnswerAsync(dot, text, Remember(id, speaker), ct), $"Answered as {SpeakerName(speaker)}: {because}");
         _asking[id] = (text, 0, now + AnswerWithin);
-        return new(Say: "Who's asking?", Listen: true);
+        return (new(Say: "Who's asking?", Listen: true), "Didn't know whose voice it was, so it asked");
     }
 
+    private static string SpeakerName(DotSpeaker s) => s.Name ?? (s.Kind == "guest" ? "a guest" : "the family");
+
     /// <summary>Who's talking to this Dot, if it can tell without asking.</summary>
-    public DotSpeaker? WhoIsAsking(GrevDot dot, IReadOnlyList<float>? voice)
+    public DotSpeaker? WhoIsAsking(GrevDot dot, IReadOnlyList<float>? voice) => Identify(dot, voice).Speaker;
+
+    private (DotSpeaker? Speaker, string Why) Identify(GrevDot dot, IReadOnlyList<float>? voice)
     {
         var members = _store.GetMembers();
         DotSpeaker? Member(string? grevId) => members.FirstOrDefault(m => m.GrevId == grevId) is { } m ? new DotSpeaker("member", m.GrevId, m.Name) : null;
-        if (dot.Settings.Voice.MemberId is { } fixedTo) return fixedTo == "family" ? DotSpeaker.Family : Member(fixedTo) ?? DotSpeaker.Family;
-        if (Member(_sessions.OnScreenNow) is { } onScreen) return onScreen;
-        if (Member(_voices.Match(voice)) is { } heard) return heard;
-        return _speakers.TryGetValue(dot.Id, out var last) && last.Until > DateTimeOffset.UtcNow ? last.Speaker : null;
+        if (dot.Settings.Voice.MemberId is { } fixedTo) return (fixedTo == "family" ? DotSpeaker.Family : Member(fixedTo) ?? DotSpeaker.Family, "this Dot is set to answer as them");
+        if (Member(_sessions.OnScreenNow) is { } onScreen) return (onScreen, "they're unlocked on the screen");
+        if (Member(_voices.Match(voice)) is { } heard) return (heard, "it knew their voice");
+        return _speakers.TryGetValue(dot.Id, out var last) && last.Until > DateTimeOffset.UtcNow ? (last.Speaker, "they spoke to it in the last few minutes") : (null, "");
     }
 
     private DotSpeaker Remember(string id, DotSpeaker speaker)

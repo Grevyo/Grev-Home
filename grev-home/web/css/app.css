@@ -1393,6 +1393,13 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .dot-name b { font-size: 26px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dots-sheet { max-height: 92vh; overflow-y: auto; }
 .dots-setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.dots-heard { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; max-height: 60vh; overflow-y: auto; }
+.heard-item { border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.heard-item.empty { opacity: .7; border-style: dashed; }
+.heard-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.heard-words { font-size: 1.1em; font-weight: 600; overflow-wrap: anywhere; }
+.heard-why { color: var(--muted, #a9b7dc); }
+.heard-said { overflow-wrap: anywhere; }
 .dots-button-name { margin: 14px 0 0; }
 .dots-shortcut { display: flex; align-items: center; gap: 10px; }
 .dots-shortcut-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
