@@ -209,6 +209,23 @@ public sealed class HomeLifeTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
+    public async Task A_supply_keeps_its_own_picture_and_voice_still_finds_it_by_name()
+    {
+        var added = await (await Client.PostAsJsonAsync("/api/inventory", new { name = "Dog chews", location = "pets", quantity = 3, emoji = "🦴" })).Content.ReadFromJsonAsync<JsonElement>();
+        var id = added.GetProperty("id").GetString()!;
+        Assert.Equal("🦴", added.GetProperty("emoji").GetString());
+        // Buying more by voice keeps it.
+        (await Client.PostAsJsonAsync("/api/command", new { text = "we bought dog chews" })).EnsureSuccessStatusCode();
+        var items = await Client.GetFromJsonAsync<JsonElement>("/api/inventory");
+        var item = items.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("item")).First(i => i.GetProperty("id").GetString() == id);
+        Assert.Equal(4, item.GetProperty("quantity").GetDouble());
+        Assert.Equal("🦴", item.GetProperty("emoji").GetString());
+        // Back to the one that goes with its name.
+        var cleared = await (await Client.PutAsJsonAsync($"/api/inventory/{id}", new { name = "Dog chews", location = "pets", quantity = 3, emoji = "" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(JsonValueKind.Null, cleared.GetProperty("emoji").ValueKind);
+    }
+
+    [Fact]
     public void Events_read_from_a_photo_are_checked()
     {
         var found = PhotoImport.Parse("""
