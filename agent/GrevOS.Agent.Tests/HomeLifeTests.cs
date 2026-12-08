@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using GrevOS.Agent.Calendar;
 using GrevOS.Agent.Data;
+using GrevOS.Agent.Dots;
 using GrevOS.Agent.Organiser;
 using GrevOS.Agent.SystemServices;
 using Microsoft.Extensions.DependencyInjection;
@@ -223,6 +224,116 @@ public sealed class HomeLifeTests(AgentFixture agent) : IClassFixture<AgentFixtu
         // Back to the one that goes with its name.
         var cleared = await (await Client.PutAsJsonAsync($"/api/inventory/{id}", new { name = "Dog chews", location = "pets", quantity = 3, emoji = "" })).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(JsonValueKind.Null, cleared.GetProperty("emoji").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("Which one would you like?", true)]
+    [InlineData("Shall I add it? 😊", true)]
+    [InlineData("Did you mean the red one?\")", true)]
+    [InlineData("Done. Is there anything else?", true)]
+    [InlineData("Added milk to the list.", false)]
+    [InlineData("Is it raining? Yes, a little.", false)]
+    public void A_dot_listens_again_only_when_the_answer_ends_with_a_question(string reply, bool listens) =>
+        Assert.Equal(listens, DotsService.AsksBack(reply));
+
+    [Fact]
+    public async Task Goodnight_said_to_a_dot_puts_the_screen_to_sleep_and_good_morning_gives_the_day()
+    {
+        var dot = await AddDot("Landing Dot", "Landing");
+        var dots = agent.Services.GetRequiredService<DotsService>();
+        // The family Dot answers as the family, without asking who it is.
+        var me = await dot.GetFromJsonAsync<JsonElement>("/dots/me");
+        var settings = System.Text.Json.Nodes.JsonNode.Parse(me.GetProperty("settings").GetRawText())!;
+        settings["voice"]!["memberId"] = "family";
+        var id = (await Client.GetFromJsonAsync<JsonElement>("/api/dots")).GetProperty("dots").EnumerateArray().First(d => d.GetProperty("settings").GetProperty("name").GetString() == "Landing Dot").GetProperty("id").GetString();
+        (await Client.PutAsJsonAsync($"/api/dots/{id}", settings)).EnsureSuccessStatusCode();
+
+        var shows = dots.Shows;
+        var night = await (await dot.PostAsJsonAsync("/dots/me/ask", new { text = "Goodnight everyone" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.StartsWith("Goodnight!", night.GetProperty("say").GetString());
+        Assert.False(night.GetProperty("listen").GetBoolean());
+        Assert.Equal("sleep", (await dots.WaitShowAsync(shows, TimeSpan.Zero, CancellationToken.None))!.Show.Screen);
+
+        var morning = await (await dot.PostAsJsonAsync("/dots/me/ask", new { text = "Good morning" })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains(DateTime.Now.ToString("dddd", System.Globalization.CultureInfo.InvariantCulture), morning.GetProperty("say").GetString());
+    }
+
+    [Fact]
+    public async Task Bedtime_is_set_and_turned_off()
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PutAsJsonAsync("/api/bedtime", new { on = true, time = "7pm" })).StatusCode);
+        (await Client.PutAsJsonAsync("/api/bedtime", new { on = true, time = "19:30", dim = true, announce = true })).EnsureSuccessStatusCode();
+        var bed = (await Client.GetFromJsonAsync<JsonElement>("/api/status")).GetProperty("bedtime");
+        Assert.Equal("19:30", bed.GetProperty("time").GetString());
+        Assert.True(bed.GetProperty("announce").GetBoolean());
+        (await Client.PutAsJsonAsync("/api/bedtime", new { on = false })).EnsureSuccessStatusCode();
+        Assert.Equal(JsonValueKind.Null, (await Client.GetFromJsonAsync<JsonElement>("/api/status")).GetProperty("bedtime").ValueKind);
+    }
+
+    [Fact]
+    public async Task Packing_lists_are_made_once_and_unticked_next_time()
+    {
+        var lists = await (await Client.PostAsJsonAsync("/api/holiday/packing", new { })).Content.ReadFromJsonAsync<JsonElement>();
+        var house = lists.EnumerateArray().First(l => l.GetProperty("name").GetString() == "Packing: House").GetProperty("id").GetString()!;
+        Assert.Contains(lists.EnumerateArray(), l => l.GetProperty("name").GetString() == "Packing: Admin");
+        var items = await Client.GetFromJsonAsync<JsonElement>($"/api/lists/{house}/items");
+        Assert.Equal("Passports", items[0].GetProperty("text").GetString());
+        var passports = items[0].GetProperty("id").GetString();
+        (await Client.PostAsJsonAsync($"/api/lists/{house}/items/{passports}/toggle", new { })).EnsureSuccessStatusCode();
+        (await Client.PostAsJsonAsync($"/api/lists/{house}/items", new { text = "Dog to the kennels" })).EnsureSuccessStatusCode();
+
+        var again = await (await Client.PostAsJsonAsync("/api/holiday/packing", new { })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(lists.GetArrayLength(), again.GetArrayLength());
+        var next = await Client.GetFromJsonAsync<JsonElement>($"/api/lists/{house}/items");
+        Assert.All(next.EnumerateArray(), i => Assert.False(i.GetProperty("done").GetBoolean()));
+        Assert.Contains(next.EnumerateArray(), i => i.GetProperty("text").GetString() == "Dog to the kennels");
+    }
+
+    [Fact]
+    public void Things_read_off_a_receipt_are_checked()
+    {
+        var found = PhotoImport.ParseItems("""
+            [{"name":"Semi-skimmed milk","quantity":2},{"name":"Bananas"},{"name":"semi-skimmed milk","quantity":1},{"name":""},{"quantity":3},{"name":"Bread","quantity":-1}]
+            """)!;
+        Assert.Equal([new FoundItem("Semi-skimmed milk", 3), new FoundItem("Bananas", 1), new FoundItem("Bread", 1)], found);
+        Assert.Null(PhotoImport.ParseItems("no receipt here"));
+    }
+
+    [Fact]
+    public async Task What_was_bought_goes_into_supplies_and_off_the_shopping_list()
+    {
+        var lists = await Client.GetFromJsonAsync<JsonElement>("/api/lists");
+        var shopping = lists.EnumerateArray().FirstOrDefault(l => l.GetProperty("icon").GetString() == "🛒") is { ValueKind: JsonValueKind.Object } s
+            ? s.GetProperty("id").GetString()!
+            : (await (await Client.PostAsJsonAsync("/api/lists", new { name = "Shopping", icon = "🛒" })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        (await Client.PostAsJsonAsync($"/api/lists/{shopping}/items", new { text = "Baked beans" })).EnsureSuccessStatusCode();
+        (await Client.PostAsJsonAsync($"/api/lists/{shopping}/items", new { text = "Kitchen foil" })).EnsureSuccessStatusCode();
+
+        var done = await (await Client.PostAsJsonAsync("/api/inventory/shopped", new { items = new[] { new { name = "Baked beans", quantity = 4 } } })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, done.GetProperty("added").GetInt32());
+        Assert.Equal(1, done.GetProperty("ticked").GetInt32());
+        var left = await Client.GetFromJsonAsync<JsonElement>($"/api/lists/{shopping}/items");
+        Assert.DoesNotContain(left.EnumerateArray(), i => i.GetProperty("text").GetString() == "Baked beans");
+        Assert.Contains(left.EnumerateArray(), i => i.GetProperty("text").GetString() == "Kitchen foil");
+        var stock = await Client.GetFromJsonAsync<JsonElement>("/api/inventory");
+        Assert.Contains(stock.GetProperty("items").EnumerateArray(), i => i.GetProperty("item").GetProperty("name").GetString() == "Baked beans");
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/inventory/shopped", new { items = Array.Empty<object>() })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_barcode_is_read_and_looked_up()
+    {
+        var import = agent.Services.GetRequiredService<PhotoImport>();
+        agent.Commands.Respond = args => args.Count == 3 && args[0] == "--quiet" ? new CommandResult(0, "5000112637922\n", "") : new CommandResult(0, "", "");
+        agent.Feeds.Responses["https://world.openfoodfacts.org/api/v2/product/5000112637922.json?fields=product_name,product_name_en,generic_name,quantity"] =
+            (HttpStatusCode.OK, """{"product":{"product_name":"Cola","quantity":"1.5 L"}}""");
+        try
+        {
+            Assert.Equal(new FoundItem("Cola", 1, 1500, "ml", "5000112637922"), await import.BarcodeAsync([1, 2, 3], CancellationToken.None));
+            agent.Commands.Respond = _ => new CommandResult(0, "", "");
+            await Assert.ThrowsAnyAsync<Exception>(() => import.BarcodeAsync([1, 2, 3], CancellationToken.None));
+        }
+        finally { agent.Commands.Respond = _ => new CommandResult(0, "", ""); }
     }
 
     [Fact]

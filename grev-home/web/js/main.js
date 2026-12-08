@@ -54,7 +54,8 @@ startMinimise();
  * @typedef {{ grevId: string, name: string, colour: string, hasPin: boolean, isAdmin: boolean, birthday?: string | null,
  *   pinKind: string | null, autoLock: number, role: 'admin' | 'adult' | 'child', work: import('./views/work.js').Work | null, school: import('./views/work.js').Work | null }} Member
  * @typedef {{ installer?: boolean, setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string, dateFormat: string, familyAutoLock: number, aiButton: string,
- *   appearance?: import('./appearance.js').Appearance, holiday?: { from: string, to: string, note: string | null } | null }} Status
+ *   appearance?: import('./appearance.js').Appearance, holiday?: { from: string, to: string, note: string | null } | null,
+ *   bedtime?: { time: string, dim: boolean, announce: boolean } | null }} Status
  */
 export const state = {
   /** @type {Status | null} */
@@ -252,6 +253,8 @@ function watchDots() {
       if (show.show.screen === 'pause') pauseMedia(); else stopMedia();
       return;
     }
+    // "Goodnight" said to a Dot: the screen locks and goes to sleep.
+    if (show.show.screen === 'sleep') { stopMedia(); sleepScreen(); return; }
     if (!state.status || state.screen === 'lock' || state.screen === 'installer' || state.screen === 'setup') return;
     foundVideo(show.show.part, show.show.title);
     go(show.show.screen, show.show.part);

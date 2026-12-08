@@ -50,6 +50,9 @@ Both answer `{ say, listen, stop, own, show, play }`:
 - Say `say` (if the settings say to speak answers).
 - **`listen: true`: after speaking, listen again straight away, with no wake word.** Grev Home uses this to ask
   "Who's asking?" and hear the answer. Send that answer to `/dots/me/ask` as normal, with its `voice` too.
+- **`listen: false` (or missing): after speaking, stop listening and go back to waiting for the wake word.** This is
+  every answer that doesn't ask anything back. Never keep the microphone open for a follow-up on your own: Grev Home
+  decides, and only says `listen: true` when its answer ends with a question.
 - `stop`: stop talking or playing. Grev Home also answers "stop", "stop the music", "pause" and similar with `stop`, and
   pauses whatever plays on the tablet. "Close the app", "close it" or "close YouTube" closes it on the tablet (with `stop`).
 - **`play: { youtube: [video ids], title }`: a song to play on this Dot.** Only sent once the Dot's state says
@@ -95,6 +98,12 @@ These make talking to a Dot feel natural:
 - Judge quiet against the room's own noise (measured just before listening), not a fixed level, so a quiet voice or a
   noisy kitchen doesn't cut someone off.
 - Send the whole recording to Whisper, then the text and the voice ID embedding to `/dots/me/ask`.
+- **After the answer, the reply's `listen` decides what's next, and nothing else does.** `listen: true`: one more
+  recording, as above (with no wake word). `listen: false`: the conversation is over: close the follow-up window, turn
+  the ring off and wait for the wake word again. If nobody speaks within the 5 seconds of a `listen: true`, end the
+  same way, without sending anything. Music playing in the room doesn't change this: hearing over music only helps the
+  wake word, it never keeps the Dot listening.
+- `"good morning"` (the day ahead) and `"goodnight"` (the tablet's screen goes to sleep) are answered by Grev Home itself.
 
 ## Who's asking
 

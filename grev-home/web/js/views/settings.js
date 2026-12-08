@@ -2,7 +2,7 @@
 // Settings: display, Wi-Fi, family members, location and about. Admin-only changes ask for an admin PIN.
 import { api, setMemberSession } from '../api.js';
 import { h, toast, avatar, textField, choosePin, colourPicker, dateText, formatTime } from '../ui.js';
-import { dateField } from '../pickers.js';
+import { dateField, timeField } from '../pickers.js';
 import { state, go, refreshStatus, resetIdle } from '../main.js';
 import { wifiCard } from './wifi.js';
 import { connectCalendar } from './calendar-connect.js';
@@ -65,6 +65,7 @@ export function renderSettings(root) {
     ['family', '👪  Family'],
     ['calendars', '📅  Calendars'],
     ['holiday', '🏖️  Holiday mode'],
+    ['bedtime', '🌙  Bedtime'],
     ['presence', '🏠  Who’s home'],
     ['location', '📍  Location'],
     ['grevdad', '🔗  grev.dad'],
@@ -80,7 +81,7 @@ export function renderSettings(root) {
   /** Headings in the list, before the part each group starts with. @type {Record<string, string>} */
   const GROUPS = { display: 'Screen and sound', wifi: 'Connections', family: 'Family and home', ai: 'Extras', updates: 'This device' };
   // In those groups: Connections and Smart home sit with Wi-Fi and Bluetooth.
-  const ORDER = ['display', 'sound', 'wifi', 'bluetooth', 'connections', 'smarthome', 'family', 'calendars', 'holiday', 'presence', 'location', 'grevdad', 'ai', 'photos', 'files', 'updates', 'about', 'power'];
+  const ORDER = ['display', 'sound', 'wifi', 'bluetooth', 'connections', 'smarthome', 'family', 'calendars', 'holiday', 'bedtime', 'presence', 'location', 'grevdad', 'ai', 'photos', 'files', 'updates', 'about', 'power'];
   sections.sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
   let current = sections.some(([id]) => id === state.part) ? state.part : 'display';
   /** @type {(() => void) | null} */
@@ -233,7 +234,35 @@ export function renderSettings(root) {
           textField({ value: draft.note, placeholder: 'e.g. Back on Saturday', maxLength: 120, onChange: (v) => { draft.note = v; } }).el,
           h('div', { class: 'row actions' },
             away ? h('button', { onClick: () => save(false) }, '🏠 We’re back') : null, h('span', { class: 'spacer' }),
-            h('button', { class: 'primary', onClick: () => save(true) }, away ? 'Save' : 'Turn on')))];
+            h('button', { class: 'primary', onClick: () => save(true) }, away ? 'Save' : 'Turn on'))),
+        h('div', { class: 'card' }, h('h2', null, '🧳 Packing lists'),
+          h('p', { class: 'muted' }, 'A packing list for each of you and one for the house, to tick off as you pack. Made again next time with everything unticked, so anything you add is remembered.'),
+          h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onClick: async () => {
+            try { const lists = await api.packingLists(); toast(`${lists.length} packing lists ready`); go('organiser', 'lists'); }
+            catch (e) { toast(/** @type {Error} */ (e).message); }
+          } }, '🧳 Make the packing lists')))];
+      }
+
+      case 'bedtime': {
+        const now = status.bedtime || null;
+        const draft = { time: now ? now.time : '19:30', dim: now ? now.dim : true, announce: now ? now.announce : false };
+        const save = async (/** @type {boolean} */ on) => {
+          try { await api.setBedtime(on ? { on: true, ...draft } : { on: false }); await refreshStatus(); toast(on ? `Bedtime is ${draft.time} 🌙` : 'Bedtime is off'); show(); }
+          catch (e) { toast(/** @type {Error} */ (e).message); }
+        };
+        /** @param {string} label @param {'dim' | 'announce'} key */
+        const toggle = (label, key) => {
+          const b = h('button', { class: draft[key] ? 'choice on' : 'choice', onClick: () => { draft[key] = !draft[key]; b.className = draft[key] ? 'choice on' : 'choice'; } }, label);
+          return b;
+        };
+        return [h('div', { class: 'card' }, h('h2', null, '🌙 Bedtime'),
+          h('p', { class: 'muted' }, 'At bedtime the screen offers the bedtime routine. Saying “Goodnight” to a Dot puts the screen to sleep and says what’s first tomorrow, any time.'),
+          now ? h('p', null, h('b', null, `On at ${formatTime(new Date(`2000-01-01T${now.time}`), status.timeFormat)}`)) : null,
+          h('label', null, 'Bedtime'), timeField({ title: 'Bedtime', value: draft.time, onChange: (v) => { if (v) draft.time = v; } }),
+          h('div', { class: 'choices' }, toggle('🔅 Dim the screen', 'dim'), toggle('📢 The Dots say it’s bedtime', 'announce')),
+          h('div', { class: 'row actions' },
+            now ? h('button', { onClick: () => save(false) }, 'Turn off') : null, h('span', { class: 'spacer' }),
+            h('button', { class: 'primary', onClick: () => save(true) }, now ? 'Save' : 'Turn on')))];
       }
 
       case 'presence': {

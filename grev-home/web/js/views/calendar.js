@@ -4,6 +4,7 @@
 import { api } from '../api.js';
 import { h, avatar, dontTap, toast, textField, formatTime, closeOverlay, dateText, openKeyboard, colourPicker, folds } from '../ui.js';
 import { qrCanvas } from '../qr.js';
+import { photoImport, tickList } from '../photo-import.js';
 import { state, go, onBack } from '../main.js';
 import { dateField, numberField, timeField } from '../pickers.js';
 import { emojiChoices, pictureOf, withPicture } from '../emoji.js';
@@ -85,7 +86,7 @@ export function renderCalendar(root) {
   const toolbar = h('div', { class: 'topbar calendar-bar' },
     names,
     h('div', null, before, h('button', { onClick: () => { anchor = startOfDay(new Date()); refresh(); } }, 'Today'), after),
-    h('div', null, viewButtons, h('button', { onClick: fromPhoto }, '📷 From a photo'), h('button', { class: 'primary', onClick: () => openEditor(null) }, '+ Add'), filterButton));
+    h('div', null, viewButtons, h('button', { onClick: fromPhoto, 'aria-label': 'Events from a photo' }, '📷 Photo'), h('button', { class: 'primary', onClick: () => openEditor(null) }, '+ Add'), filterButton));
   /** Shows or leaves out something. @param {string} id */
   const toggle = (id) => {
     if (!hidden.delete(id)) hidden.add(id);
@@ -493,82 +494,37 @@ export function renderCalendar(root) {
       list, h('div', { class: 'row' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onClick: closeOverlay }, 'Done'))));
   }
 
-  /** Events read from a photo of a letter, invite or rota: the phone scans a code, sends the photo, and they're checked here first. */
-  async function fromPhoto() {
-    /** @type {{ code: string, url: string }} */
-    let started;
-    try { started = await api.startPhotoImport(); } catch (e) { toast(/** @type {Error} */ (e).message); return; }
-    const overlay = /** @type {HTMLElement} */ (document.getElementById('overlay'));
-    const sheet = h('div', { class: 'sheet photo-import' });
-    let timer = 0;
-    const stop = () => { clearTimeout(timer); timer = 0; };
-    const close = () => { stop(); closeOverlay(); };
-    const footer = (/** @type {(HTMLElement | string)[]} */ ...more) => h('div', { class: 'row' }, h('span', { class: 'spacer' }), ...more);
-    /** @param {(HTMLElement | string)[]} parts */
-    const show = (...parts) => sheet.replaceChildren(h('h2', null, '📷 Events from a photo'), ...parts);
-    show(h('p', { class: 'muted' }, 'Scan this with a phone on the home Wi-Fi, then take a photo of a school letter, invite or rota. Grev Home reads the events out of it for you to check.'),
-      h('div', { class: 'photo-code' }, qrCanvas(started.url, 240)),
-      h('p', { class: 'muted small' }, 'The code works once, for 15 minutes. The photo isn’t kept.'),
-      footer(h('button', { onClick: close }, 'Cancel')));
-    overlay.replaceChildren(sheet);
-    /** @param {{ title: string, date: string, start: string | null, end: string | null, location: string | null, notes: string | null }[]} found */
-    const review = (found) => {
-      if (!found.length) {
-        show(h('p', null, 'No events found in that photo.'), footer(h('button', { onClick: close }, 'Close'), h('button', { class: 'primary', onClick: () => { close(); fromPhoto(); } }, 'Try another')));
-        return;
-      }
-      const picked = new Set(found.map((_, i) => i));
-      const list = h('div', { class: 'calendar-list' });
-      const add = h('button', { class: 'primary' });
-      const paint = () => {
-        list.replaceChildren(...found.map((e, i) => h('button', { class: picked.has(i) ? 'list-item choice on' : 'list-item choice', 'aria-pressed': String(picked.has(i)),
-          onClick: () => { if (!picked.delete(i)) picked.add(i); paint(); } },
-          h('span', null, picked.has(i) ? '✅' : '⬜'),
-          h('span', { class: 'spacer-text' }, h('strong', null, e.title), h('br'),
-            h('span', { class: 'muted' }, [dateText(new Date(`${e.date}T00:00`), { weekday: 'short', day: 'numeric', month: 'short' }),
-              e.start ? `${e.start}${e.end ? `–${e.end}` : ''}` : 'All day', e.location, e.notes].filter(Boolean).join(' · '))))));
-        add.textContent = picked.size ? `Add ${picked.size} to the calendar` : 'Pick some to add';
-        add.toggleAttribute('disabled', !picked.size);
-      };
-      add.addEventListener('click', async () => {
-        add.setAttribute('disabled', '');
-        let added = 0;
-        for (const i of [...picked].sort((a, b) => a - b)) {
-          const e = found[i];
-          const day = new Date(`${e.date}T00:00`);
-          const start = e.start ? new Date(`${e.date}T${e.start}`) : day;
-          const end = e.start ? (e.end && e.end > e.start ? new Date(`${e.date}T${e.end}`) : new Date(start.getTime() + 3600000)) : addDays(day, 1);
-          try {
-            await api.addCalendarEvent({ title: e.title, allDay: !e.start, start: e.start ? start.toISOString() : dayKey(day), end: e.start ? end.toISOString() : dayKey(end),
-              memberId: null, location: e.location, notes: e.notes, repeat: null });
-            added++;
-          } catch (err) { toast(/** @type {Error} */ (err).message); break; }
+  /** Events read from a photo of a letter, invite or rota: checked here before they're added. */
+  function fromPhoto() {
+    photoImport({ kind: 'events', title: '📷 Events from a photo',
+      intro: 'Scan this, then take a photo of a school letter, invite or rota. Grev Home reads the events out of it for you to check.',
+      ready: (found, show, close, again) => {
+        const footer = (/** @type {HTMLElement[]} */ ...more) => h('div', { class: 'row' }, h('span', { class: 'spacer' }), ...more);
+        if (!found.events.length) {
+          show(h('p', null, 'No events found in that photo.'), footer(h('button', { onClick: close }, 'Close'), h('button', { class: 'primary', onClick: again }, 'Try another')));
+          return;
         }
-        if (added) toast(`Added ${added} event${added === 1 ? '' : 's'}`);
-        close();
-        refresh();
-      });
-      paint();
-      show(h('p', { class: 'muted' }, 'Here’s what it found. Untick anything that’s wrong, then add the rest.'), list, footer(h('button', { onClick: close }, 'Cancel'), add));
-    };
-    const check = async () => {
-      timer = 0;
-      if (!sheet.isConnected) return;
-      /** @type {{ state: string, events: any[], error: string | null }} */
-      let now;
-      try { now = await api.photoImport(started.code); } catch (e) {
-        show(h('p', null, /** @type {Error} */ (e).message), footer(h('button', { onClick: close }, 'Close')));
-        return;
-      }
-      if (now.state === 'ready') { review(now.events); return; }
-      if (now.state === 'failed') {
-        show(h('p', null, now.error || 'Couldn’t read that photo.'), footer(h('button', { onClick: close }, 'Close'), h('button', { class: 'primary', onClick: () => { close(); fromPhoto(); } }, 'Try again')));
-        return;
-      }
-      if (now.state === 'reading') show(h('p', { class: 'photo-reading' }, '📖 Reading the photo… this can take a minute.'), footer(h('button', { onClick: close }, 'Cancel')));
-      timer = window.setTimeout(check, 2000);
-    };
-    timer = window.setTimeout(check, 2000);
+        const { list, button } = tickList(found.events, (e) => [h('strong', null, e.title), h('br'),
+          h('span', { class: 'muted' }, [dateText(new Date(`${e.date}T00:00`), { weekday: 'short', day: 'numeric', month: 'short' }),
+            e.start ? `${e.start}${e.end ? `–${e.end}` : ''}` : 'All day', e.location, e.notes].filter(Boolean).join(' · '))],
+        (n) => `Add ${n} to the calendar`, async (picked) => {
+          let added = 0;
+          for (const e of picked) {
+            const day = new Date(`${e.date}T00:00`);
+            const start = e.start ? new Date(`${e.date}T${e.start}`) : day;
+            const end = e.start ? (e.end && e.end > e.start ? new Date(`${e.date}T${e.end}`) : new Date(start.getTime() + 3600000)) : addDays(day, 1);
+            try {
+              await api.addCalendarEvent({ title: e.title, allDay: !e.start, start: e.start ? start.toISOString() : dayKey(day), end: e.start ? end.toISOString() : dayKey(end),
+                memberId: null, location: e.location, notes: e.notes, repeat: null });
+              added++;
+            } catch (err) { toast(/** @type {Error} */ (err).message); break; }
+          }
+          if (added) toast(`Added ${added} event${added === 1 ? '' : 's'}`);
+          close();
+          refresh();
+        });
+        show(h('p', { class: 'muted' }, 'Here’s what it found. Untick anything that’s wrong, then add the rest.'), list, footer(h('button', { onClick: close }, 'Cancel'), button));
+      } });
   }
 
   // ---- event details and editor -------------------------------------------------------------------

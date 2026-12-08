@@ -426,6 +426,10 @@ input[type=range] { width: 100%; height: 60px; accent-color: var(--accent); }
   .calendar-bar { grid-template-columns: auto 1fr; }
   .calendar-people { grid-column: 1 / -1; }
 }
+/* Narrower still: the views and buttons wrap rather than run off the edge. */
+@media (max-width: 1250px) {
+  .calendar-bar > :last-child { flex-wrap: wrap; row-gap: 8px; min-width: 0; }
+}
 .periods .stepper { flex-wrap: nowrap; }
 .periods .stepper .typed { flex: 1; min-width: 0; height: auto; padding: 8px; font-size: 18px; white-space: normal; }
 .calendar-filters[hidden] { display: none; }

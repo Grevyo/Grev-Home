@@ -80,6 +80,11 @@ public static partial class AgentHost
             client.Timeout = TimeSpan.FromSeconds(15);
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.4 (Grev Home family calendar)");
         });
+        builder.Services.AddHttpClient(GrevOS.Agent.Calendar.PhotoImport.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.4 (Grev Home family organiser)");
+        });
         builder.Services.AddHttpClient(CalendarService.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(30);
@@ -302,6 +307,7 @@ public static partial class AgentHost
             appearance = ReadAppearance(store),
             aiButton = ai.Button,
             holiday = GrevOS.Agent.Family.Holiday.Read(store),
+            bedtime = GrevOS.Agent.Family.Bedtime.Read(store),
         }));
 
         // Who's home, from the family's phones on the Wi-Fi; linking someone's phone; what to do when everyone's out or back.
@@ -332,6 +338,19 @@ public static partial class AgentHost
         api.MapPut("/travel", (TravelSetting request, GrevOS.Agent.Online.TravelService travel) => { travel.On = request.On; return Results.Ok(new { on = travel.On }); });
 
         // Holiday mode: away from one day to another (or back, with null).
+        // Bedtime wind-down (off with null).
+        api.MapPut("/bedtime", (BedtimeRequest request, HomeStore store) =>
+        {
+            if (!request.On) { GrevOS.Agent.Family.Bedtime.Save(store, null); return Results.Ok(new { bedtime = (object?)null }); }
+            if (!GrevOS.Agent.Family.Bedtime.IsTime(request.Time)) return Problem("Choose a time like 19:30.");
+            var bedtime = new GrevOS.Agent.Family.Bedtime(request.Time!, request.Dim, request.Announce);
+            GrevOS.Agent.Family.Bedtime.Save(store, bedtime);
+            return Results.Ok(new { bedtime });
+        });
+
+        // Packing lists for going away: one each and one for the house, made again unticked.
+        api.MapPost("/holiday/packing", (HomeStore store, OrganiserService organiser) => Results.Ok(organiser.PackingLists(store.GetMembers())));
+
         api.MapGet("/holiday", (HomeStore store) => Results.Ok(new { holiday = GrevOS.Agent.Family.Holiday.Read(store) }));
         api.MapPut("/holiday", (HolidayRequest request, HomeStore store) =>
         {
@@ -706,6 +725,7 @@ public static partial class AgentHost
 
 public sealed record TravelSetting(bool On);
 public sealed record PhoneLink(string? GrevId, string? Mac);
+public sealed record BedtimeRequest(bool On, string? Time, bool Dim = true, bool Announce = false);
 public sealed record HolidayRequest(bool? Away, string? From, string? To, string? Note);
 public sealed record SetupRequest(string? HouseholdName, string? MemberName, string? Colour, string? Pin, Place? Location);
 public sealed record BirthdayRequest(string? Birthday);
