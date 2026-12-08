@@ -37,6 +37,9 @@ public static partial class AgentHost
             if (records.Get(id) is not { } existing || !RecordsService.VisibleTo(existing, sessions.Who(http))) return Results.NotFound();
             if (RecordKinds.IsProtected(existing.Kind) && !records.IsUnlocked(http.Headers[UnlockHeader]))
                 return Problem("Locked. An admin needs to unlock this with their PIN.", StatusCodes.Status403Forbidden);
+            // Who bought a wish is the server's to keep: an edit sending it back (the editor copies what it was shown) is fine.
+            if (existing.Kind == "wish" && request.Extra is { } sent && sent.ContainsKey("boughtBy"))
+                request = request with { Extra = sent.Where(e => e.Key != "boughtBy").ToDictionary(e => e.Key, e => e.Value) };
             var (record, error) = ValidateRecord(existing.Kind, request, id, store, sessions.Who(http));
             if (error is not null) return Problem(error);
             if (existing.Kind == "recipe" && existing.Title != record!.Title) organiser.RenameMeal(existing.Title, record.Title);

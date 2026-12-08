@@ -126,6 +126,8 @@ function recent(key, load) {
 async function check() {
   const status = state.status;
   if (!status || !status.setupComplete || state.screen === 'installer' || state.screen === 'setup') return;
+  // Away on holiday: event alerts, leave-by times, reminders and alarms all wait until they're back.
+  if (awayToday()) return;
   const now = Date.now();
   const nameOf = (/** @type {string | null} */ id) => (id ? (status.members.find((m) => m.grevId === id) || { name: '' }).name : '');
   const colourOf = (/** @type {string | null} */ id) => (id ? (status.members.find((m) => m.grevId === id) || { colour: null }).colour : null);
@@ -155,8 +157,6 @@ async function check() {
     const key = `week-ahead:${todayKey()}`;
     if (!shown.has(key)) { shown.add(key); banner('🗓️', 'The week ahead', 'See what’s on, who’s working and what’s for tea this week', '#8B5CF6', false, () => go('week')); }
   }
-  // Away on holiday: reminders and alarms wait until they're back.
-  if (awayToday()) return;
   try {
     const { records } = await recent('reminder', () => api.records('reminder'));
     for (const { record, due } of records) {

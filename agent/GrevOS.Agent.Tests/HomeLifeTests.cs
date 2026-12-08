@@ -101,8 +101,30 @@ public sealed class HomeLifeTests(AgentFixture agent) : IClassFixture<AgentFixtu
             Assert.Equal("00:00", sound.GetProperty("quietFrom").GetString());
         }
         finally { (await Client.PutAsJsonAsync("/api/holiday", new { away = false })).EnsureSuccessStatusCode(); }
+        Assert.Empty(GrevOS.Agent.Family.Holiday.Past(agent.Services.GetRequiredService<HomeStore>())); // back the same day: no days away kept
         Assert.NotEmpty((await Client.GetFromJsonAsync<JsonElement[]>("/api/chores"))!);
         Assert.False((await dot.GetFromJsonAsync<JsonElement>("/dots/me")).GetProperty("settings").GetProperty("sound").GetProperty("quietHours").GetBoolean());
+    }
+
+    [Fact]
+    public void Days_away_are_kept_after_coming_back_so_streaks_stay_whole()
+    {
+        var store = agent.Services.GetRequiredService<HomeStore>();
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        string D(int days) => today.AddDays(days).ToString("yyyy-MM-dd");
+        try
+        {
+            GrevOS.Agent.Family.Holiday.Save(store, new(D(-5), D(3)));
+            GrevOS.Agent.Family.Holiday.Save(store, null); // back early, today
+            var away = GrevOS.Agent.Family.Holiday.Days(store);
+            Assert.True(away(today.AddDays(-5)) && away(today.AddDays(-1)));
+            Assert.False(away(today) || away(today.AddDays(1)));
+            // The next holiday doesn't wipe it.
+            GrevOS.Agent.Family.Holiday.Save(store, new(D(10), D(12)));
+            away = GrevOS.Agent.Family.Holiday.Days(store);
+            Assert.True(away(today.AddDays(-3)) && away(today.AddDays(11)));
+        }
+        finally { GrevOS.Agent.Family.Holiday.Save(store, null); store.SetSetting("holiday.past", null); }
     }
 
     [Fact]
@@ -129,6 +151,10 @@ public sealed class HomeLifeTests(AgentFixture agent) : IClassFixture<AgentFixtu
             Assert.False(hidden.GetProperty("done").GetBoolean());
             Assert.False(hidden.GetProperty("extra").TryGetProperty("boughtBy", out _));
         }
+
+        // Sam editing it, sending back what was shown (who bought it too), is fine.
+        (await As(samSession, HttpMethod.Put, $"/api/records/item/{id}", new { title = "Lego castle", memberId = robin, extra = new Dictionary<string, string> { ["price"] = "£40", ["boughtBy"] = robin } })).EnsureSuccessStatusCode();
+        Assert.Equal(sam, (await Seen(samSession)).GetProperty("extra").GetProperty("boughtBy").GetString());
 
         // Robin editing the wish doesn't undo it being bought.
         (await As(robinSession, HttpMethod.Put, $"/api/records/item/{id}", new { title = "Lego castle (big one)", memberId = robin, done = false })).EnsureSuccessStatusCode();
