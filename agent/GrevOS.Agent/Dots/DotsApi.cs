@@ -55,6 +55,11 @@ public static partial class AgentHost
             return dots.Send(id, command with { Text = text }) ? Results.Ok(new { sent = true }) : Results.NotFound();
         });
 
+        // What the Dots heard and why they answered: one Dot's (dot=id), or all of them.
+        api.MapGet("/dots/heard", (string? dot, HttpRequest http, MemberSessions sessions, DotsService dots) =>
+            Results.Ok(dots.HeardLog(string.IsNullOrWhiteSpace(dot) ? null : dot, sessions.Who(http))));
+        api.MapPost("/dots/heard/clear", (DotHeardClear request, DotsService dots) => { dots.ClearHeard(string.IsNullOrWhiteSpace(request.Dot) ? null : request.Dot); return Results.Ok(new { cleared = true }); });
+
         // Voices: who has taught a Dot their voice. Teaching and forgetting is for that person (unlocked) or an admin.
         api.MapGet("/voices", (VoiceService voices, DotsService dots) => Results.Ok(new { voices = voices.Counts(), heard = dots.Heard() }));
 
@@ -132,7 +137,7 @@ public static partial class AgentHost
         dot.MapPost("/me/ask", async (DotAsk ask, HttpRequest request, DotsService dots, CancellationToken ct) =>
         {
             if (dots.Who(request.Headers[DotTokenHeader]) is not { } id) return Results.Unauthorized();
-            return Results.Ok(await dots.AskAsync(id, ask.Text ?? "", ask.Voice, ct));
+            return Results.Ok(await dots.AskAsync(id, ask.Text ?? "", ask.Voice, ct, string.IsNullOrWhiteSpace(ask.Wake) ? null : ask.Wake.Trim(), ask.Score));
         });
 
         // While learning someone's voice: one sentence's voiceprint at a time.
@@ -148,9 +153,12 @@ public sealed record DotPairRequest(string? Code, string? Name, string? Room, st
 public sealed record DotHello(string? Model, string? Version);
 public sealed record DotPairCheck(string? Pairing);
 public sealed record DotPress(string? Button, bool Hold);
-/// <summary>Voice: the voiceprint of what was said (256 numbers from the voice ID service), so it knows who's talking.</summary>
-public sealed record DotAsk(string? Text, float[]? Voice = null);
+/// <summary>Voice: the voiceprint of what was said (256 numbers from the voice ID service), so it knows who's talking.
+/// Wake and Score: the wake word that woke it ("grevmind", or "button") and how sure the wake service was (0 to 1), for the
+/// log of what it heard. A Dot that woke but heard no words sends Text empty with Wake set.</summary>
+public sealed record DotAsk(string? Text, float[]? Voice = null, string? Wake = null, double? Score = null);
 public sealed record DotVoiceSample(string? Member, float[]? Voice);
 public sealed record VoiceRequest(string? GrevId, string? AdminGrevId = null, string? AdminPin = null);
 
 public sealed record SoundOutRequest(string? Dot);
+public sealed record DotHeardClear(string? Dot);

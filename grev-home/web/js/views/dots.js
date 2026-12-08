@@ -6,6 +6,7 @@ import { h, toast, textField, colourPicker, folds } from '../ui.js';
 import { state } from '../main.js';
 import { adminApproval } from '../admin.js';
 import { numberField, timeField } from '../pickers.js';
+import { confirmSheet } from './files.js';
 
 /**
  * @typedef {{ kind: 'default' | 'listen' | 'run' | 'stop' | 'none', text?: string | null }} DotAction
@@ -252,6 +253,25 @@ export function renderDots(root) {
       } catch (e) { fail(e); }
     };
 
+    // What it heard: loaded when the part is opened, and again with Refresh.
+    const heardList = h('div', { class: 'dots-heard' });
+    const loadHeard = async () => {
+      heardList.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
+      try {
+        const items = await api.dotHeard(dot.id);
+        heardList.replaceChildren(...(items.length ? items.map((x) => {
+          const at = new Date(x.at);
+          const when = `${at.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} ${at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+          return h('div', { class: x.heard ? 'heard-item' : 'heard-item empty' },
+            h('div', { class: 'heard-top' }, h('span', { class: 'muted small-text' }, when),
+              x.wake ? h('span', { class: 'chip' }, `${WAKE[x.wake] || x.wake}${x.score != null ? ` · ${Math.round(x.score * 100)}% sure` : ''}`) : null),
+            x.heard ? h('div', { class: 'heard-words' }, `“${x.heard}”`) : null,
+            h('div', { class: 'heard-why' }, x.why),
+            x.private ? h('div', { class: 'heard-said muted' }, '↳ 🔒 Its answer was private: only whoever asked sees it, when they’re unlocked')
+              : x.said ? h('div', { class: 'heard-said' }, `↳ ${x.said}`) : null);
+        }) : [h('p', { class: 'muted' }, 'Nothing yet. Each time it wakes, what it heard and why it answered shows here for a week.')]));
+      } catch (e) { heardList.replaceChildren(h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); }
+    };
     const say = textField({ placeholder: 'Type something for it to say', maxLength: 200, onChange: (v) => { if (v.trim()) test(dot, 'say', v.trim()); } });
     const paint = () => {
       const r = draft.ring;
@@ -301,6 +321,15 @@ export function renderDots(root) {
           h('p', { class: 'muted small-text' }, v.memberId ? 'For “what have I got on?” and private lists. A Dot in someone’s bedroom can answer as them.'
             : 'Whoever’s unlocked on the screen, or whose voice it knows (Account settings → Your voice). Otherwise it asks who it is: say your name, “guest” or “family”.'),
           yesNo('Say answers out loud', v.speakAnswers, (on) => { v.speakAnswers = on; })),
+        part('heard', '👂', 'What it heard', 'Each thing it heard, and why it answered',
+          h('div', { class: 'row' },
+            h('button', { onClick: loadHeard }, '🔄 Refresh'),
+            h('span', { class: 'spacer' }),
+            h('button', { class: 'ghost', onClick: () => confirmSheet('Clear what it heard?', `Everything ${draft.name || 'this Dot'} heard is forgotten.`, 'Clear', async () => {
+              try { await api.clearDotHeard(dot.id); } catch (e) { toast(/** @type {Error} */ (e).message); }
+              loadHeard();
+            }) }, '🗑️ Clear')),
+          heardList),
         part('about', 'ℹ️', 'This Dot', dot.online ? 'Online' : 'Offline',
           h('div', { class: 'small-text muted' }, [seen(dot), dot.state.model, dot.state.version && `GrevDots ${dot.state.version}`, dot.state.address].filter(Boolean).join(' · ')),
           h('div', { class: 'row' },
@@ -312,6 +341,7 @@ export function renderDots(root) {
         h('button', { class: 'ghost', onClick: done }, 'Cancel'),
         h('span', { class: 'spacer' }),
         h('button', { class: 'primary', onClick: save }, 'Save')));
+      if (heardList.isConnected && !heardList.childElementCount) loadHeard();
     };
     body.replaceChildren(h('div', { class: 'card editor-card part-form' }, form));
     paint();
