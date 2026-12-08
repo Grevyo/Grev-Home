@@ -133,16 +133,18 @@ public sealed partial class DotsService
                 added TEXT NOT NULL, state TEXT NULL);
             CREATE TABLE IF NOT EXISTS grev_dot_heard (
                 n INTEGER PRIMARY KEY AUTOINCREMENT, dot TEXT NOT NULL, at TEXT NOT NULL, wake TEXT NULL, score REAL NULL,
-                heard TEXT NOT NULL, why TEXT NOT NULL, said TEXT NULL);
+                heard TEXT NOT NULL, why TEXT NOT NULL, said TEXT NULL, owner TEXT NULL);
             """;
         command.ExecuteNonQuery();
     }
 
     /// <summary>One thing a Dot heard: when, the wake word and how sure it was (when the Dot says), the words, why
     /// Grev Home did what it did, and what it said back. Kept a week, and never more than 1000.</summary>
-    public sealed record DotHeard(long N, string Dot, DateTimeOffset At, string? Wake, double? Score, string Heard, string Why, string? Said);
+    public sealed record DotHeard(long N, string Dot, DateTimeOffset At, string? Wake, double? Score, string Heard, string Why, string? Said, bool Private = false);
 
-    private void Log(string dot, string? wake, double? score, string heard, string why, DotReply? reply)
+    private static readonly TimeSpan KeepHeard = TimeSpan.FromDays(7);
+
+    private void Log(string dot, string? wake, double? score, string heard, string why, DotReply? reply, string? owner = null)
     {
         var said = reply is null ? null
             : reply.Stop && string.IsNullOrEmpty(reply.Say) ? "(stopped)"
@@ -152,7 +154,7 @@ public sealed partial class DotsService
             using var connection = Open();
             using var command = connection.CreateCommand();
             command.CommandText = """
-                INSERT INTO grev_dot_heard (dot, at, wake, score, heard, why, said) VALUES ($dot, $at, $wake, $score, $heard, $why, $said);
+                INSERT INTO grev_dot_heard (dot, at, wake, score, heard, why, said, owner) VALUES ($dot, $at, $wake, $score, $heard, $why, $said, $owner);
                 DELETE FROM grev_dot_heard WHERE at < $old OR n <= (SELECT MAX(n) FROM grev_dot_heard) - 1000;
                 """;
             command.Parameters.AddWithValue("$dot", dot);
@@ -162,26 +164,36 @@ public sealed partial class DotsService
             command.Parameters.AddWithValue("$heard", heard.Length > 500 ? heard[..500] : heard);
             command.Parameters.AddWithValue("$why", why);
             command.Parameters.AddWithValue("$said", (object?)(said is { Length: > 1000 } ? said[..1000] : said) ?? DBNull.Value);
-            command.Parameters.AddWithValue("$old", DateTimeOffset.UtcNow.AddDays(-7).ToString("O"));
+            command.Parameters.AddWithValue("$owner", (object?)owner ?? DBNull.Value);
+            command.Parameters.AddWithValue("$old", (DateTimeOffset.UtcNow - KeepHeard).ToString("O"));
             command.ExecuteNonQuery();
         }
         catch (SqliteException ex) { _logger.LogWarning(ex, "Couldn't keep what a Dot heard"); }
     }
 
-    /// <summary>What the Dots heard, newest first: one Dot's, or all of them.</summary>
-    public IReadOnlyList<DotHeard> HeardLog(string? dot, int limit = 200)
+    /// <summary>What the Dots heard in the last week, newest first: one Dot's, or all of them. An answer given as a member
+    /// shows only to them (viewer, whoever's unlocked); to anyone else it says it was private.</summary>
+    public IReadOnlyList<DotHeard> HeardLog(string? dot, string? viewer, int limit = 200)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT n, dot, at, wake, score, heard, why, said FROM grev_dot_heard WHERE $dot IS NULL OR dot = $dot ORDER BY n DESC LIMIT $limit";
+        command.CommandText = """
+            DELETE FROM grev_dot_heard WHERE at < $old;
+            SELECT n, dot, at, wake, score, heard, why, said, owner FROM grev_dot_heard WHERE $dot IS NULL OR dot = $dot ORDER BY n DESC LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$old", (DateTimeOffset.UtcNow - KeepHeard).ToString("O"));
         command.Parameters.AddWithValue("$dot", (object?)dot ?? DBNull.Value);
         command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 1000));
         using var reader = command.ExecuteReader();
         var list = new List<DotHeard>();
         while (reader.Read())
+        {
+            var owner = reader.IsDBNull(8) ? null : reader.GetString(8);
+            var hidden = owner is not null && owner != viewer;
             list.Add(new DotHeard(reader.GetInt64(0), reader.GetString(1), DateTimeOffset.Parse(reader.GetString(2)),
                 reader.IsDBNull(3) ? null : reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetDouble(4),
-                reader.GetString(5), reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7)));
+                reader.GetString(5), reader.GetString(6), hidden ? null : reader.IsDBNull(7) ? null : reader.GetString(7), hidden));
+        }
         return list;
     }
 
@@ -444,12 +456,14 @@ public sealed partial class DotsService
             if (wake is not null) Log(id, wake, score, "", "Woke, but heard no words after it", null);
             return new();
         }
-        var (reply, why) = await AskWhyAsync(dot, text.Trim(), voice, ct);
-        Log(id, wake, score, text.Trim(), why, reply);
+        var (reply, why, owner) = await AskWhyAsync(dot, text.Trim(), voice, ct);
+        Log(id, wake, score, text.Trim(), why, reply, owner);
         return reply;
     }
 
-    private async Task<(DotReply Reply, string Why)> AskWhyAsync(GrevDot dot, string text, IReadOnlyList<float>? voice, CancellationToken ct)
+    /// <summary>What to say back, why, and whose answer it is (a member's answers can hold their private things, so only
+    /// they see it in the log).</summary>
+    private async Task<(DotReply Reply, string Why, string? Owner)> AskWhyAsync(GrevDot dot, string text, IReadOnlyList<float>? voice, CancellationToken ct)
     {
         var id = dot.Id;
         if (text.Length > 500) text = text[..500];
@@ -460,35 +474,37 @@ public sealed partial class DotsService
         if (StopWords.Contains(command) || PausePattern().IsMatch(command))
         {
             _asking.TryRemove(id, out _);
-            return (Stopped(id), "Heard stop or pause");
+            return (Stopped(id), "Heard stop or pause", null);
         }
         if (ClosePattern().Match(command) is { Success: true } close && Closed(id, close.Groups["what"].Value) is { } closed)
         {
             _asking.TryRemove(id, out _);
-            return (closed, "Heard close");
+            return (closed, "Heard close", null);
         }
 
         if (_asking.TryRemove(id, out var asked) && asked.Until > now)
         {
-            if (SpeakerIn(text) is { } answer) return (await AnswerAsync(dot, asked.Question, Remember(id, answer), ct), $"The answer to Who's asking? ({SpeakerName(answer)}), so it answered \"{asked.Question}\"");
+            if (SpeakerIn(text) is { } answer) return (await AnswerAsync(dot, asked.Question, Remember(id, answer), ct), $"The answer to Who's asking? ({SpeakerName(answer)}), so it answered \"{asked.Question}\"", Owner(answer));
             if (asked.Tries == 0)
             {
                 _asking[id] = (asked.Question, 1, now + AnswerWithin);
-                return (new(Say: $"Sorry, I didn't catch that. Say your name, or guest, or family.", Listen: true), "Asked who's asking, and didn't hear a name");
+                return (new(Say: $"Sorry, I didn't catch that. Say your name, or guest, or family.", Listen: true), "Asked who's asking, and didn't hear a name", null);
             }
             var asGuest = await AnswerAsync(dot, asked.Question, Remember(id, DotSpeaker.Guest), ct);
-            return (asGuest with { Say = $"I didn't catch the name, so I'll answer as a guest. {asGuest.Say}".Trim() }, $"Still no name, so it answered \"{asked.Question}\" as a guest");
+            return (asGuest with { Say = $"I didn't catch the name, so I'll answer as a guest. {asGuest.Say}".Trim() }, $"Still no name, so it answered \"{asked.Question}\" as a guest", null);
         }
 
         var said = Normalise(text);
         if (dot.Settings.Shortcuts.FirstOrDefault(s => Normalise(s.Phrase) == said) is { } shortcut)
-            return (await RunAsync(dot, shortcut.Run.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), ct), $"Matched the shortcut \"{shortcut.Phrase}\"");
+            return (await RunAsync(dot, shortcut.Run.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), ct), $"Matched the shortcut \"{shortcut.Phrase}\"", dot.Settings.Voice.MemberId is { } m && m != "family" ? m : null);
 
         var (speaker, because) = Identify(dot, voice);
-        if (speaker is not null) return (await AnswerAsync(dot, text, Remember(id, speaker), ct), $"Answered as {SpeakerName(speaker)}: {because}");
+        if (speaker is not null) return (await AnswerAsync(dot, text, Remember(id, speaker), ct), $"Answered as {SpeakerName(speaker)}: {because}", Owner(speaker));
         _asking[id] = (text, 0, now + AnswerWithin);
-        return (new(Say: "Who's asking?", Listen: true), "Didn't know whose voice it was, so it asked");
+        return (new(Say: "Who's asking?", Listen: true), "Didn't know whose voice it was, so it asked", null);
     }
+
+    private static string? Owner(DotSpeaker s) => s.Kind == "member" ? s.GrevId : null;
 
     private static string SpeakerName(DotSpeaker s) => s.Name ?? (s.Kind == "guest" ? "a guest" : "the family");
 

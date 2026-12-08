@@ -267,7 +267,8 @@ export function renderDots(root) {
               x.wake ? h('span', { class: 'chip' }, `${WAKE[x.wake] || x.wake}${x.score != null ? ` · ${Math.round(x.score * 100)}% sure` : ''}`) : null),
             x.heard ? h('div', { class: 'heard-words' }, `“${x.heard}”`) : null,
             h('div', { class: 'heard-why' }, x.why),
-            x.said ? h('div', { class: 'heard-said' }, `↳ ${x.said}`) : null);
+            x.private ? h('div', { class: 'heard-said muted' }, '↳ 🔒 Its answer was private: only whoever asked sees it, when they’re unlocked')
+              : x.said ? h('div', { class: 'heard-said' }, `↳ ${x.said}`) : null);
         }) : [h('p', { class: 'muted' }, 'Nothing yet. Each time it wakes, what it heard and why it answered shows here for a week.')]));
       } catch (e) { heardList.replaceChildren(h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); }
     };

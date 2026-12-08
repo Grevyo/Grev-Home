@@ -121,6 +121,9 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.Equal(0.62, heard[0].GetProperty("score").GetDouble(), 3);
         Assert.StartsWith("Answered as", heard[1].GetProperty("why").GetString());
         Assert.Contains("last few minutes", heard[1].GetProperty("why").GetString());
+        // Answered as admin, so with nobody unlocked the answer itself isn't shown.
+        Assert.True(heard[1].GetProperty("private").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, heard[1].GetProperty("said").ValueKind);
         Assert.Contains(heard.EnumerateArray(), h => h.GetProperty("why").GetString() == "Didn't know whose voice it was, so it asked");
         Assert.Contains(heard.EnumerateArray(), h => h.GetProperty("why").GetString() == "Matched the shortcut \"Goodnight\"");
         (await Client.PostAsJsonAsync("/api/dots/heard/clear", new { dot = id })).EnsureSuccessStatusCode();

@@ -56,7 +56,8 @@ public static partial class AgentHost
         });
 
         // What the Dots heard and why they answered: one Dot's (dot=id), or all of them.
-        api.MapGet("/dots/heard", (string? dot, DotsService dots) => Results.Ok(dots.HeardLog(string.IsNullOrWhiteSpace(dot) ? null : dot)));
+        api.MapGet("/dots/heard", (string? dot, HttpRequest http, MemberSessions sessions, DotsService dots) =>
+            Results.Ok(dots.HeardLog(string.IsNullOrWhiteSpace(dot) ? null : dot, sessions.Who(http))));
         api.MapPost("/dots/heard/clear", (DotHeardClear request, DotsService dots) => { dots.ClearHeard(string.IsNullOrWhiteSpace(request.Dot) ? null : request.Dot); return Results.Ok(new { cleared = true }); });
 
         // Voices: who has taught a Dot their voice. Teaching and forgetting is for that person (unlocked) or an admin.
