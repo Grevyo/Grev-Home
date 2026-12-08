@@ -36,7 +36,7 @@ export function emojiChoices({ value, suggested, onPick, title = 'Pick a picture
 }
 
 /** An emoji at the start of a title ("🦷 Dentist"), which is how events and chores keep their picture. */
-const LEADING = /^(\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier}|‍\p{Extended_Pictographic}️?)*)\s*/u;
+const LEADING = /^((?:\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|[\u{E0020}-\u{E007F}]+|\u200D\p{Extended_Pictographic}\uFE0F?)*))\s*/u;
 /** The picture at the start of a title, or ''. @param {string} title */
 export const pictureOf = (title) => (LEADING.exec(title || '') || ['', ''])[1];
 /** The title with its picture changed (or taken off, with ''). @param {string} title @param {string} emoji */
