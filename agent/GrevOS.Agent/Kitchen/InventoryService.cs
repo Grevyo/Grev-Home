@@ -14,10 +14,11 @@ namespace GrevOS.Agent.Kitchen;
 /// <param name="PackSize">How many (or how much) each pack has, to count them as they're used.</param>
 /// <param name="Pack">What it comes in: packs, bottles, tins.</param>
 /// <param name="People">Who it's for, or null for the whole house.</param>
+/// <param name="Emoji">A picture chosen for it, or null to show one that goes with its name.</param>
 public sealed record StockItem(
     string Id, string Name, string Location, double Quantity, string Unit, double? Min, string? Expires,
     string? ExpiryKind, string? FrozenOn, string? Barcode, string? Notes, DateTimeOffset Updated,
-    double? PackSize = null, string? Pack = null, IReadOnlyList<string>? People = null)
+    double? PackSize = null, string? Pack = null, IReadOnlyList<string>? People = null, string? Emoji = null)
 {
     /// <summary>What buying this many adds: packs of it, unless it's already what's in them ("12 eggs", kept in sixes).</summary>
     public double WhenBought(double n) => PackSize is not { } size || (n >= size && n % size == 0) ? n : n * size;
@@ -64,6 +65,7 @@ public sealed class InventoryService
         HomeStore.AddColumn(connection, "inventory", "pack_size", "REAL NULL");
         HomeStore.AddColumn(connection, "inventory", "pack", "TEXT NULL");
         HomeStore.AddColumn(connection, "inventory", "people", "TEXT NULL"); // ids with commas between
+        HomeStore.AddColumn(connection, "inventory", "emoji", "TEXT NULL");
     }
 
     public IReadOnlyList<StockItem> List(string? location = null) => location is null
@@ -99,16 +101,16 @@ public sealed class InventoryService
         var existing = string.IsNullOrEmpty(item.Id) ? null : Get(item.Id);
         var saved = item with { Id = existing?.Id ?? NewId(), Updated = DateTimeOffset.UtcNow };
         Execute("""
-            INSERT INTO inventory(id, name, location, quantity, unit, min_quantity, expires, expiry_kind, frozen_on, barcode, notes, created, updated, pack_size, pack, people)
-            VALUES($id, $name, $loc, $q, $unit, $min, $exp, $kind, $frozen, $barcode, $notes, $now, $now, $size, $pack, $people)
+            INSERT INTO inventory(id, name, location, quantity, unit, min_quantity, expires, expiry_kind, frozen_on, barcode, notes, created, updated, pack_size, pack, people, emoji)
+            VALUES($id, $name, $loc, $q, $unit, $min, $exp, $kind, $frozen, $barcode, $notes, $now, $now, $size, $pack, $people, $emoji)
             ON CONFLICT(id) DO UPDATE SET name = excluded.name, location = excluded.location, quantity = excluded.quantity,
                 unit = excluded.unit, min_quantity = excluded.min_quantity, expires = excluded.expires, expiry_kind = excluded.expiry_kind,
                 frozen_on = excluded.frozen_on, barcode = excluded.barcode, notes = excluded.notes, updated = excluded.updated,
-                pack_size = excluded.pack_size, pack = excluded.pack, people = excluded.people
+                pack_size = excluded.pack_size, pack = excluded.pack, people = excluded.people, emoji = excluded.emoji
             """, ("$id", saved.Id), ("$name", saved.Name), ("$loc", saved.Location), ("$q", saved.Quantity), ("$unit", saved.Unit),
             ("$min", saved.Min), ("$exp", saved.Expires), ("$kind", saved.ExpiryKind), ("$frozen", saved.FrozenOn), ("$barcode", saved.Barcode),
             ("$notes", saved.Notes), ("$now", saved.Updated.ToString("O")),
-            ("$size", saved.PackSize), ("$pack", saved.Pack), ("$people", saved.People is { Count: > 0 } people ? string.Join(',', people) : null));
+            ("$size", saved.PackSize), ("$pack", saved.Pack), ("$people", saved.People is { Count: > 0 } people ? string.Join(',', people) : null), ("$emoji", saved.Emoji));
         var change = saved.Quantity - (existing?.Quantity ?? 0);
         if (existing is null || Math.Abs(change) > 1e-9) Log(saved, change, existing is null ? "added" : "counted", memberId);
         return saved;
@@ -264,7 +266,7 @@ public sealed class InventoryService
         Nullable(r, "barcode") as string, Nullable(r, "notes") as string,
         DateTimeOffset.Parse(r.GetString(r.GetOrdinal("updated")), CultureInfo.InvariantCulture),
         Nullable(r, "pack_size") is { } size ? Convert.ToDouble(size, CultureInfo.InvariantCulture) : null,
-        Nullable(r, "pack") as string, (Nullable(r, "people") as string)?.Split(','));
+        Nullable(r, "pack") as string, (Nullable(r, "people") as string)?.Split(','), Nullable(r, "emoji") as string);
 
     private static StockChange MapChange(SqliteDataReader r) => new(
         r.GetString(r.GetOrdinal("id")), r.GetString(r.GetOrdinal("item_id")), r.GetString(r.GetOrdinal("name")),

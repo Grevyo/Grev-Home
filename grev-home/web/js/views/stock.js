@@ -6,11 +6,12 @@ import { api } from '../api.js';
 import { h, avatar, toast, textField, openKeyboard, dateText, folds } from '../ui.js';
 import { dateField, numberField, openKeypad } from '../pickers.js';
 import { state, onBack } from '../main.js';
+import { emojiChoices } from '../emoji.js';
 
 /**
  * @typedef {{ id: string, name: string, location: string, quantity: number, unit: string, min: number | null,
  *   expires: string | null, expiryKind: string | null, frozenOn: string | null, barcode: string | null, notes: string | null,
- *   packSize: number | null, pack: string | null, people: string[] | null }} StockItem quantity and min count what's in the packs, when they have a size
+ *   packSize: number | null, pack: string | null, people: string[] | null, emoji?: string | null }} StockItem quantity and min count what's in the packs, when they have a size
  * @typedef {{ items: number, low: number, expiringSoon: number, expired: number, wastedThisMonth: number, frequentlyUsed: string[] }} StockSummary
  */
 
@@ -61,7 +62,12 @@ const ITEM_ICONS = [
   [/washing powder|pods|softener|detergent|stain/, '🧺'], [/paracetamol|ibuprofen|calpol|tablet|medicine|antihistamine|cough/, '💊'], [/plaster/, '🩹'],
   [/dog/, '🐕'], [/cat litter|litter/, '🐈'], [/cat/, '🐈'], [/poo bag/, '🐾'], [/batter/, '🔋'], [/bulb/, '💡'],
 ];
-const itemIcon = (/** @type {StockItem} */ i) => (ITEM_ICONS.find(([words]) => words.test(i.name.toLowerCase())) || [null, area(i.location).icon])[1];
+/** The picture that goes with a name, or the place's. @param {{ name: string, location: string }} i */
+const guessIcon = (i) => (ITEM_ICONS.find(([words]) => words.test(i.name.toLowerCase())) || [null, area(i.location).icon])[1];
+/** Its own picture, if one was chosen. @param {{ name: string, location: string, emoji?: string | null }} i */
+const itemIcon = (i) => i.emoji || guessIcon(i);
+/** Pictures to pick from for supplies. */
+const SUPPLY_PICTURES = ['🥛', '🧀', '🥚', '🍞', '🧈', '🥩', '🍗', '🐟', '🥦', '🍎', '🍌', '🥫', '🍝', '🍚', '🥣', '☕', '🍵', '🧃', '🍺', '🍷', '🧻', '🪥', '🧴', '🧼', '🧽', '🧺', '💊', '🩹', '🍼', '🐶', '🐱', '🔋', '💡', '🗑️'];
 const placeName = (/** @type {string} */ p) => `${area(p).icon} ${area(p).name}`;
 const today = () => new Date().toISOString().slice(0, 10);
 const daysUntil = (/** @type {string} */ day) => Math.round((Date.parse(day) - Date.parse(today())) / 86400000);
@@ -251,6 +257,7 @@ export function renderStock(root) {
       // When to buy more, in whole ones or in what's in them.
       min: item && item.min !== null && inPacks && size ? item.min / size : item ? item.min : null, minInside: !!size && !inPacks,
       people: item && item.people ? item.people : /** @type {string[]} */ ([]),
+      emoji: item ? item.emoji || null : null,
       expires: item ? item.expires : null, expiryKind: item ? item.expiryKind : 'use-by', frozenOn: item ? item.frozenOn : null, notes: item ? item.notes : null,
     });
     let data = fresh();
@@ -293,6 +300,9 @@ export function renderStock(root) {
         part('who', '👪', 'Who it’s for', members.filter((m) => data.people.includes(m.grevId)).map((m) => m.name).join(', ') || 'The house',
           choices(choice('🏠 The house', !data.people.length, () => { data.people = []; }),
             ...members.map((m) => choice(m.name, data.people.includes(m.grevId), () => { data.people = data.people.includes(m.grevId) ? data.people.filter((p) => p !== m.grevId) : [...data.people, m.grevId]; })))),
+        part('picture', itemIcon(data), 'Picture', data.emoji ? 'Chosen' : 'Goes with its name',
+          emojiChoices({ value: data.emoji, suggested: [...new Set([guessIcon(data), ...SUPPLY_PICTURES])], title: `A picture for ${data.name || 'it'}`, onPick: (e) => { data.emoji = e; draw(); } }),
+          data.emoji ? h('button', { class: 'ghost', onClick: () => { data.emoji = null; draw(); } }, '↩ Go with its name') : ''),
         item ? part('where', '📍', 'Where', area(data.location).name, places()) : '',
         part('buy', '🛍️', 'Buy more', data.min === null ? 'When it runs out' : `When ${count(data.min, data.minInside ? data.unit : data.pack)} left`,
           h('p', { class: 'muted' }, 'It goes on the shopping list when it runs out. It can go on sooner:'),
