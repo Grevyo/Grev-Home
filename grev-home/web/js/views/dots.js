@@ -8,6 +8,9 @@ import { adminApproval } from '../admin.js';
 import { numberField, timeField } from '../pickers.js';
 import { confirmSheet } from './files.js';
 
+/** Things often announced, to tap instead of typing. */
+const ANNOUNCEMENTS = ['Tea’s ready!', 'Time for bed', 'Shoes on, we’re leaving in 5 minutes', 'Come downstairs please', 'Screens off now', 'Someone’s at the door'];
+
 /**
  * @typedef {{ kind: 'default' | 'listen' | 'run' | 'stop' | 'none', text?: string | null }} DotAction
  * @typedef {{ phrase: string, run: string }} DotShortcut
@@ -347,8 +350,39 @@ export function renderDots(root) {
     paint();
   }
 
+  /** Something for the Dots to say: on all of them, or the ones chosen. */
+  async function announce() {
+    let all;
+    try { all = (await api.dots()).dots; } catch (e) { toast(/** @type {Error} */ (e).message); return; }
+    if (!all.length) { toast('Add a Dot first.'); return; }
+    let text = '';
+    /** @type {string[]} */
+    let chosen = [];
+    const layer = h('div', { class: 'assistant-layer centre' });
+    const sheet = h('div', { class: 'sheet' });
+    const words = textField({ placeholder: 'What to say, e.g. Tea’s ready!', maxLength: 200, onChange: (v) => { text = v; } });
+    const paint = () => sheet.replaceChildren(h('h2', null, '📢 Announce'),
+      h('div', { class: 'chips' }, ...ANNOUNCEMENTS.map((a) => h('button', { class: 'chip', onClick: () => { text = a; words.set(a); } }, a))),
+      words.el,
+      h('label', null, 'On'),
+      h('div', { class: 'choices' },
+        h('button', { class: chosen.length ? 'choice' : 'choice on', onClick: () => { chosen = []; paint(); } }, 'Every Dot'),
+        ...all.map((/** @type {GrevDot} */ d) => h('button', { class: chosen.includes(d.id) ? 'choice on' : 'choice', onClick: () => {
+          chosen = chosen.includes(d.id) ? chosen.filter((x) => x !== d.id) : [...chosen, d.id]; paint();
+        } }, `${d.settings.name}${d.settings.room ? ` · ${d.settings.room}` : ''}`))),
+      h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Cancel'), h('span', { class: 'spacer' }),
+        h('button', { class: 'primary', onClick: async () => {
+          if (!text.trim()) { toast('Type what to say.'); return; }
+          try { const { to } = await api.announce(text.trim(), chosen); layer.remove(); toast(`Said on ${to.join(', ')}`); } catch (e) { toast(/** @type {Error} */ (e).message); }
+        } }, 'Say it')));
+    paint();
+    layer.append(sheet);
+    document.body.append(layer);
+  }
+
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'GrevDots'), h('span', { class: 'spacer' }),
+      h('button', { onClick: announce }, '📢 Announce'),
       h('button', { class: 'primary', onClick: addDot }, '＋ Add a Dot')),
     body));
   load();

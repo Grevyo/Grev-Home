@@ -292,6 +292,33 @@ public sealed partial class DotsService
         return true;
     }
 
+    /// <summary>
+    /// Says something on the Dots: all of them, or only those named (by id). The Dot it was asked on (except) doesn't say
+    /// it again. Returns the names of the Dots it went to.
+    /// </summary>
+    public IReadOnlyList<string> Announce(string text, IReadOnlyCollection<string>? to = null, string? except = null)
+    {
+        text = text.Trim();
+        if (text.Length == 0) return [];
+        if (text.Length > 200) text = text[..200];
+        var sent = new List<string>();
+        foreach (var dot in List().Where(d => d.Id != except && (to is null || to.Count == 0 || to.Contains(d.Id))))
+        {
+            _commands.GetOrAdd(dot.Id, _ => new()).Enqueue(new DotCommand("say", text));
+            sent.Add(dot.Settings.Name);
+        }
+        if (sent.Count > 0) _changes.Add();
+        return sent;
+    }
+
+    /// <summary>The Dots in a room, or with that name ("the kitchen", "Robin's room").</summary>
+    public IReadOnlyList<string> DotsIn(string where)
+    {
+        var w = Normalise(where).Trim();
+        if (w.StartsWith("the ")) w = w[4..];
+        return List().Where(d => Normalise(d.Settings.Room) == w || Normalise(d.Settings.Name) == w || Normalise(d.Settings.Name) == w + " dot").Select(d => d.Id).ToList();
+    }
+
     /// <summary>Makes settings safe to keep and send: lengths, ranges, known choices, times.</summary>
     public static DotSettings Tidy(DotSettings s)
     {
@@ -492,6 +519,15 @@ public sealed partial class DotsService
             }
             var asGuest = await AnswerAsync(dot, asked.Question, Remember(id, DotSpeaker.Guest), ct);
             return (asGuest with { Say = $"I didn't catch the name, so I'll answer as a guest. {asGuest.Say}".Trim() }, $"Still no name, so it answered \"{asked.Question}\" as a guest", null);
+        }
+
+        // "Announce tea's ready", "tell everyone tea's ready", "announce in the kitchen tea's ready": the other Dots say it.
+        if (AnnouncePattern().Match(text) is { Success: true } announce)
+        {
+            var room = announce.Groups["where"].Success ? DotsIn(announce.Groups["where"].Value) : null;
+            if (room is { Count: 0 }) return (new(Say: $"I couldn't find a Dot in {announce.Groups["where"].Value.Trim()}."), "Asked to announce, but no Dot is there", null);
+            var to = Announce(announce.Groups["what"].Value, room, except: id);
+            return (new(Say: to.Count == 0 ? "There are no other Dots to tell." : to.Count == 1 ? $"Told the {to[0]}." : "Told everyone."), $"Announced on {(to.Count == 0 ? "no other Dots" : string.Join(", ", to))}", null);
         }
 
         var said = Normalise(text);
@@ -747,6 +783,9 @@ public sealed partial class DotsService
 
     [GeneratedRegex(@"^(?:pause|stop)(?: (?:the|that|this|it|my|all|everything|playing|music|song|songs|video|videos|youtube|radio|tv|telly|film|movie|show))*$")]
     private static partial Regex PausePattern();
+
+    [GeneratedRegex(@"^\W*(?:please\W+)?(?:announce|broadcast|tell (?:every(?:one|body)|the (?:whole )?house))(?:\s+(?:in|to|on)\s+(?<where>the [\w' ]+?|[\w']+(?:'s)? (?:room|dot)))?[\s,:]+(?:that\s+)?(?<what>\S.*)$", RegexOptions.IgnoreCase)]
+    private static partial Regex AnnouncePattern();
 
     [GeneratedRegex(@"^(?:close|exit|quit)(?: (?:the|that|this|my))?(?: (?<what>.+?))??(?: (?:app|apps))?$")]
     private static partial Regex ClosePattern();

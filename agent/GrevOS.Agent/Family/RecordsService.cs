@@ -27,7 +27,7 @@ public sealed record PointsBalance(string MemberId, int Earned, int Spent, int B
 public static class RecordKinds
 {
     /// <summary>Kinds anyone can see on the screen.</summary>
-    public static readonly string[] Open = ["note", "countdown", "contact", "info", "reward", "plant", "parcel", "recipe", "bin", "reminder", "bag", "alarm"];
+    public static readonly string[] Open = ["note", "countdown", "contact", "info", "reward", "plant", "parcel", "recipe", "bin", "reminder", "bag", "alarm", "wish"];
 
     /// <summary>Kinds that stay hidden until an admin unlocks them with their PIN (money and health).</summary>
     public static readonly string[] Protected = ["bill", "medication"];
@@ -51,6 +51,7 @@ public static class RecordKinds
         ["alarm"] = ["time", "days", "emoji"],
         ["bill"] = ["provider", "account"],
         ["medication"] = ["dose", "times", "stock"],
+        ["wish"] = ["link", "price", "emoji"], // MemberId is whose wish; Done is bought (and boughtBy who), kept from them
     };
 
     public static bool IsKnown(string? kind) => kind is not null && (Open.Contains(kind) || Protected.Contains(kind));
@@ -121,6 +122,13 @@ public sealed class RecordsService
         Query("SELECT * FROM records WHERE kind = $kind ORDER BY pinned DESC, done ASC, COALESCE(day, '9999') ASC, updated DESC", Map, ("$kind", kind));
 
     /// <summary>Whether a member (or, with null, the Family account) may see a record.</summary>
+    /// <summary>A wish as someone sees it: whether it's bought, and by whom, is kept from whoever wished for it (and from
+    /// the family screen, which they could be looking at).</summary>
+    public static FamilyRecord AsSeenBy(FamilyRecord record, string? viewer) =>
+        record.Kind == "wish" && (viewer is null || viewer == record.MemberId)
+            ? record with { Done = false, Extra = record.Extra.Where(e => e.Key != "boughtBy").ToDictionary(e => e.Key, e => e.Value) }
+            : record;
+
     public static bool VisibleTo(FamilyRecord record, string? viewer) => record.Extra.GetValueOrDefault("private") is not { } owner || owner == viewer;
 
     public FamilyRecord? Get(string id) => Query("SELECT * FROM records WHERE id = $id", Map, ("$id", id)).FirstOrDefault();

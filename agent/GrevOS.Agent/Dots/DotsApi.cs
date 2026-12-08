@@ -55,6 +55,24 @@ public static partial class AgentHost
             return dots.Send(id, command with { Text = text }) ? Results.Ok(new { sent = true }) : Results.NotFound();
         });
 
+        // Announcements: something for the Dots to say, on all of them or the ones chosen.
+        api.MapPost("/dots/announce", (DotAnnounce request, DotsService dots) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.Text)) return Problem("Type what to say.");
+            var to = dots.Announce(request.Text, request.Dots);
+            return to.Count > 0 ? Results.Ok(new { to }) : Problem("There are no Dots to say it.");
+        });
+
+        // Events from a photo: a code for the phone to scan, then what was read.
+        api.MapPost("/import/photo", (GrevOS.Agent.Calendar.PhotoImport import, GrevOS.Agent.SystemServices.RemoteService remote) =>
+        {
+            if (remote.Get().Address is not { } at || options.DotsPort <= 0) return Problem("Grev Home isn't on the home Wi-Fi, so a phone can't reach it.");
+            var (code, expires) = import.Start();
+            return Results.Ok(new { code, expires, url = $"http://{at}:{options.DotsPort}/dots/phone/{code}" });
+        });
+        api.MapGet("/import/photo/{code}", (string code, GrevOS.Agent.Calendar.PhotoImport import) =>
+            import.Get(code) is { } state ? Results.Ok(state) : Results.NotFound(new { error = "That code has run out. Start again." }));
+
         // What the Dots heard and why they answered: one Dot's (dot=id), or all of them.
         api.MapGet("/dots/heard", (string? dot, HttpRequest http, MemberSessions sessions, DotsService dots) =>
             Results.Ok(dots.HeardLog(string.IsNullOrWhiteSpace(dot) ? null : dot, sessions.Who(http))));
@@ -96,6 +114,27 @@ public static partial class AgentHost
     {
         var dot = app.MapGroup("/dots");
 
+        // A phone sending a photo to read events from (PhotoImport): the code in the address is the key.
+        dot.MapGet("/phone/{code}", (string code, GrevOS.Agent.Calendar.PhotoImport import) =>
+            import.Get(code) is { State: "waiting" } ? Results.Content(GrevOS.Agent.Calendar.PhotoImport.PhonePage(code), "text/html; charset=utf-8")
+            : Results.Content("<!DOCTYPE html><meta name=viewport content=\"width=device-width\"><p style=\"font:20px system-ui;padding:24px\">That code has been used or has run out. Start again on the screen.</p>", "text/html; charset=utf-8"));
+        dot.MapPost("/phone/{code}", async (string code, HttpRequest request, GrevOS.Agent.Calendar.PhotoImport import, CancellationToken ct) =>
+        {
+            var type = request.ContentType ?? "";
+            if (!type.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) return Results.Text("Send a photo.", statusCode: 415);
+            if (request.ContentLength > GrevOS.Agent.Calendar.PhotoImport.MostBytes) return Results.Text("That photo is too big.", statusCode: 413);
+            using var body = new MemoryStream();
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await request.Body.ReadAsync(buffer, ct)) > 0)
+            {
+                body.Write(buffer, 0, read);
+                if (body.Length > GrevOS.Agent.Calendar.PhotoImport.MostBytes) return Results.Text("That photo is too big.", statusCode: 413);
+            }
+            return import.Receive(code, body.ToArray(), type.Split(';')[0].Trim())
+                ? Results.Ok() : Results.Text("That code has been used or has run out. Start again on the screen.", statusCode: 410);
+        });
+
         dot.MapPost("/pair", (DotHello hello, HttpContext http, DotsService dots) =>
         {
             try
@@ -113,12 +152,16 @@ public static partial class AgentHost
             return Results.Ok(new { added = id is not null, dot = id, key = token });
         });
 
-        dot.MapGet("/me", async (long? revision, int? wait, HttpRequest request, DotsService dots, CancellationToken ct) =>
+        dot.MapGet("/me", async (long? revision, int? wait, HttpRequest request, DotsService dots, HomeStore store, CancellationToken ct) =>
         {
             if (dots.Who(request.Headers[DotTokenHeader]) is not { } id) return Results.Unauthorized();
             var found = await dots.WaitAsync(id, revision, TimeSpan.FromSeconds(Math.Clamp(wait ?? 0, 0, 50)), ct);
             if (found is not { } got) return Results.Unauthorized();
-            return Results.Ok(new { id, revision = got.Dot.Revision, settings = got.Dot.Settings, commands = got.Commands, speaker = dots.SpeakerFor(id) });
+            // Away on holiday: quiet all day (the ring dims too), whatever its own quiet hours are.
+            var settings = GrevOS.Agent.Family.Holiday.Days(store)(DateOnly.FromDateTime(DateTime.Now))
+                ? got.Dot.Settings with { Sound = got.Dot.Settings.Sound with { QuietHours = true, QuietFrom = "00:00", QuietTo = "23:59" } }
+                : got.Dot.Settings;
+            return Results.Ok(new { id, revision = got.Dot.Revision, settings, commands = got.Commands, speaker = dots.SpeakerFor(id) });
         });
 
         dot.MapPost("/me/state", (DotState state, HttpRequest request, DotsService dots) =>
@@ -162,3 +205,4 @@ public sealed record VoiceRequest(string? GrevId, string? AdminGrevId = null, st
 
 public sealed record SoundOutRequest(string? Dot);
 public sealed record DotHeardClear(string? Dot);
+public sealed record DotAnnounce(string? Text, IReadOnlyList<string>? Dots = null);

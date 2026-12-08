@@ -6,6 +6,7 @@ import { state } from './main.js';
 import { dayKey } from './cal.js';
 import { numberField } from './pickers.js';
 import { celebrate, stepParts } from './views/routines.js';
+import { chime } from './reminders.js';
 
 /** @typedef {{ steps: string[], emoji: string | null, time: string | null, minutes: number, calendar: boolean,
  *   streaks: { times: number, points: number, treat: string | null }[] | null }} Routine what makes a chore a routine: everyone it's for has their own */
@@ -92,8 +93,39 @@ function doSteps(c, day) {
     const saved = JSON.parse(localStorage.getItem(key) || 'null');
     if (saved && saved.day === day) done = new Set(saved.done);
   } catch { /* none done yet */ }
+  // A timer for the step that's next: its own minutes ("Brush teeth (2 min)") or a share of the routine's.
+  const share = Math.max(1, Math.round(((/** @type {Routine} */ (c.routine).minutes || 30) * 60) / Math.max(1, steps.length)));
+  const secondsFor = (/** @type {string} */ line) => { const m = /\((\d{1,3})\s*min/i.exec(line); return m ? Number(m[1]) * 60 : share; };
   return new Promise((resolve) => {
-    const finish = (/** @type {boolean} */ all) => { layer.remove(); if (all) localStorage.removeItem(key); resolve(all); };
+    /** @type {string | null} the step being timed */
+    let timing = null;
+    let left = 0;
+    let paused = false;
+    const ring = h('div', { class: 'step-timer' });
+    const tick = setInterval(() => {
+      if (paused || !timing || left <= 0) return;
+      left--;
+      if (left === 0) chime();
+      paintRing();
+    }, 1000);
+    const paintRing = () => {
+      const next = steps.find((s) => !done.has(s)) || null;
+      if (next !== timing) { timing = next; left = next ? secondsFor(next) : 0; paused = false; }
+      if (!next) { ring.replaceChildren(); return; }
+      const total = secondsFor(next);
+      const over = left <= 0;
+      const [icon, words] = stepParts(next);
+      const r = 52;
+      const around = 2 * Math.PI * r;
+      const dial = h('div', { class: over ? 'timer-ring over' : 'timer-ring' }, h('span', { class: 'timer-icon' }, icon), h('b', null, over ? 'Time!' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`));
+      dial.insertAdjacentHTML('afterbegin', `<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="${r}" class="track"/><circle cx="60" cy="60" r="${r}" class="left" stroke-dasharray="${around}" stroke-dashoffset="${around * (1 - Math.max(0, left) / total)}"/></svg>`);
+      ring.replaceChildren(dial,
+        h('div', { class: 'timer-side' }, h('div', { class: 'medium' }, words.replace(/\s*\(\d{1,3}\s*min[^)]*\)/i, '')),
+          h('div', { class: 'row' },
+            h('button', { onClick: () => { paused = !paused; paintRing(); } }, paused ? '▶ Go' : '⏸ Pause'),
+            h('button', { class: 'ghost', onClick: () => { left = total; paused = false; paintRing(); } }, '↺ Again'))));
+    };
+    const finish = (/** @type {boolean} */ all) => { clearInterval(tick); layer.remove(); if (all) localStorage.removeItem(key); resolve(all); };
     const grid = h('div', { class: 'step-grid' });
     const draw = () => grid.replaceChildren(...steps.map((line, i) => {
       const [icon, words] = stepParts(line);
@@ -103,11 +135,13 @@ function doSteps(c, day) {
         if (steps.every((s) => done.has(s))) { finish(true); return; }
         localStorage.setItem(key, JSON.stringify({ day, done: [...done] }));
         draw();
-      } }, h('span', { class: 'step-icon' }, icon), h('span', { class: 'step-words' }, words), h('span', { class: 'step-tick' }, ticked ? '✓' : String(i + 1)));
+        paintRing();
+      } }, h('span', { class: 'step-icon' }, icon), h('span', { class: 'step-words' }, words.replace(/\s*\(\d{1,3}\s*min[^)]*\)/i, '')), h('span', { class: 'step-tick' }, ticked ? '✓' : String(i + 1)));
     }));
     draw();
+    paintRing();
     const layer = h('div', { class: 'assistant-layer centre' }, h('div', { class: 'sheet steps-sheet' },
-      h('div', { class: 'row' }, who ? avatar(who) : '', h('h2', null, nameOfChore(c))), grid,
+      h('div', { class: 'row' }, who ? avatar(who) : '', h('h2', null, nameOfChore(c))), ring, grid,
       h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: () => finish(false) }, 'Close'), h('span', { class: 'spacer' }),
         h('button', { class: 'primary', onClick: () => finish(true) }, '✓ All done'))));
     document.body.append(layer);

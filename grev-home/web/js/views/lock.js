@@ -4,7 +4,7 @@
 // unlocked. What's behind the clock, and how it looks, is in lock-scene.js.
 import { api } from '../api.js';
 import { celebrate } from './routines.js';
-import { h, avatar, askPin, toast, formatTime } from '../ui.js';
+import { h, avatar, askPin, toast, formatTime, dateText } from '../ui.js';
 import { state, unlockAs, recentSession } from '../main.js';
 import { isNightTime } from '../appearance.js';
 import { lockLayout, lockParts, lockScene } from '../lock-scene.js';
@@ -76,7 +76,9 @@ export function renderLock(root) {
       const next = events.filter((/** @type {any} */ e) => !e.allDay && !e.shift && eventEnd(e).getTime() > now).slice(0, 2);
       const allDay = events.filter((/** @type {any} */ e) => e.allDay && !/^home:(birthday|break):/.test(e.eventId)).slice(0, 1);
       const dinner = meals.find((/** @type {any} */ m) => m.slot === 'dinner');
+      const away = status.holiday && dayKey(today) >= status.holiday.from && dayKey(today) <= status.holiday.to ? status.holiday : null;
       upcoming.replaceChildren(
+        away ? h('span', { class: 'lock-chip' }, `🏖️  ${away.note || `Away until ${dateText(new Date(away.to), { weekday: 'long', day: 'numeric', month: 'short' })}`}`) : '',
         ...[...allDay, ...next].map((e) => h('span', { class: 'lock-chip' },
           h('span', { class: 'dot', style: { background: eventColour(e, status.members) } }), `${timeLabel(e, status.timeFormat, today)}  ${e.title}`)),
         dinner ? h('span', { class: 'lock-chip' }, `🍽️  ${dinner.text}`) : '',
@@ -109,14 +111,18 @@ export function renderLock(root) {
   /** @type {import('../cal.js').CalEvent[]} the shifts happening now */
   let working = [];
   const forMember = (/** @type {string} */ id) => notes.filter((n) => n.extra.to === id && !n.done);
+  /** Who's home, for those with a phone linked. @type {{ grevId: string, mac: string | null, home: boolean }[]} */
+  let presence = [];
+  const loadPresence = async () => { try { presence = (await api.presence()).people; paintMembers(); } catch { /* not known */ } };
   const paintMembers = () => membersRow.replaceChildren(
     ...status.members.map((m) => {
       const waiting = forMember(m.grevId).length;
       const shift = working.find((e) => e.memberId === m.grevId);
       const school = !!shift && atSchool(shift);
       const away = shift && (shift.absences || []).find((a) => !a.memberId || a.memberId === m.grevId);
+      const here = presence.find((p) => p.grevId === m.grevId && p.mac);
       return h('button', { class: 'member', onClick: () => tryUnlock(m) },
-        h('span', { class: 'member-pic' }, avatar(m, true), waiting ? h('span', { class: 'member-mail', title: `${waiting} message${waiting === 1 ? '' : 's'}` }, '💌') : ''), m.name,
+        h('span', { class: 'member-pic' }, avatar(m, true), here ? h('span', { class: here.home ? 'member-home' : 'member-home out', title: here.home ? 'Home' : 'Out' }, here.home ? '🏠' : '🚶') : '', waiting ? h('span', { class: 'member-mail', title: `${waiting} message${waiting === 1 ? '' : 's'}` }, '💌') : ''), m.name,
         shift ? h('span', { class: 'muted small-text' }, away ? (away.why === 'sick' ? '🤒 Off sick' : `${ABSENCES[away.why][0]} Not at ${school ? 'school' : 'work'}`)
           : `${school ? '🏫 At school' : '💼 Working'} until ${formatTime(eventEnd(shift), status.timeFormat)}`) : '');
     }),
@@ -184,8 +190,9 @@ export function renderLock(root) {
   loadUpcoming();
   paintMembers();
   loadNotes();
+  loadPresence();
   const clock = setInterval(tick, 1000);
-  const weatherTimer = setInterval(() => { loadWeather(); loadUpcoming(); loadNotes(); }, 5 * 60 * 1000);
+  const weatherTimer = setInterval(() => { loadWeather(); loadUpcoming(); loadNotes(); loadPresence(); }, 5 * 60 * 1000);
 
   screen.append(...lockLayout(scene.clock, membersRow, upcoming, notesRow));
   root.append(screen);

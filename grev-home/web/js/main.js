@@ -32,6 +32,7 @@ import { renderFiles } from './views/files.js';
 import { renderPhotos } from './views/photos.js';
 import { renderRoutines } from './views/routines.js';
 import { renderToday } from './views/today.js';
+import { renderWeek } from './views/week.js';
 import { renderMoney } from './views/money.js';
 import { renderVotes } from './views/votes.js';
 import { renderGuests } from './views/guests.js';
@@ -40,6 +41,7 @@ import { renderAccount } from './views/account.js';
 import { stopMedia, pauseMedia } from './media-controls.js';
 import { setRadioOpener, play as playStation, stop as stopStation, nowPlaying } from './player.js';
 import { startReminders } from './reminders.js';
+import { onChange, startChanges } from './changes.js';
 import { offerUpdate } from './update-prompt.js';
 
 // Everything it needs has loaded: the page only falls back to the separate files if the bundled copy never gets here.
@@ -52,7 +54,7 @@ startMinimise();
  * @typedef {{ grevId: string, name: string, colour: string, hasPin: boolean, isAdmin: boolean, birthday?: string | null,
  *   pinKind: string | null, autoLock: number, role: 'admin' | 'adult' | 'child', work: import('./views/work.js').Work | null, school: import('./views/work.js').Work | null }} Member
  * @typedef {{ installer?: boolean, setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string, dateFormat: string, familyAutoLock: number, aiButton: string,
- *   appearance?: import('./appearance.js').Appearance }} Status
+ *   appearance?: import('./appearance.js').Appearance, holiday?: { from: string, to: string, note: string | null } | null }} Status
  */
 export const state = {
   /** @type {Status | null} */
@@ -69,6 +71,15 @@ export const state = {
 
 /** @type {(() => void) | null} */
 let cleanup = null;
+
+/** Whether the family's away on holiday today (holiday mode in Settings). */
+export function awayToday() {
+  const away = state.status && state.status.holiday;
+  if (!away) return false;
+  const d = new Date();
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return today >= away.from && today <= away.to;
+}
 
 export async function refreshStatus() {
   state.status = await api.status();
@@ -103,7 +114,7 @@ export function travel(step) {
 }
 
 /** Shows a screen, or one part of it.
- * @param {'category' | 'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'admin' | 'calendar' | 'organiser' | 'meals' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'dots' | 'weather' | 'radio' | 'tv' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'money' | 'votes' | 'guests' | 'school' | 'account' | 'music' | 'youtube' | 'app'} screen @param {string} [part] */
+ * @param {'category' | 'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'admin' | 'calendar' | 'organiser' | 'meals' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'dots' | 'weather' | 'radio' | 'tv' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'week' | 'money' | 'votes' | 'guests' | 'school' | 'account' | 'music' | 'youtube' | 'app'} screen @param {string} [part] */
 export function go(screen, part = '') {
   if (screen === 'music' || screen === 'youtube' || screen === 'app') { // full screen in the app, with nothing left over Grev Home
     document.querySelectorAll('body > .assistant-layer').forEach((el) => el.remove());
@@ -142,7 +153,7 @@ function show(to) {
   const stage = full ? root : h('main', { class: 'stage' });
   root.classList.toggle('with-panel', !full);
   root.replaceChildren(...(full ? [] : [sidePanel(), h('div', { class: 'page' }, statusBar(), stage)]));
-  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, category: renderCategory, settings: renderSettings, admin: renderAdmin, calendar: renderCalendar, organiser: renderOrganiser, meals: renderMeals, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, dots: renderDots, weather: renderWeather, radio: renderRadio, tv: renderTv, emergency: renderEmergency, files: renderFiles, photos: renderPhotos, routines: renderRoutines, today: renderToday, money: renderMoney, votes: renderVotes, guests: renderGuests, school: renderSchool, account: renderAccount };
+  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, category: renderCategory, settings: renderSettings, admin: renderAdmin, calendar: renderCalendar, organiser: renderOrganiser, meals: renderMeals, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, dots: renderDots, weather: renderWeather, radio: renderRadio, tv: renderTv, emergency: renderEmergency, files: renderFiles, photos: renderPhotos, routines: renderRoutines, today: renderToday, week: renderWeek, money: renderMoney, votes: renderVotes, guests: renderGuests, school: renderSchool, account: renderAccount };
   cleanup = /** @type {any} */ (views)[screen](stage) || null;
 }
 
@@ -226,52 +237,35 @@ function wakeScreen(byItself) {
 }
 sleepLayer.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); wakeScreen(!e.isTrusted); });
 /** Something said to a Dot that opens a page here ("play ... on YouTube"): open it, with the answer. */
-async function watchDots() {
-  let seen = -1;
-  for (;;) {
-    try {
-      if (seen < 0) { seen = (await api.dotShow()).id; continue; }
-      const { id, show } = await api.dotShow(seen);
-      seen = id;
-      // A song's sound asked for while the screen is locked: it plays behind the lock screen.
-      if (show?.show.screen === 'sound') {
-        try { playStation(JSON.parse(show.show.part)); } catch { /* not a station */ }
-        continue;
-      }
-      // "Pause" or "close" said to a Dot, locked or not: a song behind the lock screen stops, and Grev Home's own
-      // player pauses or closes (the apps are paused or closed by the agent).
-      if (show?.show.screen === 'pause' || show?.show.screen === 'close') {
-        if (nowPlaying()?.id.startsWith('song:')) stopStation();
-        if (show.show.screen === 'pause') pauseMedia(); else stopMedia();
-        continue;
-      }
-      if (!show || !state.status || state.screen === 'lock' || state.screen === 'installer' || state.screen === 'setup') continue;
-      foundVideo(show.show.part, show.show.title);
-      go(show.show.screen, show.show.part);
-      toast(`${show.dot}: ${show.text}`);
-    } catch {
-      await new Promise((r) => setTimeout(r, 5000));
+function watchDots() {
+  onChange('show', ({ shown: show }, first) => {
+    if (first || !show) return;
+    // A song's sound asked for while the screen is locked: it plays behind the lock screen.
+    if (show.show.screen === 'sound') {
+      try { playStation(JSON.parse(show.show.part)); } catch { /* not a station */ }
+      return;
     }
-  }
+    // "Pause" or "close" said to a Dot, locked or not: a song behind the lock screen stops, and Grev Home's own
+    // player pauses or closes (the apps are paused or closed by the agent).
+    if (show.show.screen === 'pause' || show.show.screen === 'close') {
+      if (nowPlaying()?.id.startsWith('song:')) stopStation();
+      if (show.show.screen === 'pause') pauseMedia(); else stopMedia();
+      return;
+    }
+    if (!state.status || state.screen === 'lock' || state.screen === 'installer' || state.screen === 'setup') return;
+    foundVideo(show.show.part, show.show.title);
+    go(show.show.screen, show.show.part);
+    toast(`${show.dot}: ${show.text}`);
+  });
 }
 
-async function watchPowerButton() {
-  let seen = -1;
-  for (;;) {
-    try {
-      if (seen < 0) { seen = (await api.powerButton()).presses; continue; }
-      const { presses } = await api.powerButton(seen);
-      if (presses > seen) {
-        seen = presses;
-        // Only on an installed, set-up screen (the installer and first-run setup have their own buttons), and
-        // never in the first seconds after starting (some devices report a stray press while starting up).
-        if (state.screen === 'installer' || state.screen === 'setup' || performance.now() < 15000) continue;
-        if (sleepLayer.classList.contains('on')) wakeScreen(); else sleepScreen();
-      }
-    } catch {
-      await new Promise((r) => setTimeout(r, 3000)); // the agent is restarting
-    }
-  }
+function watchPowerButton() {
+  onChange('presses', (_, first) => {
+    // Only on an installed, set-up screen (the installer and first-run setup have their own buttons), and
+    // never in the first seconds after starting (some devices report a stray press while starting up).
+    if (first || state.screen === 'installer' || state.screen === 'setup' || performance.now() < 15000) return;
+    if (sleepLayer.classList.contains('on')) wakeScreen(); else sleepScreen();
+  });
 }
 
 // Block the browser's own long-press menu and pinch zoom on the wall screen.
@@ -289,6 +283,7 @@ async function start() {
       resetIdle();
       watchPowerButton();
       if (!status.installer) { startReminders(); startStatusBar(); watchDots(); setInterval(offerUpdate, 10 * 60 * 1000); reportScreen(); setInterval(reportScreen, 60 * 1000); }
+      startChanges();
       return;
     } catch {
       root.textContent = attempt < 3 ? '' : 'Waiting for Grevbian…';
