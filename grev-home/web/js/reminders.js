@@ -269,7 +269,7 @@ async function bedtime(status) {
   if (late < 0 || late > 30 || shown.has(key)) return;
   shown.add(key);
   banner('🌙', 'Bedtime', 'Time to wind down: teeth, pyjamas and a story', '#8B5CF6', false, () => go('routines'));
-  if (bed.announce) api.announce('It’s bedtime. Time to get ready for bed.').catch(() => {});
+  if (bed.announce) api.announce('It’s bedtime. Time to get ready for bed.', []).catch(() => {});
   if (bed.dim) {
     try {
       const b = await api.brightness();

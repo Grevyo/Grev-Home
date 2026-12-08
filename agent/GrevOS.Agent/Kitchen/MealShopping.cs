@@ -216,14 +216,14 @@ namespace GrevOS.Agent.Kitchen
             foreach (var (name, quantity) in bought)
             {
                 inventory.Bought(name, quantity, null, memberId);
-                names.Add(name.ToLowerInvariant());
+                names.Add(name);
             }
             if (organiser.ShoppingListId() is not { } listId) return 0;
             var off = 0;
             foreach (var item in organiser.GetItems(listId).Where(i => !i.Done))
             {
-                var wanted = Ingredients.Name(item.Text).ToLowerInvariant();
-                if (wanted.Length < 3 || !names.Any(n => n == wanted || n.Contains(wanted) || (n.Length >= 3 && wanted.Contains(n)))) continue;
+                var wanted = Ingredients.Name(item.Text);
+                if (wanted.Length < 2 || !names.Any(n => InventoryService.Satisfies(n, wanted))) continue;
                 organiser.RemoveItem(listId, item.Id);
                 off++;
             }

@@ -226,6 +226,14 @@ public sealed class HomeLifeTests(AgentFixture agent) : IClassFixture<AgentFixtu
         Assert.Equal(JsonValueKind.Null, cleared.GetProperty("emoji").ValueKind);
     }
 
+    [Fact]
+    public void Buying_one_thing_only_ticks_off_that_thing()
+    {
+        Assert.True(GrevOS.Agent.Kitchen.InventoryService.Satisfies("Semi-skimmed milk", "Milk"));
+        Assert.False(GrevOS.Agent.Kitchen.InventoryService.Satisfies("Milk", "Oat milk"));
+        Assert.False(GrevOS.Agent.Kitchen.InventoryService.Satisfies("Chicken", "Chicken stock"));
+    }
+
     [Theory]
     [InlineData("Which one would you like?", true)]
     [InlineData("Shall I add it? 😊", true)]
@@ -308,6 +316,7 @@ public sealed class HomeLifeTests(AgentFixture agent) : IClassFixture<AgentFixtu
             : (await (await Client.PostAsJsonAsync("/api/lists", new { name = "Shopping", icon = "🛒" })).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
         (await Client.PostAsJsonAsync($"/api/lists/{shopping}/items", new { text = "Baked beans" })).EnsureSuccessStatusCode();
         (await Client.PostAsJsonAsync($"/api/lists/{shopping}/items", new { text = "Kitchen foil" })).EnsureSuccessStatusCode();
+        (await Client.PostAsJsonAsync($"/api/lists/{shopping}/items", new { text = "Bean sprouts" })).EnsureSuccessStatusCode();
 
         var done = await (await Client.PostAsJsonAsync("/api/inventory/shopped", new { items = new[] { new { name = "Baked beans", quantity = 4 } } })).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(1, done.GetProperty("added").GetInt32());
@@ -315,6 +324,7 @@ public sealed class HomeLifeTests(AgentFixture agent) : IClassFixture<AgentFixtu
         var left = await Client.GetFromJsonAsync<JsonElement>($"/api/lists/{shopping}/items");
         Assert.DoesNotContain(left.EnumerateArray(), i => i.GetProperty("text").GetString() == "Baked beans");
         Assert.Contains(left.EnumerateArray(), i => i.GetProperty("text").GetString() == "Kitchen foil");
+        Assert.Contains(left.EnumerateArray(), i => i.GetProperty("text").GetString() == "Bean sprouts");
         var stock = await Client.GetFromJsonAsync<JsonElement>("/api/inventory");
         Assert.Contains(stock.GetProperty("items").EnumerateArray(), i => i.GetProperty("item").GetProperty("name").GetString() == "Baked beans");
         Assert.Equal(HttpStatusCode.BadRequest, (await Client.PostAsJsonAsync("/api/inventory/shopped", new { items = Array.Empty<object>() })).StatusCode);

@@ -88,6 +88,9 @@ public sealed class InventoryService
         return all.FirstOrDefault(i => Normalise(i.Name) == wanted) ?? all.FirstOrDefault(i => IsKindOf(i.Name, name)) ?? all.FirstOrDefault(i => IsKindOf(name, i.Name));
     }
 
+    /// <summary>Whether buying one thing is what was on the list: "Semi-skimmed milk" for "Milk", but not "Milk" for "Oat milk".</summary>
+    public static bool Satisfies(string bought, string listed) => Normalise(bought) == Normalise(listed) || IsKindOf(bought, listed);
+
     /// <summary>"Olive oil" is a kind of "oil". "Toilet roll" isn't, and nor is "peanut butter" a kind of "butter".</summary>
     private static bool IsKindOf(string name, string of)
     {

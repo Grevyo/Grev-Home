@@ -626,7 +626,8 @@ public sealed partial class DotsService
             _started[dot.Id] = (question, now + TimeSpan.FromSeconds(30));
             return new(Say: "Go on.", Listen: true);
         }
-        if (!joined && await GreetingAsync(dot, question, speaker.GrevId, ct) is { } greeting) return greeting;
+        // Not for a guest: the day ahead is the family's (a guest's "good morning" goes to the AI, which keeps to what guests may hear).
+        if (!joined && speaker.Kind != "guest" && await GreetingAsync(dot, question, speaker.GrevId, ct) is { } greeting) return greeting;
         // A conversation: the answer to its question goes with what was said before (the same person, for a little while).
         var history = _talks.TryGetValue(dot.Id, out var talk) && talk.Until > now && talk.Who == speaker.GrevId ? talk.Said : [];
         var reply = await _ai.AskAsync(question, history, speaker.GrevId, speaker.GrevId, ct, guest: speaker.Kind == "guest");
