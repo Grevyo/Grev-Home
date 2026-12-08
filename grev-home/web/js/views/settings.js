@@ -64,6 +64,8 @@ export function renderSettings(root) {
     ['bluetooth', '🎧  Bluetooth'],
     ['family', '👪  Family'],
     ['calendars', '📅  Calendars'],
+    ['holiday', '🏖️  Holiday mode'],
+    ['presence', '🏠  Who’s home'],
     ['location', '📍  Location'],
     ['grevdad', '🔗  grev.dad'],
     ['connections', '🖥️  Connections'],
@@ -78,7 +80,7 @@ export function renderSettings(root) {
   /** Headings in the list, before the part each group starts with. @type {Record<string, string>} */
   const GROUPS = { display: 'Screen and sound', wifi: 'Connections', family: 'Family and home', ai: 'Extras', updates: 'This device' };
   // In those groups: Connections and Smart home sit with Wi-Fi and Bluetooth.
-  const ORDER = ['display', 'sound', 'wifi', 'bluetooth', 'connections', 'smarthome', 'family', 'calendars', 'location', 'grevdad', 'ai', 'photos', 'files', 'updates', 'about', 'power'];
+  const ORDER = ['display', 'sound', 'wifi', 'bluetooth', 'connections', 'smarthome', 'family', 'calendars', 'holiday', 'presence', 'location', 'grevdad', 'ai', 'photos', 'files', 'updates', 'about', 'power'];
   sections.sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
   let current = sections.some(([id]) => id === state.part) ? state.part : 'display';
   /** @type {(() => void) | null} */
@@ -195,7 +197,11 @@ export function renderSettings(root) {
           h('div', { class: 'kv how' },
             h('span', null, 'Google'), h('span', null, 'calendar.google.com → Settings → your calendar → “Secret address in iCal format”'),
             h('span', null, 'Outlook'), h('span', null, 'outlook.com → Settings → Calendar → Shared calendars → Publish a calendar → ICS link'),
-            h('span', null, 'iCloud'), h('span', null, 'Calendar app → share the calendar → Public Calendar → copy the link')),
+            h('span', null, 'iCloud'), h('span', null, 'Calendar app → share the calendar → Public Calendar → copy the link'),
+            h('span', null, '⚽ Fixtures'), h('span', null, 'Most clubs and leagues have “Add to calendar” or “Sync fixtures” on their website: choose the iCal or Outlook link and copy it'),
+            h('span', null, '🏫 Term dates'), h('span', null, 'Search your council or school website for “term dates calendar”: copy the iCal (.ics) link')),
+          h('div', { class: 'choices' }, ...[['⚽ Fixtures', 'Fixtures'], ['🏫 Term dates', 'School term dates']].map(([label, called]) =>
+            h('button', { class: 'choice', onClick: () => { name.set(called); data.name = called; } }, label))),
           name.el, url.el, h('label', null, 'Whose calendar?'), whoChoices(data),
           h('div', { class: 'row' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onClick: async () => {
             if (!data.name.trim() || !data.url.trim()) { toast('Enter a name and the address.'); return; }
@@ -206,6 +212,85 @@ export function renderSettings(root) {
             } catch (e) { toast(/** @type {Error} */ (e).message); }
           } }, 'Add calendar')));
         return [list, connectCalendar(status.members, show), addCard, fileCard];
+      }
+
+      case 'holiday': {
+        const away = status.holiday || null;
+        const d = new Date();
+        const key = (/** @type {Date} */ x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+        const draft = { from: away ? away.from : key(d), to: away ? away.to : key(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7)), note: away ? away.note || '' : '' };
+        const save = async (/** @type {boolean} */ on) => {
+          try { await api.setHoliday(on ? { away: true, ...draft } : { away: false }); await refreshStatus(); toast(on ? 'Holiday mode is on 🏖️' : 'Welcome home! Holiday mode is off'); show(); }
+          catch (e) { toast(/** @type {Error} */ (e).message); }
+        };
+        return [h('div', { class: 'card' }, h('h2', null, '🏖️ Holiday mode'),
+          h('p', { class: 'muted' }, 'While you’re away: chores and routines pause (streaks don’t break), reminders and alarms wait, the Dots stay quiet, and the lock screen shows a note.'),
+          away ? h('p', null, h('b', null, `On: ${dateText(new Date(away.from), { weekday: 'short', day: 'numeric', month: 'short' })} to ${dateText(new Date(away.to), { weekday: 'short', day: 'numeric', month: 'short' })}`), away.note ? ` · ${away.note}` : '') : null,
+          h('div', { class: 'times' },
+            h('div', null, h('label', null, 'First day away'), dateField({ title: 'First day away', value: draft.from, onChange: (v) => { if (v) draft.from = v; } }).el),
+            h('div', null, h('label', null, 'Last day away'), dateField({ title: 'Last day away', value: draft.to, onChange: (v) => { if (v) draft.to = v; } }).el)),
+          h('label', null, 'Note for the lock screen (optional)'),
+          textField({ value: draft.note, placeholder: 'e.g. Back on Saturday', maxLength: 120, onChange: (v) => { draft.note = v; } }).el,
+          h('div', { class: 'row actions' },
+            away ? h('button', { onClick: () => save(false) }, '🏠 We’re back') : null, h('span', { class: 'spacer' }),
+            h('button', { class: 'primary', onClick: () => save(true) }, away ? 'Save' : 'Turn on')))];
+      }
+
+      case 'presence': {
+        const card = h('div', { class: 'card' }, h('h2', null, '🏠 Who’s home'), h('p', { class: 'muted' }, 'Loading…'));
+        const actionsCard = h('div', { class: 'card' });
+        const ago = (/** @type {string | null} */ t) => { if (!t) return ''; const m = Math.round((Date.now() - Date.parse(t)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
+        /** Picks someone's phone from what's on the Wi-Fi now. @param {import('../main.js').Member} m */
+        const pickPhone = async (m) => {
+          const layer = h('div', { class: 'assistant-layer centre' });
+          const list = h('div', { class: 'record-list' }, h('p', { class: 'muted' }, 'Looking at the Wi-Fi…'));
+          layer.append(h('div', { class: 'sheet' }, h('h2', null, `${m.name}’s phone`),
+            h('p', { class: 'muted' }, 'Turn the phone’s Wi-Fi off and on again, then tap Look again: it’ll be at the top. A phone that uses a private address keeps the same one on your Wi-Fi, so that’s fine.'),
+            list,
+            h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Cancel'), h('span', { class: 'spacer' }),
+              h('button', { onClick: () => look(true) }, '🔄 Look again'))));
+          const look = async (/** @type {boolean} */ scan) => {
+            list.replaceChildren(h('p', { class: 'muted' }, 'Looking at the Wi-Fi…'));
+            try {
+              const devices = await api.presenceDevices(scan);
+              list.replaceChildren(...(devices.length ? devices.map((d) => {
+                const whose = d.whose ? status.members.find((x) => x.grevId === d.whose) : null;
+                return h('div', { class: 'record-row' }, h('span', { class: 'icon' }, '📱'),
+                  h('div', { class: 'record-main' }, h('div', { class: 'medium' }, d.ip), h('div', { class: 'small' }, [`Joined ${ago(d.firstSeen)}`, whose ? `${whose.name}’s` : ''].filter(Boolean).join(' · '))),
+                  h('button', { class: 'primary', onClick: async () => { try { await api.linkPhone(m.grevId, d.mac); layer.remove(); toast(`${m.name}’s phone is linked`); paint(); } catch (e) { toast(/** @type {Error} */ (e).message); } } }, 'This one'));
+              }) : [h('p', { class: 'muted' }, 'Nothing on the Wi-Fi yet. Try again in a minute.')]));
+            } catch (e) { list.replaceChildren(h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); }
+          };
+          document.body.append(layer);
+          look(true);
+        };
+        const paint = async () => {
+          try {
+            const { people, actions } = await api.presence();
+            card.replaceChildren(h('h2', null, '🏠 Who’s home'),
+              h('p', { class: 'muted' }, 'Link each person’s phone and Grev Home knows who’s in from the Wi-Fi: no app to install. It shows on the lock screen.'),
+              h('div', { class: 'record-list' }, ...status.members.map((m) => {
+                const p = people.find((x) => x.grevId === m.grevId);
+                return h('div', { class: 'record-row' }, avatar(m),
+                  h('div', { class: 'record-main' }, h('div', { class: 'medium' }, m.name),
+                    h('div', { class: 'small' }, !p || !p.mac ? 'No phone linked' : p.home ? '🏠 Home' : `🚶 Out${p.lastSeen ? ` · last seen ${ago(p.lastSeen)}` : ''}`)),
+                  p && p.mac ? h('button', { class: 'ghost', onClick: async () => { await api.linkPhone(m.grevId, null).catch(() => {}); paint(); } }, 'Unlink') : null,
+                  h('button', { onClick: () => pickPhone(m) }, p && p.mac ? 'Change' : '📱 Link phone'));
+              })));
+            const draft = { allOut: actions.allOut || '', firstHome: actions.firstHome || '' };
+            actionsCard.replaceChildren(h('h2', null, 'When people come and go'),
+              h('p', { class: 'muted' }, 'Say what to do, as you’d ask it. Leave blank for nothing.'),
+              h('label', null, 'When the last person goes out'),
+              textField({ value: draft.allOut, placeholder: 'e.g. turn off the lights and turn the heating down to 16', maxLength: 300, onChange: (v) => { draft.allOut = v; } }).el,
+              h('label', null, 'When the first person gets home'),
+              textField({ value: draft.firstHome, placeholder: 'e.g. turn on the hall light', maxLength: 300, onChange: (v) => { draft.firstHome = v; } }).el,
+              h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onClick: async () => {
+                try { await api.setPresenceActions({ allOut: draft.allOut || null, firstHome: draft.firstHome || null }); toast('Saved'); } catch (e) { toast(/** @type {Error} */ (e).message); }
+              } }, 'Save')));
+          } catch (e) { card.replaceChildren(h('h2', null, '🏠 Who’s home'), h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); }
+        };
+        paint();
+        return [card, actionsCard];
       }
 
       case 'location': {
@@ -219,9 +304,16 @@ export function renderSettings(root) {
             if (!places.length) results.replaceChildren(h('p', { class: 'muted' }, 'No places found.'));
           } catch (e) { results.replaceChildren(h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); }
         } });
+        const leave = h('div', { class: 'card' }, h('h2', null, '🚗 Leave-by alerts'), h('p', { class: 'muted' }, 'Loading…'));
+        api.travel().then(({ on }) => leave.replaceChildren(h('h2', null, '🚗 Leave-by alerts'),
+          h('p', { class: 'muted' }, 'For an event with a place, the screen and the Dots say when it’s time to leave: the drive from home, plus five minutes. To work out the drive, the place goes to OpenStreetMap (nothing else about the event does).'),
+          !status.location ? h('p', null, 'Choose your location above first: the drive is worked out from there.') : null,
+          h('div', { class: 'choices' },
+            h('button', { class: on ? 'choice on' : 'choice', onClick: async () => { await api.setTravel(true).catch(() => {}); show(); } }, 'On'),
+            h('button', { class: on ? 'choice' : 'choice on', onClick: async () => { await api.setTravel(false).catch(() => {}); show(); } }, 'Off')))).catch(() => {});
         return [h('div', { class: 'card' }, h('h2', null, 'Location'),
-          h('p', { class: 'muted' }, status.location ? `Current: ${status.location.name}` : 'No location set. It is used for the weather.'),
-          field.el, results)];
+          h('p', { class: 'muted' }, status.location ? `Current: ${status.location.name}` : 'No location set. It is used for the weather and leave-by alerts.'),
+          field.el, results), leave];
       }
 
       case 'grevdad': {

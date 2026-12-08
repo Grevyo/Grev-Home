@@ -37,6 +37,12 @@ public sealed class AgentOptions
     /// <summary>Base URL for place search (GREVOS_GEOCODING_URL).</summary>
     public string GeocodingBaseUrl { get; init; } = "https://geocoding-api.open-meteo.com";
 
+    /// <summary>Address search, for how far an event's place is (GREVOS_ADDRESS_URL): OpenStreetMap's Nominatim.</summary>
+    public string AddressBaseUrl { get; init; } = "https://nominatim.openstreetmap.org";
+
+    /// <summary>Driving times (GREVOS_ROUTE_URL): the OSRM route service on OpenStreetMap.</summary>
+    public string RouteBaseUrl { get; init; } = "https://router.project-osrm.org";
+
     /// <summary>Where to ask which GrevOS release is newest (GREVOS_UPDATE_URL).</summary>
     public string UpdateFeedUrl { get; init; } = "https://grev.dad/api/grevos/latest";
 
@@ -79,6 +85,8 @@ public sealed class AgentOptions
             WeatherBaseUrl = Env("GREVOS_WEATHER_URL") ?? defaults.WeatherBaseUrl,
             RadioBaseUrl = Env("GREVOS_RADIO_URL") ?? defaults.RadioBaseUrl,
             GeocodingBaseUrl = Env("GREVOS_GEOCODING_URL") ?? defaults.GeocodingBaseUrl,
+            AddressBaseUrl = Env("GREVOS_ADDRESS_URL") ?? defaults.AddressBaseUrl,
+            RouteBaseUrl = Env("GREVOS_ROUTE_URL") ?? defaults.RouteBaseUrl,
             UpdateFeedUrl = Env("GREVOS_UPDATE_URL") ?? defaults.UpdateFeedUrl,
             GrevDadUrl = Env("GREVOS_GREVDAD_URL") ?? defaults.GrevDadUrl,
         };

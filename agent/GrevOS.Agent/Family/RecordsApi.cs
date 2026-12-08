@@ -17,7 +17,7 @@ public static partial class AgentHost
                 return Problem("Locked. An admin needs to unlock this with their PIN.", StatusCodes.Status403Forbidden);
             var today = DateOnly.FromDateTime(DateTime.Now);
             var viewer = sessions.Who(http);
-            var list = records.List(kind).Where(r => RecordsService.VisibleTo(r, viewer)).Select(r => new { record = r, due = RecordsService.DueOn(r, today) is { } d ? RecordsService.Day(d) : null });
+            var list = records.List(kind).Where(r => RecordsService.VisibleTo(r, viewer)).Select(r => RecordsService.AsSeenBy(r, viewer)).Select(r => new { record = r, due = RecordsService.DueOn(r, today) is { } d ? RecordsService.Day(d) : null });
             if (kind != "reward") return Results.Ok(new { records = list });
             var members = store.GetMembers().Select(m => m.GrevId);
             return Results.Ok(new { records = list, balances = records.Balances(members), redemptions = records.Redemptions() });
@@ -40,6 +40,13 @@ public static partial class AgentHost
             var (record, error) = ValidateRecord(existing.Kind, request, id, store, sessions.Who(http));
             if (error is not null) return Problem(error);
             if (existing.Kind == "recipe" && existing.Title != record!.Title) organiser.RenameMeal(existing.Title, record.Title);
+            // A wish keeps whether it's bought: whoever wished for it doesn't know, so can't change it by editing.
+            if (existing.Kind == "wish")
+                return Results.Ok(RecordsService.AsSeenBy(records.Save(record! with
+                {
+                    Done = existing.Done,
+                    Extra = existing.Extra.TryGetValue("boughtBy", out var by) ? new Dictionary<string, string>(record.Extra) { ["boughtBy"] = by } : record.Extra,
+                }), sessions.Who(http)));
             return Results.Ok(records.Save(record! with { Done = request.Done ?? existing.Done }));
         });
 
@@ -57,6 +64,15 @@ public static partial class AgentHost
             if (records.Get(id) is not { } existing || !RecordsService.VisibleTo(existing, sessions.Who(http))) return Results.NotFound();
             if (RecordKinds.IsProtected(existing.Kind) && !records.IsUnlocked(http.Headers[UnlockHeader]))
                 return Problem("Locked. An admin needs to unlock this with their PIN.", StatusCodes.Status403Forbidden);
+            if (existing.Kind == "wish")
+            {
+                // Bought: only someone else, unlocked as themselves, can say so (and it stays a surprise).
+                var who = sessions.Who(http);
+                if (who is null || who == existing.MemberId) return Problem("Unlock as someone else to mark a wish as bought.", StatusCodes.Status403Forbidden);
+                var extra = existing.Extra.Where(e => e.Key != "boughtBy").ToDictionary(e => e.Key, e => e.Value);
+                if (!existing.Done) extra["boughtBy"] = who;
+                return Results.Ok(records.Save(existing with { Done = !existing.Done, Extra = extra }));
+            }
             return Results.Ok(records.Complete(id, DateOnly.FromDateTime(DateTime.Now)));
         });
 

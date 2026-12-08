@@ -62,6 +62,10 @@ public static partial class AgentHost
         builder.Services.AddHostedService(sp => sp.GetRequiredService<TouchGestureService>());
         builder.Services.AddSingleton<ICommandRunner, ProcessCommandRunner>();
         builder.Services.AddSingleton<WifiService>();
+        builder.Services.AddSingleton<PresenceService>();
+        builder.Services.AddSingleton<ChangeFeed>();
+        builder.Services.AddSingleton<GrevOS.Agent.Calendar.PhotoImport>();
+        builder.Services.AddHostedService<PresenceWorker>();
         builder.Services.AddSingleton<SoundService>();
         builder.Services.AddSingleton<ScreenService>();
         builder.Services.AddSingleton<RemoteService>();
@@ -70,6 +74,11 @@ public static partial class AgentHost
         {
             client.Timeout = TimeSpan.FromSeconds(15);
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.1");
+        });
+        builder.Services.AddHttpClient<GrevOS.Agent.Online.TravelService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.4 (Grev Home family calendar)");
         });
         builder.Services.AddHttpClient(CalendarService.HttpClientName, client =>
         {
@@ -225,6 +234,19 @@ public static partial class AgentHost
             await next();
         });
 
+        // Something changed (anything sent that isn't a GET, but not the screen's and Dots' "still here"): the screen's change feed says so.
+        static bool IsChange(PathString path) =>
+            (path.StartsWithSegments("/api") && !path.StartsWithSegments("/api/screen") && !path.StartsWithSegments("/api/display"))
+            || path.StartsWithSegments("/dots/me/ask") || path.StartsWithSegments("/dots/me/press");
+        var feed = app.Services.GetRequiredService<ChangeFeed>();
+        app.Use(async (context, next) =>
+        {
+            await next();
+            if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method) && context.Response.StatusCode < 400
+                && IsChange(context.Request.Path))
+                feed.Data.Add();
+        });
+
         // The Grev Home app's page, with the token written in.
         app.MapGet("/", () =>
         {
@@ -279,7 +301,49 @@ public static partial class AgentHost
             familyAutoLock = store.FamilyAutoLock,
             appearance = ReadAppearance(store),
             aiButton = ai.Button,
+            holiday = GrevOS.Agent.Family.Holiday.Read(store),
         }));
+
+        // Who's home, from the family's phones on the Wi-Fi; linking someone's phone; what to do when everyone's out or back.
+        api.MapGet("/presence", (PresenceService presence) => Results.Ok(new { people = presence.WhoIsHome(), actions = presence.Actions() }));
+        api.MapGet("/presence/devices", async (bool? scan, PresenceService presence, CancellationToken ct) =>
+        {
+            if (scan == true) await presence.ScanAsync(ct, TimeSpan.FromSeconds(4));
+            var phones = presence.Phones();
+            return Results.Ok(presence.Devices().Select(d => new { d.Mac, d.Ip, d.FirstSeen, d.LastSeen, whose = phones.FirstOrDefault(p => p.Value == d.Mac).Key }));
+        });
+        api.MapPut("/presence/phone", (PhoneLink request, HomeStore store, PresenceService presence) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.GrevId) || store.GetMember(request.GrevId) is null) return Problem("That family member was not found.");
+            if (request.Mac is { } mac && !System.Text.RegularExpressions.Regex.IsMatch(mac, "^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}$")) return Problem("That isn't a device on the Wi-Fi.");
+            presence.SetPhone(request.GrevId, request.Mac);
+            return Results.Ok(new { people = presence.WhoIsHome() });
+        });
+        api.MapPut("/presence/actions", (PresenceActions request, PresenceService presence) =>
+        {
+            static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim()[..Math.Min(300, s.Trim().Length)];
+            presence.SetActions(new PresenceActions(Clean(request.AllOut), Clean(request.FirstHome)));
+            return Results.Ok(presence.Actions());
+        });
+
+        // Leave-by alerts: whether they're on, and the drive from home to a place.
+        api.MapGet("/travel", async (string? to, GrevOS.Agent.Online.TravelService travel, HomeStore store, CancellationToken ct) =>
+            Results.Ok(new { on = travel.On, home = store.Location is not null, time = string.IsNullOrWhiteSpace(to) ? null : await travel.ToAsync(to, ct) }));
+        api.MapPut("/travel", (TravelSetting request, GrevOS.Agent.Online.TravelService travel) => { travel.On = request.On; return Results.Ok(new { on = travel.On }); });
+
+        // Holiday mode: away from one day to another (or back, with null).
+        api.MapGet("/holiday", (HomeStore store) => Results.Ok(new { holiday = GrevOS.Agent.Family.Holiday.Read(store) }));
+        api.MapPut("/holiday", (HolidayRequest request, HomeStore store) =>
+        {
+            if (request.Away is false) { GrevOS.Agent.Family.Holiday.Save(store, null); return Results.Ok(new { holiday = (object?)null }); }
+            if (GrevOS.Agent.Family.Holiday.Parse(request.From) is not { } from || GrevOS.Agent.Family.Holiday.Parse(request.To) is not { } to) return Problem("Choose the first and last days away.");
+            if (to < from) return Problem("The last day can't be before the first.");
+            if (to.DayNumber - from.DayNumber > 120) return Problem("Holidays can be up to 120 days.");
+            var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim()[..Math.Min(120, request.Note.Trim().Length)];
+            var holiday = new GrevOS.Agent.Family.Holiday(request.From!, request.To!, note);
+            GrevOS.Agent.Family.Holiday.Save(store, holiday);
+            return Results.Ok(new { holiday });
+        });
 
         api.MapGet("/system", (SystemInfoService info) => Results.Ok(info.Read()));
         api.MapGet("/system/health", (DeviceHealthService health) => Results.Ok(health.Read()));
@@ -494,6 +558,31 @@ public static partial class AgentHost
         api.MapGet("/device/tasks", (TaskService tasks) => Results.Ok(tasks.List()));
         api.MapPost("/display/sleep", (DisplayService display) => Results.Ok(new { off = display.Sleep() }));
         api.MapPost("/display/wake", (DisplayService display) => Results.Ok(new { on = display.Wake() }));
+        // One long poll for the screen: answers (or after 25 s) when the power button, a volume button, a Dot's
+        // "show this" or the family's things changed since the counts it last saw. Without them it answers straight away.
+        api.MapGet("/changes", async (long? show, long? presses, long? sound, long? data, PowerButtonService button, SoundService volume,
+            GrevOS.Agent.Dots.DotsService dots, ChangeFeed changes, CancellationToken ct) =>
+        {
+            if (show is { } s && presses is { } p && sound is { } v && data is { } d)
+            {
+                using var first = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var wait = TimeSpan.FromSeconds(25);
+                var waits = new Task[]
+                {
+                    dots.WaitShowAsync(s, wait, first.Token),
+                    button.WaitAsync(p, wait, first.Token),
+                    volume.WaitAsync(v, first.Token),
+                    changes.Data.WaitAsync(d, wait, first.Token),
+                };
+                try { await Task.WhenAny(waits); }
+                finally { first.Cancel(); }
+                try { await Task.WhenAll(waits); } catch (OperationCanceledException) { }
+                ct.ThrowIfCancellationRequested();
+            }
+            var shown = show is { } after ? await dots.WaitShowAsync(after, TimeSpan.Zero, ct) : null;
+            return Results.Ok(new { show = dots.Shows, shown, presses = button.Presses, sound = volume.Get(), data = changes.Data.Count });
+        });
+
         // Long poll: answers when the power button has been tapped more than `after` times (or after 25 s).
         // Without `after` it answers straight away with the current count.
         api.MapGet("/power/button", async (long? after, PowerButtonService button, CancellationToken ct) =>
@@ -615,6 +704,9 @@ public static partial class AgentHost
     private static partial Regex PinPattern();
 }
 
+public sealed record TravelSetting(bool On);
+public sealed record PhoneLink(string? GrevId, string? Mac);
+public sealed record HolidayRequest(bool? Away, string? From, string? To, string? Note);
 public sealed record SetupRequest(string? HouseholdName, string? MemberName, string? Colour, string? Pin, Place? Location);
 public sealed record BirthdayRequest(string? Birthday);
 public sealed record MemberRequest(string? Name, string? Colour, string? Pin, bool IsAdmin, string? AdminGrevId, string? AdminPin, string? Role = null);

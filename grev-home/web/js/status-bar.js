@@ -3,6 +3,7 @@
 // notifications, with the volume and brightness. The volume buttons show the volume on any screen.
 import { mediaControls } from './media-controls.js';
 import { api } from './api.js';
+import { onChange } from './changes.js';
 import { h, avatar, formatTime } from './ui.js';
 import { state, go, travel, canTravel } from './main.js';
 import { askLabel, openAssistant } from './assistant.js';
@@ -110,20 +111,12 @@ function showVolume(sound) {
   box.dataset.timer = String(setTimeout(() => box.remove(), 2000));
 }
 
-async function watchVolume() {
-  let seen = -1;
-  for (;;) {
-    try {
-      const sound = await api.sound(seen < 0 ? undefined : seen);
-      if (seen >= 0 && sound.presses > seen) showVolume(sound);
-      seen = sound.presses;
-      muted = sound.muted;
-      paint();
-    } catch {
-      seen = -1;
-      await new Promise((r) => setTimeout(r, 3000)); // the agent is restarting
-    }
-  }
+function watchVolume() {
+  onChange('sound', ({ sound }, first) => {
+    if (!first) showVolume(sound);
+    muted = sound.muted;
+    paint();
+  });
 }
 
 async function check() {

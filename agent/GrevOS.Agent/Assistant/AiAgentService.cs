@@ -267,6 +267,34 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     /// <summary>How long to wait between looks for an AI that is restarting.</summary>
     internal TimeSpan ReconnectWait { get; set; } = TimeSpan.FromSeconds(3);
 
+    /// <summary>
+    /// One plain question to the AI, with no tools: instructions, then the text (and a picture, for a model that can see).
+    /// Null when there's no AI, or it's a kind that can't take one (a webhook or Home Assistant).
+    /// </summary>
+    public async Task<string?> ReadAsync(string instructions, string text, byte[]? picture, string pictureType, CancellationToken ct)
+    {
+        if (Connection is not { } c || c.Type is not ("openai" or "ollama")) return null;
+        using var client = Client(store.GetSetting("ai.key"));
+        var system = new JsonObject { ["role"] = "system", ["content"] = instructions };
+        if (c.Type == "ollama")
+        {
+            var user = new JsonObject { ["role"] = "user", ["content"] = text };
+            if (picture is not null) user["images"] = new JsonArray(Convert.ToBase64String(picture));
+            var body = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/api/chat", new JsonObject { ["model"] = c.Model, ["messages"] = new JsonArray(system, user), ["stream"] = false }, ct);
+            return body?["message"]?["content"]?.GetValue<string>();
+        }
+        JsonNode content = picture is null ? JsonValue.Create(text)! : new JsonArray(
+            new JsonObject { ["type"] = "text", ["text"] = text },
+            new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = $"data:{pictureType};base64,{Convert.ToBase64String(picture)}" } });
+        var request = new JsonObject
+        {
+            ["model"] = c.Model, ["stream"] = false, ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false },
+            ["messages"] = new JsonArray(system, new JsonObject { ["role"] = "user", ["content"] = content }),
+        };
+        var reply = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/chat/completions", request, ct);
+        return reply?["choices"]?[0]?["message"]?["content"]?.GetValue<string>();
+    }
+
     // ---- OpenAI-compatible ----------------------------------------------------------------------
 
     private async Task<string> OpenAiAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, Turn turn, CancellationToken ct)

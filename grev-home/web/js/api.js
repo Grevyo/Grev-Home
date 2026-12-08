@@ -69,6 +69,7 @@ const unlockHeader = () => (unlocked() ? { 'X-GrevOS-Unlock': unlock.token } : u
 /** @param {string} [member] */
 const grevdadPath = (member) => (member ? `/api/members/${member}/grevdad` : '/api/grevdad');
 
+let weatherAt = 0;
 /** The last weather there was, so a new page starts with it. @type {any} */
 export let lastWeather = null;
 
@@ -128,8 +129,8 @@ export const api = {
   brightness: () => request('GET', '/api/display/brightness'),
   sleepDisplay: () => request('POST', '/api/display/sleep', {}),
   wakeDisplay: () => request('POST', '/api/display/wake', {}),
-  /** Waits (up to 25 s) for a power button tap; without `after`, answers with the current count straight away. @param {number} [after] */
-  powerButton: (after) => request('GET', after === undefined ? '/api/power/button' : `/api/power/button?after=${after}`),
+  /** The change feed (changes.js): waits for any count to pass the last ones seen. @param {{ show: number, presses: number, sound: { presses: number }, data: number } | null} seen */
+  changes: (seen) => request('GET', seen ? `/api/changes?show=${seen.show}&presses=${seen.presses}&sound=${seen.sound.presses}&data=${seen.data}` : '/api/changes'),
   /** @param {number} percent */
   setBrightness: (percent) => request('PUT', '/api/display/brightness', { percent }),
   cooling: () => request('GET', '/api/device/cooling'),
@@ -168,11 +169,17 @@ export const api = {
   wifiForget: (ssid) => request('POST', '/api/wifi/forget', { ssid }),
   /** @param {string} ssid @param {string | null} password */
   wifiConnect: (ssid, password) => request('POST', '/api/wifi/connect', { ssid, password }),
-  weather: async () => (lastWeather = await request('GET', '/api/weather')),
+  /** Kept for five minutes: the forecast doesn't change faster, and every tile and page asks for it. */
+  weather: async () => {
+    if (lastWeather && Date.now() - weatherAt < 5 * 60 * 1000) return structuredClone(lastWeather);
+    lastWeather = await request('GET', '/api/weather');
+    weatherAt = Date.now();
+    return lastWeather;
+  },
   /** @param {string} q */
   places: (q) => request('GET', `/api/places?q=${encodeURIComponent(q)}`),
   /** @param {object} place */
-  setLocation: (place) => request('PUT', '/api/settings/location', place),
+  setLocation: (place) => { weatherAt = 0; return request('PUT', '/api/settings/location', place); },
   /** @param {'12h' | '24h'} format */
   setTimeFormat: (format) => request('PUT', '/api/settings/time-format', { format }),
   /** @param {string} format */
@@ -190,6 +197,10 @@ export const api = {
   calendarEvent: (id) => request('GET', `/api/calendar/events/${encodeURIComponent(id)}`),
   /** @param {object} body */
   addCalendarEvent: (body) => request('POST', '/api/calendar/events', body),
+  /** A code for a phone to send a photo to read events from. @returns {Promise<{ code: string, url: string, expires: string }>} */
+  startPhotoImport: () => request('POST', '/api/import/photo'),
+  /** @param {string} code */
+  photoImport: (code) => request('GET', `/api/import/photo/${encodeURIComponent(code)}`),
   /** @param {string} id @param {object} body */
   updateCalendarEvent: (id, body) => request('PUT', `/api/calendar/events/${encodeURIComponent(id)}`, body),
   /** @param {string} id */
@@ -339,6 +350,20 @@ export const api = {
   testAi: (connection, key) => request('POST', '/api/ai/test', { connection, key }),
   /** @param {string} message @param {{ role: string, content: string }[]} history @param {string | null} memberId @returns {Promise<{ reply: string, source: string, changes: string[], show?: { screen: any, part: string, title: string } | null }>} */
   askAi: (message, history, memberId) => request('POST', '/api/ai/ask', { message, history, memberId }),
+  /** Who's home, from the phones on the Wi-Fi. @returns {Promise<{ people: { grevId: string, mac: string | null, home: boolean, lastSeen: string | null }[], actions: { allOut: string | null, firstHome: string | null } }>} */
+  presence: () => request('GET', '/api/presence'),
+  /** Devices on the Wi-Fi, to pick someone's phone from. @param {boolean} [scan] look again first @returns {Promise<{ mac: string, ip: string, firstSeen: string, lastSeen: string, whose: string | null }[]>} */
+  presenceDevices: (scan) => request('GET', `/api/presence/devices${scan ? '?scan=true' : ''}`),
+  /** @param {string} grevId @param {string | null} mac */
+  linkPhone: (grevId, mac) => request('PUT', '/api/presence/phone', { grevId, mac }),
+  /** @param {{ allOut: string | null, firstHome: string | null }} actions */
+  setPresenceActions: (actions) => request('PUT', '/api/presence/actions', actions),
+  /** Leave-by alerts: whether they're on, and the drive to a place. @param {string} [to] @returns {Promise<{ on: boolean, home: boolean, time: { to: string, minutes: number, kilometres: number } | null }>} */
+  travel: (to) => request('GET', to ? `/api/travel?to=${encodeURIComponent(to)}` : '/api/travel'),
+  /** @param {boolean} on */
+  setTravel: (on) => request('PUT', '/api/travel', { on }),
+  /** Holiday mode on (away, from, to, note) or off. @param {{ away: boolean, from?: string, to?: string, note?: string }} body */
+  setHoliday: (body) => request('PUT', '/api/holiday', body),
   // ---- GrevDots ----
   dots: () => request('GET', '/api/dots'),
   /** @param {{ code: string, name: string, room: string, adminGrevId: string, adminPin: string | null }} body */
@@ -354,13 +379,14 @@ export const api = {
   dotHeard: (id) => request('GET', `/api/dots/heard?dot=${encodeURIComponent(id)}`),
   /** @param {string} id */
   clearDotHeard: (id) => request('POST', '/api/dots/heard/clear', { dot: id }),
+  /** Says something on the Dots: all of them, or those chosen. @param {string} text @param {string[]} dots @returns {Promise<{ to: string[] }>} */
+  announce: (text, dots) => request('POST', '/api/dots/announce', { text, dots }),
   /** How many sentences each person has taught a Dot, by GrevID. */
   voices: () => request('GET', '/api/voices'),
   /** @param {string} dotId @param {string} grevId */
   learnVoice: (dotId, grevId) => request('POST', `/api/dots/${encodeURIComponent(dotId)}/learn-voice`, { grevId }),
   /** @param {string} grevId */
   forgetVoice: (grevId) => request('POST', '/api/voices/forget', { grevId }),
-  dotShow: (after) => request('GET', after === undefined ? '/api/dots/show' : `/api/dots/show?after=${after}`),
   // ---- household records (message board, countdowns, contacts, rewards, plants, parcels, bills, medicines) ----
   /** @param {string} kind */
   records: (kind) => request('GET', `/api/records/${kind}`, undefined, unlockHeader()),

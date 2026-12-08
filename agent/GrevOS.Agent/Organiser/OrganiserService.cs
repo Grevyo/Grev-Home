@@ -368,13 +368,14 @@ public sealed class OrganiserService
     public IReadOnlyList<Chore> GetRoutines() => ReadChores("removed = 0 AND routine IS NOT NULL ORDER BY created").OrderBy(c => c.Routine!.Time ?? "99").ToList();
 
     /// <summary>How many times in a row a routine had been done before a day.</summary>
-    private static int StreakBefore(Chore routine, DateOnly day, IReadOnlySet<DateOnly> done)
+    /// <summary>How many times in a row it was done before day. Days away on holiday don't count either way.</summary>
+    private static int StreakBefore(Chore routine, DateOnly day, IReadOnlySet<DateOnly> done, Func<DateOnly, bool> away)
     {
         if (done.Count == 0) return 0;
         var (streak, first) = (0, done.Min());
         for (var d = day.AddDays(-1); d >= first; d = d.AddDays(-1))
         {
-            if (!IsDue(routine, d)) continue;
+            if (!IsDue(routine, d) || away(d)) continue;
             if (!done.Contains(d)) break;
             streak++;
         }
@@ -410,12 +411,13 @@ public sealed class OrganiserService
         var days = Query("SELECT day FROM chore_done WHERE chore_id = $id AND member_id = $member", r => DateOnly.ParseExact(r.GetString(0), "yyyy-MM-dd", CultureInfo.InvariantCulture),
             ("$id", routine.Id), ("$member", memberId)).ToHashSet();
         if (days.Count == 0 || !IsDue(routine, day)) return;
-        var with = StreakBefore(routine, day, days) + 1;
+        var away = Family.Holiday.Days(_store);
+        var with = StreakBefore(routine, day, days, away) + 1;
         var (was, now) = done ? (0, with) : (with, 0);
         var last = days.Max();
         for (var d = day.AddDays(1); d <= last; d = d.AddDays(1))
         {
-            if (!IsDue(routine, d)) continue;
+            if (!IsDue(routine, d) || away(d)) continue;
             if (!days.Contains(d)) break;
             var (before, after) = (StreakEarns(routine, ++was), StreakEarns(routine, ++now));
             if (before == after) continue;
@@ -469,6 +471,9 @@ public sealed class OrganiserService
     /// <summary>The chores due on a day, with whether (and by whom) they were done.</summary>
     public IReadOnlyList<ChoreToday> GetChoresFor(DateOnly day)
     {
+        // Away on holiday: nothing to do, and nothing late.
+        var away = Family.Holiday.Days(_store);
+        if (away(day)) return [];
         var done = Query("SELECT chore_id, member_id FROM chore_done WHERE day = $day ORDER BY at", r => (Id: r.GetString(0), Member: NullableString(r, 1)), ("$day", DayKey(day))).ToLookup(d => d.Id, d => d.Member);
         var gone = Query("SELECT d.chore_id FROM chore_done d JOIN chores c ON c.id = d.chore_id WHERE c.repeat = 'anytime' AND d.day <> $day", r => r.GetString(0), ("$day", DayKey(day))).ToHashSet();
         var pickers = Query("SELECT chore_id, member_id, day FROM chore_pickers WHERE day = $day OR day = 'anytime' OR day LIKE 'from %'", r => (Id: r.GetString(0), Member: r.GetString(1), Day: r.GetString(2)), ("$day", DayKey(day))).ToLookup(p => (p.Id, p.Day), p => p.Member);
@@ -489,7 +494,7 @@ public sealed class OrganiserService
                     var did = done[c.Id].Contains(who);
                     return new ChoreToday(c with { MemberId = who, People = null, Share = null }, did, did ? [who] : [], [], 0)
                     {
-                        Streak = StreakBefore(c, day, routinesDone.Value.GetValueOrDefault((c.Id, who), Never)) + (did ? 1 : 0),
+                        Streak = StreakBefore(c, day, routinesDone.Value.GetValueOrDefault((c.Id, who), Never), away) + (did ? 1 : 0),
                     };
                 });
             var member = c.Rota is { Count: > 0 } ? WhoseTurn(c.Rota, c.Repeat, day) : c.MemberId;

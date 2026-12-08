@@ -95,6 +95,13 @@ export const KINDS = {
     extra: [{ key: 'provider', label: 'Who it is paid to', max: 60 }, { key: 'account', label: 'Account or reference', max: 60 }],
     doneLabel: '✅ Paid', locked: true, empty: 'Add bills and subscriptions. They are only shown after an admin enters their PIN.',
   },
+  wish: {
+    name: 'Wishlists', icon: '🎁', blurb: 'Gift ideas, kept a surprise', add: '+ Wish', titleLabel: 'What, e.g. Lego Technic car', member: 'Whose wish',
+    body: 'Notes, e.g. size or colour (optional)',
+    extra: [{ key: 'price', label: 'About how much (optional)', max: 20 }, { key: 'link', label: 'Where to get it (optional)', max: 600 },
+      { key: 'emoji', label: 'Picture', kind: 'emoji', options: ['🎁', '🧸', '🎮', '📚', '👕', '👟', '⚽', '🎨', '🎧', '🚲', '💄', '🧩'] }],
+    empty: 'Everyone can add what they’d like. Others can mark a wish as bought, and it stays a surprise: whoever wished for it never sees.',
+  },
   medication: {
     name: 'Medicines', icon: '💊', blurb: 'Doses and times', add: '+ Medicine', titleLabel: 'Medicine', member: 'For', body: 'Notes',
     extra: [{ key: 'dose', label: 'Dose, e.g. 5ml', max: 40 }, { key: 'times', label: 'When, e.g. 8am and 8pm', max: 60 }, { key: 'stock', label: 'How many left', max: 20 }],
@@ -136,6 +143,8 @@ export function renderRecords(root) {
   let extras = null;
   /** Rewards still to be given. @type {{ memberId: string, reward: string, count: number, fromId: string | null, for: string[] }[]} */
   let owed = [];
+  /** Wishes, to show beside birthdays. @type {FamilyRecord[]} */
+  let wishes = [];
   const body = h('div', { class: 'organiser-body records-body' });
   const lockButton = h('span');
 
@@ -150,6 +159,7 @@ export function renderRecords(root) {
     try {
       const data = await api.records(kind);
       if (kind === 'reward') owed = await api.owedRewards();
+      if (kind === 'countdown') wishes = (await api.records('wish').catch(() => ({ records: [] }))).records.map((/** @type {any} */ x) => x.record);
       rows = data.records; extras = data;
     } catch (e) {
       if (/** @type {any} */ (e).status === 403) { load(); return; }
@@ -196,6 +206,11 @@ export function renderRecords(root) {
     if (kind === 'reward') bits.push(`${r.amount} points`);
     if (kind === 'alarm') bits.push(r.done ? 'Off' : r.extra.time || null, r.extra.days ? WEEKDAYS.filter(([d]) => r.extra.days.split(',').includes(d)).map(([, label]) => label).join(', ') : 'Every day');
     if (kind === 'bag') bits.push(WEEKDAYS.filter(([d]) => (r.extra.days || '').split(',').includes(d)).map(([, label]) => label).join(', ') || null, who ? who.name : null);
+    if (kind === 'wish') {
+      const buyer = r.done ? memberOf(r.extra.boughtBy || null) : null;
+      bits.push(who ? `For ${who.name}` : 'For anyone', r.extra.price || null, r.done ? `🛍️ Bought${buyer ? ` by ${buyer.name}` : ''}` : null);
+    }
+    if (kind === 'countdown' && r.memberId && wishes.some((w) => w.memberId === r.memberId)) bits.push(`🎁 ${wishes.filter((w) => w.memberId === r.memberId).length} on their wishlist`);
     if (kind === 'medication') bits.push(who ? `For ${who.name}` : null, r.extra.dose || null, r.extra.times || null, r.extra.stock ? `${r.extra.stock} left` : null);
     if (kind === 'info' && r.body) bits.push(r.body.length > 90 ? `${r.body.slice(0, 90)}…` : r.body);
     const icon = r.extra.emoji || info.icon;
@@ -208,6 +223,12 @@ export function renderRecords(root) {
         kind === 'contact' && r.extra.address ? h('div', { class: 'small' }, r.extra.address) : null),
       who && kind !== 'medication' ? avatar(who) : null,
       kind === 'reward' ? h('button', { class: 'primary', onClick: () => spend(r) }, 'Spend') : null,
+      // Only someone else, unlocked, can mark a wish bought: whoever wished for it never knows.
+      kind === 'wish' && state.member && state.member.grevId !== r.memberId
+        ? h('button', { class: r.done ? '' : 'primary', onClick: async () => {
+          try { await api.completeRecord(r.id); toast(r.done ? `${r.title}: not bought` : `${r.title}: bought 🤫`); } catch (e) { toast(/** @type {Error} */ (e).message); }
+          load();
+        } }, r.done ? '↩ Not bought' : '🛍️ Bought it') : null,
       info.doneLabel && !(kind === 'parcel' && r.done) ? (() => {
         const label = kind === 'alarm' && r.done ? '🔔 Turn on' : /** @type {string} */ (info.doneLabel);
         return h('button', { onClick: async () => { await api.completeRecord(r.id); toast(`${r.title}: ${label}`); load(); } }, label);
@@ -441,7 +462,7 @@ export function renderEmergency(root) {
 
 /** The family hub: every household tool in one place. @param {HTMLElement} root */
 export function renderHub(root) {
-  const order = ['note', 'reminder', 'alarm', 'countdown', 'bin', 'bag', 'contact', 'info', 'reward', 'plant', 'parcel', 'bill', 'medication'];
+  const order = ['note', 'reminder', 'alarm', 'countdown', 'wish', 'bin', 'bag', 'contact', 'info', 'reward', 'plant', 'parcel', 'bill', 'medication'];
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
       h('span', { class: 'title' }, 'Family hub'),

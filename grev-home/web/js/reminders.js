@@ -3,8 +3,9 @@
 // own reminders ("Call the dentist" at 15:00) when they are due. A banner with a chime stays until it is tapped.
 // Alarms ring full screen until someone taps Stop or Snooze. A banner also warns when rain is on the way.
 import { api } from './api.js';
+import { onChange } from './changes.js';
 import { h, formatTime } from './ui.js';
-import { state } from './main.js';
+import { state, awayToday, go } from './main.js';
 import { addNotification } from './notifications.js';
 import { loadEvents, startOfDay, addDays, eventStart, duration } from './cal.js';
 
@@ -25,7 +26,8 @@ const shown = (() => {
 /** @type {AudioContext | null} */
 let audio = null;
 
-function chime() {
+/** Three rising notes. */
+export function chime() {
   try {
     audio = audio || new AudioContext();
     const now = audio.currentTime;
@@ -43,14 +45,14 @@ function chime() {
   } catch { /* no sound device */ }
 }
 
-/** @param {string} icon @param {string} title @param {string} detail @param {string | null} colour @param {boolean} [isPrivate] goes when the screen locks */
-function banner(icon, title, detail, colour, isPrivate) {
+/** @param {string} icon @param {string} title @param {string} detail @param {string | null} colour @param {boolean} [isPrivate] goes when the screen locks @param {() => void} [open] what tapping it opens */
+function banner(icon, title, detail, colour, isPrivate, open) {
   let host = document.getElementById('reminders');
   if (!host) { host = h('div', { id: 'reminders' }); document.body.append(host); }
-  const el = h('button', { class: isPrivate ? 'reminder private' : 'reminder', style: colour ? { borderLeftColor: colour } : {}, onClick: () => el.remove() },
+  const el = h('button', { class: isPrivate ? 'reminder private' : 'reminder', style: colour ? { borderLeftColor: colour } : {}, onClick: () => { el.remove(); if (open) open(); } },
     h('span', { class: 'reminder-icon' }, icon),
     h('span', { class: 'reminder-text' }, h('b', null, title), h('span', null, detail)),
-    h('span', { class: 'reminder-ok' }, 'OK'));
+    h('span', { class: 'reminder-ok' }, open ? 'Open' : 'OK'));
   host.append(el);
   addNotification(icon, title, detail, !!isPrivate);
   chime();
@@ -101,9 +103,11 @@ const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 
 // The times are checked every 15 seconds so nothing rings late, but what's due is only fetched once a minute: building
 // the calendar is the agent's heaviest job, and the tablet asks around the clock.
-const FETCH_EVERY = 60 * 1000;
+// Fetched again when something changes (the change feed), and every five minutes anyway for calendars that update by themselves.
+const FETCH_EVERY = 5 * 60 * 1000;
 /** @type {Map<string, { at: number, value: Promise<any> }>} */
 const fetched = new Map();
+onChange('data', (_, first) => { if (!first) fetched.clear(); });
 /**
  * @template T
  * @param {string} key
@@ -144,6 +148,15 @@ async function check() {
       }
     }
   } catch { /* calendar not reachable just now */ }
+  await leaveBy(now, nameOf, colourOf);
+  // Sunday evening: a look at the week ahead, once.
+  const sunday = new Date();
+  if (sunday.getDay() === 0 && sunday.getHours() >= 18 && sunday.getHours() < 21) {
+    const key = `week-ahead:${todayKey()}`;
+    if (!shown.has(key)) { shown.add(key); banner('🗓️', 'The week ahead', 'See what’s on, who’s working and what’s for tea this week', '#8B5CF6', false, () => go('week')); }
+  }
+  // Away on holiday: reminders and alarms wait until they're back.
+  if (awayToday()) return;
   try {
     const { records } = await recent('reminder', () => api.records('reminder'));
     for (const { record, due } of records) {
@@ -176,6 +189,43 @@ async function check() {
       if (again && !again.record.done) ringAlarm(again.record);
     }
   } catch { /* agent restarting */ }
+}
+
+/** Places it couldn't work out a drive to, or the drive in minutes, by place. @type {Map<string, number | null>} */
+const drives = new Map();
+let leaveByOn = /** @type {boolean | null} */ (null);
+let leaveByChecked = 0;
+
+/**
+ * Leave-by alerts (Settings → Location): for an event with a place in the next three hours, when it's time to leave
+ * (the drive, plus five minutes), a banner and every Dot says so.
+ * @param {number} now @param {(id: string | null) => string} nameOf @param {(id: string | null) => string | null} colourOf
+ */
+async function leaveBy(now, nameOf, colourOf) {
+  try {
+    if (leaveByOn === null || now - leaveByChecked > 10 * 60 * 1000) { leaveByOn = (await api.travel()).on; leaveByChecked = now; }
+    if (!leaveByOn) return;
+    const today = startOfDay(new Date());
+    const events = await recent('events:', () => loadEvents(today, addDays(today, 2)));
+    for (const e of events) {
+      if (e.allDay || e.shift || e.private || !e.location || e.eventId.startsWith('home:')) continue;
+      const start = eventStart(e).getTime();
+      if (start <= now || start - now > 3 * 60 * 60 * 1000) continue;
+      const key = `leave:${e.id}:${e.start}`;
+      if (shown.has(key)) continue;
+      if (!drives.has(e.location)) {
+        const { time } = await api.travel(e.location);
+        drives.set(e.location, time ? time.minutes : null);
+      }
+      const minutes = drives.get(e.location);
+      if (!minutes) continue;
+      if (now < start - (minutes + 5) * 60000) continue;
+      shown.add(key);
+      const who = e.people && e.people.length ? e.people.map(nameOf).join(', ') : nameOf(e.memberId);
+      banner('🚗', `Time to leave for ${e.title}`, `About ${minutes} min drive · starts ${formatTime(eventStart(e), state.status ? state.status.timeFormat : '24h')}${who ? ` · ${who}` : ''}`, colourOf(e.memberId));
+      api.announce(`Time to leave for ${e.title}${who ? `, ${who}` : ''}. It's about ${minutes} minutes' drive.`, []).catch(() => {});
+    }
+  } catch { /* no travel times just now */ }
 }
 
 /** Rain on the way: a banner when the next hour looks wet after a dry one, at most every three hours. */
