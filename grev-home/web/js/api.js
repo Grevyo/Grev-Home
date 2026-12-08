@@ -19,7 +19,22 @@ export class ApiError extends Error {
  * @param {Record<string, string>} [extra] more headers
  * @returns {Promise<any>}
  */
-async function request(method, path, body, extra) {
+function request(method, path, body, extra) {
+  if (method !== 'GET') return send(method, path, body, extra);
+  // The same thing asked for twice at once (two tiles that both want the weather) goes once, and each gets its own copy.
+  const key = `${memberSession}|${JSON.stringify(extra || {})}|${path}`;
+  let pending = inFlight.get(key);
+  if (!pending) {
+    pending = send(method, path, body, extra).finally(() => inFlight.delete(key));
+    inFlight.set(key, pending);
+  }
+  return pending.then((data) => (data && typeof data === 'object' ? structuredClone(data) : data));
+}
+/** GETs on their way, by who's asking and what. @type {Map<string, Promise<any>>} */
+const inFlight = new Map();
+
+/** @param {string} method @param {string} path @param {unknown} [body] @param {Record<string, string>} [extra] */
+async function send(method, path, body, extra) {
   /** @type {Record<string, string>} */
   const headers = { 'X-GrevOS-Token': token, ...(memberSession ? { 'X-GrevOS-Member': memberSession } : {}), ...(extra || {}) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';

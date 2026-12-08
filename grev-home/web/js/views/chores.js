@@ -5,12 +5,15 @@ import { h, toast, avatar, textField, dateText, folds, formatTime } from '../ui.
 import { state } from '../main.js';
 import { startOfDay, addDays, dayKey, sameDay, FAMILY_COLOUR, WEEK, daysText, shortDay } from '../cal.js';
 import { dateField, numberField } from '../pickers.js';
+import { emojiChoices, pictureOf, withPicture } from '../emoji.js';
 import { PERIODS, earns, leaderboard, nameOfChore, ownersOf, peopleFor, pickUpChore, tickChore } from '../chores.js';
 import { openRecords } from './family.js';
 import { editRoutine } from './routines.js';
 
 /** @typedef {import('../chores.js').Chore} Chore @typedef {import('../chores.js').MadeChore} MadeChore */
 
+/** Pictures to start from for a chore; ➕ More has the rest. */
+const CHORE_PICTURES = ['🧹', '🧽', '🍽️', '🧺', '🛏️', '🗑️', '🐶', '🐱', '🌱', '🚗', '🧸', '📚', '🛒', '🚿', '🪟', '🍳'];
 const TREATS = ['🍦 Ice cream', '🍬 Sweets', '🎬 Pick the film', '🎮 Extra screen time', '🌙 Stay up later', '💷 Pocket money'];
 const CATEGORIES = ['🍽️ Kitchen', '🧽 Cleaning', '🧺 Laundry', '🛏️ Bedrooms', '🛁 Bathroom', '🌳 Garden', '🐾 Pets', '🛒 Shopping', '🏫 School', '🚗 Car', '🔧 Jobs'];
 /** @type {[string, string][]} */
@@ -191,6 +194,9 @@ export function choresPart(body, showing) {
               e.stopPropagation();
               try { await api.forgetMade(c.id); made = made.filter((x) => x !== c); draw(); } catch (x) { fail(x); }
             } }, '✕'))))])) : '',
+        part('picture', pictureOf(draft.title) || '🖼️', 'Picture', pictureOf(draft.title) ? 'Shown before its name' : 'None',
+          emojiChoices({ value: pictureOf(draft.title), suggested: CHORE_PICTURES, title: 'A picture for the chore', onPick: (e) => { draft.title = withPicture(draft.title, e); draw(); } }),
+          pictureOf(draft.title) ? h('button', { class: 'ghost', onClick: () => { draft.title = withPicture(draft.title, ''); draw(); } }, '✕ No picture') : ''),
         part('who', '👥', 'Who', who,
           h('label', null, 'Who it’s for'), choices(...ONLY.map(([id, label]) => choice(label, draft.for === id, () => { draft.for = /** @type {any} */ (id); }))),
           h('label', null, 'Whose job (choose as many as you like)'),
