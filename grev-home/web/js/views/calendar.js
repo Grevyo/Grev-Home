@@ -6,6 +6,7 @@ import { h, avatar, dontTap, toast, textField, formatTime, closeOverlay, dateTex
 import { qrCanvas } from '../qr.js';
 import { state, go, onBack } from '../main.js';
 import { dateField, numberField, timeField } from '../pickers.js';
+import { emojiChoices, pictureOf, withPicture } from '../emoji.js';
 import { timeOn, shiftMinutes, hoursOn } from './work.js';
 import {
   startOfDay, addDays, startOfWeek, dayKey, parseDay, sameDay, eventStart, eventsOnDay,
@@ -736,6 +737,17 @@ export function renderCalendar(root) {
         : `${date(draft.start)}, ${formatTime(draft.start, format)}${draft.minutes ? ` – ${last && `${last}, `}${formatTime(end, format)}` : ''}`;
     };
 
+    // A picture for the event: kept as an emoji at the start of its title, so it shows anywhere the title does.
+    const EVENT_PICTURES = ['🦷', '🩺', '💇', '🎂', '🎉', '🍽️', '🎬', '⚽', '🏊', '🎵', '🏫', '✈️', '🚗', '🛒', '🐶', '💼'];
+    const picturePart = () => {
+      const chosen = pictureOf(draft.title);
+      /** @param {string} e */
+      const pick = (e) => { draft.title = withPicture(draft.title, e); title.set(draft.title); paint(); };
+      return part('picture', chosen || '🖼️', 'Picture', chosen ? 'Shown before its name' : 'None',
+        emojiChoices({ value: chosen, suggested: EVENT_PICTURES, title: 'A picture for the event', onPick: pick }),
+        chosen ? h('button', { class: 'ghost', onClick: () => pick('') }, '✕ No picture') : '');
+    };
+
     const paintShift = () => {
       const people = draft.routine === 'school' ? pupils : workers;
       const who = people.find((m) => m.grevId === draft.people[0]);
@@ -810,6 +822,7 @@ export function renderCalendar(root) {
       const alert = (/** @type {number} */ m) => (m ? `${duration(m)} before` : 'When it starts');
       part.show(title.el, [
         kindPart(),
+        picturePart(),
         part('when', '🕒', 'When', when(),
           h('div', { class: 'choices' },
             choice('At a time', !draft.allDay, () => { if (draft.allDay) draft.start = timeOn(draft.start, '09:00'); draft.allDay = false; }),

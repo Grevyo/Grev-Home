@@ -35,6 +35,16 @@ export function emojiChoices({ value, suggested, onPick, title = 'Pick a picture
   return box;
 }
 
+/** An emoji at the start of a title ("🦷 Dentist"), which is how events and chores keep their picture. */
+const LEADING = /^(\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier}|‍\p{Extended_Pictographic}️?)*)\s*/u;
+/** The picture at the start of a title, or ''. @param {string} title */
+export const pictureOf = (title) => (LEADING.exec(title || '') || ['', ''])[1];
+/** The title with its picture changed (or taken off, with ''). @param {string} title @param {string} emoji */
+export const withPicture = (title, emoji) => {
+  const words = (title || '').replace(LEADING, '');
+  return emoji ? `${emoji} ${words}` : words;
+};
+
 /** All the emoji, a kind at a time, over everything. @param {string} title @param {string | null | undefined} chosen @param {(emoji: string) => void} pick */
 export function openEmojiSheet(title, chosen, pick) {
   let kind = Math.max(0, KINDS.findIndex(([, , list]) => !!chosen && list.split(' ').includes(chosen)));
