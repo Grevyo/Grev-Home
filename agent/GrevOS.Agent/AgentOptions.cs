@@ -37,6 +37,8 @@ public sealed class AgentOptions
     /// <summary>Base URL for place search (GREVOS_GEOCODING_URL).</summary>
     public string GeocodingBaseUrl { get; init; } = "https://geocoding-api.open-meteo.com";
 
+    /// <summary>What a barcode is (GREVOS_FOOD_URL): Open Food Facts.</summary>
+    public string FoodBaseUrl { get; init; } = "https://world.openfoodfacts.org";
     /// <summary>Address search, for how far an event's place is (GREVOS_ADDRESS_URL): OpenStreetMap's Nominatim.</summary>
     public string AddressBaseUrl { get; init; } = "https://nominatim.openstreetmap.org";
 
@@ -86,6 +88,7 @@ public sealed class AgentOptions
             RadioBaseUrl = Env("GREVOS_RADIO_URL") ?? defaults.RadioBaseUrl,
             GeocodingBaseUrl = Env("GREVOS_GEOCODING_URL") ?? defaults.GeocodingBaseUrl,
             AddressBaseUrl = Env("GREVOS_ADDRESS_URL") ?? defaults.AddressBaseUrl,
+            FoodBaseUrl = Env("GREVOS_FOOD_URL") ?? defaults.FoodBaseUrl,
             RouteBaseUrl = Env("GREVOS_ROUTE_URL") ?? defaults.RouteBaseUrl,
             UpdateFeedUrl = Env("GREVOS_UPDATE_URL") ?? defaults.UpdateFeedUrl,
             GrevDadUrl = Env("GREVOS_GREVDAD_URL") ?? defaults.GrevDadUrl,

@@ -113,8 +113,10 @@ public sealed partial class DotsService
 
     private readonly AppSessionService _apps;
 
-    public DotsService(AgentOptions options, AiAgentService ai, HomeStore store, MemberSessions sessions, VoiceService voices, AppSessionService apps, ILogger<DotsService> logger)
+    public DotsService(AgentOptions options, AiAgentService ai, HomeStore store, MemberSessions sessions, VoiceService voices, AppSessionService apps, ILogger<DotsService> logger,
+        IServiceProvider? services = null)
     {
+        _services = services;
         _ai = ai;
         _apps = apps;
         _store = store;
@@ -624,13 +626,49 @@ public sealed partial class DotsService
             _started[dot.Id] = (question, now + TimeSpan.FromSeconds(30));
             return new(Say: "Go on.", Listen: true);
         }
+        // Not for a guest: the day ahead is the family's (a guest's "good morning" goes to the AI, which keeps to what guests may hear).
+        if (!joined && speaker.Kind != "guest" && await GreetingAsync(dot, question, speaker.GrevId, ct) is { } greeting) return greeting;
         // A conversation: the answer to its question goes with what was said before (the same person, for a little while).
         var history = _talks.TryGetValue(dot.Id, out var talk) && talk.Until > now && talk.Who == speaker.GrevId ? talk.Said : [];
         var reply = await _ai.AskAsync(question, history, speaker.GrevId, speaker.GrevId, ct, guest: speaker.Kind == "guest");
         _talks[dot.Id] = (speaker.GrevId, [.. history.TakeLast(8), new AiMessage("user", question), new AiMessage("assistant", reply.Reply)], now + Conversation);
         var done = Shown(dot, reply.Reply, reply.Show);
         // It asked something back: the Dot listens straight away, with no wake word.
-        return done.Play is null && done.Show is null && reply.Reply.TrimEnd().EndsWith('?') ? done with { Listen = true } : done;
+        return done.Play is null && done.Show is null && AsksBack(reply.Reply) ? done with { Listen = true } : done;
+    }
+
+    private readonly IServiceProvider? _services;
+
+    /// <summary>
+    /// "Good morning" (the day at a glance, as on the Today screen) and "goodnight" (the screen goes to sleep, and what's
+    /// first tomorrow). Null when it's neither, or there's no briefing to give.
+    /// </summary>
+    private async Task<DotReply?> GreetingAsync(GrevDot dot, string said, string? who, CancellationToken ct)
+    {
+        if (_services?.GetService(typeof(Assistant.BriefingService)) is not Assistant.BriefingService briefing) return null;
+        if (GoodnightPattern().IsMatch(said))
+        {
+            ShowOnScreen(new AiShow("sleep", "", "Goodnight"), said, dot.Settings.Name);
+            var tomorrow = await briefing.GetAsync(who, true, ct);
+            var first = tomorrow.Items.Where(i => i.Kind is "event" or "bins" or "bag" or "school" or "reminder").Take(3).Select(i => i.Text.TrimEnd('.')).ToList();
+            return new(Say: first.Count == 0 ? "Goodnight! Nothing's on first thing tomorrow." : $"Goodnight! Tomorrow: {string.Join("; ", first)}.");
+        }
+        if (!Assistant.BriefingService.IsAsk(said)) return null;
+        var day = await briefing.GetAsync(who, said.Contains("tomorrow", StringComparison.OrdinalIgnoreCase) ? true : null, ct);
+        return new(Say: day.Spoken);
+    }
+
+    [GeneratedRegex(@"^\W*(?:(?:hey|ok|okay)\s+)?(?:grev(?:mind)?[,!]?\s*)?(?:good\s*night|night(?:\s*night)?|nighty?\s*night)(?:\s+(?:everyone|everybody|all|grev(?:mind)?|house))?\W*$", RegexOptions.IgnoreCase)]
+    private static partial Regex GoodnightPattern();
+
+    /// <summary>Whether an answer asks something back, so the Dot should listen for it: its last sentence is a question.</summary>
+    internal static bool AsksBack(string reply)
+    {
+        // Past anything after the question mark that isn't words: quotes, brackets, emoji.
+        var end = reply.TrimEnd();
+        var i = end.Length - 1;
+        while (i >= 0 && !char.IsLetterOrDigit(end[i]) && end[i] is not ('?' or '.' or '!')) i--;
+        return i >= 0 && end[i] == '?';
     }
 
     private static readonly TimeSpan Conversation = TimeSpan.FromMinutes(2);

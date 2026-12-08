@@ -91,6 +91,9 @@ public sealed class AgentFixture : IAsyncLifetime
             services.AddHttpClient(GrevOS.Agent.SmartHome.SmartHomeService.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => Feeds)
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            services.AddHttpClient(GrevOS.Agent.Calendar.PhotoImport.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => Feeds)
+                .SetHandlerLifetime(Timeout.InfiniteTimeSpan);
             services.AddHttpClient<GrevOS.Agent.Online.TravelService>()
                 .ConfigurePrimaryHttpMessageHandler(() => Feeds)
                 .SetHandlerLifetime(Timeout.InfiniteTimeSpan);

@@ -64,10 +64,10 @@ public static partial class AgentHost
         });
 
         // Events from a photo: a code for the phone to scan, then what was read.
-        api.MapPost("/import/photo", (GrevOS.Agent.Calendar.PhotoImport import, GrevOS.Agent.SystemServices.RemoteService remote) =>
+        api.MapPost("/import/photo", (string? kind, GrevOS.Agent.Calendar.PhotoImport import, GrevOS.Agent.SystemServices.RemoteService remote) =>
         {
             if (remote.Get().Address is not { } at || options.DotsPort <= 0) return Problem("Grev Home isn't on the home Wi-Fi, so a phone can't reach it.");
-            var (code, expires) = import.Start();
+            var (code, expires) = import.Start(kind ?? "events");
             return Results.Ok(new { code, expires, url = $"http://{at}:{options.DotsPort}/dots/phone/{code}" });
         });
         api.MapGet("/import/photo/{code}", (string code, GrevOS.Agent.Calendar.PhotoImport import) =>
@@ -116,7 +116,7 @@ public static partial class AgentHost
 
         // A phone sending a photo to read events from (PhotoImport): the code in the address is the key.
         dot.MapGet("/phone/{code}", (string code, GrevOS.Agent.Calendar.PhotoImport import) =>
-            import.Get(code) is { State: "waiting" } ? Results.Content(GrevOS.Agent.Calendar.PhotoImport.PhonePage(code), "text/html; charset=utf-8")
+            import.Get(code) is { State: "waiting" } waiting ? Results.Content(GrevOS.Agent.Calendar.PhotoImport.PhonePage(code, waiting.Kind), "text/html; charset=utf-8")
             : Results.Content("<!DOCTYPE html><meta name=viewport content=\"width=device-width\"><p style=\"font:20px system-ui;padding:24px\">That code has been used or has run out. Start again on the screen.</p>", "text/html; charset=utf-8"));
         dot.MapPost("/phone/{code}", async (string code, HttpRequest request, GrevOS.Agent.Calendar.PhotoImport import, CancellationToken ct) =>
         {

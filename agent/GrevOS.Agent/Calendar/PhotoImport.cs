@@ -11,8 +11,15 @@ namespace GrevOS.Agent.Calendar;
 /// <summary>An event read from a photo, to check before it goes on the calendar. Start and End are HH:mm, or null all day.</summary>
 public sealed record FoundEvent(string Title, string Date, string? Start, string? End, string? Location, string? Notes);
 
-/// <summary>One photo on its way: waiting for the phone, reading it, ready (with what it found) or failed.</summary>
-public sealed record PhotoImportState(string State, IReadOnlyList<FoundEvent> Events, string? Error, DateTimeOffset Expires);
+/// <summary>Something for home supplies read from a receipt or a barcode. PackSize and Unit come with a barcode, when it says.</summary>
+public sealed record FoundItem(string Name, double Quantity, double? PackSize = null, string? Unit = null, string? Barcode = null);
+
+/// <summary>
+/// One photo on its way: waiting for the phone, reading it, ready (with what it found) or failed. Kind is what it's of:
+/// "events" (a letter or invite), "receipt" or "barcode".
+/// </summary>
+public sealed record PhotoImportState(string State, IReadOnlyList<FoundEvent> Events, string? Error, DateTimeOffset Expires, string Kind = "events",
+    IReadOnlyList<FoundItem>? Items = null);
 
 /// <summary>
 /// Events from a photo: the screen shows a code to scan, the phone opens a page on the tablet (over the home Wi-Fi, on the
@@ -20,18 +27,20 @@ public sealed record PhotoImportState(string State, IReadOnlyList<FoundEvent> Ev
 /// that can see reads the photo itself; otherwise the words are read off it first (tesseract), and it reads those. Each
 /// code works once, for fifteen minutes. Nothing is kept after it's read.
 /// </summary>
-public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner, ILogger<PhotoImport> logger)
+public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner, IHttpClientFactory http, AgentOptions options, ILogger<PhotoImport> logger)
 {
+    public const string HttpClientName = "food";
+    public static readonly string[] Kinds = ["events", "receipt", "barcode"];
     public const int MostBytes = 12 * 1024 * 1024;
     private static readonly TimeSpan Lasts = TimeSpan.FromMinutes(15);
     private readonly ConcurrentDictionary<string, PhotoImportState> _imports = new();
 
-    public (string Code, DateTimeOffset Expires) Start()
+    public (string Code, DateTimeOffset Expires) Start(string kind = "events")
     {
         foreach (var (old, s) in _imports) if (s.Expires < DateTimeOffset.UtcNow) _imports.TryRemove(old, out _);
         var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(9)).ToLowerInvariant();
         var expires = DateTimeOffset.UtcNow + Lasts;
-        _imports[code] = new("waiting", [], null, expires);
+        _imports[code] = new("waiting", [], null, expires, Kinds.Contains(kind) ? kind : "events");
         return (code, expires);
     }
 
@@ -46,8 +55,12 @@ public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner
         {
             try
             {
-                var found = await ReadAsync(photo, type, CancellationToken.None);
-                _imports[code] = waiting with { State = "ready", Events = found };
+                _imports[code] = waiting.Kind switch
+                {
+                    "receipt" => waiting with { State = "ready", Items = await ReceiptAsync(photo, type, CancellationToken.None) },
+                    "barcode" => waiting with { State = "ready", Items = [await BarcodeAsync(photo, CancellationToken.None)] },
+                    _ => waiting with { State = "ready", Events = await ReadAsync(photo, type, CancellationToken.None) },
+                };
             }
             catch (Exception ex)
             {
@@ -85,6 +98,99 @@ public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner
         return Parse(await ai.ReadAsync(Instructions(today), $"The events in this text, read off a photo:\n\n{words[..Math.Min(8000, words.Length)]}", null, type, ct))
             ?? throw new PhotoProblem("Local AI didn't send back events it could use. Try again.");
     }
+
+    private static string ReceiptInstructions => """
+        You read photos and text of shopping receipts and list the groceries and household things bought.
+        Reply with only JSON: an array of objects with "name" (what it is, as a family would say it, without the brand or size:
+        "Semi-skimmed milk", "Bananas", "Toilet roll") and "quantity" (how many were bought, a number; 1 if it doesn't say).
+        Leave out bags, deposits, discounts, totals, payments and anything that isn't a thing bought. If there are none, reply [].
+        """;
+
+    /// <summary>What was bought, from a photo of the receipt.</summary>
+    internal async Task<IReadOnlyList<FoundItem>> ReceiptAsync(byte[] photo, string type, CancellationToken ct)
+    {
+        if (ai.Connection is null) throw new PhotoProblem("Connect Local AI first (Settings → Local AI): it reads the receipt.");
+        try
+        {
+            if (ParseItems(await ai.ReadAsync(ReceiptInstructions, "What was bought on this receipt:", photo, type, ct)) is { } seen) return seen;
+        }
+        catch (HttpRequestException ex) { logger.LogInformation("The AI couldn't take the receipt itself ({Message}), so reading its words first", ex.Message); }
+        var words = await WordsAsync(photo, ct);
+        if (string.IsNullOrWhiteSpace(words)) throw new PhotoProblem("Couldn't make out the receipt. Try again with it flat, close up and well lit.");
+        return ParseItems(await ai.ReadAsync(ReceiptInstructions, $"What was bought, from this receipt's text:\n\n{words[..Math.Min(8000, words.Length)]}", null, type, ct))
+            ?? throw new PhotoProblem("Local AI didn't send back a list it could use. Try again.");
+    }
+
+    /// <summary>The things in the AI's reply, checked; null when it isn't the JSON asked for.</summary>
+    internal static IReadOnlyList<FoundItem>? ParseItems(string? reply)
+    {
+        if (reply is null) return null;
+        var (from, to) = (reply.IndexOf('['), reply.LastIndexOf(']'));
+        if (from < 0 || to <= from) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(reply[from..(to + 1)]);
+            var found = new List<FoundItem>();
+            foreach (var e in doc.RootElement.EnumerateArray())
+            {
+                if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String || n.GetString()!.Trim() is not { Length: > 0 } name) continue;
+                var quantity = e.TryGetProperty("quantity", out var q) && q.ValueKind == JsonValueKind.Number && q.GetDouble() is > 0 and <= 100 and var count ? Math.Round(count) : 1;
+                var same = found.FindIndex(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (same >= 0) found[same] = found[same] with { Quantity = found[same].Quantity + quantity };
+                else found.Add(new FoundItem(name[..Math.Min(60, name.Length)], Math.Max(1, quantity)));
+                if (found.Count == 60) break;
+            }
+            return found;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>What a barcode on a photo is: read by zbar, looked up on Open Food Facts.</summary>
+    internal async Task<FoundItem> BarcodeAsync(byte[] photo, CancellationToken ct)
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"grevos-barcode-{Guid.NewGuid():N}");
+        string code;
+        try
+        {
+            await File.WriteAllBytesAsync(file, photo, ct);
+            var read = await runner.RunAsync("zbarimg", ["--quiet", "--raw", file], ct);
+            code = read.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(c => BarcodePattern().IsMatch(c)) ?? "";
+        }
+        finally { try { File.Delete(file); } catch (IOException) { } }
+        if (code.Length == 0) throw new PhotoProblem("Couldn't find a barcode. Try again closer, with the lines straight and sharp.");
+        return await LookUpAsync(code, ct) ?? new FoundItem("", 1, Barcode: code);
+    }
+
+    /// <summary>A product by its barcode, from Open Food Facts; null when it isn't known there.</summary>
+    internal async Task<FoundItem?> LookUpAsync(string code, CancellationToken ct)
+    {
+        try
+        {
+            using var client = http.CreateClient(HttpClientName);
+            var got = await client.GetAsync($"{options.FoodBaseUrl}/api/v2/product/{code}.json?fields=product_name,product_name_en,generic_name,quantity", ct);
+            if (!got.IsSuccessStatusCode) return null;
+            using var doc = JsonDocument.Parse(await got.Content.ReadAsStringAsync(ct));
+            if (!doc.RootElement.TryGetProperty("product", out var product)) return null;
+            string? Text(string name) => product.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString()!.Trim() is { Length: > 0 } t ? t : null;
+            if ((Text("product_name_en") ?? Text("product_name") ?? Text("generic_name")) is not { } name) return null;
+            var (size, unit) = Text("quantity") is { } q && SizePattern().Match(q) is { Success: true } m
+                && double.TryParse(m.Groups["n"].Value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n)
+                ? m.Groups["u"].Value.ToLowerInvariant() switch { "kg" => (n * 1000, "g"), "l" => (n * 1000, "ml"), "cl" => (n * 10, "ml"), var u => (n, u) }
+                : ((double?)null, (string?)null);
+            return new FoundItem(name[..Math.Min(60, name.Length)], 1, size, unit, code);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            logger.LogInformation("Couldn't look up a barcode: {Message}", ex.Message);
+            return null;
+        }
+    }
+
+    [GeneratedRegex(@"^\d{8,14}$")]
+    private static partial Regex BarcodePattern();
+
+    [GeneratedRegex(@"(?<n>\d+(?:[.,]\d+)?)\s*(?<u>kg|g|ml|cl|l)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex SizePattern();
 
     /// <summary>The words on a photo, read by tesseract.</summary>
     private async Task<string> WordsAsync(byte[] photo, CancellationToken ct)
@@ -129,10 +235,18 @@ public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner
     private static partial Regex TimePattern();
 
     /// <summary>The page the phone opens: take or choose a photo, and send it.</summary>
-    public static string PhonePage(string code) => $$"""
+    public static string PhonePage(string code, string kind = "events")
+    {
+        var (title, about, button) = kind switch
+        {
+            "receipt" => ("🧾 Shopping from a receipt", "Take a photo of the whole receipt, flat and well lit. Grev Home reads what was bought and shows it on the screen to check.", "Take a photo of the receipt"),
+            "barcode" => ("📦 Scan a barcode", "Take a close photo of the barcode, with the lines straight and sharp. Grev Home looks up what it is.", "Take a photo of the barcode"),
+            _ => ("📷 Events from a photo", "Take a photo of a school letter, invite or rota, flat and well lit. Grev Home reads the events and shows them on the screen to check.", "Take or choose a photo"),
+        };
+        return $$"""
         <!DOCTYPE html>
         <html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Grev Home: events from a photo</title>
+        <title>Grev Home</title>
         <style>
           body { margin: 0; font: 18px/1.5 system-ui, sans-serif; background: #070b1a; color: #eef3ff; display: grid; place-items: center; min-height: 100vh; }
           main { width: min(92vw, 460px); text-align: center; }
@@ -143,9 +257,9 @@ public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner
           #status { min-height: 1.5em; font-weight: 600; }
         </style></head>
         <body><main>
-          <h1>📷 Events from a photo</h1>
-          <p>Take a photo of a school letter, invite or rota, flat and well lit. Grev Home reads the events and shows them on the screen to check.</p>
-          <label>Take or choose a photo<input id="photo" type="file" accept="image/*" capture="environment"></label>
+          <h1>{{title}}</h1>
+          <p>{{about}}</p>
+          <label>{{button}}<input id="photo" type="file" accept="image/*" capture="environment"></label>
           <div id="status"></div>
         </main>
         <script>
@@ -162,4 +276,5 @@ public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner
           });
         </script></body></html>
         """;
+    }
 }

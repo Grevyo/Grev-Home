@@ -8,6 +8,7 @@ import { h, formatTime } from './ui.js';
 import { state, awayToday, go } from './main.js';
 import { addNotification } from './notifications.js';
 import { loadEvents, startOfDay, addDays, eventStart, duration } from './cal.js';
+import { isNightTime } from './appearance.js';
 
 const EVENT_LEAD = 10; // minutes
 /** Reminders already shown (by event or record id and time), so each shows once, even after Grev Home restarts. */
@@ -151,6 +152,9 @@ async function check() {
     }
   } catch { /* calendar not reachable just now */ }
   await leaveBy(now, nameOf, colourOf);
+  await bedtime(status);
+  useItUp();
+  birthdays(status);
   // Sunday evening: a look at the week ahead, once.
   const sunday = new Date();
   if (sunday.getDay() === 0 && sunday.getHours() >= 18 && sunday.getHours() < 21) {
@@ -243,6 +247,77 @@ async function checkRain() {
     localStorage.setItem('rain-alert', String(Date.now()));
     banner('🌧️', 'Rain on the way', `Likely from about ${hours[1].time.slice(11, 16)}: bring the washing in and take a coat.`, '#2FC7FF');
   } catch { /* no weather just now */ }
+}
+
+/**
+ * Bedtime wind-down: once, at the time set in Settings, a banner opens the routines, the screen dims and the Dots can say
+ * so. The screen's brightness comes back the next morning, after the lock screen's own night dimming has finished.
+ * @param {NonNullable<typeof state.status>} status
+ */
+async function bedtime(status) {
+  const d = new Date();
+  const kept = localStorage.getItem('bedtime-brightness');
+  if (kept && localStorage.getItem('bedtime-day') !== todayKey() && d.getHours() >= 6 && !isNightTime(d, status.appearance)) {
+    localStorage.removeItem('bedtime-brightness');
+    api.setBrightness(Number(kept)).catch(() => {});
+  }
+  const bed = status.bedtime;
+  if (!bed) return;
+  const [hh, mm] = bed.time.split(':').map(Number);
+  const late = d.getHours() * 60 + d.getMinutes() - (hh * 60 + mm);
+  const key = `bedtime:${todayKey()}`;
+  if (late < 0 || late > 30 || shown.has(key)) return;
+  shown.add(key);
+  banner('🌙', 'Bedtime', 'Time to wind down: teeth, pyjamas and a story', '#8B5CF6', false, () => go('routines'));
+  if (bed.announce) api.announce('It’s bedtime. Time to get ready for bed.', []).catch(() => {});
+  if (bed.dim) {
+    try {
+      const b = await api.brightness();
+      if (b.available && b.percent > 30) {
+        if (!localStorage.getItem('bedtime-brightness')) localStorage.setItem('bedtime-brightness', String(b.percent));
+        localStorage.setItem('bedtime-day', todayKey());
+        await api.setBrightness(30);
+      }
+    } catch { /* no brightness control here */ }
+  }
+}
+
+/** Teatime: food near its date that nothing planned uses, once a day, with a recipe of the family's that would. */
+async function useItUp() {
+  const d = new Date();
+  const key = `use-up:${todayKey()}`;
+  if (d.getHours() < 16 || d.getHours() >= 19 || shown.has(key)) return;
+  shown.add(key);
+  try {
+    const food = await api.useUp();
+    if (!food.length) return;
+    const idea = food.find((f) => f.recipe);
+    const names = food.slice(0, 3).map((f) => f.name).join(', ');
+    banner('⏳', 'Use it up', `${names}${food.length > 3 ? ` and ${food.length - 3} more` : ''} ${food.length === 1 ? 'is' : 'are'} near the date${idea ? `: how about ${idea.recipe}?` : ''}`, '#F59E0B', false, () => go('meals'));
+  } catch { /* no supplies just now */ }
+}
+
+/**
+ * Two weeks and three days before someone's birthday: a nudge, only while someone else is unlocked (so it stays a
+ * surprise), that opens the wishlists.
+ * @param {NonNullable<typeof state.status>} status
+ */
+function birthdays(status) {
+  const viewer = state.member;
+  if (!viewer) return;
+  const today = startOfDay(new Date());
+  for (const m of status.members) {
+    if (!m.birthday || m.grevId === viewer.grevId) continue;
+    const [, mm, dd] = m.birthday.split('-').map(Number);
+    let next = new Date(today.getFullYear(), mm - 1, dd);
+    if (next < today) next = new Date(today.getFullYear() + 1, mm - 1, dd);
+    const days = Math.round((next.getTime() - today.getTime()) / 86400000);
+    if (days !== 14 && days !== 3) continue;
+    const key = `birthday:${m.grevId}:${next.getFullYear()}:${days}:${viewer.grevId}`;
+    if (shown.has(key)) continue;
+    shown.add(key);
+    banner('🎂', `${m.name}’s birthday is in ${days === 14 ? 'two weeks' : 'three days'}`, 'See their wishlist for ideas', m.colour, true, () => go('records', 'wish'));
+  }
 }
 
 let started = false;

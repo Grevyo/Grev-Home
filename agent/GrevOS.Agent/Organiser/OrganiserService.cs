@@ -270,6 +270,32 @@ public sealed class OrganiserService
         return changed > 0 ? GetItems(listId).First(i => i.Id == itemId) : null;
     }
 
+    private static readonly string[] GrownUpPacking = ["Clothes", "Pyjamas", "Toothbrush", "Toiletries", "Medicines", "Phone charger", "Swimwear", "Sunglasses"];
+    private static readonly string[] ChildPacking = ["Clothes", "Pyjamas", "Toothbrush", "Favourite toy", "Books", "Swimwear", "Hat", "Something for the journey"];
+    private static readonly string[] HousePacking = ["Passports", "Tickets and bookings", "Chargers", "First aid kit", "Snacks for the journey", "Turn the heating down", "Lock up"];
+
+    /// <summary>
+    /// A packing list for each of the family and one for the house ("Packing: Sam"), for going away. Ones made before are
+    /// used again with everything unticked, so what was added last time is there.
+    /// </summary>
+    public IReadOnlyList<FamilyList> PackingLists(IEnumerable<Data.Member> members)
+    {
+        var wanted = members.Select(m => ($"Packing: {m.Name}", m.IsAdmin || m.Role == "adult" ? GrownUpPacking : ChildPacking))
+            .Append(("Packing: House", HousePacking)).ToList();
+        var lists = GetLists();
+        foreach (var (name, things) in wanted)
+        {
+            if (lists.FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase)) is { } made)
+            {
+                Execute("UPDATE list_items SET done = 0, done_by = NULL, done_at = NULL WHERE list_id = $list", ("$list", made.Id));
+                continue;
+            }
+            var list = AddList(name, "🧳");
+            foreach (var thing in things.Reverse()) AddItem(list.Id, thing, null); // newest first: so they read in this order
+        }
+        return GetLists().Where(l => wanted.Any(w => string.Equals(w.Item1, l.Name, StringComparison.OrdinalIgnoreCase))).ToList();
+    }
+
     public bool RemoveItem(string listId, string itemId) =>
         Execute("DELETE FROM list_items WHERE id = $id AND list_id = $list", ("$id", itemId), ("$list", listId)) > 0;
 
@@ -612,6 +638,9 @@ public sealed class OrganiserService
 
     private static FamilyList? FindList(IReadOnlyList<FamilyList> lists, string wanted) => lists.FirstOrDefault(l => string.Equals(l.Name, wanted, StringComparison.OrdinalIgnoreCase))
         ?? lists.FirstOrDefault(l => l.Name.Contains(wanted, StringComparison.OrdinalIgnoreCase) || wanted.Contains(l.Name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The shopping list's id, if there is one.</summary>
+    public string? ShoppingListId() => GetLists() is var lists && (FindList(lists, "Shopping") ?? lists.FirstOrDefault(l => l.Icon == "🛒")) is { } list ? list.Id : null;
 
     /// <summary>What's still to buy.</summary>
     public IEnumerable<string> ShoppingList() => GetLists() is var lists && (FindList(lists, "Shopping") ?? lists.FirstOrDefault(l => l.Icon == "🛒")) is { } list

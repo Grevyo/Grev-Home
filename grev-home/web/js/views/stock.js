@@ -7,6 +7,7 @@ import { h, avatar, toast, textField, openKeyboard, dateText, folds } from '../u
 import { dateField, numberField, openKeypad } from '../pickers.js';
 import { state, onBack } from '../main.js';
 import { emojiChoices } from '../emoji.js';
+import { photoImport, tickList } from '../photo-import.js';
 
 /**
  * @typedef {{ id: string, name: string, location: string, quantity: number, unit: string, min: number | null,
@@ -245,8 +246,11 @@ export function renderStock(root) {
     } });
   }
 
-  /** @param {StockItem | null} item the one to change @param {string} [start] what to add, which can be made into the one you have */
-  function paintForm(item, start = '') {
+  /**
+   * @param {StockItem | null} item the one to change @param {string} [start] what to add, which can be made into the one you have
+   * @param {{ packSize: number | null, unit: string | null, barcode: string | null }} [scanned] what a barcode said
+   */
+  function paintForm(item, start = '', scanned) {
     const size = item ? item.packSize : null;
     const inPacks = !!size && !!item && (!item.min || item.min % size === 0);
     const fresh = () => ({
@@ -257,10 +261,14 @@ export function renderStock(root) {
       // When to buy more, in whole ones or in what's in them.
       min: item && item.min !== null && inPacks && size ? item.min / size : item ? item.min : null, minInside: !!size && !inPacks,
       people: item && item.people ? item.people : /** @type {string[]} */ ([]),
-      emoji: item ? item.emoji || null : null,
+      emoji: item ? item.emoji || null : null, barcode: item ? item.barcode : null,
       expires: item ? item.expires : null, expiryKind: item ? item.expiryKind : 'use-by', frozenOn: item ? item.frozenOn : null, notes: item ? item.notes : null,
     });
     let data = fresh();
+    if (scanned) {
+      data.barcode = scanned.barcode;
+      if (scanned.packSize && scanned.unit) data = { ...data, size: scanned.packSize, unit: scanned.unit, pack: data.pack || 'packs' };
+    }
     const members = state.status?.members || [];
     const form = h('div', { class: 'editor event-form' });
     const part = folds(form, () => draw(), item ? 'many' : 'what');
@@ -358,12 +366,55 @@ export function renderStock(root) {
     body.replaceChildren(h('div', { class: 'card editor-card part-form' }, h('h2', null, item ? item.name : 'Add to supplies'), form));
   }
 
+  /** A barcode photographed on a phone: what it is fills in a new item. */
+  function scanBarcode() {
+    photoImport({ kind: 'barcode', title: '📦 Scan a barcode', intro: 'Scan this, then take a close photo of the barcode. Grev Home looks up what it is (on Open Food Facts) and fills it in.',
+      ready: (found, show, close) => {
+        const item = (found.items || [])[0];
+        close();
+        // Already here: one more of it.
+        const have = item && item.barcode ? rows.map((r) => r.item).find((i) => i.barcode === item.barcode) : null;
+        if (have) {
+          api.adjustStock(have.id, have.packSize || 1, 'bought', me()).then(() => { toast(`One more ${have.name}`); load(); }, (e) => toast(e.message));
+          return;
+        }
+        if (!item || !item.name) toast('That barcode isn’t known. Type what it is.');
+        paintForm(null, item ? item.name : '', item ? { packSize: item.packSize, unit: item.unit, barcode: item.barcode } : undefined);
+      } });
+  }
+
+  /** A receipt photographed on a phone: what was bought goes into supplies, and off the shopping list. */
+  function fromReceipt() {
+    photoImport({ kind: 'receipt', title: '🧾 Shopping from a receipt', intro: 'Scan this, then take a photo of the receipt. Grev Home reads what was bought for you to check.',
+      ready: (found, show, close, again) => {
+        const items = found.items || [];
+        const footer = (/** @type {HTMLElement[]} */ ...more) => h('div', { class: 'row' }, h('span', { class: 'spacer' }), ...more);
+        if (!items.length) {
+          show(h('p', null, 'Nothing bought found on that receipt.'), footer(h('button', { onClick: close }, 'Close'), h('button', { class: 'primary', onClick: again }, 'Try another')));
+          return;
+        }
+        const { list, button } = tickList(items, (i) => [h('strong', null, i.name), i.quantity > 1 ? h('span', { class: 'muted' }, `  × ${i.quantity}`) : ''],
+          (n) => `Put ${n} away`, async (picked) => {
+            try {
+              const done = await api.shopped(picked.map((i) => ({ name: i.name, quantity: i.quantity })), me());
+              toast(`${done.added} put away${done.ticked ? `, ${done.ticked} off the shopping list` : ''}`);
+              close();
+              await load();
+            } catch (e) { toast(/** @type {Error} */ (e).message); button.removeAttribute('disabled'); }
+          });
+        show(h('p', { class: 'muted' }, 'Here’s what was bought. Untick anything that’s wrong or not kept at home, then put the rest away. It comes off the shopping list too.'),
+          list, footer(h('button', { onClick: close }, 'Cancel'), button));
+      } });
+  }
+
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar supplies-bar' },
       h('span', { class: 'title' }, 'Home supplies'),
       h('span', { class: 'spacer' }),
       found,
-      h('button', { onClick: addSeveral }, '+ Add several'),
+      h('button', { onClick: scanBarcode, 'aria-label': 'Scan a barcode' }, '📦 Barcode'),
+      h('button', { onClick: fromReceipt, 'aria-label': 'Add from a receipt' }, '🧾 Receipt'),
+      h('button', { onClick: addSeveral }, '+ Several'),
       h('button', { class: 'primary', onClick: () => paintForm(null) }, '+ Add')),
     body));
   load();

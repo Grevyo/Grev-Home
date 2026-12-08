@@ -206,6 +206,30 @@ namespace GrevOS.Agent.Kitchen
             return put;
         }
 
+        /// <summary>
+        /// What was bought (from a receipt) goes into home supplies, and comes off the shopping list. Returns how many
+        /// came off the list.
+        /// </summary>
+        public int Shopped(IEnumerable<(string Name, double Quantity)> bought, string? memberId)
+        {
+            var names = new List<string>();
+            foreach (var (name, quantity) in bought)
+            {
+                inventory.Bought(name, quantity, null, memberId);
+                names.Add(name);
+            }
+            if (organiser.ShoppingListId() is not { } listId) return 0;
+            var off = 0;
+            foreach (var item in organiser.GetItems(listId).Where(i => !i.Done))
+            {
+                var wanted = Ingredients.Name(item.Text);
+                if (wanted.Length < 2 || !names.Any(n => InventoryService.Satisfies(n, wanted))) continue;
+                organiser.RemoveItem(listId, item.Id);
+                off++;
+            }
+            return off;
+        }
+
         private static double Counted(string text) => Ingredients.Amount(text, "") is > 0 and var n ? n : 1;
     }
 
@@ -232,6 +256,18 @@ public static partial class AgentHost
 {
     private static void MapMealShoppingApi(RouteGroupBuilder api)
     {
+        // A receipt read from a photo, checked: into home supplies, and off the shopping list.
+        api.MapPost("/inventory/shopped", (ShoppedRequest request, MealShopping meals) =>
+        {
+            var items = (request.Items ?? []).Where(i => !string.IsNullOrWhiteSpace(i.Name) && i.Name.Trim().Length <= 60).Take(60)
+                .Select(i => (i.Name.Trim(), Math.Clamp(i.Quantity, 1, 100))).ToList();
+            if (items.Count == 0) return Problem("Choose what was bought.");
+            return Results.Ok(new { added = items.Count, ticked = meals.Shopped(items, request.MemberId) });
+        });
+
+        // What to use up soon, and a recipe of the family's that uses it.
+        api.MapGet("/meals/use-up", (MealShopping meals) => Results.Ok(meals.UseUp(DateOnly.FromDateTime(DateTime.Now))));
+
         api.MapGet("/meals/plan", (string? from, int? days, MealShopping meals, GrevOS.Agent.Family.SchoolService school, GrevOS.Agent.Calendar.CalendarService calendar) =>
         {
             if (ParseDayOrToday(from) is not { } day) return Problem("Day must look like 2026-12-02.");
@@ -306,3 +342,6 @@ public sealed record MadeRequest(MadeLeft[]? Left, string[]? Gone, string? Membe
 public sealed record MealLinesRequest(string[]? Lines, string? MemberId);
 public sealed record SeveralRequest(string? Text, string? Location, string? MemberId);
 public sealed record MealFillRequest(string? From, string? Slot);
+
+public sealed record ShoppedItem(string Name, double Quantity);
+public sealed record ShoppedRequest(List<ShoppedItem>? Items, string? MemberId);

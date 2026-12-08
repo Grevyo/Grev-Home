@@ -197,8 +197,12 @@ export const api = {
   calendarEvent: (id) => request('GET', `/api/calendar/events/${encodeURIComponent(id)}`),
   /** @param {object} body */
   addCalendarEvent: (body) => request('POST', '/api/calendar/events', body),
-  /** A code for a phone to send a photo to read events from. @returns {Promise<{ code: string, url: string, expires: string }>} */
-  startPhotoImport: () => request('POST', '/api/import/photo'),
+  /** A code for a phone to send a photo to read from. @param {'events' | 'receipt' | 'barcode'} kind @returns {Promise<{ code: string, url: string, expires: string }>} */
+  startPhotoImport: (kind) => request('POST', `/api/import/photo?kind=${kind}`),
+  /** What a receipt said was bought, checked: into home supplies and off the shopping list. @param {{ name: string, quantity: number }[]} items @param {string | null} memberId */
+  shopped: (items, memberId) => request('POST', '/api/inventory/shopped', { items, memberId }),
+  /** Food to use up soon. @returns {Promise<{ name: string, expires: string, recipe: string | null }[]>} */
+  useUp: () => request('GET', '/api/meals/use-up'),
   /** @param {string} code */
   photoImport: (code) => request('GET', `/api/import/photo/${encodeURIComponent(code)}`),
   /** @param {string} id @param {object} body */
@@ -364,6 +368,10 @@ export const api = {
   setTravel: (on) => request('PUT', '/api/travel', { on }),
   /** Holiday mode on (away, from, to, note) or off. @param {{ away: boolean, from?: string, to?: string, note?: string }} body */
   setHoliday: (body) => request('PUT', '/api/holiday', body),
+  /** @returns {Promise<{ id: string, name: string }[]>} */
+  packingLists: () => request('POST', '/api/holiday/packing', {}),
+  /** @param {{ on: boolean, time?: string, dim?: boolean, announce?: boolean }} body */
+  setBedtime: (body) => request('PUT', '/api/bedtime', body),
   // ---- GrevDots ----
   dots: () => request('GET', '/api/dots'),
   /** @param {{ code: string, name: string, room: string, adminGrevId: string, adminPin: string | null }} body */
@@ -374,7 +382,6 @@ export const api = {
   removeDot: (id, approval) => request('POST', `/api/dots/${encodeURIComponent(id)}/remove`, approval),
   /** @param {string} id @param {'flash' | 'chime' | 'say'} kind @param {string} [text] */
   testDot: (id, kind, text) => request('POST', `/api/dots/${encodeURIComponent(id)}/test`, { kind, text: text || null }),
-  /** Waits for something said to a Dot that opens a page. @param {number} [after] */
   /** What a Dot heard and why it answered, newest first. @param {string} id @returns {Promise<{ n: number, at: string, wake: string | null, score: number | null, heard: string, why: string, said: string | null, private: boolean }[]>} */
   dotHeard: (id) => request('GET', `/api/dots/heard?dot=${encodeURIComponent(id)}`),
   /** @param {string} id */
