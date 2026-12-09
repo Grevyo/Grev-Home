@@ -239,9 +239,9 @@ public static partial class AgentHost
             await next();
         });
 
-        // Something changed (anything sent that isn't a GET, but not the screen's and Dots' "still here"): the screen's change feed says so.
+        // Something changed (anything sent that isn't a GET, but not the screen's and Dots' "still here", or camera frames looked at for a barcode): the screen's change feed says so.
         static bool IsChange(PathString path) =>
-            (path.StartsWithSegments("/api") && !path.StartsWithSegments("/api/screen") && !path.StartsWithSegments("/api/display"))
+            (path.StartsWithSegments("/api") && !path.StartsWithSegments("/api/screen") && !path.StartsWithSegments("/api/display") && !path.StartsWithSegments("/api/barcode"))
             || path.StartsWithSegments("/dots/me/ask") || path.StartsWithSegments("/dots/me/press");
         var feed = app.Services.GetRequiredService<ChangeFeed>();
         app.Use(async (context, next) =>

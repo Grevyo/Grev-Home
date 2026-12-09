@@ -203,6 +203,13 @@ export const api = {
   shopped: (items, memberId) => request('POST', '/api/inventory/shopped', { items, memberId }),
   /** Food to use up soon. @returns {Promise<{ name: string, expires: string, recipe: string | null }[]>} */
   useUp: () => request('GET', '/api/meals/use-up'),
+  /** One camera frame to look for a barcode on: what it is, or null while there isn't one. @param {Blob} frame @returns {Promise<any>} */
+  scanBarcode: async (frame) => {
+    const response = await fetch('/api/barcode/scan', { method: 'POST', headers: { 'X-GrevOS-Token': token, 'Content-Type': frame.type }, body: frame });
+    return response.status === 200 ? response.json() : null;
+  },
+  /** What a barcode is, read by the browser itself. @param {string} code */
+  lookUpBarcode: (code) => request('GET', `/api/barcode/${encodeURIComponent(code)}`),
   /** @param {string} code */
   photoImport: (code) => request('GET', `/api/import/photo/${encodeURIComponent(code)}`),
   /** @param {string} id @param {object} body */

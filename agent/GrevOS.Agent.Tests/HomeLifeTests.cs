@@ -342,6 +342,11 @@ public sealed class HomeLifeTests(AgentFixture agent) : IClassFixture<AgentFixtu
             Assert.Equal(new FoundItem("Cola", 1, 1500, "ml", "5000112637922"), await import.BarcodeAsync([1, 2, 3], CancellationToken.None));
             agent.Commands.Respond = _ => new CommandResult(0, "", "");
             await Assert.ThrowsAnyAsync<Exception>(() => import.BarcodeAsync([1, 2, 3], CancellationToken.None));
+            // Held up to the tablet's camera: no barcode in a frame yet, then a code the browser read itself.
+            Assert.Equal(HttpStatusCode.NoContent, (await Client.PostAsync("/api/barcode/scan", new ByteArrayContent([1, 2, 3]))).StatusCode);
+            var looked = await Client.GetFromJsonAsync<JsonElement>("/api/barcode/5000112637922");
+            Assert.Equal("Cola", looked.GetProperty("name").GetString());
+            Assert.Equal(HttpStatusCode.BadRequest, (await Client.GetAsync("/api/barcode/not-a-code")).StatusCode);
         }
         finally { agent.Commands.Respond = _ => new CommandResult(0, "", ""); }
     }

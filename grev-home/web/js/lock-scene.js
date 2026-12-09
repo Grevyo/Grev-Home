@@ -88,7 +88,8 @@ export function lockScene(screen, weather) {
   const paint = () => {
     if (!look) return;
     const behind = look.behind || 'photos';
-    if (behind === 'photos' && !night) photos.play({ ...look, fit: '' });
+    // At night the photos keep going, dimmed with the rest of the screen, resting (plain fades, no videos or panning).
+    if (behind === 'photos') photos.play({ ...(night ? rested(look) : look), fit: '' });
     else { photos.pause(); screen.classList.remove('photos'); }
     screen.dataset.dim = look.dim || '';
     screen.classList.toggle('with-scene', behind === 'scene');
