@@ -31,26 +31,35 @@ export function barcodeCamera(found) {
   let at = 0;
   let timer = 0;
   let done = false;
+  let starts = 0;
 
   const stop = () => { done = true; clearTimeout(timer); stream?.getTracks().forEach((t) => t.stop()); stream = null; };
 
   async function start() {
+    // Only the newest start keeps its camera: one asked for before it (a quick second tap on Other camera) is stopped.
+    const mine = ++starts;
     stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+    /** @type {MediaStream} */
+    let got;
     try {
       const camera = cameras[at];
-      stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+      got = await navigator.mediaDevices.getUserMedia({ audio: false,
         video: { ...(camera ? { deviceId: { exact: camera.deviceId } } : { facingMode: 'environment' }), width: { ideal: 1280 } } });
     } catch {
-      words.textContent = 'Couldn’t start the camera.';
+      if (mine === starts) words.textContent = 'Couldn’t start the camera.';
       return;
     }
-    if (done) { stop(); return; }
+    if (done || mine !== starts) { got.getTracks().forEach((t) => t.stop()); return; }
+    stream = got;
     video.srcObject = stream;
     words.textContent = 'Hold the barcode up to the camera, inside the box.';
     // Names come once the camera's allowed; the back one first when there's a choice.
-    cameras = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+    const found = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+    if (done || mine !== starts) return;
+    cameras = found;
     flip.hidden = cameras.length < 2;
-    const using = stream.getVideoTracks()[0]?.getSettings().deviceId;
+    const using = got.getVideoTracks()[0]?.getSettings().deviceId;
     at = Math.max(0, cameras.findIndex((c) => c.deviceId === using));
     clearTimeout(timer);
     timer = window.setTimeout(look, 500);
