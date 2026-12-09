@@ -39,8 +39,14 @@ const bar = h('header', { class: 'status-bar' },
   h('span', { class: 'spacer' }), mediaControls, actions, ask, account,
   h('button', { class: 'status', 'aria-label': 'Notifications and volume', onClick: openPanel }, bell, mutedIcon, wifiIcon, batteryIcon, time));
 
+/** The clock, written only when the minute changes (it's checked every second). */
+function paintTime() {
+  const now = formatTime(new Date(), state.status ? state.status.timeFormat : '24h');
+  if (time.textContent !== now) time.textContent = now;
+}
+
 function paint() {
-  time.textContent = formatTime(new Date(), state.status ? state.status.timeFormat : '24h');
+  paintTime();
   const unseen = notifications().filter((n) => !n.seen).length;
   bell.textContent = unseen ? `🔔 ${unseen}` : '🔔';
   mutedIcon.hidden = !muted;
@@ -130,5 +136,5 @@ export function startStatusBar() {
   watchVolume();
   check();
   setInterval(check, 30 * 1000);
-  setInterval(paint, 1000);
+  setInterval(paintTime, 1000);
 }

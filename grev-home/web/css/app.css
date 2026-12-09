@@ -1455,5 +1455,11 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 /* Events from a photo */
 .photo-code { display: grid; place-items: center; padding: 12px; }
 .photo-code canvas { background: #fff; padding: 12px; border-radius: 14px; }
+/* A barcode held up to a camera on the tablet. */
+.barcode-view { position: relative; aspect-ratio: 4 / 3; max-height: 50vh; margin: 0 auto 10px; border-radius: 16px; overflow: hidden; background: #000; }
+.barcode-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.barcode-aim { position: absolute; inset: 30% 14%; border: 3px solid var(--accent); border-radius: 12px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.35); }
+.photo-code-small { display: flex; align-items: center; gap: 14px; margin: 10px 0; }
+.photo-code-small canvas { background: #fff; padding: 8px; border-radius: 10px; flex: none; }
 .photo-import .list-item.choice { width: 100%; text-align: left; justify-content: flex-start; gap: 12px; }
 .photo-reading { font-size: 20px; text-align: center; padding: 30px 0; }

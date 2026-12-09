@@ -73,6 +73,18 @@ public static partial class AgentHost
         api.MapGet("/import/photo/{code}", (string code, GrevOS.Agent.Calendar.PhotoImport import) =>
             import.Get(code) is { } state ? Results.Ok(state) : Results.NotFound(new { error = "That code has run out. Start again." }));
 
+        // A barcode held up to a camera on the tablet: one frame at a time until one is read (204 while there isn't one),
+        // or a code the browser read itself, to look up.
+        api.MapPost("/barcode/scan", async (HttpRequest http, GrevOS.Agent.Calendar.PhotoImport import, CancellationToken ct) =>
+        {
+            using var body = new MemoryStream();
+            await http.Body.CopyToAsync(body, ct);
+            if (body.Length is 0 or > 4_000_000) return Problem("Send one camera frame.");
+            return await import.ReadBarcodeAsync(body.ToArray(), ct) is { } code ? Results.Ok(await import.ProductAsync(code, ct)) : Results.NoContent();
+        });
+        api.MapGet("/barcode/{code}", async (string code, GrevOS.Agent.Calendar.PhotoImport import, CancellationToken ct) =>
+            GrevOS.Agent.Calendar.PhotoImport.IsBarcode(code) ? Results.Ok(await import.ProductAsync(code, ct)) : Problem("That isn't a barcode."));
+
         // What the Dots heard and why they answered: one Dot's (dot=id), or all of them.
         api.MapGet("/dots/heard", (string? dot, HttpRequest http, MemberSessions sessions, DotsService dots) =>
             Results.Ok(dots.HeardLog(string.IsNullOrWhiteSpace(dot) ? null : dot, sessions.Who(http))));

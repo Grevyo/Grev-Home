@@ -4,6 +4,7 @@
 import { api } from './api.js';
 import { h, toast, closeOverlay } from './ui.js';
 import { qrCanvas } from './qr.js';
+import { barcodeCamera, hasCamera } from './barcode-camera.js';
 
 /**
  * @typedef {{ title: string, date: string, start: string | null, end: string | null, location: string | null, notes: string | null }} FoundEvent
@@ -16,32 +17,50 @@ import { qrCanvas } from './qr.js';
  *   ready: (found: ImportState, show: (...parts: (HTMLElement | string | null)[]) => void, close: () => void, again: () => void) => void }} how
  */
 export async function photoImport(how) {
-  /** @type {{ code: string, url: string }} */
-  let started;
-  try { started = await api.startPhotoImport(how.kind); } catch (e) { toast(/** @type {Error} */ (e).message); return; }
+  // A barcode can also be held up to a camera on the tablet, when there is one.
+  const camera = how.kind === 'barcode' && await hasCamera();
+  /** @type {{ code: string, url: string } | null} */
+  let started = null;
+  try { started = await api.startPhotoImport(how.kind); } catch (e) { if (!camera) { toast(/** @type {Error} */ (e).message); return; } }
   const overlay = /** @type {HTMLElement} */ (document.getElementById('overlay'));
   const sheet = h('div', { class: 'sheet photo-import' });
   let timer = 0;
-  const close = () => { clearTimeout(timer); closeOverlay(); };
+  /** @type {{ el: HTMLElement, stop: () => void } | null} */
+  let live = null;
+  let found = false;
+  const close = () => { clearTimeout(timer); live?.stop(); closeOverlay(); };
   const again = () => { close(); photoImport(how); };
   /** @param {(HTMLElement | string | null)[]} parts */
   const show = (...parts) => sheet.replaceChildren(h('h2', null, how.title), ...parts.filter((p) => p !== null));
   const footer = (/** @type {HTMLElement[]} */ ...more) => h('div', { class: 'row' }, h('span', { class: 'spacer' }), ...more);
-  show(h('p', { class: 'muted' }, how.intro),
-    h('div', { class: 'photo-code' }, qrCanvas(started.url, 240)),
-    h('p', { class: 'muted small' }, 'Scan it with a phone on the home Wi-Fi. The code works once, for 15 minutes, and the photo isn’t kept.'),
-    footer(h('button', { onClick: close }, 'Cancel')));
+  if (camera) {
+    live = barcodeCamera((item) => { if (found) return; found = true; clearTimeout(timer); how.ready({ state: 'ready', kind: how.kind, events: [], items: [item], error: null }, show, close, again); });
+    show(live.el,
+      started ? h('div', { class: 'photo-code-small' }, qrCanvas(started.url, 120), h('p', { class: 'muted small' }, 'Or scan this with a phone on the home Wi-Fi and take a photo of the barcode.')) : null,
+      footer(h('button', { onClick: close }, 'Cancel')));
+  } else if (started) {
+    show(h('p', { class: 'muted' }, how.intro),
+      h('div', { class: 'photo-code' }, qrCanvas(started.url, 240)),
+      h('p', { class: 'muted small' }, 'Scan it with a phone on the home Wi-Fi. The code works once, for 15 minutes, and the photo isn’t kept.'),
+      footer(h('button', { onClick: close }, 'Cancel')));
+  }
   overlay.replaceChildren(sheet);
+  if (!started) return;
+  const code = started.code;
   const check = async () => {
     timer = 0;
     if (!sheet.isConnected) return;
     /** @type {ImportState} */
     let now;
-    try { now = await api.photoImport(started.code); } catch (e) {
+    try { now = await api.photoImport(code); } catch (e) {
+      if (live) return; // the camera carries on
       show(h('p', null, /** @type {Error} */ (e).message), footer(h('button', { onClick: close }, 'Close')));
       return;
     }
-    if (now.state === 'ready') { how.ready(now, show, close, again); return; }
+    if (found) return;
+    // A photo from the phone wins over the camera.
+    if (now.state !== 'waiting') live?.stop();
+    if (now.state === 'ready') { found = true; how.ready(now, show, close, again); return; }
     if (now.state === 'failed') {
       show(h('p', null, now.error || 'Couldn’t read that photo.'), footer(h('button', { onClick: close }, 'Close'), h('button', { class: 'primary', onClick: again }, 'Try again')));
       return;

@@ -148,18 +148,28 @@ public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner
     /// <summary>What a barcode on a photo is: read by zbar, looked up on Open Food Facts.</summary>
     internal async Task<FoundItem> BarcodeAsync(byte[] photo, CancellationToken ct)
     {
+        var code = await ReadBarcodeAsync(photo, ct) ?? throw new PhotoProblem("Couldn't find a barcode. Try again closer, with the lines straight and sharp.");
+        return await ProductAsync(code, ct);
+    }
+
+    /// <summary>The barcode on a photo or camera frame, read by zbar; null when there isn't one.</summary>
+    public async Task<string?> ReadBarcodeAsync(byte[] photo, CancellationToken ct)
+    {
         var file = Path.Combine(Path.GetTempPath(), $"grevos-barcode-{Guid.NewGuid():N}");
-        string code;
         try
         {
             await File.WriteAllBytesAsync(file, photo, ct);
             var read = await runner.RunAsync("zbarimg", ["--quiet", "--raw", file], ct);
-            code = read.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(c => BarcodePattern().IsMatch(c)) ?? "";
+            return read.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(c => BarcodePattern().IsMatch(c));
         }
         finally { try { File.Delete(file); } catch (IOException) { } }
-        if (code.Length == 0) throw new PhotoProblem("Couldn't find a barcode. Try again closer, with the lines straight and sharp.");
-        return await LookUpAsync(code, ct) ?? new FoundItem("", 1, Barcode: code);
     }
+
+    /// <summary>What a barcode is: the product when Open Food Facts knows it, otherwise just the code, to name by hand.</summary>
+    public async Task<FoundItem> ProductAsync(string code, CancellationToken ct) => await LookUpAsync(code, ct) ?? new FoundItem("", 1, Barcode: code);
+
+    /// <summary>Whether this looks like a product barcode (EAN, UPC).</summary>
+    public static bool IsBarcode(string code) => BarcodePattern().IsMatch(code);
 
     /// <summary>A product by its barcode, from Open Food Facts; null when it isn't known there.</summary>
     internal async Task<FoundItem?> LookUpAsync(string code, CancellationToken ct)
