@@ -116,6 +116,8 @@ public static partial class AgentHost
         builder.Services.AddSingleton<CalendarService>();
         builder.Services.AddSingleton<HomeDates>();
         builder.Services.AddSingleton<BankHolidays>();
+        builder.Services.AddSingleton<TimeOff>();
+        builder.Services.AddSingleton<GrevOS.Agent.Assistant.WeekSummaryService>();
         builder.Services.AddSingleton<CalendarAccountService>();
         builder.Services.AddSingleton<OrganiserService>();
         builder.Services.AddSingleton<InventoryService>();
@@ -309,6 +311,7 @@ public static partial class AgentHost
             aiButton = ai.Button,
             holiday = GrevOS.Agent.Family.Holiday.Read(store),
             bedtime = GrevOS.Agent.Family.Bedtime.Read(store),
+            weekSummary = GrevOS.Agent.Assistant.WeekSummaryTime.Read(store),
         }));
 
         // Who's home, from the family's phones on the Wi-Fi; linking someone's phone; what to do when everyone's out or back.
@@ -510,7 +513,7 @@ public static partial class AgentHost
                     ? Results.Ok(new { unlocked = true, session = sessions.Start(grevId) })
                     : Problem(store.GetMember(grevId)?.PinKind == "words" ? "That password is not right." : "That PIN is not right.", StatusCodes.Status403Forbidden));
 
-        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records, GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.PollService polls, GrevOS.Agent.Family.SchoolService school, AppSessionService apps, MemberSessions sessions, GrevDadLinks links) =>
+        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records, GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.PollService polls, GrevOS.Agent.Family.SchoolService school, AppSessionService apps, MemberSessions sessions, GrevDadLinks links, TimeOff timeOff) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
             {
@@ -523,6 +526,7 @@ public static partial class AgentHost
             _ = links.For(grevId).RemoveAsync(CancellationToken.None); // grev.dad may be slow to answer
             foreach (var theirs in organiser.GetRoutines().Where(r => r.MemberId == grevId)) calendar.DeleteLocalEvent(theirs.Id);
             calendar.ForgetMember(grevId);
+            timeOff.SetAllowance(grevId, null);
             organiser.ForgetMember(grevId);
             inventory.ForgetMember(grevId);
             records.ForgetMember(grevId);

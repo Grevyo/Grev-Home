@@ -653,6 +653,7 @@ public sealed partial class DotsService
             var first = tomorrow.Items.Where(i => i.Kind is "event" or "bins" or "bag" or "school" or "reminder").Take(3).Select(i => i.Text.TrimEnd('.')).ToList();
             return new(Say: first.Count == 0 ? "Goodnight! Nothing's on first thing tomorrow." : $"Goodnight! Tomorrow: {string.Join("; ", first)}.");
         }
+        if (Assistant.WeekSummaryService.IsAsk(said) && _services.GetService(typeof(Assistant.WeekSummaryService)) is Assistant.WeekSummaryService week) return new(Say: week.Build(DateTime.Now).Spoken);
         if (!Assistant.BriefingService.IsAsk(said)) return null;
         var day = await briefing.GetAsync(who, said.Contains("tomorrow", StringComparison.OrdinalIgnoreCase) ? true : null, ct);
         return new(Say: day.Spoken);

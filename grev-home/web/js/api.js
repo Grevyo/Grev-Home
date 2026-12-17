@@ -193,6 +193,13 @@ export const api = {
   removePerson: (name) => request('DELETE', `/api/calendar/people?name=${encodeURIComponent(name)}`),
   /** @param {string} eventId one day of it @param {string} start @param {string | null} memberId @param {string | null} why */
   setAbsence: (eventId, start, memberId, why) => request('PUT', '/api/calendar/absences', { eventId, start, memberId, why }),
+  /** Marks several work and school days at once; no reason clears leave and bank holidays.
+   * @param {{ from: string, to: string, people: string[], why: string | null, bankDays: string[] }} body @returns {Promise<{ changed: number }>} */
+  timeOff: (body) => request('PUT', '/api/calendar/time-off', body),
+  /** @returns {Promise<import('./views/timeoff.js').Leave[]>} */
+  leave: () => request('GET', '/api/calendar/leave'),
+  /** @param {string} id @param {{ days: number | null, month?: number, bank?: boolean }} body */
+  setLeave: (id, body) => request('PUT', `/api/calendar/leave/${encodeURIComponent(id)}`, body),
   /** @returns {Promise<{ nation: string, days: Record<string, string> }>} */
   bankHolidays: () => request('GET', '/api/calendar/bank-holidays'),
   /** @param {string} nation */
@@ -350,6 +357,8 @@ export const api = {
   removeStock: (id) => request('DELETE', `/api/inventory/${encodeURIComponent(id)}`),
   /** @param {string} id @param {number} change @param {string} reason @param {string | null} memberId */
   adjustStock: (id, change, reason, memberId) => request('POST', `/api/inventory/${encodeURIComponent(id)}/adjust`, { change, reason, memberId }),
+  /** On the shopping list before it runs out. @param {string} id @param {string | null} memberId */
+  needStock: (id, memberId) => request('POST', `/api/inventory/${encodeURIComponent(id)}/need${memberId ? `?memberId=${encodeURIComponent(memberId)}` : ''}`),
   /** @param {string} [itemId] */
   stockHistory: (itemId) => request('GET', itemId ? `/api/inventory/history?itemId=${encodeURIComponent(itemId)}` : '/api/inventory/history'),
   ai: () => request('GET', '/api/ai'),
@@ -423,6 +432,10 @@ export const api = {
     return result;
   },
   lockRecords: async () => { const header = unlockHeader(); forgetUnlock(); if (header) await request('POST', '/api/records/lock', {}, header); },
+  /** The week ahead in a few lines. @returns {Promise<{ from: string, to: string, items: any[], spoken: string }>} */
+  weekSummary: () => request('GET', '/api/briefing/week'),
+  /** @param {{ on: boolean, day: number, time: string, announce: boolean }} body */
+  setWeekSummary: (body) => request('PUT', '/api/briefing/week', body),
   /** @param {number} [days] */
   comingUp: (days) => request('GET', `/api/coming-up?days=${days || 7}`, undefined, unlockHeader()),
   /** Rewards still to be given. */

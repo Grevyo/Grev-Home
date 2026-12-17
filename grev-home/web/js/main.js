@@ -55,7 +55,7 @@ startMinimise();
  *   pinKind: string | null, autoLock: number, role: 'admin' | 'adult' | 'child', work: import('./views/work.js').Work | null, school: import('./views/work.js').Work | null }} Member
  * @typedef {{ installer?: boolean, setupComplete: boolean, household: string | null, members: Member[], location: any, timeFormat: string, dateFormat: string, familyAutoLock: number, aiButton: string,
  *   appearance?: import('./appearance.js').Appearance, holiday?: { from: string, to: string, note: string | null } | null,
- *   bedtime?: { time: string, dim: boolean, announce: boolean } | null }} Status
+ *   bedtime?: { time: string, dim: boolean, announce: boolean } | null, weekSummary?: { on: boolean, day: number, time: string, announce: boolean } }} Status
  */
 export const state = {
   /** @type {Status | null} */
