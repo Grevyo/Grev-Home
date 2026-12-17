@@ -60,7 +60,8 @@ function tell(tile, look) {
     const { el } = tile;
     dressOpener(el, look);
     const [icon, name] = [el.querySelector('.icon, .app-icon'), el.querySelector('.medium')];
-    if (name) name.textContent = look.title || (el.dataset.name = el.dataset.name || name.textContent || '');
+    el.dataset.name = el.dataset.name || (name && name.textContent) || '';
+    if (name) name.textContent = look.title || el.dataset.name;
     // Its own icon is only hidden, as it can load later.
     const own = el.querySelector('.own-icon');
     if (own) own.remove();

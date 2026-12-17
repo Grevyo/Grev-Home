@@ -652,8 +652,8 @@ export function weekTile(open) {
         return h('div', { class: 'agenda-line' }, h('span', { class: 'when' }, when), h('span', { class: 'what' }, called(x.record)));
       };
       const first = items.find((/** @type {any} */ x) => x.days > 0);
-      if (look.show && (first || items[0])) {
-        const x = first || items[0];
+      if (look.show && items.length) {
+        const [x] = items;
         refill(body, h('div', { class: 'big-count' }, page(x.days > 0 ? unit(x.days) : 'It’s', x.days > 0 ? x.days : x.days === 0 ? '🎉' : '!'), h('div', null, h('div', { class: 'medium' }, called(x.record)),
           h('div', { class: 'small' }, x.days > 0 ? dateText(addDays(new Date(), x.days), { weekday: 'long', day: 'numeric', month: 'long' }) : x.days === 0 ? 'Today!' : 'Overdue'))));
         return;

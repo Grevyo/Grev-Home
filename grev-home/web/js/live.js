@@ -171,12 +171,12 @@ export const LIVE = {
     choices: () => [['tell', 'Underneath', [['', 'What it’s for'], ['next', 'The next one today'], ['count', 'How many there are']]]],
     now: async ({ tell }) => {
       if (!tell) return {};
-      /** @type {any[]} */
-      const all = await api.routines();
-      if (tell === 'count') return { text: some(all.length, 'routine') };
+      if (tell === 'count') return { text: some((await api.routines()).length, 'routine') };
       const now = new Date();
+      /** @type {any[]} */
+      const today = await api.chores(dayKey(now));
       const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-      const next = all.filter((r) => r.routine.time && r.routine.time > time && (!r.days || !r.days.length || r.days.includes(now.getDay()))).sort((a, b) => a.routine.time.localeCompare(b.routine.time))[0];
+      const next = today.filter((r) => r.routine && r.routine.time && r.routine.time > time).sort((a, b) => a.routine.time.localeCompare(b.routine.time))[0];
       if (!next) return { text: 'No more today' };
       return { icon: next.routine.emoji || undefined, text: `${clock(new Date(`${dayKey(now)}T${next.routine.time}`))} ${next.title}`, on: true };
     },
