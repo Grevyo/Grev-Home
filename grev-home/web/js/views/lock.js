@@ -8,7 +8,7 @@ import { h, avatar, askPin, toast, formatTime, dateText } from '../ui.js';
 import { state, unlockAs, recentSession } from '../main.js';
 import { isNightTime } from '../appearance.js';
 import { lockLayout, lockParts, lockScene } from '../lock-scene.js';
-import { ABSENCES, atSchool, startOfDay, addDays, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
+import { absence, atSchool, startOfDay, addDays, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
 
 const NIGHT_BRIGHTNESS = 8;
 
@@ -71,10 +71,10 @@ export function renderLock(root) {
         celebrate();
       }
       const todo = day ? day.items.filter((/** @type {any} */ i) => i.kind === 'birthday' || i.kind === 'bag' || i.kind === 'school' || i.icon === '🧊').slice(0, 4) : [];
-      working = events.filter((e) => e.shift && eventStart(e).getTime() <= now && eventEnd(e).getTime() > now);
+      working = events.filter((e) => e.shift && new Date((e.was || e).start).getTime() <= now && new Date((e.was || e).end).getTime() > now);
       paintMembers();
       const next = events.filter((/** @type {any} */ e) => !e.allDay && !e.shift && eventEnd(e).getTime() > now).slice(0, 2);
-      const allDay = events.filter((/** @type {any} */ e) => e.allDay && !/^home:(birthday|break):/.test(e.eventId)).slice(0, 1);
+      const allDay = events.filter((/** @type {any} */ e) => e.allDay && !e.shift && !/^home:(birthday|break):/.test(e.eventId)).slice(0, 1);
       const dinner = meals.find((/** @type {any} */ m) => m.slot === 'dinner');
       const away = status.holiday && dayKey(today) >= status.holiday.from && dayKey(today) <= status.holiday.to ? status.holiday : null;
       upcoming.replaceChildren(
@@ -123,7 +123,7 @@ export function renderLock(root) {
       const here = presence.find((p) => p.grevId === m.grevId && p.mac);
       return h('button', { class: 'member', onClick: () => tryUnlock(m) },
         h('span', { class: 'member-pic' }, avatar(m, true), here ? h('span', { class: here.home ? 'member-home' : 'member-home out', title: here.home ? 'Home' : 'Out' }, here.home ? '🏠' : '🚶') : '', waiting ? h('span', { class: 'member-mail', title: `${waiting} message${waiting === 1 ? '' : 's'}` }, '💌') : ''), m.name,
-        shift ? h('span', { class: 'muted small-text' }, away ? (away.why === 'sick' ? '🤒 Off sick' : `${ABSENCES[away.why][0]} Not at ${school ? 'school' : 'work'}`)
+        shift ? h('span', { class: 'muted small-text' }, away ? (away.why === 'sick' ? '🤒 Off sick' : away.why === 'leave' ? absence('leave', shift).join(' ') : `${absence(away.why, shift)[0]} Not at ${school ? 'school' : 'work'}`)
           : `${school ? '🏫 At school' : '💼 Working'} until ${formatTime(eventEnd(shift), status.timeFormat)}`) : '');
     }),
     h('button', { class: 'member', onClick: () => unlockAs(null) },

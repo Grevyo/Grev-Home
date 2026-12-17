@@ -11,7 +11,7 @@ import { emojiChoices, pictureOf, withPicture } from '../emoji.js';
 import { timeOn, shiftMinutes, hoursOn } from './work.js';
 import {
   startOfDay, addDays, startOfWeek, dayKey, parseDay, sameDay, eventStart, eventsOnDay,
-  eventColour, personColour, eventWho, eventEnd, timeLabel, loadEvents, duration, FAMILY_COLOUR, EVENT_KINDS, ABSENCES, atSchool, eventPeople, PEOPLE_GROUPS, guestColour, WEEK, shortDay, daysText, repeatDays,
+  eventColour, personColour, eventWho, eventEnd, timeLabel, loadEvents, duration, FAMILY_COLOUR, EVENT_KINDS, ABSENCES, absence, atSchool, eventPeople, PEOPLE_GROUPS, guestColour, WEEK, shortDay, daysText, repeatDays,
 } from '../cal.js';
 
 /** @typedef {import('../cal.js').CalEvent} CalEvent @typedef {import('../cal.js').CalMember} CalMember @typedef {{ name: string, colour: string, group: string }} SavedPerson */
@@ -537,7 +537,8 @@ export function renderCalendar(root) {
     const kept = e.eventId.startsWith('home:') ? KEPT_IN[e.eventId.split(':')[1]] : null;
     const school = atSchool(e);
     const pattern = dayOff || e.eventId.startsWith('work:');
-    const last = e.allDay ? addDays(eventEnd(e), -1) : eventEnd(e);
+    const hours = e.was ? { ...e, ...e.was, allDay: false } : e; // the shift or school day they're not at
+    const last = hours.allDay ? addDays(eventEnd(hours), -1) : eventEnd(hours);
     const link = e.url ? qrCanvas(e.url, 180) : null;
     const people = eventPeople(e, members);
     // Off sick, didn't go or can't go. Choose who, then why. Once it's everyone, the event is crossed out.
@@ -555,15 +556,24 @@ export function renderCalendar(root) {
       if (!chosen.length) { toast('Tap who it is first.'); return; }
       const set = chosen.every((id) => away[id] === why) ? null : why;
       try {
+        if (dayOff) { // a day taken off without saying why: its shifts come back, with the reason
+          await api.setDayOff(/** @type {string} */ (e.memberId), dayKey(day), false);
+          const shifts = (await loadEvents(day, addDays(day, 1))).filter((x) => x.eventId === `work:${e.memberId}` && sameDay(eventStart(x), day));
+          for (const x of shifts) await api.setAbsence(x.id, (x.was || x).start, e.memberId, why);
+          closeOverlay();
+          refresh();
+          return;
+        }
         if (everyone) {
-          await api.setAbsence(e.id, e.start, null, null);
-          for (const id of Object.keys(away)) if (!chosen.includes(id)) await api.setAbsence(e.id, e.start, id, away[id]);
+          await api.setAbsence(e.id, hours.start, null, null);
+          for (const id of Object.keys(away)) if (!chosen.includes(id)) await api.setAbsence(e.id, hours.start, id, away[id]);
           e.absences = null;
         }
         for (const id of chosen) {
-          await api.setAbsence(e.id, e.start, id, set);
+          await api.setAbsence(e.id, hours.start, id, set);
           if (set) away[id] = set; else delete away[id];
         }
+        if (e.shift) { closeOverlay(); refresh(); return; } // it moves to or from the top of the day
         if (going.length > 1) chosen = [];
       } catch (err) { toast(/** @type {Error} */ (err).message); }
       paintAbsences();
@@ -577,14 +587,14 @@ export function renderCalendar(root) {
           chosen = chosen.includes(p.id) ? chosen.filter((id) => id !== p.id) : [...chosen, p.id];
           paintAbsences();
         } }, h('span', { class: 'dot', style: { background: p.colour } }), away[p.id] ? h('s', null, p.name) : p.name, away[p.id] ? ABSENCES[away[p.id]][0] : ''))) : '',
-      h('div', { class: 'choices' }, ...Object.entries(ABSENCES).map(([why, [icon, label]]) =>
-        h('button', { class: chosen.length && chosen.every((id) => away[id] === why) ? 'choice on' : 'choice', onClick: () => mark(why) }, `${icon} ${label}`))));
+      h('div', { class: 'choices' }, ...Object.keys(ABSENCES).filter((why) => why !== 'leave' || e.shift || dayOff).map((why) =>
+        h('button', { class: chosen.length && chosen.every((id) => away[id] === why) ? 'choice on' : 'choice', onClick: () => mark(why) }, absence(why, e).join(' ')))));
     paintAbsences();
     const answers = /** @type {Record<string, string>} */ ({ yes: '✓', no: '✗', maybe: '?' });
     overlay.replaceChildren(h('div', { class: 'sheet' },
       h('div', { class: 'swatch', style: { background: eventColour(e, members) } }),
       h('h2', null, e.title),
-      h('p', null, `${dateText(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}${last > day && !sameDay(day, last) ? ` – ${dateText(last, { weekday: 'long', day: 'numeric', month: 'long' })}` : ''} · ${timeLabel(e, format)}${e.tentative ? ' · Not certain yet' : ''}`),
+      h('p', null, `${dateText(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}${last > day && !sameDay(day, last) ? ` – ${dateText(last, { weekday: 'long', day: 'numeric', month: 'long' })}` : ''} · ${timeLabel(hours, format)}${e.tentative ? ' · Not certain yet' : ''}`),
       e.location ? h('p', { class: 'muted' }, `📍 ${e.location}`) : null,
       e.notes ? h('p', { class: 'muted notes' }, e.notes) : null,
       e.organiser ? h('p', { class: 'muted' }, `Organised by ${e.organiser}`) : null,
@@ -595,9 +605,9 @@ export function renderCalendar(root) {
       h('p', { class: 'muted' }, kept ? `From ${kept[1]}.` : pattern || school ? `From ${eventWho(e, members)}’s routines, in account settings.`
         : !e.sourceId ? `${eventWho(e, members)}${e.repeat ? ` · 🔁 ${repeatText(e.repeat)}` : ''}`
           : `From the “${e.sourceName}” calendar (${eventWho(e, members)}).${e.editable ? '' : ' It can’t be changed here.'}`),
-      dayOff || kept ? null : absences,
+      kept ? null : absences,
       h('div', { class: 'row' },
-        pattern ? h('button', { onClick: async () => {
+        e.was ? h('button', { onClick: () => mark(away[chosen[0]]) }, school ? 'Going after all' : 'Working after all') : pattern ? h('button', { onClick: async () => {
           try {
             await api.setDayOff(/** @type {string} */ (e.memberId), dayKey(day), !dayOff);
             closeOverlay();

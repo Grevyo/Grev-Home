@@ -64,8 +64,11 @@ public sealed class TogetherTests(AgentFixture agent) : IClassFixture<AgentFixtu
         int Asked() => briefing.Build(day.ToDateTime(new TimeOnly(8, 0)), null, null, false).Items.Count(i => i.Text is "Packed lunch today: Sam" or "Take today: PE kit");
         Assert.Equal(2, Asked());
         var school = (await Events(day, 1)).Single(e => e.GetProperty("eventId").GetString() == "school:" + sam);
-        (await Client.PutAsJsonAsync("/api/calendar/absences", new { eventId = school.GetProperty("id").GetString(), start = school.GetProperty("start").GetString(), memberId = sam, why = "sick" })).EnsureSuccessStatusCode();
-        Assert.Equal(0, Asked());
+        foreach (var why in new[] { "sick", null, "leave" })
+        {
+            (await Client.PutAsJsonAsync("/api/calendar/absences", new { eventId = school.GetProperty("id").GetString(), start = school.GetProperty("start").GetString(), memberId = sam, why })).EnsureSuccessStatusCode();
+            Assert.Equal(why is null ? 2 : 0, Asked());
+        }
         Assert.Empty((await Client.GetFromJsonAsync<JsonElement>($"/api/meals/plan?from={day:yyyy-MM-dd}&days=1")).GetProperty("packed")[0].GetProperty("who").EnumerateArray());
     }
 
