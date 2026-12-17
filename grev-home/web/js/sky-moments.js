@@ -1,6 +1,6 @@
 // @ts-check
 // Things that cross the sky now and then (sky.js): a twinkle, a shooting star, birds, a balloon. Each is drawn as it's
-// needed and taken away after, so nothing is moving the rest of the time.
+// needed and taken away after, and there's only ever one at a time, with a long rest after it: anything moving heats the tablet.
 import { h } from './ui.js';
 
 /** @typedef {{ day: boolean, kind: string, dull: number, often: boolean, arctic: boolean }} Sky */
@@ -15,8 +15,13 @@ function drawing(layer, w, high, inside) {
   layer.append(el);
   return el;
 }
+/** When the last of what's crossing any of the skies will be gone. */
+let ends = 0;
+/** When the next can come. */
+let next = 0;
 /** Moves it, then takes it away. @param {HTMLElement} el @param {Keyframe[]} frames @param {number} seconds @param {string} [easing] */
 function run(el, frames, seconds, easing = 'linear') {
+  ends = Math.max(ends, Date.now() + seconds * 1000);
   const move = el.animate(frames, { duration: seconds * 1000, easing });
   move.onfinish = move.oncancel = () => el.remove();
 }
@@ -139,18 +144,23 @@ export function moments(layer) {
   let sky = null;
   let until = 0;
   let timer = 0;
-  const wait = () => { timer = window.setTimeout(next, (sky && sky.often ? any(1.5, 6) : any(5, 20)) * 1000); };
-  function next() {
+  const wait = () => { timer = window.setTimeout(look, (sky && sky.often ? any(1.5, 6) : any(5, 20)) * 1000); };
+  function look() {
     timer = 0;
     if (!sky || Date.now() > until) return;
     const root = document.documentElement.classList;
     const [w, high] = [layer.clientWidth, layer.clientHeight];
     // Not while nobody can see it, it's being changed, or the screen is kept still.
-    if (w && high && !document.hidden && !root.contains('reduce-motion') && !root.contains('still') && !layer.closest('.night, .editing') && !document.querySelector('.look-layer')) {
+    if (w && high && Date.now() > next && !document.hidden && !root.contains('reduce-motion') && !root.contains('still') && !layer.closest('.night, .editing') && !document.querySelector('.look-layer')) {
       const list = possible(sky);
       let pick = Math.random() * list.reduce((sum, [, n]) => sum + n, 0);
       const found = list.find(([, n]) => { pick -= n; return pick < 0; });
-      if (found) MOMENTS[found[0]](layer, w, high);
+      if (found) {
+        const began = Date.now();
+        MOMENTS[found[0]](layer, w, high);
+        // Seven times as long as it took, or straight after if they've asked for lots.
+        next = ends + (sky.often ? 1000 : Math.max(12000, (ends - began) * 7));
+      }
     }
     wait();
   }

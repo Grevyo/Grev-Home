@@ -197,6 +197,7 @@ img { -webkit-user-drag: none; }
 .sky .moment svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .sky .flash { inset: 0; background: #eef4ff; }
 .sky .cloud { left: 0; background: 0 0 / 100% 100% no-repeat; animation: drift 120s linear infinite; }
+.calm .sky i { animation-play-state: paused; } /* sky.js stir */
 @keyframes drift { from { transform: translateX(-300px); } to { transform: translateX(var(--wide, 1100px)); } }
 .sky :is(.rain, .snow) { inset: -520px 0 0; animation: fall 2.4s linear infinite; }
 .sky .sway { inset: 0 -16px; animation: sway 9s ease-in-out infinite alternate; }

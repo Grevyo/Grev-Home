@@ -26,6 +26,21 @@ export const SKY_CHOICES = [
   ['moon', 'Moon', [['', 'As it is tonight'], ['full', 'Always full']]],
   ['passing', 'Things passing by', [['', 'Now and then'], ['often', 'Lots'], ['off', 'None']]],
 ];
+// Anything moving makes the tablet draw the whole time, and that's what heats it. So the weather moves for a little while
+// after a touch, then rests, with a few seconds' more each minute.
+let restAt = 0;
+let resting = 0;
+/** @param {number} seconds */
+function stir(seconds) {
+  restAt = Math.max(restAt, Date.now() + seconds * 1000);
+  document.documentElement.classList.remove('calm');
+  clearTimeout(resting);
+  resting = window.setTimeout(() => document.documentElement.classList.add('calm'), restAt - Date.now());
+}
+stir(30);
+addEventListener('pointerdown', () => stir(30), { capture: true, passive: true });
+setInterval(() => { if (!document.hidden) stir(5); }, 60 * 1000);
+
 const DAY = 24 * 60;
 /** @param {Rgb} a @param {Rgb} b @param {number} t */
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -153,7 +168,7 @@ export function sky() {
       const wet = kind === 'rain' || kind === 'storm';
       const [white, under] = wet ? ['#8b98ae', '#6f7c94'] : day ? ['#f4f8fd', '#c3d0e2'] : ['#aebbd6', '#76839f'];
       const any = (/** @type {number} */ from, /** @type {number} */ to) => from + Math.random() * (to - from);
-      const count = kind === 'clear' || kind === 'fog' ? 0 : kind === 'partly' ? any(2, 4.9) : any(5, 8.9);
+      const count = kind === 'clear' || kind === 'fog' ? 0 : kind === 'partly' ? any(2, 4.9) : wet ? any(3, 4.9) : any(4, 5.9);
       const layers = weather ? [0.3, 1] : [0.7];
       weatherLayer.replaceChildren(
         ...Array.from({ length: Math.floor(count * (weather ? 1 : 0.5)) }, () => {
