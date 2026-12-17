@@ -110,7 +110,9 @@ public sealed partial class MealIdeasService(HomeStore store, MealShopping meals
     internal async Task<MealIdeasState> FindAsync(DateOnly today, string? like, CancellationToken ct)
     {
         var day = today.AddDays(1);
-        var food = inventory.List().Where(i => i.Quantity > 0 && Ingredients.IsFood(i) && !(i.Expires is { } e && i.ExpiryKind == "use-by" && string.CompareOrdinal(e[..10], Text(day)) < 0)).ToList();
+        // Past its use-by date by then counts as run out, for the ideas and for what they say is in.
+        var stock = inventory.List().Select(i => i.Expires is { } e && i.ExpiryKind == "use-by" && string.CompareOrdinal(e[..10], Text(day)) < 0 ? i with { Quantity = 0 } : i).ToList();
+        var food = stock.Where(i => i.Quantity > 0 && Ingredients.IsFood(i)).ToList();
         if (food.Count == 0) return new MealIdeasState("ready", Text(day), Made: DateTimeOffset.UtcNow, Like: like, Ideas: [], Note: "There’s no food in Home supplies yet. Add what’s in the fridge, freezer and cupboards, and ideas will come from that.");
         var soon = inventory.Expiring(4, today).Where(i => food.Any(f => f.Id == i.Id)).ToList();
         var eaten = organiser.GetMeals(today.AddDays(-6), 9).Where(m => m.Day != Text(day)).Select(m => InventoryService.Normalise(m.Text)).ToHashSet();
@@ -128,7 +130,7 @@ public sealed partial class MealIdeasService(HomeStore store, MealShopping meals
 
         Candidate Check(string title, string? id, WebRecipe? web, string? photo, string? emoji, string? time, IEnumerable<string> lines)
         {
-            var needs = meals.Check(lines);
+            var needs = meals.Check(lines, stock);
             var items = needs.Where(n => n.State is not "unknown" and not "out").Select(n => Ingredients.Find(n.Name, food)).OfType<StockItem>().DistinctBy(i => i.Id).ToList();
             return new Candidate(title, id, web, photo, emoji, time, needs, [.. items.Where(i => soon.Any(s => s.Id == i.Id)).Select(i => i.Name)], [.. items.Where(i => i.Location == "freezer").Select(i => i.Name)]);
         }

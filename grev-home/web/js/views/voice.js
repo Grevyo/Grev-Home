@@ -4,7 +4,7 @@
 import { api } from '../api.js';
 import { h, toast, avatar, dateText, formatTime } from '../ui.js';
 import { state } from '../main.js';
-import { playButton, voiceOf, hush, length } from '../note-media.js';
+import { playButton, voiceOf, heard, hush, length } from '../note-media.js';
 
 const MOST = 120; // seconds
 
@@ -88,11 +88,10 @@ export function renderVoice(root) {
         const at = new Date(n.created);
         // Someone else's message isn't played here: it's waiting for them.
         const theirs = !!to && !(state.member && [to.grevId, n.memberId].includes(state.member.grevId));
-        const heard = async () => { if (!n.done && (!to || (state.member && state.member.grevId === to.grevId))) { await api.completeRecord(n.id).catch(() => {}); load(); } };
         return h('div', { class: n.done ? 'record-row done' : 'record-row' }, from ? avatar(from) : h('span', { class: 'icon' }, '🎙️'),
           h('div', { class: 'record-main' }, h('div', { class: 'medium' }, `${from ? from.name : 'Someone'} to ${to ? to.name : 'everyone'}`),
             h('div', { class: 'small' }, `${dateText(at, { weekday: 'short', day: 'numeric', month: 'short' })} ${formatTime(at, state.status ? state.status.timeFormat : '24h')} · ${n.done ? 'Played' : 'Not played yet'}`)),
-          theirs ? h('span', { class: 'muted' }, `🔒 For ${to?.name}`) : voiceOf(n, heard),
+          theirs ? h('span', { class: 'muted' }, `🔒 For ${to?.name}`) : voiceOf(n, () => heard(n, load)),
           h('button', { onClick: async () => { try { await api.removeRecord(n.id); } catch (e) { toast(/** @type {Error} */ (e).message); } load(); } }, 'Delete'));
       }) : [h('p', { class: 'muted empty' }, 'No messages waiting.')]));
     } catch (e) { toast(/** @type {Error} */ (e).message); }

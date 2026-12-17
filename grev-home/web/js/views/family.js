@@ -7,7 +7,7 @@ import { dateField, numberField, timeField } from '../pickers.js';
 import { emojiChoices } from '../emoji.js';
 import { state, go } from '../main.js';
 import { adminApproval } from '../admin.js';
-import { drawingOf, voiceOf, wordsOf } from '../note-media.js';
+import { drawingOf, voiceOf, heard, wordsOf } from '../note-media.js';
 
 /**
  * @typedef {{ id: string, kind: string, title: string, body: string | null, date: string | null, repeat: string, amount: number | null,
@@ -191,7 +191,7 @@ export function renderRecords(root) {
       to ? h('div', { class: 'note-to' }, `💌 For ${to.name}${r.done ? ' (read)' : ''}`) : null,
       drawingOf(r), h('div', { class: 'note-text' }, wordsOf(r)),
       // One for somebody else is theirs to hear.
-      to && state.member?.grevId !== to.grevId && state.member?.grevId !== r.memberId ? (r.extra.voice ? '🎙️ A voice message' : '') : voiceOf(r),
+      to && state.member?.grevId !== to.grevId && state.member?.grevId !== r.memberId ? (r.extra.voice ? '🎙️ A voice message' : '') : voiceOf(r, () => heard(r, load)),
       h('div', { class: 'note-meta' }, who ? `— ${who.name}` : '', r.date ? ` · until ${shortDate(r.date)}` : ''));
   }
 

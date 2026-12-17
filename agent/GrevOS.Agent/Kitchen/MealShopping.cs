@@ -64,7 +64,10 @@ namespace GrevOS.Agent.Kitchen
 
         private HashSet<string> Shopping() => organiser.ShoppingList().Select(t => InventoryService.Normalise(Ingredients.Name(t))).ToHashSet(StringComparer.Ordinal);
 
-        public IReadOnlyList<MealNeed> Check(IEnumerable<string> lines) => Check(lines.Where(l => !string.IsNullOrWhiteSpace(l)), inventory.List(), Shopping(), []);
+        public IReadOnlyList<MealNeed> Check(IEnumerable<string> lines) => Check(lines, inventory.List());
+
+        /// <param name="stock">What to go by, when it isn't simply all that's in.</param>
+        public IReadOnlyList<MealNeed> Check(IEnumerable<string> lines, IReadOnlyList<StockItem> stock) => Check(lines.Where(l => !string.IsNullOrWhiteSpace(l)), stock, Shopping(), []);
 
         /// <summary>The planned meals, and from today on what each still needs.</summary>
         public IReadOnlyList<PlannedMeal> Plan(DateOnly from, int days, DateOnly today)

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using GrevOS.Agent.Kitchen;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GrevOS.Agent.Tests;
 
@@ -51,6 +52,15 @@ public sealed class TomorrowMealTests(AgentFixture agent) : IClassFixture<AgentF
         Assert.Equal("ready", plain.GetProperty("state").GetString());
         Assert.False(plain.GetProperty("byAi").GetBoolean());
         Assert.Equal(["Egg rice"], plain.GetProperty("ideas").EnumerateArray().Select(i => i.GetProperty("title").GetString()));
+
+        // Past its use-by date, it isn't something they have.
+        var stock = agent.Services.GetRequiredService<InventoryService>();
+        var eggs = stock.List().Single(i => i.Name == "Eggs");
+        stock.Save(eggs with { Expires = DateTime.Now.AddDays(-1).ToString("yyyy-MM-dd"), ExpiryKind = "use-by" }, null);
+        var old = Assert.Single((await Find()).GetProperty("ideas").EnumerateArray());
+        Assert.Equal(1, old.GetProperty("have").GetInt32());
+        Assert.Single(old.GetProperty("missing").EnumerateArray());
+        stock.Save(eggs, null);
 
         // With AI: it says what to look for, then picks from what was found.
         var admin = (await Client.GetFromJsonAsync<JsonElement>("/api/status")).GetProperty("members")[0].GetProperty("grevId").GetString();

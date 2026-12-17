@@ -2,6 +2,7 @@
 // Drawings and recorded messages on notes: shown and played wherever the note is (the message board, the lock screen, a message for you).
 import { api } from './api.js';
 import { h, toast } from './ui.js';
+import { state } from './main.js';
 
 /** @typedef {{ id: string, title: string, extra: Record<string, string> }} Note */
 
@@ -13,6 +14,14 @@ export const wordsOf = (note) => ((note.extra.drawing && note.title === 'A drawi
 
 /** @param {number} seconds */
 export const length = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds) % 60).padStart(2, '0')}`;
+
+/** Played to the end: it's done with, if it was for everyone or for whoever's signed in. The sender hearing their own doesn't count.
+ * @param {any} note @param {() => void} after */
+export async function heard(note, after) {
+  if (note.done || (note.extra.to && (!state.member || state.member.grevId !== note.extra.to))) return;
+  await api.completeRecord(note.id).catch(() => {});
+  after();
+}
 
 /** Only one plays at a time. @type {HTMLAudioElement | null} */
 let playing = null;
