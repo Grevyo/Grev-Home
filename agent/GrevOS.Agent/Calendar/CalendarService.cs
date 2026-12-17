@@ -38,7 +38,7 @@ public sealed record CalendarEvent(
 
 /// <summary>Someone who isn't at one day of an event, a shift or school.</summary>
 /// <param name="MemberId">"guest:" and a name for someone who isn't on this screen. Empty for everyone.</param>
-/// <param name="Why">sick, missed (didn't attend) or cant (can't attend).</param>
+/// <param name="Why">sick, missed (didn't attend), cant (can't attend) or leave (annual leave, or a booked holiday from school).</param>
 public sealed record Absence(string MemberId, string Why);
 
 /// <summary>A calendar link (iCal / ICS address) from Google, Outlook, iCloud or anywhere else.</summary>
@@ -356,7 +356,7 @@ public sealed class CalendarService : IDisposable
         return command.ExecuteNonQuery() > 0;
     }
 
-    public static readonly string[] AbsenceReasons = ["sick", "missed", "cant"];
+    public static readonly string[] AbsenceReasons = ["sick", "missed", "cant", "leave"];
 
     /// <summary>Marks someone as not at one day of an event (its <see cref="CalendarEvent.Id"/>), or as there after all.</summary>
     public void SetAbsence(string eventId, string memberId, string? why)

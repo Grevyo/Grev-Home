@@ -135,7 +135,7 @@ function hoursForm(me, routine, save) {
   if (saved) {
     const today = startOfDay(new Date());
     loadEvents(today, addDays(today, 28)).then((events) => {
-      const shifts = events.filter((e) => e.shift && atSchool(e) === school && e.memberId === me.grevId && eventStart(e) >= today).slice(0, 6);
+      const shifts = events.filter((e) => e.shift && !e.was && atSchool(e) === school && e.memberId === me.grevId && eventStart(e) >= today).slice(0, 6);
       if (shifts.length) next.textContent = `Next: ${shifts.map((e) => `${dateText(eventStart(e), { weekday: 'short', day: 'numeric', month: 'short' })} ${timeLabel(e, format)}`).join(', ')}`;
     }, () => {});
   }

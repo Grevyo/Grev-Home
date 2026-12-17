@@ -28,8 +28,8 @@ export function renderWeek(root) {
         const key = dayKey(day);
         const next = addDays(day, 1);
         const here = events.filter((e) => eventStart(e) < next && eventEnd(e) > day);
-        const shifts = here.filter((e) => e.shift);
-        const others = here.filter((e) => !e.shift).sort((a, b) => Number(!a.allDay) - Number(!b.allDay) || eventStart(a).getTime() - eventStart(b).getTime());
+        const shifts = here.filter((e) => e.shift && !e.was);
+        const others = here.filter((e) => !e.shift || e.was).sort((a, b) => Number(!a.allDay) - Number(!b.allDay) || eventStart(a).getTime() - eventStart(b).getTime());
         const dinner = (plan.meals || []).find((/** @type {any} */ m) => m.day === key && m.slot === 'dinner');
         const due = coming.filter((/** @type {any} */ x) => x.days === Math.round((day.getTime() - first.getTime()) / 86400000) && x.record.kind !== 'reminder');
         const isAway = away && key >= away.from && key <= away.to;

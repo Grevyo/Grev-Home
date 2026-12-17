@@ -9,7 +9,7 @@ import { formatTime } from './ui.js';
  *   sourceId: string | null, sourceName: string | null, editable: boolean, private: boolean, shift: boolean,
  *   colour: string | null, url: string | null, organiser: string | null, guests: { name: string, answer: string | null, colour: string | null }[] | null,
  *   categories: string[] | null, alerts: number[] | null, tentative: boolean, kind: string | null, people: string[] | null,
- *   absences: { memberId: string, why: string }[] | null, missed: boolean }} CalEvent
+ *   absences: { memberId: string, why: string }[] | null, missed: boolean, was?: { start: string, end: string } }} CalEvent was: the hours of a shift or school day someone isn't at
  * @typedef {{ grevId: string, name: string, colour: string }} CalMember
  */
 
@@ -26,7 +26,9 @@ export const EVENT_KINDS = {
 export const PEOPLE_GROUPS = { family: 'Family', friends: 'Friends', work: 'Work', school: 'School', other: 'Other people' };
 
 /** Why someone isn't at an event. @type {Record<string, [string, string]>} */
-export const ABSENCES = { sick: ['🤒', 'Sick'], missed: ['❌', 'Didn’t attend'], cant: ['🚫', 'Can’t attend'] };
+export const ABSENCES = { sick: ['🤒', 'Sick'], missed: ['❌', 'Didn’t attend'], cant: ['🚫', 'Can’t attend'], leave: ['🏖️', 'Annual leave'] };
+/** The same, in words for that event: leave from school is a booked holiday. @param {string} why @param {CalEvent} e @returns {[string, string]} */
+export const absence = (why, e) => (why === 'leave' && atSchool(e) ? ['🏖️', 'Booked holiday'] : ABSENCES[why]);
 
 /** @param {Date} d */
 export function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
@@ -138,7 +140,13 @@ export async function loadEvents(from, to) {
   /** @type {CalEvent[]} */
   const events = await api.calendarEvents(from.toISOString(), to.toISOString());
   return events.map((e) => {
+    // A shift or school day someone isn't at goes to the top of the day, saying why.
+    if (e.shift && e.missed && e.absences) {
+      const [icon, label] = absence(e.absences[0].why, e);
+      const day = startOfDay(new Date(e.start));
+      return { ...e, title: `${icon} ${e.title.replace(/ (working|at school)$/, '')}: ${label}`, allDay: true, start: dayKey(day), end: dayKey(addDays(day, 1)), missed: false, was: { start: e.start, end: e.end } };
+    }
     const marks = [...new Set((e.absences || []).map((a) => ABSENCES[a.why][0])), e.private ? '🔒' : '', e.kind && EVENT_KINDS[e.kind] ? EVENT_KINDS[e.kind][0] : ''].filter(Boolean);
     return marks.length ? { ...e, title: `${marks.join(' ')} ${e.title}` } : e;
-  });
+  }).sort((a, b) => eventStart(a).getTime() - eventStart(b).getTime() || Number(b.allDay) - Number(a.allDay));
 }

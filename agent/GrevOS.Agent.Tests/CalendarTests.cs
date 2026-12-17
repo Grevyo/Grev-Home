@@ -170,6 +170,7 @@ public sealed class CalendarApiTests(AgentFixture agent) : IClassFixture<AgentFi
         Task<HttpResponseMessage> Mark(string? why, string? id = null) => Client.PutAsJsonAsync("/api/calendar/absences", new { eventId = id ?? first.GetProperty("id").GetString(), start = first.GetProperty("start").GetString(), memberId = member, why });
 
         Assert.Equal(HttpStatusCode.BadRequest, (await Mark("bored")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Mark("leave")).StatusCode); // only from work or school
         Assert.Equal(HttpStatusCode.NotFound, (await Mark("sick", "local:nothing:1")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Mark("sick")).StatusCode);
         var days = await Days();
