@@ -29,14 +29,16 @@ function line(ctx, s, from = 0) {
   ctx.stroke();
 }
 
+/** Only what's after the last wipe is seen. @param {Stroke[]} strokes */
+const sinceWiped = (strokes) => strokes.slice(strokes.map((s) => s.c).lastIndexOf('clear') + 1);
+
 /** @param {HTMLCanvasElement} canvas @param {Stroke[]} strokes */
 function paint(canvas, strokes) {
   const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(canvas.width / WIDE, 0, 0, canvas.height / HIGH, 0, 0);
-  // Only what's after the last wipe is seen.
-  for (const s of strokes.slice(strokes.findLastIndex((x) => x.c === 'clear') + 1)) line(ctx, s);
+  for (const s of sinceWiped(strokes)) line(ctx, s);
 }
 
 /** The board as a picture on white. @param {Stroke[]} strokes @param {number} width */
@@ -56,7 +58,7 @@ function picture(strokes, width) {
 }
 
 /** @param {Stroke[]} strokes whether anything can be seen on it */
-const blank = (strokes) => !strokes.slice(strokes.findLastIndex((x) => x.c === 'clear') + 1).some((s) => s.c);
+const blank = (strokes) => !sinceWiped(strokes).some((s) => s.c);
 
 /** For its tile: a small picture of it, or null when there's nothing on it. @returns {Promise<string | null>} */
 export async function boardPicture() {
