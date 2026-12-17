@@ -356,7 +356,7 @@ public sealed class CalendarService : IDisposable
         return command.ExecuteNonQuery() > 0;
     }
 
-    public static readonly string[] AbsenceReasons = ["sick", "missed", "cant", "leave"];
+    public static readonly string[] AbsenceReasons = ["sick", "missed", "cant", "leave", "bank"];
 
     /// <summary>Marks someone as not at one day of an event (its <see cref="CalendarEvent.Id"/>), or as there after all.</summary>
     public void SetAbsence(string eventId, string memberId, string? why)

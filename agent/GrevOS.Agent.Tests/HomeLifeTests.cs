@@ -263,7 +263,8 @@ public sealed class HomeLifeTests(AgentFixture agent) : IClassFixture<AgentFixtu
         Assert.Equal("sleep", (await dots.WaitShowAsync(shows, TimeSpan.Zero, CancellationToken.None))!.Show.Screen);
 
         var morning = await (await dot.PostAsJsonAsync("/dots/me/ask", new { text = "Good morning" })).Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Contains(DateTime.Now.ToString("dddd", System.Globalization.CultureInfo.InvariantCulture), morning.GetProperty("say").GetString());
+        // In the evening it's tomorrow's day instead.
+        Assert.Contains(new[] { 0, 1 }, ahead => morning.GetProperty("say").GetString()!.Contains(DateTime.Now.AddDays(ahead).ToString("dddd", System.Globalization.CultureInfo.InvariantCulture)));
     }
 
     [Fact]

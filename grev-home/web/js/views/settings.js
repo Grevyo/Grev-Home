@@ -212,7 +212,13 @@ export function renderSettings(root) {
               show();
             } catch (e) { toast(/** @type {Error} */ (e).message); }
           } }, 'Add calendar')));
-        return [list, connectCalendar(status.members, show), addCard, fileCard];
+        const nations = h('div', { class: 'choices' });
+        const paintNations = (/** @type {string} */ now) => nations.replaceChildren(...[['england-and-wales', 'England and Wales'], ['scotland', 'Scotland'], ['northern-ireland', 'Northern Ireland']].map(([id, label]) =>
+          h('button', { class: now === id ? 'choice on' : 'choice', onClick: async () => { try { await api.setNation(id); paintNations(id); } catch (e) { toast(/** @type {Error} */ (e).message); } } }, label)));
+        api.bankHolidays().then((b) => paintNations(b.nation), () => paintNations(''));
+        const bankCard = h('div', { class: 'card' }, h('h2', null, 'Bank holidays'),
+          h('p', { class: 'muted' }, 'They aren’t put on the calendar. When you tap a work or school day on one, it says so and offers 🏦 Bank holiday first.'), nations);
+        return [list, connectCalendar(status.members, show), addCard, fileCard, bankCard];
       }
 
       case 'holiday': {

@@ -11,7 +11,7 @@ import { emojiChoices, pictureOf, withPicture } from '../emoji.js';
 import { timeOn, shiftMinutes, hoursOn } from './work.js';
 import {
   startOfDay, addDays, startOfWeek, dayKey, parseDay, sameDay, eventStart, eventsOnDay,
-  eventColour, personColour, eventWho, eventEnd, timeLabel, loadEvents, duration, FAMILY_COLOUR, EVENT_KINDS, ABSENCES, absence, atSchool, eventPeople, PEOPLE_GROUPS, guestColour, WEEK, shortDay, daysText, repeatDays,
+  eventColour, personColour, eventWho, eventEnd, timeLabel, loadEvents, duration, FAMILY_COLOUR, EVENT_KINDS, ABSENCES, DAY_OFF_REASONS, absence, atSchool, eventPeople, PEOPLE_GROUPS, guestColour, WEEK, shortDay, daysText, repeatDays,
 } from '../cal.js';
 
 /** @typedef {import('../cal.js').CalEvent} CalEvent @typedef {import('../cal.js').CalMember} CalMember @typedef {{ name: string, colour: string, group: string }} SavedPerson */
@@ -551,6 +551,9 @@ export function renderCalendar(root) {
     const away = Object.fromEntries(everyone ? going.map((p) => [p.id, everyone.why]) : (e.absences || []).map((a) => [a.memberId, a.why]));
     let chosen = going.length === 1 ? [going[0].id] : /** @type {string[]} */ ([]);
     const absences = h('div', { class: 'absences' });
+    /** The bank holiday it's on, if it is one: offered first. */
+    let holiday = '';
+    if (e.shift || dayOff) api.bankHolidays().then(({ days }) => { holiday = days[dayKey(day)] || ''; if (holiday) paintAbsences(); }, () => {});
     /** @param {string} why */
     const mark = async (why) => {
       if (!chosen.length) { toast('Tap who it is first.'); return; }
@@ -587,7 +590,8 @@ export function renderCalendar(root) {
           chosen = chosen.includes(p.id) ? chosen.filter((id) => id !== p.id) : [...chosen, p.id];
           paintAbsences();
         } }, h('span', { class: 'dot', style: { background: p.colour } }), away[p.id] ? h('s', null, p.name) : p.name, away[p.id] ? ABSENCES[away[p.id]][0] : ''))) : '',
-      h('div', { class: 'choices' }, ...Object.keys(ABSENCES).filter((why) => why !== 'leave' || e.shift || dayOff).map((why) =>
+      holiday ? h('p', { class: 'muted' }, `🏦 It’s a bank holiday: ${holiday}`) : '',
+      h('div', { class: 'choices' }, ...Object.keys(ABSENCES).filter((why) => !DAY_OFF_REASONS.includes(why) || e.shift || dayOff).sort((a, b) => (holiday ? Number(b === 'bank') - Number(a === 'bank') : 0)).map((why) =>
         h('button', { class: chosen.length && chosen.every((id) => away[id] === why) ? 'choice on' : 'choice', onClick: () => mark(why) }, absence(why, e).join(' ')))));
     paintAbsences();
     const answers = /** @type {Record<string, string>} */ ({ yes: '✓', no: '✗', maybe: '?' });
