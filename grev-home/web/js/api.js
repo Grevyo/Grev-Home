@@ -193,6 +193,10 @@ export const api = {
   removePerson: (name) => request('DELETE', `/api/calendar/people?name=${encodeURIComponent(name)}`),
   /** @param {string} eventId one day of it @param {string} start @param {string | null} memberId @param {string | null} why */
   setAbsence: (eventId, start, memberId, why) => request('PUT', '/api/calendar/absences', { eventId, start, memberId, why }),
+  /** @returns {Promise<{ nation: string, days: Record<string, string> }>} */
+  bankHolidays: () => request('GET', '/api/calendar/bank-holidays'),
+  /** @param {string} nation */
+  setNation: (nation) => request('PUT', '/api/calendar/bank-holidays', { nation }),
   /** @param {string} id */
   calendarEvent: (id) => request('GET', `/api/calendar/events/${encodeURIComponent(id)}`),
   /** @param {object} body */

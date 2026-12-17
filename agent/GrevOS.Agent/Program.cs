@@ -115,6 +115,7 @@ public static partial class AgentHost
         builder.Services.AddHostedService<GrevDadSyncWorker>();
         builder.Services.AddSingleton<CalendarService>();
         builder.Services.AddSingleton<HomeDates>();
+        builder.Services.AddSingleton<BankHolidays>();
         builder.Services.AddSingleton<CalendarAccountService>();
         builder.Services.AddSingleton<OrganiserService>();
         builder.Services.AddSingleton<InventoryService>();

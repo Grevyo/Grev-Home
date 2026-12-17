@@ -161,6 +161,23 @@ public sealed class CalendarApiTests(AgentFixture agent) : IClassFixture<AgentFi
         (await Client.GetFromJsonAsync<JsonElement>($"/api/calendar/events?from={from}&to={to}")).EnumerateArray().ToList();
 
     [Fact]
+    public async Task Bank_holidays_are_offered_but_never_put_on_the_calendar()
+    {
+        string Nation(string day, string title) => $$"""{"events":[{"title":"Long ago","date":"2001-01-01"},{"title":"{{title}}","date":"{{day}}"}]}""";
+        agent.Feeds.Responses[BankHolidays.Url] = (HttpStatusCode.OK, $$"""{"england-and-wales":{{Nation("2027-05-03", "Early May bank holiday")}},"scotland":{{Nation("2027-01-04", "2nd January")}},"northern-ireland":{{Nation("2027-07-12", "Battle of the Boyne")}}}""");
+        async Task<string> Days() => (await Client.GetFromJsonAsync<JsonElement>("/api/calendar/bank-holidays")).GetProperty("days").GetRawText();
+        Assert.Equal("""{"2027-05-03":"Early May bank holiday"}""", await Days());
+        Assert.DoesNotContain(await EventsAsync("2027-05-03T00:00:00Z", "2027-05-04T00:00:00Z"), e => e.GetProperty("title").GetString()!.Contains("bank holiday", StringComparison.OrdinalIgnoreCase));
+
+        // Kept, so it's only asked for once and still there offline.
+        agent.Feeds.Responses[BankHolidays.Url] = (0, "");
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.PutAsJsonAsync("/api/calendar/bank-holidays", new { nation = "france" })).StatusCode);
+        (await Client.PutAsJsonAsync("/api/calendar/bank-holidays", new { nation = "scotland" })).EnsureSuccessStatusCode();
+        Assert.Equal("""{"2027-01-04":"2nd January"}""", await Days());
+        Assert.Single(agent.Feeds.Seen, x => x.Url == BankHolidays.Url);
+    }
+
+    [Fact]
     public async Task Someone_can_be_sick_or_not_attend_one_day_of_a_repeating_event()
     {
         var member = await MemberIdAsync();
@@ -171,6 +188,7 @@ public sealed class CalendarApiTests(AgentFixture agent) : IClassFixture<AgentFi
 
         Assert.Equal(HttpStatusCode.BadRequest, (await Mark("bored")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Mark("leave")).StatusCode); // only from work or school
+        Assert.Equal(HttpStatusCode.BadRequest, (await Mark("bank")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await Mark("sick", "local:nothing:1")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Mark("sick")).StatusCode);
         var days = await Days();

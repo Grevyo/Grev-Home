@@ -72,12 +72,22 @@ public static partial class AgentHost
         // Someone is off sick, didn't go or can't go, on one day of an event, a shift or school. No reason: they're going after all.
         calendar.MapPut("/absences", (AbsenceRequest request, HttpRequest http, CalendarService service, HomeStore store, MemberSessions sessions) =>
         {
-            if (request.Why is not null && !CalendarService.AbsenceReasons.Contains(request.Why)) return Problem("Choose sick, didn't attend, can't attend or leave.");
+            if (request.Why is not null && !CalendarService.AbsenceReasons.Contains(request.Why)) return Problem("Choose sick, didn't attend, can't attend, leave or bank holiday.");
             if (ParseInstant(request.Start) is not { } start || service.GetEvents(start.AddDays(-1), start.AddDays(1), sessions.Who(http)).FirstOrDefault(e => e.Id == request.EventId) is not { } ev) return Results.NotFound();
-            if (request.Why == "leave" && !ev.Shift) return Problem("Leave is for work and school days.");
+            if (request.Why is "leave" or "bank" && !ev.Shift) return Problem("Leave and bank holidays are for work and school days.");
             if (request.MemberId is { } who && store.GetMember(who) is null && ev.Guests?.Any(g => "guest:" + g.Name == who) != true) return Problem("That person was not found.");
             service.SetAbsence(request.EventId!, request.MemberId ?? "", request.Why);
             return Results.Ok(new { request.Why });
+        });
+
+        // Only offered when a work or school day is marked: they're never put on the calendar.
+        calendar.MapGet("/bank-holidays", async (BankHolidays holidays, CancellationToken ct) => Results.Ok(new { holidays.Nation, Days = await holidays.DaysAsync(ct) }));
+
+        calendar.MapPut("/bank-holidays", (NationRequest request, BankHolidays holidays) =>
+        {
+            if (!BankHolidays.Nations.Contains(request.Nation)) return Problem("Choose England and Wales, Scotland or Northern Ireland.");
+            holidays.Nation = request.Nation!;
+            return Results.Ok(new { holidays.Nation });
         });
 
         // ---- calendar links ----
@@ -270,6 +280,7 @@ public static partial class AgentHost
 }
 
 /// <param name="EventId">One day of it (CalendarEvent.Id), which starts at <paramref name="Start"/>.</param>
+public sealed record NationRequest(string? Nation);
 public sealed record AbsenceRequest(string? EventId, string? Start, string? MemberId, string? Why);
 
 public sealed record EventRequest(string? Title, bool AllDay, string? Start, string? End, string? MemberId, string? Location, string? Notes, string? Repeat, bool Private = false, bool Shift = false,

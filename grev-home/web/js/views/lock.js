@@ -8,7 +8,7 @@ import { h, avatar, askPin, toast, formatTime, dateText } from '../ui.js';
 import { state, unlockAs, recentSession } from '../main.js';
 import { isNightTime } from '../appearance.js';
 import { lockLayout, lockParts, lockScene } from '../lock-scene.js';
-import { absence, atSchool, startOfDay, addDays, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
+import { absence, atSchool, DAY_OFF_REASONS, startOfDay, addDays, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
 
 const NIGHT_BRIGHTNESS = 8;
 
@@ -123,7 +123,7 @@ export function renderLock(root) {
       const here = presence.find((p) => p.grevId === m.grevId && p.mac);
       return h('button', { class: 'member', onClick: () => tryUnlock(m) },
         h('span', { class: 'member-pic' }, avatar(m, true), here ? h('span', { class: here.home ? 'member-home' : 'member-home out', title: here.home ? 'Home' : 'Out' }, here.home ? '🏠' : '🚶') : '', waiting ? h('span', { class: 'member-mail', title: `${waiting} message${waiting === 1 ? '' : 's'}` }, '💌') : ''), m.name,
-        shift ? h('span', { class: 'muted small-text' }, away ? (away.why === 'sick' ? '🤒 Off sick' : away.why === 'leave' ? absence('leave', shift).join(' ') : `${absence(away.why, shift)[0]} Not at ${school ? 'school' : 'work'}`)
+        shift ? h('span', { class: 'muted small-text' }, away ? (away.why === 'sick' ? '🤒 Off sick' : DAY_OFF_REASONS.includes(away.why) ? absence(away.why, shift).join(' ') : `${absence(away.why, shift)[0]} Not at ${school ? 'school' : 'work'}`)
           : `${school ? '🏫 At school' : '💼 Working'} until ${formatTime(eventEnd(shift), status.timeFormat)}`) : '');
     }),
     h('button', { class: 'member', onClick: () => unlockAs(null) },

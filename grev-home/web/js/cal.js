@@ -26,7 +26,9 @@ export const EVENT_KINDS = {
 export const PEOPLE_GROUPS = { family: 'Family', friends: 'Friends', work: 'Work', school: 'School', other: 'Other people' };
 
 /** Why someone isn't at an event. @type {Record<string, [string, string]>} */
-export const ABSENCES = { sick: ['🤒', 'Sick'], missed: ['❌', 'Didn’t attend'], cant: ['🚫', 'Can’t attend'], leave: ['🏖️', 'Annual leave'] };
+export const ABSENCES = { sick: ['🤒', 'Sick'], missed: ['❌', 'Didn’t attend'], cant: ['🚫', 'Can’t attend'], leave: ['🏖️', 'Annual leave'], bank: ['🏦', 'Bank holiday'] };
+/** The ones only for work and school days. */
+export const DAY_OFF_REASONS = ['leave', 'bank'];
 /** The same, in words for that event: leave from school is a booked holiday. @param {string} why @param {CalEvent} e @returns {[string, string]} */
 export const absence = (why, e) => (why === 'leave' && atSchool(e) ? ['🏖️', 'Booked holiday'] : ABSENCES[why]);
 
