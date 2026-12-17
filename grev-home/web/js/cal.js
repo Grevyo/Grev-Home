@@ -9,7 +9,7 @@ import { formatTime } from './ui.js';
  *   sourceId: string | null, sourceName: string | null, editable: boolean, private: boolean, shift: boolean,
  *   colour: string | null, url: string | null, organiser: string | null, guests: { name: string, answer: string | null, colour: string | null }[] | null,
  *   categories: string[] | null, alerts: number[] | null, tentative: boolean, kind: string | null, people: string[] | null,
- *   absences: { memberId: string, why: string }[] | null, missed: boolean, was?: { start: string, end: string } }} CalEvent was: the hours of a shift or school day someone isn't at
+ *   absences: { memberId: string, why: string }[] | null, missed: boolean, taking: string | null, was?: { start: string, end: string }, name?: string }} CalEvent was: the hours of a shift or school day someone isn't at; name: its title without marks
  * @typedef {{ grevId: string, name: string, colour: string }} CalMember
  */
 
@@ -149,6 +149,6 @@ export async function loadEvents(from, to) {
       return { ...e, title: `${icon} ${e.title.replace(/ (working|at school)$/, '')}: ${label}`, allDay: true, start: dayKey(day), end: dayKey(addDays(day, 1)), missed: false, was: { start: e.start, end: e.end } };
     }
     const marks = [...new Set((e.absences || []).map((a) => ABSENCES[a.why][0])), e.private ? '🔒' : '', e.kind && EVENT_KINDS[e.kind] ? EVENT_KINDS[e.kind][0] : ''].filter(Boolean);
-    return marks.length ? { ...e, title: `${marks.join(' ')} ${e.title}` } : e;
+    return marks.length ? { ...e, name: e.title, title: `${marks.join(' ')} ${e.title}` } : e;
   }).sort((a, b) => eventStart(a).getTime() - eventStart(b).getTime() || Number(b.allDay) - Number(a.allDay));
 }

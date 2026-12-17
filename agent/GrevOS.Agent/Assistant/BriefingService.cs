@@ -24,7 +24,7 @@ public sealed record Briefing(string Greeting, string Date, IReadOnlyList<Briefi
 /// After 7pm it looks at tomorrow instead.
 /// </summary>
 public sealed partial class BriefingService(WeatherService weather, CalendarService calendar, OrganiserService organiser,
-    RecordsService records, InventoryService inventory, MoneyService money, PollService polls, MealShopping meals, SchoolService school, HomeStore store)
+    RecordsService records, InventoryService inventory, MoneyService money, PollService polls, MealShopping meals, SchoolService school, HomeStore store, Clashes clashes)
 {
     private static readonly CultureInfo En = CultureInfo.InvariantCulture; // the agent runs without culture data; its names are English
 
@@ -83,6 +83,14 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
             said.Add($"There {(events.Count == 1 ? "is 1 thing" : $"are {events.Count} things")} on the calendar {dayWord}.{firstText}");
         }
 
+        foreach (var clash in clashes.Between(tomorrow ? from : now.ToUniversalTime(), from.AddDays(1), viewer).Take(3))
+        {
+            var title = events.FirstOrDefault(e => e.Id == clash.EventId)?.Title;
+            if (title is null) continue;
+            items.Add(new BriefingItem("clash", "⚠️", $"{title}: {clash.Text}", Go: "calendar"));
+            said.Add($"There's a clash with {title}: {clash.Text}.");
+        }
+
         // Reminders the family set for a time of day
         foreach (var r in records.List("reminder").Where(r => !r.Done && RecordsService.DueOn(r, day) == day))
         {
@@ -127,6 +135,11 @@ public sealed partial class BriefingService(WeatherService weather, CalendarServ
             var whose = Join(packed);
             items.Add(new BriefingItem("school", "🥪", tomorrow ? $"Packed lunch tomorrow: {whose}" : $"Packed lunch today: {whose}", Go: "school"));
             said.Add($"{whose} {(packed.Count == 1 ? "needs a packed lunch" : "need packed lunches")} {dayWord}.");
+        }
+        if (school.MenuOn(day) is { } menu)
+        {
+            items.Add(new BriefingItem("school", "🍽️", $"School lunch: {menu}", Go: "school"));
+            said.Add($"School lunch is {menu}.");
         }
         var homework = (tomorrow ? school.ListHomework().Where(h => !h.Done && h.Due == day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) : school.DueBy(day)).ToList();
         foreach (var group in homework.GroupBy(h => h.MemberId))

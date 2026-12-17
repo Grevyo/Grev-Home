@@ -208,7 +208,7 @@ export const api = {
   calendarEvent: (id) => request('GET', `/api/calendar/events/${encodeURIComponent(id)}`),
   /** @param {object} body */
   addCalendarEvent: (body) => request('POST', '/api/calendar/events', body),
-  /** A code for a phone to send a photo to read from. @param {'events' | 'receipt' | 'barcode'} kind @returns {Promise<{ code: string, url: string, expires: string }>} */
+  /** Starts reading something from a photo: a code for the camera's photo, and an address for a phone (if it can reach here). @param {'events' | 'receipt' | 'barcode' | 'menu'} kind @returns {Promise<{ code: string, url: string | null, expires: string }>} */
   startPhotoImport: (kind) => request('POST', `/api/import/photo?kind=${kind}`),
   /** What a receipt said was bought, checked: into home supplies and off the shopping list. @param {{ name: string, quantity: number }[]} items @param {string | null} memberId */
   shopped: (items, memberId) => request('POST', '/api/inventory/shopped', { items, memberId }),
@@ -219,10 +219,25 @@ export const api = {
     const response = await fetch('/api/barcode/scan', { method: 'POST', headers: { 'X-GrevOS-Token': token, 'Content-Type': frame.type }, body: frame });
     return response.status === 200 ? response.json() : null;
   },
+  /** The photo taken with the tablet's camera, to read. @param {string} code @param {Blob} photo */
+  sendPhoto: async (code, photo) => {
+    const response = await fetch(`/api/import/photo/${encodeURIComponent(code)}`, { method: 'POST', headers: { 'X-GrevOS-Token': token, 'Content-Type': photo.type }, body: photo });
+    if (!response.ok) throw new Error((await response.text()) || 'Couldn’t send the photo.');
+  },
+  /** School's lunch menu, some days of it; no food clears a day. @param {{ date: string, food: string | null }[]} days */
+  setSchoolMenu: (days) => request('PUT', '/api/school/menu', { days }),
   /** What a barcode is, read by the browser itself. @param {string} code */
   lookUpBarcode: (code) => request('GET', `/api/barcode/${encodeURIComponent(code)}`),
   /** @param {string} code */
   photoImport: (code) => request('GET', `/api/import/photo/${encodeURIComponent(code)}`),
+  /** Puts back an event deleted in the last day. @param {string} id */
+  restoreCalendarEvent: (id) => request('POST', `/api/calendar/events/${encodeURIComponent(id)}/restore`),
+  /** People in two places, and children nobody's free to take. @param {string} from @param {string} to @returns {Promise<{ eventId: string, kind: string, text: string }[]>} */
+  calendarClashes: (from, to) => request('GET', `/api/calendar/clashes?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+  /** @param {string} eventId @param {string} start */
+  clashIsFine: (eventId, start) => request('POST', '/api/calendar/clashes/fine', { eventId, start }),
+  /** Who's taking them to an event, that day or always. @param {string} eventId @param {string} start @param {string | null} memberId @param {boolean} always */
+  setTaking: (eventId, start, memberId, always) => request('PUT', '/api/calendar/taking', { eventId, start, memberId, always }),
   /** @param {string} id @param {object} body */
   updateCalendarEvent: (id, body) => request('PUT', `/api/calendar/events/${encodeURIComponent(id)}`, body),
   /** @param {string} id */

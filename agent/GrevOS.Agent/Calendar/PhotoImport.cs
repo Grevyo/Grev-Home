@@ -14,15 +14,18 @@ public sealed record FoundEvent(string Title, string Date, string? Start, string
 /// <summary>Something for home supplies read from a receipt or a barcode. PackSize and Unit come with a barcode, when it says.</summary>
 public sealed record FoundItem(string Name, double Quantity, double? PackSize = null, string? Unit = null, string? Barcode = null);
 
-/// <summary>
-/// One photo on its way: waiting for the phone, reading it, ready (with what it found) or failed. Kind is what it's of:
-/// "events" (a letter or invite), "receipt" or "barcode".
-/// </summary>
-public sealed record PhotoImportState(string State, IReadOnlyList<FoundEvent> Events, string? Error, DateTimeOffset Expires, string Kind = "events",
-    IReadOnlyList<FoundItem>? Items = null);
+/// <summary>What school is giving for lunch on a day, read from a menu: "Fish fingers or pasta bake".</summary>
+public sealed record FoundMenuDay(string Date, string Food);
 
 /// <summary>
-/// Events from a photo: the screen shows a code to scan, the phone opens a page on the tablet (over the home Wi-Fi, on the
+/// One photo on its way: waiting for the camera or phone, reading it, ready (with what it found) or failed. Kind is what it's of:
+/// "events" (a letter or invite), "receipt", "barcode" or "menu" (school lunches).
+/// </summary>
+public sealed record PhotoImportState(string State, IReadOnlyList<FoundEvent> Events, string? Error, DateTimeOffset Expires, string Kind = "events",
+    IReadOnlyList<FoundItem>? Items = null, IReadOnlyList<FoundMenuDay>? Menu = null);
+
+/// <summary>
+/// Events from a photo: taken with the tablet's camera, or the screen shows a code to scan, the phone opens a page on the tablet (over the home Wi-Fi, on the
 /// GrevDots port) and sends a photo of a school letter, invite or rota, and GM-Home-1 reads the events out of it. A model
 /// that can see reads the photo itself; otherwise the words are read off it first (tesseract), and it reads those. Each
 /// code works once, for fifteen minutes. Nothing is kept after it's read.
@@ -30,7 +33,7 @@ public sealed record PhotoImportState(string State, IReadOnlyList<FoundEvent> Ev
 public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner, IHttpClientFactory http, AgentOptions options, ILogger<PhotoImport> logger)
 {
     public const string HttpClientName = "food";
-    public static readonly string[] Kinds = ["events", "receipt", "barcode"];
+    public static readonly string[] Kinds = ["events", "receipt", "barcode", "menu"];
     public const int MostBytes = 12 * 1024 * 1024;
     private static readonly TimeSpan Lasts = TimeSpan.FromMinutes(15);
     private readonly ConcurrentDictionary<string, PhotoImportState> _imports = new();
@@ -58,6 +61,7 @@ public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner
                 _imports[code] = waiting.Kind switch
                 {
                     "receipt" => waiting with { State = "ready", Items = await ReceiptAsync(photo, type, CancellationToken.None) },
+                    "menu" => waiting with { State = "ready", Menu = await MenuAsync(photo, type, CancellationToken.None) },
                     "barcode" => waiting with { State = "ready", Items = [await BarcodeAsync(photo, CancellationToken.None)] },
                     _ => waiting with { State = "ready", Events = await ReadAsync(photo, type, CancellationToken.None) },
                 };
@@ -97,6 +101,55 @@ public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner
         if (string.IsNullOrWhiteSpace(words)) throw new PhotoProblem("Couldn't make out any words. Try again with the page flat, close up and well lit.");
         return Parse(await ai.ReadAsync(Instructions(today), $"The events in this text, read off a photo:\n\n{words[..Math.Min(8000, words.Length)]}", null, type, ct))
             ?? throw new PhotoProblem("Local AI didn't send back events it could use. Try again.");
+    }
+
+    private static string MenuInstructions(DateOnly today) => $"""
+        You read photos and text of school lunch menus and list what's for lunch each day.
+        Today is {today.ToString("dddd d MMMM yyyy", CultureInfo.GetCultureInfo("en-GB"))}.
+        Reply with only JSON: an array of objects with "date" (YYYY-MM-DD) and "food" (the main choices that day in a few words,
+        as a parent would say them, e.g. "Fish fingers or pasta bake, then jelly"). Copy what it says and never make up food.
+        A menu with "week commencing" dates is for those weeks: give each day of the ones in the next four weeks.
+        Days with no dates at all are this week's, or next week's when today is a Friday, Saturday or Sunday.
+        Monday to Friday only. If there is no menu, reply [].
+        """;
+
+    /// <summary>What's for lunch each day, from a photo of the school's menu.</summary>
+    internal async Task<IReadOnlyList<FoundMenuDay>> MenuAsync(byte[] photo, string type, CancellationToken ct)
+    {
+        if (ai.Connection is null) throw new PhotoProblem("Connect Local AI first (Settings → Local AI): it reads the menu.");
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        try
+        {
+            if (ParseMenu(await ai.ReadAsync(MenuInstructions(today), "The lunches on this menu:", photo, type, ct), today) is { } seen) return seen;
+        }
+        catch (HttpRequestException ex) { logger.LogInformation("The AI couldn't take the menu itself ({Message}), so reading its words first", ex.Message); }
+        var words = await WordsAsync(photo, ct);
+        if (string.IsNullOrWhiteSpace(words)) throw new PhotoProblem("Couldn't make out the menu. Try again with it flat, close up and well lit.");
+        return ParseMenu(await ai.ReadAsync(MenuInstructions(today), $"The lunches on this menu, read off a photo:\n\n{words[..Math.Min(8000, words.Length)]}", null, type, ct), today)
+            ?? throw new PhotoProblem("Local AI didn't send back a menu it could use. Try again.");
+    }
+
+    /// <summary>The school days in the AI's reply from today on, one each; null when it isn't the JSON asked for.</summary>
+    internal static IReadOnlyList<FoundMenuDay>? ParseMenu(string? reply, DateOnly today)
+    {
+        if (reply is null) return null;
+        var (from, to) = (reply.IndexOf('['), reply.LastIndexOf(']'));
+        if (from < 0 || to <= from) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(reply[from..(to + 1)]);
+            var found = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            foreach (var e in doc.RootElement.EnumerateArray())
+            {
+                if (e.ValueKind != JsonValueKind.Object) continue;
+                string? Text(string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString()!.Trim() is { Length: > 0 } t ? t : null;
+                if (Text("food") is not { } food || !DateOnly.TryParseExact(Text("date"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) continue;
+                if (day < today || day > today.AddDays(60) || day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
+                found.TryAdd(day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), food[..Math.Min(160, food.Length)]);
+            }
+            return [.. found.Select(f => new FoundMenuDay(f.Key, f.Value))];
+        }
+        catch (JsonException) { return null; }
     }
 
     private static string ReceiptInstructions => """
@@ -250,6 +303,7 @@ public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner
         var (title, about, button) = kind switch
         {
             "receipt" => ("🧾 Shopping from a receipt", "Take a photo of the whole receipt, flat and well lit. Grev Home reads what was bought and shows it on the screen to check.", "Take a photo of the receipt"),
+            "menu" => ("🍽️ School lunch menu", "Take a photo of the school's menu, flat and well lit. Grev Home reads what's for lunch each day and shows it on the screen to check.", "Take a photo of the menu"),
             "barcode" => ("📦 Scan a barcode", "Take a close photo of the barcode, with the lines straight and sharp. Grev Home looks up what it is.", "Take a photo of the barcode"),
             _ => ("📷 Events from a photo", "Take a photo of a school letter, invite or rota, flat and well lit. Grev Home reads the events and shows them on the screen to check.", "Take or choose a photo"),
         };

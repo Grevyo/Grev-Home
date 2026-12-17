@@ -63,13 +63,14 @@ public static partial class AgentHost
             return to.Count > 0 ? Results.Ok(new { to }) : Problem("There are no Dots to say it.");
         });
 
-        // Events from a photo: a code for the phone to scan, then what was read.
+        // Something read from a photo: one taken with the tablet's own camera is sent here; the address is for a phone instead
+        // (none when the tablet isn't on the home Wi-Fi).
         api.MapPost("/import/photo", (string? kind, GrevOS.Agent.Calendar.PhotoImport import, GrevOS.Agent.SystemServices.RemoteService remote) =>
         {
-            if (remote.Get().Address is not { } at || options.DotsPort <= 0) return Problem("Grev Home isn't on the home Wi-Fi, so a phone can't reach it.");
             var (code, expires) = import.Start(kind ?? "events");
-            return Results.Ok(new { code, expires, url = $"http://{at}:{options.DotsPort}/dots/phone/{code}" });
+            return Results.Ok(new { code, expires, url = options.DotsPort > 0 && remote.Get().Address is { } at ? $"http://{at}:{options.DotsPort}/dots/phone/{code}" : null });
         });
+        api.MapPost("/import/photo/{code}", (string code, HttpRequest http, GrevOS.Agent.Calendar.PhotoImport import, CancellationToken ct) => TakePhotoAsync(code, http, import, ct));
         api.MapGet("/import/photo/{code}", (string code, GrevOS.Agent.Calendar.PhotoImport import) =>
             import.Get(code) is { } state ? Results.Ok(state) : Results.NotFound(new { error = "That code has run out. Start again." }));
 
@@ -118,6 +119,24 @@ public static partial class AgentHost
             : Results.Ok(new { id = dots.Shows, show = (DotShow?)null }));
     }
 
+    /// <summary>A photo to read, from the tablet's camera or a phone.</summary>
+    private static async Task<IResult> TakePhotoAsync(string code, HttpRequest request, GrevOS.Agent.Calendar.PhotoImport import, CancellationToken ct)
+    {
+        var type = request.ContentType ?? "";
+        if (!type.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) return Results.Text("Send a photo.", statusCode: 415);
+        if (request.ContentLength > GrevOS.Agent.Calendar.PhotoImport.MostBytes) return Results.Text("That photo is too big.", statusCode: 413);
+        using var body = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await request.Body.ReadAsync(buffer, ct)) > 0)
+        {
+            body.Write(buffer, 0, read);
+            if (body.Length > GrevOS.Agent.Calendar.PhotoImport.MostBytes) return Results.Text("That photo is too big.", statusCode: 413);
+        }
+        return import.Receive(code, body.ToArray(), type.Split(';')[0].Trim())
+            ? Results.Ok() : Results.Text("That code has been used or has run out. Start again on the screen.", statusCode: 410);
+    }
+
     /// <summary>
     /// What the Dots call, on the home network (options.DotsPort) as well as here. Adding needs a code typed on the
     /// screen; after that each call needs the Dot's own key.
@@ -130,22 +149,7 @@ public static partial class AgentHost
         dot.MapGet("/phone/{code}", (string code, GrevOS.Agent.Calendar.PhotoImport import) =>
             import.Get(code) is { State: "waiting" } waiting ? Results.Content(GrevOS.Agent.Calendar.PhotoImport.PhonePage(code, waiting.Kind), "text/html; charset=utf-8")
             : Results.Content("<!DOCTYPE html><meta name=viewport content=\"width=device-width\"><p style=\"font:20px system-ui;padding:24px\">That code has been used or has run out. Start again on the screen.</p>", "text/html; charset=utf-8"));
-        dot.MapPost("/phone/{code}", async (string code, HttpRequest request, GrevOS.Agent.Calendar.PhotoImport import, CancellationToken ct) =>
-        {
-            var type = request.ContentType ?? "";
-            if (!type.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) return Results.Text("Send a photo.", statusCode: 415);
-            if (request.ContentLength > GrevOS.Agent.Calendar.PhotoImport.MostBytes) return Results.Text("That photo is too big.", statusCode: 413);
-            using var body = new MemoryStream();
-            var buffer = new byte[81920];
-            int read;
-            while ((read = await request.Body.ReadAsync(buffer, ct)) > 0)
-            {
-                body.Write(buffer, 0, read);
-                if (body.Length > GrevOS.Agent.Calendar.PhotoImport.MostBytes) return Results.Text("That photo is too big.", statusCode: 413);
-            }
-            return import.Receive(code, body.ToArray(), type.Split(';')[0].Trim())
-                ? Results.Ok() : Results.Text("That code has been used or has run out. Start again on the screen.", statusCode: 410);
-        });
+        dot.MapPost("/phone/{code}", (string code, HttpRequest request, GrevOS.Agent.Calendar.PhotoImport import, CancellationToken ct) => TakePhotoAsync(code, request, import, ct));
 
         dot.MapPost("/pair", (DotHello hello, HttpContext http, DotsService dots) =>
         {

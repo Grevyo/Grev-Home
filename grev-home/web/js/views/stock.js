@@ -382,7 +382,7 @@ export function renderStock(root) {
     body.replaceChildren(h('div', { class: 'card editor-card part-form' }, h('h2', null, item ? item.name : 'Add to supplies'), form));
   }
 
-  /** A barcode photographed on a phone: what it is fills in a new item. */
+  /** A barcode scanned, or typed in: what it is fills in a new item. */
   function scanBarcode() {
     photoImport({ kind: 'barcode', title: '📦 Scan a barcode', intro: 'Scan this, then take a close photo of the barcode. Grev Home looks up what it is (on Open Food Facts) and fills it in.',
       ready: (found, show, close) => {
@@ -399,7 +399,7 @@ export function renderStock(root) {
       } });
   }
 
-  /** A receipt photographed on a phone: what was bought goes into supplies, and off the shopping list. */
+  /** A photo of a receipt: what was bought goes into supplies, and off the shopping list. */
   function fromReceipt() {
     photoImport({ kind: 'receipt', title: '🧾 Shopping from a receipt', intro: 'Scan this, then take a photo of the receipt. Grev Home reads what was bought for you to check.',
       ready: (found, show, close, again) => {
