@@ -1,25 +1,72 @@
 // @ts-check
-// The week ahead: the next seven days side by side, with events, who's working or at school, dinners, bins, birthdays
+// The week ahead: a few lines that sum it up, then each day side by side, with events, who's working or at school, dinners, bins, birthdays
 // and anything else coming up. Sunday evening's look at the week, any day of the week.
 import { api } from '../api.js';
-import { h, toast, dateText } from '../ui.js';
-import { state } from '../main.js';
+import { h, toast, dateText, formatTime, closeOverlay } from '../ui.js';
+import { state, go, refreshStatus } from '../main.js';
+import { timeField } from '../pickers.js';
+import { readAloud } from './today.js';
 import { startOfDay, addDays, dayKey, eventStart, eventEnd, eventColour, timeLabel, loadEvents } from '../cal.js';
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /** @param {HTMLElement} root */
 export function renderWeek(root) {
   const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
   const body = h('div', { class: 'week-ahead' }, h('p', { class: 'muted' }, 'Loading…'));
   let stopped = false;
+  let spoken = '';
+  const summary = h('div', { class: 'week-summary' });
+  const canSpeak = 'speechSynthesis' in window;
+  const when = h('button', { onClick: chooseWhen });
+  const paintWhen = () => {
+    const at = state.status && state.status.weekSummary;
+    when.textContent = at && at.on ? `⏰ ${DAYS[at.day]} ${formatTime(new Date(`2000-01-01T${at.time}`), status.timeFormat)}` : '⏰ No reminder';
+  };
+
+  /** When the screen offers the week ahead, and whether the Dots read it out. */
+  function chooseWhen() {
+    const draft = { ...(state.status && state.status.weekSummary) || { on: true, day: 0, time: '18:00', announce: false } };
+    const overlay = /** @type {HTMLElement} */ (document.getElementById('overlay'));
+    const form = h('div', { class: 'editor' });
+    const choice = (/** @type {string} */ label, /** @type {boolean} */ on, /** @type {() => void} */ pick) => h('button', { class: on ? 'choice on' : 'choice', onClick: () => { pick(); paint(); } }, label);
+    const save = async (/** @type {boolean} */ on) => {
+      try { await api.setWeekSummary({ ...draft, on }); await refreshStatus(); closeOverlay(); paintWhen(); toast(on ? 'Saved' : 'It won’t pop up any more'); }
+      catch (e) { toast(/** @type {Error} */ (e).message); }
+    };
+    const paint = () => form.replaceChildren(
+      h('label', null, 'Day'), h('div', { class: 'choices' }, ...[5, 6, 0, 1].map((d) => choice(DAYS[d], draft.day === d, () => { draft.day = d; }))),
+      h('label', null, 'Time'), timeField({ title: 'Time', value: draft.time, onChange: (v) => { if (v) draft.time = v; } }),
+      h('div', { class: 'choices' }, choice('📢 The Dots read it out', draft.announce, () => { draft.announce = !draft.announce; })),
+      h('div', { class: 'row actions' }, draft.on ? h('button', { onClick: () => save(false) }, 'Turn off') : h('button', { class: 'ghost', onClick: closeOverlay }, 'Cancel'), h('span', { class: 'spacer' }),
+        h('button', { class: 'primary', onClick: () => save(true) }, draft.on ? 'Save' : 'Turn on')));
+    paint();
+    overlay.replaceChildren(h('div', { class: 'sheet' }, h('h2', null, 'Week ahead reminder'),
+      h('p', { class: 'muted' }, 'A message on the screen opens this page. You can also ask a Dot “What does our week look like?” any time.'), form));
+  }
+
+  async function loadSummary() {
+    try {
+      const week = await api.weekSummary();
+      if (stopped) return;
+      spoken = week.spoken;
+      summary.replaceChildren(...week.items.map((i) => {
+        const m = i.memberId ? status.members.find((x) => x.grevId === i.memberId) : null;
+        return h('button', { class: 'today-item', style: m ? { borderLeftColor: m.colour } : {}, onClick: () => { const [screen, part] = (i.go || 'calendar').split('/'); go(/** @type {any} */ (screen), part); } },
+          h('span', { class: 'today-icon' }, i.icon), h('span', { class: 'today-text' }, i.text));
+      }));
+    } catch { /* the days below still show */ }
+  }
 
   async function load() {
     const first = startOfDay(new Date());
-    const days = [...Array(7)].map((_, i) => addDays(first, i));
+    const count = new Date().getHours() < 12 ? 7 : 8; // after midday the summary is from tomorrow
+    const days = [...Array(count)].map((_, i) => addDays(first, i));
     try {
       const [events, plan, coming] = await Promise.all([
-        loadEvents(first, addDays(first, 7)),
-        api.mealPlan(dayKey(first), 7).catch(() => ({ meals: [] })),
-        api.comingUp(7).catch(() => []),
+        loadEvents(first, addDays(first, count)),
+        api.mealPlan(dayKey(first), count).catch(() => ({ meals: [] })),
+        api.comingUp(count).catch(() => []),
       ]);
       if (stopped) return;
       const nameOf = (/** @type {string | null} */ id) => (status.members.find((m) => m.grevId === id) || { name: '' }).name;
@@ -56,8 +103,11 @@ export function renderWeek(root) {
 
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'Week ahead'), h('span', { class: 'spacer' }),
-      h('button', { onClick: load }, '🔄 Refresh')),
-    body));
+      when, canSpeak ? h('button', { onClick: () => readAloud(spoken) }, '🔊 Read it out') : '',
+      h('button', { onClick: () => { load(); loadSummary(); } }, '🔄 Refresh')),
+    summary, body));
+  paintWhen();
   load();
-  return () => { stopped = true; };
+  loadSummary();
+  return () => { stopped = true; if (canSpeak) speechSynthesis.cancel(); };
 }

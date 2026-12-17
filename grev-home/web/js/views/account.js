@@ -6,6 +6,7 @@ import { h, toast, avatar, textField, askPin, choosePin, colourPicker } from '..
 import { state, refreshStatus, resetIdle } from '../main.js';
 import { birthdaySheet, birthdayText } from './settings.js';
 import { routinesCard } from './work.js';
+import { leaveCard } from './timeoff.js';
 import { grevDadCard } from './grevdad.js';
 import { editSidePanel } from '../side-panel.js';
 import { voiceCard } from './dots.js';
@@ -99,7 +100,7 @@ export function renderAccount(root) {
         h('div', { class: 'card' }, h('h2', null, 'Private things'),
           h('p', { class: 'muted' }, 'What you add is shared with the Family account. Mark an event, list, note or your own calendar link as private and only you see it, once you have unlocked.'))],
       voice: () => [voiceCard(me)],
-      routine: () => [routinesCard(me, (id, routine, times) => save(() => api.saveRoutine(id, routine, times), times ? 'Saved. It’s on the calendar.' : 'Removed from the calendar'))],
+      routine: () => [routinesCard(me, (id, routine, times) => save(() => api.saveRoutine(id, routine, times), times ? 'Saved. It’s on the calendar.' : 'Removed from the calendar')), leaveCard(me)],
       side: () => [sideBar()],
       grevdad: () => [grevDad],
     };

@@ -17,6 +17,17 @@ const GROUPS = /** @type {[string, string, string[]][]} */ ([
   ['supplies', 'Supplies', ['supplies']],
 ]);
 
+/** Says something through the screen's own speaker, where it has a voice. @param {string} text */
+export function readAloud(text) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const words = new SpeechSynthesisUtterance(text);
+  words.lang = 'en-GB';
+  const voice = speechSynthesis.getVoices().find((v) => v.lang === 'en-GB') || null;
+  if (voice) words.voice = voice;
+  speechSynthesis.speak(words);
+}
+
 /** @param {HTMLElement} root */
 export function renderToday(root) {
   const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
@@ -102,15 +113,7 @@ export function renderToday(root) {
     ].filter((x) => x !== null));
   }
 
-  function readOut() {
-    if (!briefing || !canSpeak) return;
-    speechSynthesis.cancel();
-    const words = new SpeechSynthesisUtterance(briefing.spoken);
-    words.lang = 'en-GB';
-    const voice = speechSynthesis.getVoices().find((v) => v.lang === 'en-GB') || null;
-    if (voice) words.voice = voice;
-    speechSynthesis.speak(words);
-  }
+  function readOut() { if (briefing) readAloud(briefing.spoken); }
 
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'Today'), h('span', { class: 'spacer' }),

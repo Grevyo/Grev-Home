@@ -6,6 +6,7 @@ import { api } from '../api.js';
 import { h, avatar, toast, textField, openKeyboard, dateText, folds } from '../ui.js';
 import { dateField, numberField, openKeypad } from '../pickers.js';
 import { state, onBack } from '../main.js';
+import { addDays, dayKey } from '../cal.js';
 import { emojiChoices } from '../emoji.js';
 import { photoImport, tickList } from '../photo-import.js';
 
@@ -104,6 +105,8 @@ export function renderStock(root) {
   let locations = [];
   /** @type {StockSummary | null} */
   let summary = null;
+  /** What usually runs out or gets bought when. @type {{ itemId: string, name: string, text: string, due: string | null }[]} */
+  let habits = [];
   /** @type {string} 'all' | 'out' | 'low' | 'expiring' | 'loads' | 'history' | an area */
   let view = 'all';
   let search = '';
@@ -118,7 +121,7 @@ export function renderStock(root) {
   async function load() {
     try {
       const data = await api.inventory();
-      rows = data.items; locations = data.locations; summary = data.summary;
+      rows = data.items; locations = data.locations; summary = data.summary; habits = data.habits || [];
     } catch (e) { toast(/** @type {Error} */ (e).message); }
     if (body.isConnected) paint();
   }
@@ -159,6 +162,17 @@ export function renderStock(root) {
     made(name);
   } });
 
+  /** What will probably be needed in the next couple of days, going by what usually happens. */
+  function likely() {
+    const soon = dayKey(addDays(new Date(), 2));
+    const now = habits.filter((x) => x.due && x.due <= soon).slice(0, 3);
+    return now.length ? h('div', { class: 'card' }, h('h3', null, '💡 You’ll probably need'), ...now.map((x) => h('div', { class: 'list-item' },
+      h('span', { class: 'spacer-text' }, h('b', null, x.name), h('div', { class: 'muted small-text' }, x.text)),
+      h('button', { onClick: async () => {
+        try { await api.needStock(x.itemId, me()); toast(`${x.name} is on the shopping list`); await load(); } catch (e) { toast(/** @type {Error} */ (e).message); }
+      } }, '🛒 Add to shopping')))) : '';
+  }
+
   /** What's in the open part, with what has run out or is low first. */
   function list() {
     const needle = search.toLowerCase();
@@ -170,6 +184,7 @@ export function renderStock(root) {
       : Number(isLow(b.item)) - Number(isLow(a.item)) || a.item.name.localeCompare(b.item.name)));
     const grid = (/** @type {typeof rows} */ some) => h('div', { class: 'supply-grid' }, ...some.map(card));
     return h('div', { class: 'supply-list' },
+      view === 'all' && !search ? likely() : '',
       ...(inArea ? [h('div', { class: 'choices' }, ...area(view).common.map((name) => h('button', { class: 'choice', onClick: () => paintForm(null, name) }, `+ ${name}`)),
         h('button', { class: 'choice', onClick: () => paintForm(null) }, '+ Something else'))] : []),
       ...(!shown.length ? [h('p', { class: 'muted' }, search ? `Nothing called “${search}”.` : inArea ? 'Nothing here yet. Tap something above to add it.' : rows.length ? 'Nothing here.' : 'Nothing yet. Tap + Add to start.')]
@@ -231,7 +246,8 @@ export function renderStock(root) {
         h('span', { class: 'muted' }, `${c.change > 0 ? '+' : ''}${Number(c.change.toFixed(2))} → ${Number(c.after.toFixed(2))}`),
         h('span', { class: 'muted small-text' }, new Date(c.at).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })))))),
     (/** @type {Error} */ e) => toast(e.message));
-    return el;
+    return habits.length ? h('div', { class: 'supply-list' }, h('div', { class: 'card' }, h('h3', null, '💡 What usually happens'), ...habits.map((x) => h('div', { class: 'list-item' },
+      h('span', { class: 'spacer-text' }, x.name), h('span', { class: 'muted' }, x.text)))), el) : el;
   }
 
   /** Types several things at once, which go where things like them are kept (or in the area that's open). */

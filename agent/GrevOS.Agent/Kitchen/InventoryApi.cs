@@ -17,6 +17,7 @@ public static partial class AgentHost
                 items = items.Select(i => new { item = i, runsOut = inventory.PredictRunOut(i.Id, today) }),
                 locations = inventory.Locations(),
                 summary = inventory.Summary(today),
+                habits = inventory.Habits(today),
             });
         });
 
@@ -44,6 +45,10 @@ public static partial class AgentHost
             if (Math.Abs(request.Change) > 10000) return Problem("That's too many.");
             return Results.Ok(inventory.Adjust(id, request.Change, request.Reason, request.MemberId));
         });
+
+        // On the shopping list before it runs out.
+        api.MapPost("/inventory/{id}/need", (string id, string? memberId, InventoryService inventory, GrevOS.Agent.Organiser.OrganiserService organiser) =>
+            inventory.Get(id) is { } item ? Results.Ok(new { added = organiser.AddToListByName(null, item.Name, memberId).Added }) : Results.NotFound());
 
         api.MapGet("/inventory/history", (string? itemId, InventoryService inventory) => Results.Ok(inventory.History(80, itemId)));
 

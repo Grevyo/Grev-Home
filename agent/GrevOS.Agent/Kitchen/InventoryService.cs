@@ -32,6 +32,11 @@ public sealed record StockChange(string Id, string ItemId, string Name, double C
 
 public sealed record StockAdjustResult(StockItem Item, bool AddedToShopping);
 
+/// <summary>Something the house does again and again: runs out of it on the same day of the week, or buys it every so often.</summary>
+/// <param name="Text">"You usually run out on a Thursday", "You usually buy it every 7 days".</param>
+/// <param name="Due">When it will probably be needed next, or null when it's already on the shopping list or there's plenty.</param>
+public sealed record StockHabit(string ItemId, string Name, string Text, DateOnly? Due);
+
 public sealed record StockSummary(int Items, int Low, int ExpiringSoon, int Expired, int WastedThisMonth, IReadOnlyList<string> FrequentlyUsed);
 
 /// <summary>
@@ -205,6 +210,47 @@ public sealed class InventoryService
         var days = Math.Max(1, (DateTimeOffset.UtcNow - first).TotalDays);
         var perDay = used.Item1 / days;
         return perDay <= 0 ? null : today.AddDays((int)Math.Ceiling(item.Quantity / perDay));
+    }
+
+    /// <summary>
+    /// What usually happens, from the last six months of what was used and bought: plain counting, done on the device.
+    /// Nothing until something has happened four times, so a coincidence isn't called a habit. Soonest first.
+    /// </summary>
+    public IReadOnlyList<StockHabit> Habits(DateOnly today)
+    {
+        var changes = Query("SELECT item_id, change, after, reason, at FROM inventory_log WHERE at >= $since AND reason IN ('used', 'out', 'bought') ORDER BY at",
+            r => (Item: r.GetString(0), Change: r.GetDouble(1), After: r.GetDouble(2), Reason: r.GetString(3),
+                Day: DateOnly.FromDateTime(DateTimeOffset.Parse(r.GetString(4), CultureInfo.InvariantCulture).LocalDateTime)),
+            ("$since", DateTimeOffset.UtcNow.AddDays(-182).ToString("O"))).ToLookup(c => c.Item);
+        var listed = organiser.ShoppingList().Select(Normalise).ToHashSet();
+        var habits = new List<StockHabit>();
+        foreach (var item in List())
+        {
+            string? text = null;
+            DateOnly? due = null;
+            var ranOut = changes[item.Id].Where(c => c.Reason != "bought" && c.After <= 0 && c.Change < 0).Select(c => c.Day).Distinct().ToList();
+            if (ranOut.Count >= 4 && ranOut.GroupBy(d => d.DayOfWeek).MaxBy(g => g.Count()) is { } same && same.Count() >= 4 && same.Count() >= ranOut.Count * 0.6)
+            {
+                text = $"You usually run out on a {same.Key}";
+                due = today.AddDays(((int)same.Key - (int)today.DayOfWeek + 7) % 7);
+            }
+            else
+            {
+                var bought = changes[item.Id].Where(c => c.Reason == "bought" && c.Change > 0).Select(c => c.Day).Distinct().ToList();
+                var gaps = bought.Zip(bought.Skip(1), (a, b) => b.DayNumber - a.DayNumber).Order().ToList();
+                if (gaps.Count < 3) continue;
+                var usual = gaps[gaps.Count / 2];
+                // Regular: most of the gaps are about as long as each other. Every day or two is just shopping.
+                if (usual < 3 || gaps.Count(g => Math.Abs(g - usual) <= Math.Max(1, usual * 0.3)) < gaps.Count * 0.75) continue;
+                text = usual is >= 6 and <= 8 ? "You usually buy it once a week" : usual is >= 13 and <= 15 ? "You usually buy it every 2 weeks" : $"You usually buy it every {usual} days";
+                due = bought[^1].AddDays(usual);
+                if (due < today) due = today.DayNumber - bought[^1].DayNumber <= usual * 2 ? today : null; // long overdue: they've stopped
+            }
+            if (listed.Contains(Normalise(item.Name))) due = null;
+            else if (due is { } day && PredictRunOut(item.Id, today) is { } lasts && lasts > day.AddDays(7)) due = null; // plenty in
+            habits.Add(new StockHabit(item.Id, item.Name, text, due));
+        }
+        return habits.OrderBy(h => h.Due ?? DateOnly.MaxValue).ThenBy(h => h.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     public void ForgetMember(string memberId)

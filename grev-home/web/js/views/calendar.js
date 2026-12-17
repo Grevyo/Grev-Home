@@ -9,6 +9,7 @@ import { state, go, onBack } from '../main.js';
 import { dateField, numberField, timeField } from '../pickers.js';
 import { emojiChoices, pictureOf, withPicture } from '../emoji.js';
 import { timeOn, shiftMinutes, hoursOn } from './work.js';
+import { leaveText, openTimeOff } from './timeoff.js';
 import {
   startOfDay, addDays, startOfWeek, dayKey, parseDay, sameDay, eventStart, eventsOnDay,
   eventColour, personColour, eventWho, eventEnd, timeLabel, loadEvents, duration, FAMILY_COLOUR, EVENT_KINDS, ABSENCES, DAY_OFF_REASONS, absence, atSchool, eventPeople, PEOPLE_GROUPS, guestColour, WEEK, shortDay, daysText, repeatDays,
@@ -551,6 +552,12 @@ export function renderCalendar(root) {
     const away = Object.fromEntries(everyone ? going.map((p) => [p.id, everyone.why]) : (e.absences || []).map((a) => [a.memberId, a.why]));
     let chosen = going.length === 1 ? [going[0].id] : /** @type {string[]} */ ([]);
     const absences = h('div', { class: 'absences' });
+    // How much leave they have left, if it's counted.
+    const leaveLeft = h('p', { class: 'muted', hidden: true });
+    if (pattern || (e.shift && !school)) api.leave().then((all) => {
+      const l = all.find((x) => x.memberId === e.memberId);
+      if (l) { leaveLeft.textContent = `🏖️ Annual leave: ${leaveText(l)}`; leaveLeft.hidden = false; }
+    }, () => {});
     /** The bank holiday it's on, if it is one: offered first. */
     let holiday = '';
     if (e.shift || dayOff) api.bankHolidays().then(({ days }) => { holiday = days[dayKey(day)] || ''; if (holiday) paintAbsences(); }, () => {});
@@ -610,6 +617,7 @@ export function renderCalendar(root) {
         : !e.sourceId ? `${eventWho(e, members)}${e.repeat ? ` · 🔁 ${repeatText(e.repeat)}` : ''}`
           : `From the “${e.sourceName}” calendar (${eventWho(e, members)}).${e.editable ? '' : ' It can’t be changed here.'}`),
       kept ? null : absences,
+      leaveLeft,
       h('div', { class: 'row' },
         e.was ? h('button', { onClick: () => mark(away[chosen[0]]) }, school ? 'Going after all' : 'Working after all') : pattern ? h('button', { onClick: async () => {
           try {
@@ -619,6 +627,8 @@ export function renderCalendar(root) {
           } catch (err) { toast(/** @type {Error} */ (err).message); }
         } }, dayOff ? 'Working after all' : 'Take this shift off') : '',
         kept ? h('button', { onClick: () => { closeOverlay(); kept[2](); } }, `Open ${kept[0]}`) : '',
+        e.shift || dayOff ? h('button', { onClick: () => openTimeOff({ from: dayKey(day), why: holiday ? 'bank' : 'leave',
+          people: holiday ? members.map((m) => m.grevId) : e.memberId ? [e.memberId] : [] }, refresh) }, 'More days or people') : '',
         e.editable ? h('button', { onClick: () => { closeOverlay(); openEditor(e); } }, '✏️ Change') : '',
         h('span', { class: 'spacer' }),
         h('button', { class: 'primary', onClick: closeOverlay }, 'Close'))));
@@ -740,6 +750,7 @@ export function renderCalendar(root) {
       return part('kind', icon, 'What kind', name, h('div', { class: 'choices' },
         choice('📅 Event', !draft.kind && !draft.shift, () => { draft.kind = null; draft.shift = false; }),
         shiftChoice('work'), shiftChoice('school'),
+        !existing && members.some((m) => m.work || m.school) ? choice('🏖️ Time off', false, () => openTimeOff({ from: dayKey(draft.start) }, refresh)) : '',
         ...(draft.source ? [] : Object.entries(EVENT_KINDS).map(([id, [symbol, label]]) => choice(`${symbol} ${label}`, draft.kind === id && !draft.shift, () => {
           Object.assign(draft, { kind: id, shift: false });
           if (id === 'birthday' || id === 'trip') { draft.allDay = true; draft.start = startOfDay(draft.start); }

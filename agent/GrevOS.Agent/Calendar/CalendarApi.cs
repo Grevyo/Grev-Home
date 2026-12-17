@@ -80,6 +80,28 @@ public static partial class AgentHost
             return Results.Ok(new { request.Why });
         });
 
+        // Several days or people at once: a week's leave, or everyone off on a bank holiday.
+        calendar.MapPut("/time-off", (TimeOffRequest request, HttpRequest http, TimeOff timeOff, HomeStore store, MemberSessions sessions) =>
+        {
+            if (request.Why is not null && !CalendarService.AbsenceReasons.Contains(request.Why)) return Problem("Choose why.");
+            if (request.To < request.From || request.To.DayNumber - request.From.DayNumber > 366) return Problem("Choose the first and last day, up to a year.");
+            if (request.People is not { Count: > 0 } people || people.Any(p => store.GetMember(p) is null)) return Problem("Choose who it's for.");
+            return Results.Ok(new { changed = timeOff.Mark(request.From, request.To, people, request.Why, request.BankDays ?? [], sessions.Who(http)) });
+        });
+
+        calendar.MapGet("/leave", (TimeOff timeOff) => Results.Ok(timeOff.Left(DateOnly.FromDateTime(DateTime.Now))));
+
+        // Your own, or anyone's for an admin. No days: not counted any more.
+        calendar.MapPut("/leave/{grevId}", (string grevId, LeaveRequest request, HttpRequest http, TimeOff timeOff, HomeStore store, MemberSessions sessions) =>
+        {
+            if (sessions.Who(http) is not { } who || (who != grevId && store.GetMember(who) is not { IsAdmin: true })) return Problem("Lock the screen and unlock as yourself first.", StatusCodes.Status403Forbidden);
+            if (store.GetMember(grevId) is null) return Results.NotFound();
+            if (request.Days is { } days && (days is < 0.5 or > 366 || days * 2 % 1 != 0)) return Problem("Choose how many days, in halves.");
+            if (request.Month is < 1 or > 12) return Problem("Choose the month it starts in.");
+            timeOff.SetAllowance(grevId, request.Days is { } n ? new LeaveAllowance(n, request.Month, request.Bank) : null);
+            return Results.Ok(timeOff.Left(DateOnly.FromDateTime(DateTime.Now)));
+        });
+
         // Only offered when a work or school day is marked: they're never put on the calendar.
         calendar.MapGet("/bank-holidays", async (BankHolidays holidays, CancellationToken ct) => Results.Ok(new { holidays.Nation, Days = await holidays.DaysAsync(ct) }));
 
@@ -280,6 +302,8 @@ public static partial class AgentHost
 }
 
 /// <param name="EventId">One day of it (CalendarEvent.Id), which starts at <paramref name="Start"/>.</param>
+public sealed record TimeOffRequest(DateOnly From, DateOnly To, List<string>? People, string? Why, List<string>? BankDays = null);
+public sealed record LeaveRequest(double? Days, int Month = 1, bool Bank = false);
 public sealed record NationRequest(string? Nation);
 public sealed record AbsenceRequest(string? EventId, string? Start, string? MemberId, string? Why);
 

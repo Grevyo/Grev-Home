@@ -155,12 +155,7 @@ async function check() {
   await bedtime(status);
   useItUp();
   birthdays(status);
-  // Sunday evening: a look at the week ahead, once.
-  const sunday = new Date();
-  if (sunday.getDay() === 0 && sunday.getHours() >= 18 && sunday.getHours() < 21) {
-    const key = `week-ahead:${todayKey()}`;
-    if (!shown.has(key)) { shown.add(key); banner('🗓️', 'The week ahead', 'See what’s on, who’s working and what’s for tea this week', '#8B5CF6', false, () => go('week')); }
-  }
+  weekAhead(status);
   try {
     const { records } = await recent('reminder', () => api.records('reminder'));
     for (const { record, due } of records) {
@@ -280,6 +275,32 @@ async function bedtime(status) {
       }
     } catch { /* no brightness control here */ }
   }
+}
+
+/**
+ * A look at the week ahead, once: Sunday at 6pm, unless the Week ahead page says otherwise. The Dots can read it out.
+ * @param {NonNullable<typeof state.status>} status
+ */
+function weekAhead(status) {
+  const at = status.weekSummary;
+  const d = new Date();
+  if (!at || !at.on || d.getDay() !== at.day) return;
+  const [hh, mm] = at.time.split(':').map(Number);
+  const late = d.getHours() * 60 + d.getMinutes() - (hh * 60 + mm);
+  const key = `week-ahead:${todayKey()}`;
+  if (late < 0 || late > 180 || shown.has(key)) return;
+  shown.add(key);
+  banner('🗓️', 'The week ahead', 'See what’s on, who’s working and what’s for tea this week', '#8B5CF6', false, () => go('week'));
+  if (!at.announce || late > 15) return; // not read out hours later, when the screen comes back on
+  api.weekSummary().then(async ({ spoken }) => {
+    // An announcement is 200 letters at most: whole sentences, a few at a time.
+    let part = '';
+    for (const sentence of spoken.split(/(?<=[.!?]) /)) {
+      if (part && part.length + sentence.length > 199) { await api.announce(part, []); part = ''; }
+      part = part ? `${part} ${sentence}` : sentence;
+    }
+    if (part) await api.announce(part, []);
+  }).catch(() => {});
 }
 
 /** Teatime: food near its date that nothing planned uses, once a day, with a recipe of the family's that would. */
