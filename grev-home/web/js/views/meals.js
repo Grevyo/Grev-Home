@@ -1,10 +1,10 @@
 // @ts-check
 // Meals: the next week's plan and what needs doing for it, the family's own meals, recipes from other websites, and cooking.
 import { api } from '../api.js';
-import { h, toast, openKeyboard, textField, dateText, folds } from '../ui.js';
-import { state, go, onBack } from '../main.js';
+import { h, toast, openKeyboard, textField, dateText, folds, formatTime, closeOverlay } from '../ui.js';
+import { state, go, onBack, refreshStatus } from '../main.js';
 import { startOfDay, addDays, dayKey } from '../cal.js';
-import { numberField } from '../pickers.js';
+import { numberField, timeField } from '../pickers.js';
 import { emojiChoices } from '../emoji.js';
 import { dishIcon } from '../tiles.js';
 import { openMade } from './made.js';
@@ -18,6 +18,7 @@ import { startTimer } from './kitchen.js';
 const SLOTS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner']];
 const PICTURES = ['🍝', '🍛', '🥘', '🍲', '🍕', '🌮', '🍜', '🥗', '🍔', '🌭', '🍗', '🥩', '🐟', '🍳', '🥧', '🥪', '🥞', '🥣', '🍰', '🍽️'];
 const SEARCHES = ['Chicken', 'Mince', 'Pasta', 'Curry', 'Fish', 'Sausages', 'Slow cooker', 'Vegetarian', 'Soup', 'Pie', 'Pancakes', 'Cake'];
+const FANCIES = ['Something quick', 'Slow cooker', 'Vegetarian', 'Comfort food', 'Healthy', 'Kids’ favourite'];
 const NOT_FOOD = ['toiletries', 'baby', 'cleaning', 'laundry', 'medicine', 'pets'];
 
 /** @param {Need} n whether there isn't enough of it */
@@ -91,9 +92,9 @@ export function renderMeals(root) {
   function paint() {
     leave = null;
     state.part = tab;
-    tabs.replaceChildren(...[['plan', '📅 Plan'], ['ours', '📖 Our meals'], ['find', '🔎 Find recipes']].map(([id, label]) =>
+    tabs.replaceChildren(...[['plan', '📅 Plan'], ['tomorrow', '🌙 Tomorrow'], ['ours', '📖 Our meals'], ['find', '🔎 Find recipes']].map(([id, label]) =>
       h('button', { class: tab === id ? 'active' : '', onClick: () => show(id) }, label)));
-    if (tab === 'plan') paintPlan(); else if (tab === 'ours') paintOurs(); else paintFind();
+    if (tab === 'plan') paintPlan(); else if (tab === 'tomorrow') { place = null; paintTomorrow(); } else if (tab === 'ours') paintOurs(); else paintFind();
   }
   /** @param {string} to */
   function show(to) { tab = to; paint(); }
@@ -211,6 +212,74 @@ export function renderMeals(root) {
         h('div', { class: 'card meal-jobs' }, h('h2', null, 'What needs doing'),
           h('div', { class: 'job-list' }, ...(jobs.length ? jobs : [h('p', { class: 'muted' }, 'Nothing for now.')])),
           missing.length ? h('button', { class: 'primary', onClick: again(() => buy(missing.map((n) => n.line))) }, '🛒 Add everything missing') : '')));
+  }
+
+  // ---- tomorrow, from what's in the house ----------------------------------------------------------
+
+  let fancy = '';
+  /** @param {string} [like] */
+  async function look(like) {
+    try { await api.findTomorrowMeals(like || undefined); } catch (e) { fail(e); }
+    if (tab === 'tomorrow' && !leave && body.isConnected) paintTomorrow();
+  }
+
+  async function paintTomorrow() {
+    /** @typedef {{ title: string, recipeId: string | null, link: string | null, site: string | null, photo: string | null, emoji: string | null, time: string | null, have: number, of: number, missing: string[], uses: string[], defrost: string[], why: string | null, prep: string | null }} Idea */
+    /** @type {{ state: string, day: string, step: string | null, like: string | null, planned: Meal | null, ideas: Idea[] | null, note: string | null, byAi: boolean } | null} */
+    const now = await load(async () => { const [got] = await Promise.all([api.tomorrowMeals(), loadOurs()]); return got; });
+    if (!now) return;
+    const working = now.state === 'working';
+    const at = { day: now.day, slot: 'dinner' };
+    /** @param {Idea} i */
+    const open = async (i) => {
+      place = at;
+      const own = ours.find((r) => r.id === i.recipeId);
+      if (own) openRecipe(own); else if (i.link) read(i.link);
+    };
+    /** @param {Idea} i */
+    const card = (i) => h('div', { class: 'card idea' },
+      h('button', { class: 'idea-open', onClick: () => open(i) }, picture(i), h('b', { class: 'meal-name' }, i.title)),
+      h('span', { class: 'meal-note muted' }, [i.site || 'One of ours', i.time].filter(Boolean).join(' · ')),
+      i.why ? h('p', null, i.why) : '',
+      h('div', { class: 'idea-facts' },
+        h('span', { class: i.missing.length ? '' : 'ok-text' }, i.missing.length ? `🥕 Have ${i.have} of ${i.of}. Not in: ${several(i.missing)}` : '✓ You have it all'),
+        i.uses.length ? h('span', { class: 'warn-text' }, `⏳ Uses up ${several(i.uses)}`) : '',
+        i.defrost.length ? h('span', null, `🧊 Take out of the freezer tonight: ${several(i.defrost)}`) : '',
+        i.prep ? h('span', null, `🌙 Tonight: ${i.prep}`) : ''),
+      h('button', { class: 'primary', onClick: () => open(i) }, 'See the recipe'));
+    const time = state.status && state.status.mealIdeas;
+    const p = now.planned;
+    const todo = p ? [p.defrost.length ? `🧊 Take ${several(p.defrost)} out of the freezer tonight` : '', p.needs.some((n) => short(n) && !n.listed) ? `⚠️ Buy ${several(p.needs.filter((n) => short(n) && !n.listed).map((n) => n.name))}` : ''].filter(Boolean) : [];
+    page('tomorrow-page',
+      h('div', { class: 'row' }, h('span', { class: 'muted' }, 'Dinner ideas from what’s in Home supplies, with anything near its date first.'), h('span', { class: 'spacer' }),
+        h('button', { onClick: chooseTime }, time && time.on ? `⏰ Every evening at ${formatTime(new Date(`2000-01-01T${time.time}`), state.status ? state.status.timeFormat : '24h')}` : '⏰ Not automatic')),
+      p ? h('div', { class: todo.length ? 'meal-banner' : 'meal-banner good' }, h('div', null, h('b', null, `${p.made ? '✅' : '🍽️'} Dinner tomorrow: ${p.text}`), ...todo.map((t) => h('div', { class: 'meal-note' }, t))), h('span', { class: 'spacer' }), h('button', { onClick: () => openMeal(p) }, 'Open')) : '',
+      working ? h('div', { class: 'card idea-working' }, h('b', null, now.step || 'Looking…'), h('p', { class: 'muted' }, 'This can take a minute or two. You can leave this page and come back.'))
+        : h('div', { class: 'row idea-ask' },
+          textField({ value: fancy, placeholder: 'What do you fancy? (or leave it empty)', maxLength: 80, onChange: (v) => { fancy = v.trim(); } }).el,
+          h('button', { class: 'primary', onClick: () => look(fancy) }, now.ideas && now.ideas.length ? '🔄 Find others' : '✨ Find ideas')),
+      working ? '' : h('div', { class: 'choices' }, ...FANCIES.map((f) => h('button', { class: f === now.like ? 'choice on' : 'choice', onClick: () => { fancy = f; look(f); } }, f))),
+      working || !now.note ? '' : h('p', null, now.note),
+      working ? '' : h('div', { class: 'ideas' }, ...(now.ideas || []).map(card)));
+    if (working) { const mine = drawing; setTimeout(() => { if (mine === drawing && tab === 'tomorrow' && !leave && body.isConnected) paintTomorrow(); }, 2000); }
+  }
+
+  /** When it looks by itself, and whether the Dots say it. */
+  function chooseTime() {
+    const draft = { ...(state.status && state.status.mealIdeas) || { on: true, time: '19:00', announce: false } };
+    const overlay = /** @type {HTMLElement} */ (document.getElementById('overlay'));
+    const box = h('div', { class: 'editor' });
+    const save = async (/** @type {boolean} */ on) => {
+      try { await api.setMealIdeasTime({ ...draft, on }); await refreshStatus(); closeOverlay(); toast(on ? 'Saved' : 'It won’t look by itself any more'); if (tab === 'tomorrow' && !leave) paintTomorrow(); } catch (e) { fail(e); }
+    };
+    const draw = () => box.replaceChildren(
+      h('label', null, 'Time'), timeField({ title: 'Time', value: draft.time, onChange: (v) => { if (v) draft.time = v; } }),
+      h('div', { class: 'choices' }, h('button', { class: draft.announce ? 'choice on' : 'choice', onClick: () => { draft.announce = !draft.announce; draw(); } }, '📢 The Dots say it too')),
+      h('div', { class: 'row actions' }, draft.on ? h('button', { onClick: () => save(false) }, 'Turn off') : h('button', { class: 'ghost', onClick: closeOverlay }, 'Cancel'), h('span', { class: 'spacer' }),
+        h('button', { class: 'primary', onClick: () => save(true) }, draft.on ? 'Save' : 'Turn on')));
+    draw();
+    overlay.replaceChildren(h('div', { class: 'sheet' }, h('h2', null, 'Tomorrow’s dinner, every evening'),
+      h('p', { class: 'muted' }, 'If nothing’s planned, it looks at what’s in and suggests three dinners. If something is, it says what to take out of the freezer or buy.'), box));
   }
 
   // ---- our meals --------------------------------------------------------------------------------

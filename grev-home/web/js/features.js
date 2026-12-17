@@ -22,6 +22,7 @@ export const FEATURES = {
   school: feature('📚', 'School', 'Homework, lunches and holidays', () => go('school')),
   'weather-page': feature('🌦️', 'Weather', 'Today and the week ahead', () => go('weather')),
   dinner: feature('🍲', 'Meals', 'Plan, find and cook meals', () => go('meals')),
+  tomorrow: feature('🌙', 'Tomorrow’s dinner', 'Ideas from what’s in the house', () => go('meals', 'tomorrow')),
   lists: feature('🛒', 'Lists', 'Shopping and to-dos', () => organiserScreen('lists')),
   stock: feature('🥫', 'Home supplies', 'Food, toilet roll, nappies and more', () => go('stock')),
   timers: feature('⏲️', 'Timers', 'Cooking, teeth, screen time', () => go('kitchen')),

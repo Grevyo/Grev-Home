@@ -139,6 +139,7 @@ public static partial class AgentHost
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
         });
         builder.Services.AddSingleton<RecipeFinder>();
+        builder.Services.AddSingleton<MealIdeasService>();
         builder.Services.AddHttpClient(AiAgentService.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(120); // local models on small machines can be slow
@@ -313,6 +314,7 @@ public static partial class AgentHost
             holiday = GrevOS.Agent.Family.Holiday.Read(store),
             bedtime = GrevOS.Agent.Family.Bedtime.Read(store),
             weekSummary = GrevOS.Agent.Assistant.WeekSummaryTime.Read(store),
+            mealIdeas = MealIdeasTime.Read(store),
         }));
 
         // Who's home, from the family's phones on the Wi-Fi; linking someone's phone; what to do when everyone's out or back.

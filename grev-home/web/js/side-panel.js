@@ -13,7 +13,7 @@ import { appIcon, closeApp, homeApps, onOpenApps, openApp, openApps } from './ap
  */
 export const CATEGORIES = [
   { id: 'plans', icon: '📌', name: 'Plans', tiles: ['agenda', 'week-ahead', 'week', 'today', 'calendar', 'school', 'weather-page'] },
-  { id: 'kitchen', icon: '🍽️', name: 'Kitchen', tiles: ['dinner', 'lists', 'stock', 'timers', 'videos'] },
+  { id: 'kitchen', icon: '🍽️', name: 'Kitchen', tiles: ['dinner', 'tomorrow', 'lists', 'stock', 'timers', 'videos'] },
   { id: 'family', icon: '👪', name: 'Family', tiles: ['notes', 'chores', 'rewards', 'routines', 'money', 'votes', 'wishes', 'hub'] },
   { id: 'house', icon: '💡', name: 'House', tiles: ['smarthome', 'dots', 'guests', 'files'] },
   { id: 'apps', icon: '🎬', name: 'Apps', tiles: ['browser', 'photos', 'tv', 'radio', 'store'] },

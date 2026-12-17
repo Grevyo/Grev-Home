@@ -303,6 +303,12 @@ export const api = {
   /** @param {string} link */
   readRecipe: (link) => request('GET', `/api/recipes/read?url=${encodeURIComponent(link)}`),
   mealIdeas: () => request('GET', '/api/meals/ideas'),
+  /** Dinner ideas for tomorrow, from what's in the house. */
+  tomorrowMeals: () => request('GET', '/api/meals/tomorrow'),
+  /** Starts looking for them. @param {string} [like] what they fancy */
+  findTomorrowMeals: (like) => request('POST', '/api/meals/tomorrow', { like }),
+  /** When the screen does it by itself. @param {{ on: boolean, time: string, announce: boolean }} body */
+  setMealIdeasTime: (body) => request('PUT', '/api/meals/tomorrow/time', body),
   /** @param {string} from @param {string} slot */
   fillMeals: (from, slot) => request('POST', '/api/meals/fill', { from, slot }),
   /** @param {string} id @param {string | null} memberId */
