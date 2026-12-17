@@ -224,6 +224,26 @@ export const api = {
     const response = await fetch(`/api/import/photo/${encodeURIComponent(code)}`, { method: 'POST', headers: { 'X-GrevOS-Token': token, 'Content-Type': photo.type }, body: photo });
     if (!response.ok) throw new Error((await response.text()) || 'Couldn’t send the photo.');
   },
+  /** Anything in Grev Home by the words in it. @param {string} words @returns {Promise<{ group: string, icon: string, title: string, detail: string | null, go: string, memberId: string | null }[]>} */
+  search: (words) => request('GET', `/api/search?q=${encodeURIComponent(words)}`),
+  /** A drawing or a recording, for a note. @param {Blob} file @returns {Promise<{ id: string }>} */
+  sendNoteMedia: async (file) => {
+    const response = await fetch('/api/notes/media', { method: 'POST', headers: { 'X-GrevOS-Token': token, 'Content-Type': file.type }, body: file });
+    if (!response.ok) throw new Error('Couldn’t save that. Try again.');
+    return response.json();
+  },
+  /** @param {string} id */
+  noteMediaSrc: (id) => `/api/notes/media/${encodeURIComponent(id)}?t=${token}`,
+  /** The whiteboard. @returns {Promise<{ strokes: { c: string, w: number, p: number[] }[] }>} */
+  board: () => request('GET', '/api/board'),
+  /** @param {{ strokes: { c: string, w: number, p: number[] }[] }} board */
+  saveBoard: (board) => request('PUT', '/api/board', board),
+  /** Who's said how they feel today, and what whoever's signed in may see. @param {number} days */
+  feelings: (days) => request('GET', `/api/feelings?days=${days}`),
+  /** @param {string} memberId @param {string} mood @param {string} [note] */
+  sayFeeling: (memberId, mood, note) => request('POST', '/api/feelings', { memberId, mood, note }),
+  /** Whether children are asked after school. @param {boolean} on */
+  askFeelings: (on) => request('PUT', '/api/feelings/ask', { on }),
   /** School's lunch menu, some days of it; no food clears a day. @param {{ date: string, food: string | null }[]} days */
   setSchoolMenu: (days) => request('PUT', '/api/school/menu', { days }),
   /** What a barcode is, read by the browser itself. @param {string} code */
@@ -303,6 +323,12 @@ export const api = {
   /** @param {string} link */
   readRecipe: (link) => request('GET', `/api/recipes/read?url=${encodeURIComponent(link)}`),
   mealIdeas: () => request('GET', '/api/meals/ideas'),
+  /** Dinner ideas for tomorrow, from what's in the house. */
+  tomorrowMeals: () => request('GET', '/api/meals/tomorrow'),
+  /** Starts looking for them. @param {string} [like] what they fancy */
+  findTomorrowMeals: (like) => request('POST', '/api/meals/tomorrow', { like }),
+  /** When the screen does it by itself. @param {{ on: boolean, time: string, announce: boolean }} body */
+  setMealIdeasTime: (body) => request('PUT', '/api/meals/tomorrow/time', body),
   /** @param {string} from @param {string} slot */
   fillMeals: (from, slot) => request('POST', '/api/meals/fill', { from, slot }),
   /** @param {string} id @param {string | null} memberId */

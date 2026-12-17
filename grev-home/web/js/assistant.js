@@ -18,7 +18,8 @@ const SUGGESTIONS = ['Set a pasta timer for 10 minutes', "What's the shopping li
 /** What the button says. */
 export const askLabel = () => `✨ ${state.status ? state.status.aiButton : ''}`;
 
-export function openAssistant() {
+/** @param {string} [asked] something to ask straight away */
+export function openAssistant(asked) {
   // A new conversation after ten quiet minutes.
   if (Date.now() - lastUsed > 10 * 60 * 1000) history = [];
   const layer = h('div', { class: 'assistant-layer' });
@@ -94,6 +95,7 @@ export function openAssistant() {
   layer.addEventListener('pointerdown', (e) => { if (e.target === layer) close(); });
   document.body.append(layer);
   paint();
+  if (asked) send(asked);
 }
 
 /** Timers run on this screen, so the assistant sets, checks and cancels them here. @param {string} text */

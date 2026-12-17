@@ -12,7 +12,7 @@ import { onServer } from './connections.js';
  *   target: number | null, unit: string | null, favourite: boolean, actions: string[] }} Device
  */
 
-const ICONS = /** @type {Record<string, string>} */ ({
+export const ICONS = /** @type {Record<string, string>} */ ({
   light: '💡', switch: '🔌', fan: '🌀', input_boolean: '🔘', cover: '🪟', climate: '🌡️', scene: '🎬', script: '📜', button: '🔲',
   media_player: '🔊', lock: '🔒', sensor: '📈', binary_sensor: '🚪',
 });

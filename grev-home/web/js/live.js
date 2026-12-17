@@ -6,6 +6,7 @@ import { h, formatTime } from './ui.js';
 import { state } from './main.js';
 import { startOfDay, addDays, dayKey, eventStart, eventEnd, loadEvents, parseDay } from './cal.js';
 import { isPlaying, nowPlaying } from './player.js';
+import { boardPicture } from './views/whiteboard.js';
 import { timerSummaries } from './views/kitchen.js';
 
 /** @typedef {{ icon?: Node | string, text?: string, on?: boolean, photo?: string }} Live what to show instead of the tile's own; on: it's happening now; photo: a picture to fill it with */
@@ -75,10 +76,14 @@ export const LIVE = {
   },
   'week-ahead': {
     every: 600,
-    choices: () => [['tell', 'Underneath', [['', 'What it’s for'], ['count', 'Plans in the next week'], ['busy', 'The busiest day']]]],
+    choices: () => [['tell', 'Underneath', [['', 'What it’s for'], ['count', 'Plans in the next week'], ['busy', 'The busiest day'], ['clash', 'Anything that clashes']]]],
     now: async ({ tell }) => {
       if (!tell) return {};
       const today = startOfDay(new Date());
+      if (tell === 'clash') {
+        const clashing = await api.calendarClashes(today.toISOString(), addDays(today, 7).toISOString());
+        return clashing.length ? { text: `⚠️ ${clashing[0].text}${clashing.length > 1 ? ` (+${clashing.length - 1})` : ''}`, on: true } : { text: 'Nothing clashes this week' };
+      }
       const all = (await loadEvents(today, addDays(today, 7))).filter((e) => !e.shift);
       if (!all.length) return { text: 'Nothing planned' };
       if (tell === 'count') return { text: `${some(all.length, 'plan')} this week`, on: true };
@@ -136,6 +141,19 @@ export const LIVE = {
       return !low.length ? {} : { text: tell ? `Low: ${few(low.map((i) => i.name))}` : `${some(low.length, 'thing')} running low`, on: true };
     },
   },
+  tomorrow: {
+    every: 600,
+    choices: () => [['tell', 'Underneath', [['', 'What’s planned, or an idea'], ['prep', 'What to do tonight'], ['off', 'What it’s for']]], ['fill', 'Picture', [['', 'Icon'], ['on', 'A photo of it']]]],
+    now: async ({ tell, fill }) => {
+      const { planned, ideas } = await api.tomorrowMeals();
+      const idea = planned || (ideas || [])[0];
+      if (!idea) return {};
+      const photo = fill && idea.photo ? idea.photo : undefined;
+      if (tell === 'off') return { photo };
+      const tonight = [idea.defrost.length ? `🧊 Take out ${few(idea.defrost, 2)}` : '', idea.prep || ''].filter(Boolean).join(' · ');
+      return { photo, text: tell ? tonight || 'Nothing to do tonight' : planned ? planned.text : `How about ${idea.title}?`, on: !!planned || (!!tell && !!tonight) };
+    },
+  },
   timers: {
     every: 1,
     choices: () => [['tell', 'Running timers', [['', 'The next to finish'], ['all', 'All of them'], ['off', 'Hide']]]],
@@ -153,6 +171,33 @@ export const LIVE = {
       if (!tell && !fill) return {};
       const all = [...await api.videos()].sort((a, b) => String(b.added).localeCompare(String(a.added)));
       return all.length ? { photo: fill ? all[0].thumbnail : '', text: tell === 'newest' ? all[0].title : tell === 'count' ? `${some(all.length, 'video')} saved` : undefined } : {};
+    },
+  },
+  whiteboard: {
+    every: 120,
+    choices: () => [['fill', 'Picture', [['', 'What’s on it'], ['off', 'Icon']]]],
+    now: async ({ fill }) => ({ photo: fill ? undefined : await boardPicture() || undefined }),
+  },
+  voice: {
+    every: 60,
+    choices: () => [['tell', 'Underneath', [['', 'How many are waiting'], ['who', 'Who they’re for'], ['off', 'What it’s for']]], whoChoice('Waiting for', [['all', 'The whole family']])],
+    now: async (look) => {
+      if (look.tell === 'off') return {};
+      const who = picked(look, 'who');
+      const waiting = (await api.records('note')).records.map((/** @type {any} */ x) => x.record).filter((/** @type {any} */ n) => n.extra.voice && !n.done && (!who || who.includes(n.extra.to || 'all')));
+      if (!waiting.length) return {};
+      return { text: look.tell ? `For ${few([...new Set(/** @type {string[]} */ (waiting.map((/** @type {any} */ n) => nameOf(n.extra.to) || 'everyone')))])}` : `${some(waiting.length, 'message')} waiting`, on: true };
+    },
+  },
+  feelings: {
+    every: 300,
+    choices: () => [['tell', 'Underneath', [['', 'Who hasn’t said today'], ['off', 'What it’s for']]], whoChoice('Whose')],
+    now: async (look) => {
+      const children = members().filter((m) => (picked(look, 'who') ? wants(look, m.grevId) : m.role === 'child'));
+      if (look.tell === 'off' || !children.length) return {};
+      const { said } = await api.feelings(1);
+      const left = children.filter((m) => !said.includes(m.grevId)).map((m) => m.name);
+      return left.length ? { text: `How is ${few(left, 2)}?`, on: true } : { text: 'Everyone’s said today' };
     },
   },
   rewards: {
@@ -183,7 +228,7 @@ export const LIVE = {
   },
   school: {
     every: 300,
-    choices: () => [['tell', 'Underneath', [['', 'Homework to do'], ['due', 'What’s due next'], ['lunch', 'Today’s lunches'], ['break', 'Days until the holidays'], ['off', 'What it’s for']]], whoChoice('Whose')],
+    choices: () => [['tell', 'Underneath', [['', 'Homework to do'], ['due', 'What’s due next'], ['lunch', 'Today’s lunches'], ['menu', 'What’s for school lunch'], ['break', 'Days until the holidays'], ['off', 'What it’s for']]], whoChoice('Whose')],
     now: async (look) => {
       const { tell } = look;
       if (tell === 'off') return {};
@@ -194,6 +239,11 @@ export const LIVE = {
         if (!next) return { text: 'No holidays added yet' };
         const days = Math.round((parseDay(next.from).getTime() - parseDay(today).getTime()) / 86400000);
         return { text: days > 0 ? `${next.title} in ${some(days, 'day')}` : `${next.title} 🎉`, on: true };
+      }
+      if (tell === 'menu') {
+        // Today's until lunch is over, then the next day's.
+        const next = data.menu.find((/** @type {any} */ m) => m.date > today || (m.date === today && new Date().getHours() < 14));
+        return next ? { text: `${next.date === today ? 'Today' : parseDay(next.date).toLocaleDateString('en-GB', { weekday: 'long' })}: ${next.food}`, on: true } : { text: 'No menu added yet' };
       }
       if (tell === 'lunch') {
         const lunches = data.lunches.filter((/** @type {any} */ l) => l.day === new Date().getDay() && wants(look, l.memberId));

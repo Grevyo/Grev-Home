@@ -156,6 +156,7 @@ async function check() {
   useItUp();
   birthdays(status);
   weekAhead(status);
+  if (!awayToday()) tomorrowsDinner(status);
   try {
     const { records } = await recent('reminder', () => api.records('reminder'));
     for (const { record, due } of records) {
@@ -292,15 +293,57 @@ function weekAhead(status) {
   shown.add(key);
   banner('🗓️', 'The week ahead', 'See what’s on, who’s working and what’s for tea this week', '#8B5CF6', false, () => go('week'));
   if (!at.announce || late > 15) return; // not read out hours later, when the screen comes back on
-  api.weekSummary().then(async ({ spoken }) => {
-    // An announcement is 200 letters at most: whole sentences, a few at a time, and a longer one split between words.
-    let part = '';
-    for (const sentence of spoken.split(/(?<=[.!?]) /).flatMap((s) => (s.length > 199 ? (s.match(/.{1,198}(?:\s|$)/g) || []).map((x) => x.trim()) : [s]))) {
-      if (part && part.length + sentence.length > 199) { await api.announce(part, []); part = ''; }
-      part = part ? `${part} ${sentence}` : sentence;
+  api.weekSummary().then(({ spoken }) => say(spoken)).catch(() => {});
+}
+
+/** Said by every Dot. An announcement is 200 letters at most: whole sentences, a few at a time, and a longer one split between words. @param {string} spoken */
+async function say(spoken) {
+  let part = '';
+  for (const sentence of spoken.split(/(?<=[.!?]) /).flatMap((s) => (s.length > 199 ? (s.match(/.{1,198}(?:\s|$)/g) || []).map((x) => x.trim()) : [s]))) {
+    if (part && part.length + sentence.length > 199) { await api.announce(part, []); part = ''; }
+    part = part ? `${part} ${sentence}` : sentence;
+  }
+  if (part) await api.announce(part, []);
+}
+
+/**
+ * Dinner tomorrow, once each evening (7pm, unless Meals → Tomorrow says otherwise): ideas from what's in the house if nothing's
+ * planned; if something is, what to take out of the freezer or buy for it, and nothing at all when it's all there.
+ * @param {NonNullable<typeof state.status>} status
+ */
+async function tomorrowsDinner(status) {
+  const at = status.mealIdeas;
+  if (!at || !at.on) return;
+  const d = new Date();
+  const [hh, mm] = at.time.split(':').map(Number);
+  const late = d.getHours() * 60 + d.getMinutes() - (hh * 60 + mm);
+  const key = `tomorrow-dinner:${todayKey()}`;
+  if (late < 0 || late > 120 || shown.has(key)) return;
+  shown.add(key);
+  const tell = (/** @type {string} */ title, /** @type {string} */ detail) => {
+    banner('🍽️', title, detail, '#3EE08F', false, () => go('meals', 'tomorrow'));
+    if (at.announce && late < 15) say(`${title}. ${detail}.`).catch(() => {});
+  };
+  try {
+    let now = await api.tomorrowMeals();
+    if (now.planned) {
+      const buy = now.planned.needs.filter((/** @type {any} */ n) => ['out', 'short'].includes(n.state) && !n.listed).map((/** @type {any} */ n) => n.name);
+      const jobs = [now.planned.defrost.length ? `Take ${now.planned.defrost.join(' and ')} out of the freezer` : '', buy.length ? `Buy ${buy.slice(0, 3).join(', ')}${buy.length > 3 ? ` and ${buy.length - 3} more` : ''}` : ''].filter(Boolean);
+      if (jobs.length) tell(`Dinner tomorrow: ${now.planned.text}`, jobs.join('. '));
+      return;
     }
-    if (part) await api.announce(part, []);
-  }).catch(() => {});
+    if (now.state !== 'ready') {
+      await api.findTomorrowMeals();
+      for (let tries = 0; tries < 60; tries++) {
+        await new Promise((r) => setTimeout(r, 5000));
+        now = await api.tomorrowMeals();
+        if (now.state !== 'working') break;
+      }
+    }
+    if (now.planned || !now.ideas || !now.ideas.length) return;
+    const names = now.ideas.map((/** @type {any} */ i) => i.title);
+    tell('What’s for dinner tomorrow?', `With what’s in: ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}` : names[0]}`);
+  } catch { /* another day */ }
 }
 
 /** Teatime: food near its date that nothing planned uses, once a day, with a recipe of the family's that would. */

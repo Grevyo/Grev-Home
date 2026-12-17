@@ -5,6 +5,7 @@ import { go } from './main.js';
 import { defaultBrowser, openApp } from './apps.js';
 import { openRecords } from './views/family.js';
 import { organiserScreen } from './views/organiser.js';
+import { editLockScreen } from './lock-scene.js';
 
 /** @typedef {{ icon: string, name: string, about: string, open: () => void }} Feature */
 /** @param {string} icon @param {string} name @param {string} about @param {() => void} open @returns {Feature} */
@@ -17,16 +18,21 @@ async function openBrowser() {
 
 /** @type {Record<string, Feature>} */
 export const FEATURES = {
+  search: feature('🔍', 'Search', 'Find anything in Grev Home', () => go('search', 'new')),
   today: feature('☀️', 'Today', 'The day at a glance', () => go('today')),
   calendar: feature('📅', 'Calendar', 'Family calendar', () => go('calendar')),
   school: feature('📚', 'School', 'Homework, lunches and holidays', () => go('school')),
   'weather-page': feature('🌦️', 'Weather', 'Today and the week ahead', () => go('weather')),
   dinner: feature('🍲', 'Meals', 'Plan, find and cook meals', () => go('meals')),
+  tomorrow: feature('🌙', 'Tomorrow’s dinner', 'Ideas from what’s in the house', () => go('meals', 'tomorrow')),
   lists: feature('🛒', 'Lists', 'Shopping and to-dos', () => organiserScreen('lists')),
   stock: feature('🥫', 'Home supplies', 'Food, toilet roll, nappies and more', () => go('stock')),
   timers: feature('⏲️', 'Timers', 'Cooking, teeth, screen time', () => go('kitchen')),
   videos: feature('▶️', 'YouTube Kitchen', 'Cooking videos, with timers', () => go('videos')),
   notes: feature('📝', 'Notes', 'The message board', () => openRecords('note')),
+  whiteboard: feature('🖍️', 'Whiteboard', 'Draw or write with a finger', () => go('whiteboard')),
+  voice: feature('🎙️', 'Voice messages', 'Say something for someone', () => go('voice')),
+  feelings: feature('😊', 'Feelings', 'How is everyone today?', () => go('feelings')),
   chores: feature('🧹', 'Chores', 'Who does what', () => organiserScreen('chores')),
   rewards: feature('🎁', 'Rewards', 'Rewards to give, and points to spend', () => openRecords('reward')),
   'week-ahead': feature('🗓️', 'Week ahead', 'The next seven days together', () => go('week')),
@@ -39,6 +45,7 @@ export const FEATURES = {
   smarthome: feature('💡', 'Smart home', 'Lights, heating, plugs', () => go('smarthome')),
   dots: feature('🔵', 'GrevDots', 'Your Echo Dots: rooms, lights, buttons and voice', () => go('dots')),
   guests: feature('👋', 'Guests', 'Guest Wi-Fi and notes for the babysitter', () => go('guests')),
+  'lock-screen': feature('🔒', 'Lock screen', 'Photos, calendar or smart home', editLockScreen),
   files: feature('🗂️', 'Files', 'For admins: USB sticks and files', () => go('files')),
   browser: feature('🌐', 'Internet', 'The browser', openBrowser),
   photos: feature('🖼️', 'Photos', 'Family photos and videos', () => go('photos')),
