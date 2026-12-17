@@ -34,6 +34,9 @@ public sealed record CalendarEvent(
 {
     /// <summary>Nobody it's for is going.</summary>
     public bool Missed { get; init; }
+
+    /// <summary>The member taking whoever it's for, when someone's said.</summary>
+    public string? Taking { get; init; }
 }
 
 /// <summary>Someone who isn't at one day of an event, a shift or school.</summary>
@@ -194,6 +197,9 @@ public sealed class CalendarService : IDisposable
                 why       TEXT NOT NULL,
                 PRIMARY KEY (event, member_id)
             );
+            CREATE TABLE IF NOT EXISTS calendar_taking (event TEXT PRIMARY KEY, member_id TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS calendar_fine (event TEXT PRIMARY KEY, at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS calendar_deleted (id TEXT PRIMARY KEY, event TEXT NOT NULL, away TEXT NOT NULL, taking TEXT NOT NULL, at TEXT NOT NULL);
             """;
         command.ExecuteNonQuery();
         Data.HomeStore.AddColumn(connection, "calendar_events", "private_to", "TEXT NULL");
@@ -286,13 +292,102 @@ public sealed class CalendarService : IDisposable
         return saved;
     }
 
+    /// <summary>Takes an event off the calendar. It's kept for a day, so deleting it by accident can be undone.</summary>
     public bool DeleteLocalEvent(string id)
+    {
+        if (GetLocalEvents().Concat(_store.GetMembers().SelectMany(m => GetLocalEvents(m.GrevId))).FirstOrDefault(e => e.Id == id) is not { } ev) return false;
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            DELETE FROM calendar_deleted WHERE at < $old;
+            INSERT OR REPLACE INTO calendar_deleted(id, event, away, taking, at) VALUES ($id, $event,
+                (SELECT json_group_array(json_array(event, member_id, why)) FROM calendar_absences WHERE event LIKE 'local:' || $id || ':%'),
+                (SELECT json_group_array(json_array(event, member_id)) FROM calendar_taking WHERE event = $id OR event LIKE 'local:' || $id || ':%'), $now);
+            DELETE FROM calendar_absences WHERE event LIKE 'local:' || $id || ':%';
+            DELETE FROM calendar_taking WHERE event = $id OR event LIKE 'local:' || $id || ':%';
+            DELETE FROM calendar_events WHERE id = $id;
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$event", System.Text.Json.JsonSerializer.Serialize(ev));
+        command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        command.Parameters.AddWithValue("$old", DateTimeOffset.UtcNow.AddDays(-1).ToString("O"));
+        command.ExecuteNonQuery();
+        transaction.Commit();
+        return true;
+    }
+
+    /// <summary>An event deleted in the last day, if this viewer could see it.</summary>
+    public LocalEvent? DeletedEvent(string id, string? viewer)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM calendar_absences WHERE event LIKE 'local:' || $id || ':%'; DELETE FROM calendar_events WHERE id = $id";
+        command.CommandText = "SELECT event FROM calendar_deleted WHERE id = $id AND at >= $old";
         command.Parameters.AddWithValue("$id", id);
-        return command.ExecuteNonQuery() > 0;
+        command.Parameters.AddWithValue("$old", DateTimeOffset.UtcNow.AddDays(-1).ToString("O"));
+        return command.ExecuteScalar() is string json && System.Text.Json.JsonSerializer.Deserialize<LocalEvent>(json) is { } ev && (ev.PrivateTo is null || ev.PrivateTo == viewer) ? ev : null;
+    }
+
+    /// <summary>Puts back who wasn't going and who was taking them, once a deleted event is saved again.</summary>
+    public void RestoreDetails(string id)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT OR REPLACE INTO calendar_absences(event, member_id, why)
+                SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]') FROM calendar_deleted, json_each(away) WHERE calendar_deleted.id = $id;
+            INSERT OR REPLACE INTO calendar_taking(event, member_id)
+                SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM calendar_deleted, json_each(taking) WHERE calendar_deleted.id = $id;
+            DELETE FROM calendar_deleted WHERE id = $id;
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>Who's taking them: to one day of an event (its Id), or every time (its EventId). Nobody clears it.</summary>
+    public void SetTaking(string key, string? memberId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = memberId is null ? "DELETE FROM calendar_taking WHERE event = $key" : "INSERT OR REPLACE INTO calendar_taking(event, member_id) VALUES ($key, $who)";
+        command.Parameters.AddWithValue("$key", key);
+        command.Parameters.AddWithValue("$who", (object?)memberId ?? DBNull.Value);
+        command.ExecuteNonQuery();
+    }
+
+    private Dictionary<string, string> Taking()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT event, member_id FROM calendar_taking";
+        using var reader = command.ExecuteReader();
+        var all = new Dictionary<string, string>();
+        while (reader.Read()) all[reader.GetString(0)] = reader.GetString(1);
+        return all;
+    }
+
+    /// <summary>A clash the family says is fine, so it isn't brought up again.</summary>
+    public void SayFine(string eventId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM calendar_fine WHERE at < $old; INSERT OR REPLACE INTO calendar_fine(event, at) VALUES ($id, $now)";
+        command.Parameters.AddWithValue("$id", eventId);
+        command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        command.Parameters.AddWithValue("$old", DateTimeOffset.UtcNow.AddDays(-400).ToString("O"));
+        command.ExecuteNonQuery();
+    }
+
+    public HashSet<string> SaidFine()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT event FROM calendar_fine";
+        using var reader = command.ExecuteReader();
+        var all = new HashSet<string>();
+        while (reader.Read()) all.Add(reader.GetString(0));
+        return all;
     }
 
     public static readonly string[] PeopleGroups = ["family", "friends", "work", "school", "other"];
@@ -404,7 +499,7 @@ public sealed class CalendarService : IDisposable
         foreach (var source in GetSourceRows().Where(s => s.PrivateTo == memberId)) RemoveSource(source.Id);
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM calendar_absences WHERE member_id = $id; DELETE FROM calendar_events WHERE private_to = $id OR (shift = 1 AND member_id = $id); UPDATE calendar_events SET member_id = NULL WHERE member_id = $id; UPDATE calendar_sources SET member_id = NULL WHERE member_id = $id;";
+        command.CommandText = "DELETE FROM calendar_absences WHERE member_id = $id; DELETE FROM calendar_taking WHERE member_id = $id; DELETE FROM calendar_events WHERE private_to = $id OR (shift = 1 AND member_id = $id); UPDATE calendar_events SET member_id = NULL WHERE member_id = $id; UPDATE calendar_sources SET member_id = NULL WHERE member_id = $id;";
         command.Parameters.AddWithValue("$id", memberId);
         command.ExecuteNonQuery();
     }
@@ -854,7 +949,9 @@ public sealed class CalendarService : IDisposable
             var guests = e.SourceId is null ? (e.Guests ?? []).Select(g => "guest:" + g.Name) : [];
             return e with { Absences = away, Missed = away.Any(a => a.MemberId == "") || family.Concat(guests).All(p => away.Any(a => a.MemberId == p)) };
         }
-        return InOrder(events.Select(e => absences.Contains(e.Id) ? WithAbsences(e) : e));
+        var taking = Taking();
+        return InOrder(events.Select(e => absences.Contains(e.Id) ? WithAbsences(e) : e)
+            .Select(e => taking.Count > 0 && (taking.GetValueOrDefault(e.Id) ?? taking.GetValueOrDefault(e.EventId)) is { } who ? e with { Taking = who } : e));
     }
 
     /// <summary>Who has school that day but isn't going: off sick, or can't attend.</summary>

@@ -158,7 +158,7 @@ public static partial class AgentHost
 
         // ---- meals ----
         api.MapGet("/meals", (string? from, int? days, OrganiserService o) =>
-            ParseDayOrToday(from) is { } d ? Results.Ok(o.GetMeals(d, Math.Clamp(days ?? 7, 1, 31))) : Problem("Day must look like 2026-12-02."));
+            ParseDayOrToday(from) is { } d ? Results.Ok(o.GetMeals(d, Math.Clamp(days ?? 7, 1, 42))) : Problem("Day must look like 2026-12-02."));
 
         api.MapPut("/meals", (MealRequest request, OrganiserService o) =>
         {

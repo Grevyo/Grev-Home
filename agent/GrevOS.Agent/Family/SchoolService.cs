@@ -13,6 +13,9 @@ public sealed record SchoolBreak(string Id, string Title, string From, string To
 /// <summary>What a child has for lunch on a school day: a packed lunch, a school dinner or lunch at home.</summary>
 public sealed record SchoolLunch(string MemberId, int Day, string Lunch);
 
+/// <summary>What school is giving for lunch on a day.</summary>
+public sealed record SchoolMenuDay(string Date, string Food);
+
 /// <summary>
 /// School life for the children: homework with due dates, packed lunch or school dinner on each weekday, and
 /// the holidays and INSET days when there's no school (so Today doesn't say to pack bags or lunches).
@@ -36,6 +39,7 @@ public sealed class SchoolService
                 done INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS school_breaks (id TEXT PRIMARY KEY, title TEXT NOT NULL, from_day TEXT NOT NULL, to_day TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS school_lunches (member_id TEXT NOT NULL, day INTEGER NOT NULL, lunch TEXT NOT NULL, PRIMARY KEY (member_id, day));
+            CREATE TABLE IF NOT EXISTS school_menu (day TEXT PRIMARY KEY, food TEXT NOT NULL);
             """);
         using var connection = Open();
         Data.HomeStore.AddColumn(connection, "homework", "done_on", "TEXT NULL");
@@ -120,6 +124,23 @@ public sealed class SchoolService
     /// <summary>Who needs a packed lunch on a day (none on weekends and holidays).</summary>
     public IReadOnlyList<string> PackedLunchesOn(DateOnly day) => !IsSchoolDay(day) ? []
         : Lunches().Where(l => l.Day == (int)day.DayOfWeek && l.Lunch == "packed").Select(l => l.MemberId).ToList();
+
+    /// <summary>School's menu from today on.</summary>
+    public IReadOnlyList<SchoolMenuDay> Menu() => Query("SELECT day, food FROM school_menu WHERE day >= $today ORDER BY day",
+        r => new SchoolMenuDay(r.GetString(0), r.GetString(1)), ("$today", Key(Today)));
+
+    /// <summary>What school is giving on a day, when somebody has school dinners then; null otherwise.</summary>
+    public string? MenuOn(DateOnly day) => !IsSchoolDay(day) || !Lunches().Any(l => l.Day == (int)day.DayOfWeek && l.Lunch == "school") ? null
+        : Query("SELECT food FROM school_menu WHERE day = $d", r => r.GetString(0), ("$d", Key(day))).FirstOrDefault();
+
+    /// <summary>Sets what's for lunch on some days; nothing clears a day. Old days are tidied away.</summary>
+    public void SetMenu(IEnumerable<(DateOnly Day, string? Food)> days)
+    {
+        foreach (var (day, food) in days)
+            if (string.IsNullOrWhiteSpace(food)) Execute("DELETE FROM school_menu WHERE day = $d", ("$d", Key(day)));
+            else Execute("INSERT INTO school_menu(day, food) VALUES ($d, $f) ON CONFLICT(day) DO UPDATE SET food = $f", ("$d", Key(day)), ("$f", food.Trim()));
+        Execute("DELETE FROM school_menu WHERE day < $old", ("$old", Key(Today.AddDays(-7))));
+    }
 
     public void ForgetMember(string memberId) => Execute(
         "DELETE FROM homework WHERE member_id = $id; DELETE FROM school_lunches WHERE member_id = $id;", ("$id", memberId));

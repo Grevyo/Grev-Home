@@ -8,6 +8,7 @@ import { photoImport, tickList } from '../photo-import.js';
 import { state, go, onBack } from '../main.js';
 import { dateField, numberField, timeField } from '../pickers.js';
 import { emojiChoices, pictureOf, withPicture } from '../emoji.js';
+import { confirmSheet } from './files.js';
 import { timeOn, shiftMinutes, hoursOn } from './work.js';
 import { leaveText, openTimeOff } from './timeoff.js';
 import {
@@ -69,6 +70,10 @@ export function renderCalendar(root) {
   /** @type {CalEvent[]} */
   let events = [];
   let loadToken = 0;
+  /** Dinner and the weather, by day. @type {Map<string, { dinner?: string, icon?: string, max?: number }>} */
+  let daily = new Map();
+  /** What clashes, by event. @type {Map<string, string>} */
+  let clashes = new Map();
   const hidden = hiddenCalendars();
   /** The day or week last scrolled to, so it only jumps when that changes. */
   /** How much the day and week are zoomed in, with two fingers. At 1 the whole day fits. */
@@ -109,6 +114,8 @@ export function renderCalendar(root) {
     filters.replaceChildren(...FILTERS.map(([id, name]) => h('button', { class: hidden.has(id) ? 'choice off' : 'choice on', 'aria-pressed': String(!hidden.has(id)), onClick: () => toggle(id) }, name)),
       h('button', { class: hidden.has('blend') ? 'choice blend' : 'choice blend on', 'aria-pressed': String(!hidden.has('blend')), onClick: () => toggle('blend') },
         `${hidden.has('blend') ? '' : '✓ '}Blend work and school`),
+      h('button', { class: hidden.has('daily') ? 'choice blend' : 'choice blend on', 'aria-pressed': String(!hidden.has('daily')), onClick: () => toggle('daily') },
+        `${hidden.has('daily') ? '' : '✓ '}Dinner and weather`),
       h('button', { onClick: find }, '🔍 Find an event'), h('button', { onClick: openCalendars }, '🎨 Calendars and colours'));
   };
   const paintPeople = () => names.replaceChildren(...[...members.map((m) => ({ id: m.grevId, name: m.name, colour: m.colour })), { id: 'family', name: 'Whole family', colour: FAMILY_COLOUR }].map((p) =>
@@ -151,9 +158,18 @@ export function renderCalendar(root) {
     const { from, to } = range();
     const token = ++loadToken;
     try {
-      const loaded = await loadEvents(from, to);
+      const close = view !== 'year'; // a whole year has no room for more than colours
+      const [loaded, meals, weather, clashing] = await Promise.all([loadEvents(from, to),
+        close && !hidden.has('daily') ? api.meals(dayKey(from), Math.round((to.getTime() - from.getTime()) / 86400000)).catch(() => []) : [],
+        close && !hidden.has('daily') ? api.weather().catch(() => null) : null,
+        close ? api.calendarClashes(from.toISOString(), to.toISOString()).catch(() => []) : []]);
       if (token !== loadToken) return;
       events = loaded.filter(wanted);
+      daily = new Map();
+      const on = (/** @type {string} */ day) => { const d = daily.get(day) || {}; daily.set(day, d); return d; };
+      for (const m of meals) if (m.slot === 'dinner') on(m.day).dinner = m.text;
+      for (const d of (weather && weather.days) || []) Object.assign(on(d.date), { icon: d.icon, max: Math.round(d.max) });
+      clashes = new Map(clashing.map((c) => [c.eventId, c.text]));
     } catch (e) {
       if (token !== loadToken) return;
       toast(/** @type {Error} */ (e).message);
@@ -185,11 +201,20 @@ export function renderCalendar(root) {
 
   // ---- views ------------------------------------------------------------------------------------
 
+  /** A day's weather and dinner, in small. @param {Date} day @param {boolean} [words] say what's for dinner */
+  function dailyLine(day, words) {
+    const d = daily.get(dayKey(day));
+    if (!d) return '';
+    return h('span', { class: 'daily' }, d.icon ? h('span', null, `${d.icon} ${d.max}°`) : '', d.dinner ? h('span', { class: 'daily-dinner' }, words ? `🍽️ ${d.dinner}` : d.dinner) : '');
+  }
+  /** Marks an event that clashes. @param {CalEvent} e */
+  const named = (e) => (clashes.has(e.id) ? `⚠️ ${e.title}` : e.title);
+
   /** @param {CalEvent} e @param {Date} day */
   function eventRow(e, day) {
     return h('button', { class: e.missed ? 'event missed' : 'event', style: { borderLeftColor: eventColour(e, members) }, onClick: () => openEvent(e) },
       h('span', { class: 'when' }, timeLabel(e, format, day)),
-      h('span', { class: 'what' }, e.title,
+      h('span', { class: 'what' }, named(e),
         h('span', { class: 'meta' }, [eventWho(e, members), e.sourceName, e.location, e.repeat ? '↻' : null].filter(Boolean).join(' · '))));
   }
 
@@ -214,8 +239,8 @@ export function renderCalendar(root) {
 
   /** @param {CalEvent} e @param {Date} day @param {object} [place] */
   function chip(e, day, place) {
-    return h('button', { class: `chip-event${e.tentative ? ' maybe' : ''}${e.missed ? ' missed' : ''}`, style: { ...painted(e), ...place }, onClick: () => openEvent(e) },
-      h('span', { class: 'about' }, e.allDay ? '' : h('small', null, place ? timeLabel(e, format, day) : formatTime(eventStart(e), format)), e.title,
+    return h('button', { class: `chip-event${e.tentative ? ' maybe' : ''}${e.missed ? ' missed' : ''}`, 'data-event': e.id, style: { ...painted(e), ...place }, onClick: () => openEvent(e) },
+      h('span', { class: 'about' }, e.allDay ? '' : h('small', null, place ? timeLabel(e, format, day) : formatTime(eventStart(e), format)), named(e),
         place && e.location ? h('small', null, e.location) : ''));
   }
 
@@ -292,13 +317,14 @@ export function renderCalendar(root) {
     const today = days.findIndex((day) => sameDay(day, new Date()));
     const grid = { gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` };
     return h('div', { class: week ? 'timeline week' : 'timeline' },
-      week || plans[0].whole.length ? h('div', { class: 'timeline-head', style: grid }, ...plans.map(({ day, whole }, i) => h('div', null,
+      week || plans[0].whole.length || daily.has(dayKey(days[0])) ? h('div', { class: 'timeline-head', style: grid }, ...plans.map(({ day, whole }, i) => h('div', { 'data-day': dayKey(day) },
         week ? h('button', { class: i === today ? 'day-head today' : 'day-head', onClick: () => { anchor = day; view = 'day'; refresh(); } },
-          h('span', null, day.toLocaleDateString('en-GB', { weekday: 'short' })), h('b', null, String(day.getDate()))) : '',
+          h('span', null, day.toLocaleDateString('en-GB', { weekday: 'short' })), h('b', null, String(day.getDate())), dailyLine(day)) : dailyLine(day, true),
         h('div', { class: 'all-day' }, ...whole.map((e) => chip(e, day)))))) : '',
       h('div', { class: 'timeline-body' },
         ...Array.from({ length: 24 }, (_, hour) => h('div', { class: 'slot', style: { top: `${hour * 100 / 24}%` } }, h('span', null, hour ? formatTime(new Date(2000, 0, 1, hour), format) : ''))),
         h('div', { class: 'day-events', style: grid }, ...plans.map(({ day, timed }, i) => h('div', {
+          'data-day': dayKey(day),
           class: i === today && week ? 'day-column today' : 'day-column',
           onClick: (/** @type {MouseEvent} */ e) => { // an empty hour
             const column = /** @type {HTMLElement} */ (e.currentTarget);
@@ -358,7 +384,7 @@ export function renderCalendar(root) {
         h('button', { class: 'primary', onClick: () => openEditor(null) }, '+ Add an event'));
     }
     return h('div', { class: 'agenda' }, ...sections.map(({ day, list }) =>
-      h('section', null, h('h3', { class: sameDay(day, new Date()) ? 'today' : '' }, dayTitle(day)), ...list.map((e) => eventRow(e, day)))));
+      h('section', null, h('h3', { class: sameDay(day, new Date()) ? 'today' : '' }, dayTitle(day), ' ', dailyLine(day, true)), ...list.map((e) => eventRow(e, day)))));
   }
 
   function weekView() {
@@ -372,12 +398,14 @@ export function renderCalendar(root) {
     const heads = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => h('div', { class: 'month-head' }, d));
     const cells = Array.from({ length: 42 }, (_, i) => {
       const day = addDays(from, i);
-      const list = eventsOnDay(events, day);
+      // Work and school come last: they're on most days, and would hide everything else.
+      const list = eventsOnDay(events, day).sort((a, b) => Number(!!routineOf(a)) - Number(!!routineOf(b)));
       const cls = ['cell', day.getMonth() !== month ? 'other' : '', sameDay(day, new Date()) ? 'today' : ''].join(' ');
-      return h('button', { class: cls, onClick: () => { anchor = day; view = 'day'; refresh(); } },
-        h('span', { class: 'num' }, String(day.getDate())),
-        ...list.slice(0, list.length > 3 ? 2 : 3).map((e) => h('span', { class: e.missed ? 'mini missed' : 'mini', style: painted(e) }, e.title)),
-        list.length > 3 ? h('span', { class: 'more' }, `+${list.length - 2} more`) : null);
+      const d = daily.get(dayKey(day));
+      return h('button', { class: cls, 'data-day': dayKey(day), onClick: () => { anchor = day; view = 'day'; refresh(); } },
+        h('span', { class: 'num' }, String(day.getDate()), d && d.dinner ? h('span', { class: 'daily-dinner' }, `🍽️ ${d.dinner}`) : '', d && d.icon ? h('span', { class: 'daily' }, `${d.icon} ${d.max}°`) : ''),
+        ...list.slice(0, list.length > 2 ? 1 : 2).map((e) => h('span', { class: e.missed ? 'mini missed' : 'mini', 'data-event': e.id, style: painted(e) }, named(e))),
+        list.length > 2 ? h('span', { class: 'more' }, `+${list.length - 1} more`) : null);
     });
     return h('div', { class: 'month' }, ...heads, ...cells);
   }
@@ -424,7 +452,99 @@ export function renderCalendar(root) {
   for (const end of ['touchend', 'touchcancel']) body.addEventListener(end, () => { pinch = null; });
   body.addEventListener('scroll', () => { if (body.querySelector('.timeline')) spot = [body.scrollLeft, body.scrollTop]; }, { passive: true });
 
+  // ---- moving an event: held for a moment, then dragged to another time or day --------------------
+
+  /** @type {{ e: CalEvent, chip: HTMLElement, ghost: HTMLElement, x: number, y: number, to: { day: string, minutes: number | null } | null } | null} */
+  let moving = null;
+  let holding = 0;
+  /** Where it would go: a day, and a time in the day and week. @param {number} x @param {number} y */
+  function place(x, y) {
+    if (!moving) return;
+    moving.ghost.style.transform = `translate(${x - moving.x}px, ${y - moving.y}px)`;
+    const over = document.elementsFromPoint(x, y).map((el) => /** @type {HTMLElement | null} */ (el.closest('[data-day]'))).find((el) => el && body.contains(el));
+    body.querySelectorAll('.drop-here').forEach((el) => { if (el !== over) el.classList.remove('drop-here'); });
+    const label = /** @type {HTMLElement} */ (moving.ghost.querySelector('small') || moving.ghost);
+    if (!over) { moving.to = null; return; }
+    over.classList.add('drop-here');
+    const day = over.dataset.day || '';
+    if (moving.e.allDay || !over.classList.contains('day-column')) { moving.to = { day, minutes: null }; return; }
+    const box = over.getBoundingClientRect();
+    // The top of the event goes where its top is held, to the nearest quarter of an hour.
+    const top = moving.chip.getBoundingClientRect().top + y - moving.y;
+    const minutes = Math.min(1425, Math.max(0, Math.round((top - box.top) / box.height * 96) * 15));
+    moving.to = { day, minutes };
+    label.textContent = `${parseDay(day).toLocaleDateString('en-GB', { weekday: 'short' })} ${formatTime(new Date(2000, 0, 1, 0, minutes), format)}`;
+  }
+  body.addEventListener('pointerdown', (down) => {
+    clearTimeout(holding);
+    if (!down.isPrimary) { letGo(); return; } // a second finger zooms
+    const chipEl = /** @type {HTMLElement | null} */ (down.target instanceof Element ? down.target.closest('[data-event]') : null);
+    const e = chipEl && events.find((x) => x.id === chipEl.dataset.event);
+    if (!chipEl || !e) return;
+    const { clientX: x, clientY: y, pointerId } = down;
+    const early = (/** @type {PointerEvent} */ m) => { if (Math.hypot(m.clientX - x, m.clientY - y) > 14) done(); };
+    const done = () => { clearTimeout(holding); window.removeEventListener('pointermove', early); for (const end of ['pointerup', 'pointercancel']) window.removeEventListener(end, done); };
+    window.addEventListener('pointermove', early);
+    for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, done);
+    holding = window.setTimeout(() => {
+      done();
+      if (!chipEl.isConnected) return;
+      dontTap();
+      if (!e.editable || e.shift) { toast(e.eventId.startsWith('home:') || e.shift ? 'That comes from somewhere else, so it can’t be dragged. Tap it to see.' : 'That calendar can’t be changed here.'); return; }
+      if (e.repeat) { toast('That repeats, so dragging one isn’t possible. Tap it to change them all.'); return; }
+      const box = chipEl.getBoundingClientRect();
+      const ghost = /** @type {HTMLElement} */ (chipEl.cloneNode(true));
+      ghost.classList.add('event-ghost');
+      Object.assign(ghost.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+      document.body.append(ghost);
+      chipEl.classList.add('being-moved');
+      moving = { e, chip: chipEl, ghost, x, y, to: null };
+      body.setPointerCapture(pointerId);
+    }, 450);
+  });
+  body.addEventListener('pointermove', (m) => { if (moving) place(m.clientX, m.clientY); });
+  body.addEventListener('touchmove', (m) => { if (moving && m.cancelable) m.preventDefault(); }, { passive: false });
+  function letGo() {
+    const was = moving;
+    moving = null;
+    if (!was) return null;
+    was.ghost.remove();
+    was.chip.classList.remove('being-moved');
+    body.querySelectorAll('.drop-here').forEach((el) => el.classList.remove('drop-here'));
+    return was;
+  }
+  body.addEventListener('pointerup', () => { const was = letGo(); if (was && was.to) moveTo(was.e, was.to); });
+  body.addEventListener('pointercancel', letGo);
+
+  /** @param {CalEvent} e @param {{ day: string, minutes: number | null }} to */
+  async function moveTo(e, to) {
+    const start = eventStart(e);
+    const next = parseDay(to.day);
+    if (!e.allDay) next.setHours(0, to.minutes === null ? start.getHours() * 60 + start.getMinutes() : to.minutes);
+    if (next.getTime() === start.getTime()) return;
+    try {
+      const stored = e.sourceId ? e : await api.calendarEvent(e.eventId);
+      const body = {
+        title: e.sourceId ? e.name || e.title : stored.title, allDay: e.allDay, memberId: stored.memberId, repeat: null, location: stored.location, notes: e.sourceId ? null : stored.notes,
+        colour: e.sourceId ? null : stored.colour, private: !e.sourceId && stored.private, shift: false, details: e.sourceId ? null : stored.details,
+      };
+      /** @param {Date} from */
+      const at = (from) => {
+        if (e.allDay) return { ...body, start: dayKey(from), end: dayKey(addDays(from, Math.max(1, Math.round((eventEnd(e).getTime() - start.getTime()) / 86400000)))) };
+        return { ...body, start: from.toISOString(), end: new Date(from.getTime() + eventEnd(e).getTime() - start.getTime()).toISOString() };
+      };
+      const put = (/** @type {Date} */ from) => (e.sourceId ? api.updateSourceEvent(e.sourceId, e.eventId, at(from)) : api.updateCalendarEvent(e.eventId, at(from)));
+      await put(next);
+      toast(`Moved to ${dateText(next, { weekday: 'long', day: 'numeric', month: 'short' })}${e.allDay ? '' : `, ${formatTime(next, format)}`}`, { label: '↩︎ Undo', run: async () => {
+        try { await put(start); toast('Put back'); } catch (err) { toast(/** @type {Error} */ (err).message); }
+        refresh();
+      } });
+    } catch (err) { toast(/** @type {Error} */ (err).message); }
+    refresh();
+  }
+
   function paintBody() {
+    letGo();
     const at = spot;
     if (zoomed !== view) { zoomed = view; zoom = 1; }
     body.replaceChildren(h('div', { class: 'range' }, rangeLabel),
@@ -601,6 +721,38 @@ export function renderCalendar(root) {
       h('div', { class: 'choices' }, ...Object.keys(ABSENCES).filter((why) => !DAY_OFF_REASONS.includes(why) || e.shift || dayOff).sort((a, b) => (holiday ? Number(b === 'bank') - Number(a === 'bank') : 0)).map((why) =>
         h('button', { class: chosen.length && chosen.every((id) => away[id] === why) ? 'choice on' : 'choice', onClick: () => mark(why) }, absence(why, e).join(' ')))));
     paintAbsences();
+    // A clash, and who's taking a child: for this day, or every time when it repeats.
+    const clash = h('div', { class: 'clash-part' });
+    const children = people.filter((m) => /** @type {any} */ (m).role === 'child');
+    const adults = members.filter((m) => m.role !== 'child');
+    let taking = e.taking;
+    let always = !!e.repeat;
+    const paintClash = () => {
+      const text = clashes.get(e.id);
+      const canTake = children.length && !kept && !pattern && !e.shift && !dayOff && adults.length && !people.some((m) => adults.some((a) => a.grevId === m.grevId));
+      /** @param {string | null} who */
+      const take = async (who) => {
+        try {
+          await api.setTaking(e.id, hours.start, who, always);
+          taking = who;
+          e.taking = who;
+          const now = await api.calendarClashes(eventStart(e).toISOString(), new Date(Math.max(eventEnd(e).getTime(), eventStart(e).getTime() + 60000)).toISOString());
+          const mine = now.find((c) => c.eventId === e.id);
+          if (mine) clashes.set(e.id, mine.text); else clashes.delete(e.id);
+        } catch (err) { toast(/** @type {Error} */ (err).message); }
+        paintClash();
+        refresh();
+      };
+      clash.replaceChildren(
+        text ? h('div', { class: 'clash' }, h('span', null, `⚠️ ${text}`), h('button', { onClick: async () => {
+          try { await api.clashIsFine(e.id, hours.start); clashes.delete(e.id); paintClash(); refresh(); } catch (err) { toast(/** @type {Error} */ (err).message); }
+        } }, 'That’s fine')) : '',
+        canTake ? h('p', { class: 'muted' }, `🚗 Who’s taking ${children.map((m) => m.name).join(' and ')}?`) : '',
+        canTake ? h('div', { class: 'choices' }, ...adults.map((m) => h('button', { class: taking === m.grevId ? 'choice on' : 'choice', onClick: () => take(taking === m.grevId ? null : m.grevId) },
+          h('span', { class: 'dot', style: { background: m.colour } }), m.name)),
+          e.repeat ? h('button', { class: always ? 'choice on' : 'choice', 'aria-pressed': String(always), onClick: () => { always = !always; paintClash(); } }, '🔁 Every time') : '') : '');
+    };
+    paintClash();
     const answers = /** @type {Record<string, string>} */ ({ yes: '✓', no: '✗', maybe: '?' });
     overlay.replaceChildren(h('div', { class: 'sheet' },
       h('div', { class: 'swatch', style: { background: eventColour(e, members) } }),
@@ -616,6 +768,7 @@ export function renderCalendar(root) {
       h('p', { class: 'muted' }, kept ? `From ${kept[1]}.` : pattern || school ? `From ${eventWho(e, members)}’s routines, in account settings.`
         : !e.sourceId ? `${eventWho(e, members)}${e.repeat ? ` · 🔁 ${repeatText(e.repeat)}` : ''}`
           : `From the “${e.sourceName}” calendar (${eventWho(e, members)}).${e.editable ? '' : ' It can’t be changed here.'}`),
+      clash,
       kept ? null : absences,
       leaveLeft,
       h('div', { class: 'row' },
@@ -679,8 +832,8 @@ export function renderCalendar(root) {
     if (existing) {
       try {
         const stored = existing.sourceId ? existing : await api.calendarEvent(existing.eventId);
-        // loadEvents puts a lock in front of a private event's title, which must not be saved to the real calendar.
-        draft.title = existing.sourceId && existing.private ? stored.title.replace('🔒 ', '') : stored.title;
+        // loadEvents puts marks in front of some titles, which must not be saved to the real calendar.
+        draft.title = existing.sourceId ? existing.name || stored.title : stored.title;
         draft.allDay = stored.allDay;
         draft.people = stored.memberId ? [stored.memberId] : [];
         draft.repeat = stored.repeat;
@@ -952,12 +1105,23 @@ export function renderCalendar(root) {
 
     const remove = async () => {
       if (!existing) return;
-      try {
-        await (existing.sourceId ? api.deleteSourceEvent(existing.sourceId, existing.eventId) : api.deleteCalendarEvent(existing.eventId));
-        toast('Deleted');
-        refresh();
-      }
-      catch (e) { toast(/** @type {Error} */ (e).message); }
+      const { sourceId, eventId } = existing;
+      const go = async () => {
+        try {
+          if (sourceId) { await api.deleteSourceEvent(sourceId, eventId); toast('Deleted'); }
+          else {
+            await api.deleteCalendarEvent(eventId);
+            toast('Deleted', { label: '↩︎ Undo', run: async () => {
+              try { await api.restoreCalendarEvent(eventId); toast('Put back'); } catch (e) { toast(/** @type {Error} */ (e).message); }
+              if (!body.querySelector('.editor, .found')) refresh();
+            } });
+          }
+          refresh();
+        } catch (e) { toast(/** @type {Error} */ (e).message); }
+      };
+      // One in another calendar is gone from there too, so it's asked about first: it can't be put back as it was.
+      if (sourceId) confirmSheet('Delete this event?', `It goes from the “${existing.sourceName}” calendar too, and can’t be undone here.`, 'Delete', go);
+      else await go();
     };
 
     paint();
@@ -975,8 +1139,8 @@ export function renderCalendar(root) {
   refresh();
 
   // Keep "today" right if the screen stays on the calendar overnight, and pick up calendar link updates.
-  const timer = setInterval(() => { if (!body.querySelector('.editor, .found')) refresh(); }, 5 * 60 * 1000);
+  const timer = setInterval(() => { if (!moving && !body.querySelector('.editor, .found')) refresh(); }, 5 * 60 * 1000);
   const clock = setInterval(moveNow, 15 * 1000);
-  return () => { clearInterval(timer); clearInterval(clock); };
+  return () => { letGo(); clearTimeout(holding); clearInterval(timer); clearInterval(clock); };
 }
 

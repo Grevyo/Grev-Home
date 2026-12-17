@@ -82,13 +82,13 @@ window.addEventListener('pointerdown', (e) => {
   window.addEventListener('pointercancel', release);
 }, { passive: true });
 
-/** @param {string} message */
-export function toast(message) {
+/** A message at the bottom, with a button to undo it or the like: that stays a little longer. @param {string} message @param {{ label: string, run: () => void }} [action] */
+export function toast(message, action) {
   const el = /** @type {HTMLElement} */ (document.getElementById('toast'));
-  el.textContent = message;
+  el.replaceChildren(message, action ? h('button', { onClick: () => { el.classList.remove('show'); action.run(); } }, action.label) : '');
   el.classList.add('show');
   clearTimeout(Number(el.dataset.timer));
-  el.dataset.timer = String(setTimeout(() => el.classList.remove('show'), 3200));
+  el.dataset.timer = String(setTimeout(() => el.classList.remove('show'), action ? 9000 : 3200));
 }
 
 /** @param {{ name: string, colour: string }} member @param {boolean} [big] */

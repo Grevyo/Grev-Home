@@ -13,6 +13,7 @@ public static partial class AgentHost
             homework = school.ListHomework(),
             lunches = school.Lunches(),
             breaks = school.Breaks(),
+            menu = school.Menu(),
             subjects = SchoolService.Subjects,
         }));
 
@@ -40,6 +41,21 @@ public static partial class AgentHost
             return Results.Ok(school.Lunches());
         });
 
+        // School's lunch menu: several days at once (from a photo), or one changed by hand. No food clears a day.
+        api.MapPut("/school/menu", (SchoolMenuRequest request, SchoolService school) =>
+        {
+            if (request.Days is not { Count: > 0 and <= 60 } days) return Problem("Choose the days.");
+            var set = new List<(DateOnly, string?)>();
+            foreach (var d in days)
+            {
+                if (!DateOnly.TryParseExact(d.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return Problem("Choose the day.");
+                if (d.Food is { Length: > 160 }) return Problem("Keep each lunch to 160 letters.");
+                set.Add((day, d.Food));
+            }
+            school.SetMenu(set);
+            return Results.Ok(school.Menu());
+        });
+
         api.MapPost("/school/breaks", (SchoolBreakRequest request, SchoolService school) =>
         {
             var title = request.Title?.Trim() ?? "";
@@ -59,4 +75,5 @@ public static partial class AgentHost
 public sealed record HomeworkRequest(string? MemberId, string? Subject, string? Title, string? Due);
 public sealed record DoneRequest(bool Done);
 public sealed record LunchRequest(string? Lunch);
+public sealed record SchoolMenuRequest(IReadOnlyList<SchoolMenuDay>? Days);
 public sealed record SchoolBreakRequest(string? Title, string? From, string? To);

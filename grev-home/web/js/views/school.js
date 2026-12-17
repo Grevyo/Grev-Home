@@ -2,7 +2,8 @@
 // School: each child's homework (tap to tick it off), packed lunch or school dinner on each weekday, and the
 // holidays and INSET days. Today and the lock screen use these, so bags and lunches aren't asked for on days off.
 import { api } from '../api.js';
-import { h, toast, avatar, textField } from '../ui.js';
+import { h, toast, avatar, textField, openKeyboard } from '../ui.js';
+import { photoImport, tickList } from '../photo-import.js';
 import { dateField } from '../pickers.js';
 import { state } from '../main.js';
 import { celebrate } from './routines.js';
@@ -45,7 +46,7 @@ function next(weekday) { const d = new Date(); do d.setDate(d.getDate() + 1); wh
 /** @param {HTMLElement} root */
 export function renderSchool(root) {
   const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
-  /** @type {{ homework: any[], lunches: { memberId: string, day: number, lunch: string }[], breaks: any[], subjects: string[] } | null} */
+  /** @type {{ homework: any[], lunches: { memberId: string, day: number, lunch: string }[], breaks: any[], menu: { date: string, food: string }[], subjects: string[] } | null} */
   let data = null;
   let stopped = false;
   const body = h('div', { class: 'school-body' });
@@ -116,6 +117,7 @@ export function renderSchool(root) {
       now ? h('div', { class: 'school-banner' }, h('span', { class: 'school-banner-icon' }, '🏖️'),
         h('div', null, h('div', { class: 'medium' }, `${now.title}: no school`), h('div', { class: 'small' }, `Back after ${breakDates(now)}`))) : null,
       h('div', { class: 'school-children' }, ...kids().map(childColumn)),
+      menuCard(),
       h('div', { class: 'card' },
         h('div', { class: 'row' }, h('h2', { style: { flex: '1' } }, '🏖️ Holidays and days off'), h('button', { onClick: addBreak }, '+ Add')),
         !now && !upcoming.length ? h('p', { class: 'muted' }, 'Add half terms, holidays and INSET days. On those days Today won\'t ask for school bags or packed lunches.') : null,
@@ -126,6 +128,44 @@ export function renderSchool(root) {
             await load();
           }) }, '🗑️')))),
     ].filter((x) => x !== null));
+  }
+
+  /** What school is giving for lunch: from a photo of the menu, or typed in a day at a time. */
+  function menuCard() {
+    const menu = data ? data.menu : [];
+    const off = (/** @type {string} */ day) => (data ? data.breaks.some((b) => b.from <= day && b.to >= day) : false);
+    /** @type {string[]} the next five school days */
+    const days = [];
+    for (let d = new Date(), n = 0; days.length < 5 && n < 30; d.setDate(d.getDate() + 1), n++) if (d.getDay() % 6 && !off(key(d))) days.push(key(d));
+    const later = menu.filter((m) => m.date > (days[4] || '')).length;
+    const change = (/** @type {string} */ day, /** @type {string} */ food) => openKeyboard({ title: `Lunch: ${dueLabel(day)}`, value: food, maxLength: 160, onDone: async (text) => {
+      try { await api.setSchoolMenu([{ date: day, food: text.trim() || null }]); } catch (e) { toast(/** @type {Error} */ (e).message); }
+      await load();
+    } });
+    return h('div', { class: 'card' },
+      h('div', { class: 'row' }, h('h2', { style: { flex: '1' } }, '🍽️ School lunch menu'), h('button', { onClick: menuPhoto }, '📷 From a photo')),
+      h('div', { class: 'school-menu' }, ...days.map((day) => {
+        const food = (menu.find((m) => m.date === day) || { food: '' }).food;
+        return h('button', { class: 'break-row', onClick: () => change(day, food) }, h('span', { class: 'medium' }, dueLabel(day)), h('span', { class: food ? '' : 'muted' }, food || 'Tap to add'));
+      })),
+      later ? h('p', { class: 'small muted' }, `And ${later} more day${later === 1 ? '' : 's'} after that.`) : null);
+  }
+
+  function menuPhoto() {
+    photoImport({ kind: 'menu', title: '🍽️ School lunch menu', intro: 'Scan this, then take a photo of the school’s menu. Grev Home reads what’s for lunch each day for you to check.',
+      ready: (found, show, close, again) => {
+        const footer = (/** @type {HTMLElement[]} */ ...more) => h('div', { class: 'row' }, h('span', { class: 'spacer' }), ...more);
+        const menu = found.menu || [];
+        if (!menu.length) {
+          show(h('p', null, 'No lunches found for the days ahead.'), footer(h('button', { onClick: close }, 'Close'), h('button', { class: 'primary', onClick: again }, 'Try another')));
+          return;
+        }
+        const { list, button } = tickList(menu, (m) => [h('strong', null, m.food), h('br'), h('span', { class: 'muted' }, dueLabel(m.date))], (n) => `Add ${n} day${n === 1 ? '' : 's'}`, async (picked) => {
+          try { await api.setSchoolMenu(picked); toast('The menu’s in'); close(); } catch (e) { toast(/** @type {Error} */ (e).message); button.removeAttribute('disabled'); }
+          await load();
+        });
+        show(h('p', { class: 'muted' }, 'Here’s the menu. Untick anything that’s wrong, then add the rest.'), list, footer(h('button', { onClick: close }, 'Cancel'), button));
+      } });
   }
 
   /** @param {string} [memberId] */

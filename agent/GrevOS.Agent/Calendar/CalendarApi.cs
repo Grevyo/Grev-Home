@@ -54,6 +54,40 @@ public static partial class AgentHost
             return Results.Ok(new { removed = true });
         });
 
+        // Deleted by accident: back as it was, for a day after.
+        calendar.MapPost("/events/{id}/restore", (string id, HttpRequest http, CalendarService service, OrganiserService organiser, MemberSessions sessions) =>
+        {
+            if (service.DeletedEvent(id, sessions.Who(http)) is not { } ev) return Results.NotFound();
+            SaveEvent(ev, service, organiser);
+            service.RestoreDetails(id);
+            return Results.Ok(new { restored = true });
+        });
+
+        // Someone in two places, or a child nobody's free to take.
+        calendar.MapGet("/clashes", (string? from, string? to, HttpRequest http, Clashes clashes, MemberSessions sessions) =>
+        {
+            var fromUtc = ParseInstant(from) ?? DateTime.UtcNow;
+            var toUtc = ParseInstant(to) ?? fromUtc.AddDays(7);
+            return toUtc <= fromUtc || (toUtc - fromUtc).TotalDays > 45 ? Problem("Ask for 45 days or fewer.") : Results.Ok(clashes.Between(fromUtc, toUtc, sessions.Who(http)));
+        });
+
+        calendar.MapPost("/clashes/fine", (ClashRequest request, HttpRequest http, CalendarService service, MemberSessions sessions) =>
+        {
+            if (OneDay(request, http, service, sessions) is not { } ev) return Results.NotFound();
+            service.SayFine(ev.Id);
+            return Results.Ok(new { fine = true });
+        });
+
+        // Who's taking them, that day or every time. Nobody: not decided.
+        calendar.MapPut("/taking", (ClashRequest request, HttpRequest http, CalendarService service, HomeStore store, MemberSessions sessions) =>
+        {
+            if (OneDay(request, http, service, sessions) is not { Shift: false } ev) return Results.NotFound();
+            if (request.MemberId is { } who && store.GetMember(who) is null) return Problem("That person was not found.");
+            if (request.Always) service.SetTaking(ev.Id, null); // that day goes by the rest
+            service.SetTaking(request.Always ? ev.EventId : ev.Id, request.MemberId);
+            return Results.Ok(new { request.MemberId });
+        });
+
         // People who aren't on this screen, to choose for events.
         calendar.MapGet("/people", (CalendarService service) => Results.Ok(service.GetPeople()));
 
@@ -234,6 +268,9 @@ public static partial class AgentHost
     }
 
     /// <summary>Saves an event. A chore is on the chores page too, with the same id, to tick off for points.</summary>
+    private static CalendarEvent? OneDay(ClashRequest request, HttpRequest http, CalendarService service, MemberSessions sessions) =>
+        ParseInstant(request.Start) is { } start ? service.GetEvents(start.AddDays(-1), start.AddDays(1), sessions.Who(http)).FirstOrDefault(e => e.Id == request.EventId) : null;
+
     private static LocalEvent SaveEvent(LocalEvent ev, CalendarService service, OrganiserService organiser)
     {
         var saved = service.SaveLocalEvent(ev);
@@ -316,3 +353,5 @@ public sealed record CalendarFileRequest(string? Root, string? Path, string? Mem
 public sealed record AccountRequest(string? MemberId, string? User, string? Password);
 public sealed record PrivateRequest(bool Private);
 public sealed record SourceRequest(string? Name, string? Url, string? MemberId);
+
+public sealed record ClashRequest(string? EventId, string? Start, string? MemberId = null, bool Always = false);

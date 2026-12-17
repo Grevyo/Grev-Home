@@ -117,6 +117,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<HomeDates>();
         builder.Services.AddSingleton<BankHolidays>();
         builder.Services.AddSingleton<TimeOff>();
+        builder.Services.AddSingleton<Clashes>();
         builder.Services.AddSingleton<GrevOS.Agent.Assistant.WeekSummaryService>();
         builder.Services.AddSingleton<CalendarAccountService>();
         builder.Services.AddSingleton<OrganiserService>();
