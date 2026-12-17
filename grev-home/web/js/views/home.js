@@ -7,15 +7,15 @@ import { state, go } from '../main.js';
 import { CATEGORIES, editSidePanel } from '../side-panel.js';
 import { barActions } from '../status-bar.js';
 import { FEATURES, arrange } from '../features.js';
-import { clockTile, weatherTile, launchTile, agendaTile, choresTile, dinnerTile, notesTile, weekTile, frameTile } from '../tiles.js';
+import { clockTile, weatherTile, launchTile, agendaTile, choresTile, dinnerTile, notesTile, weekTile, frameTile, dressOpener, ICON_GROUP, ICON_SHOWN, OPENER_SHOWN, SKY_GROUP } from '../tiles.js';
 import { openRecords } from './family.js';
 import { organiserScreen } from './organiser.js';
 import { editLockScreen } from '../lock-scene.js';
 import { appIcon, homeApps, openApp, defaultBrowser } from '../apps.js';
-import { chooseLook, dress } from '../tile-look.js';
+import { chooseLook, dress, emojiOf } from '../tile-look.js';
 
 /**
- * @typedef {{ el: HTMLElement, stop?: () => void, choices?: import('../tile-look.js').Choice[], restyle?: (look: Record<string, string>) => void }} Tile
+ * @typedef {{ el: HTMLElement, stop?: () => void, choices?: import('../tile-look.js').Choice[] | ((look: Record<string, string>) => import('../tile-look.js').Choice[]), restyle?: (look: Record<string, string>) => void }} Tile
  *   choices: its own, kept with its look and passed to restyle
  */
 
@@ -29,8 +29,6 @@ const GLANCE = {
   agenda: ['📅', 'Coming up', 'What’s on today and tomorrow'], chores: ['🧹', 'Chores', 'What’s left, and who’s winning'], dinner: ['🍲', 'Dinner', 'What’s for tea tonight'],
   notes: ['📝', 'Message board', 'Notes for the family'], week: ['⏳', 'Next two weeks', 'Birthdays, plants and parcels'],
 };
-/** What app tiles can show. @type {import('../tile-look.js').Choice[]} */
-const OPENER_SHOWN = [['show', 'Show', [['', 'Everything'], ['name', 'Icon and name'], ['icon', 'Just the icon']]]];
 const COLUMNS = 8;
 const ROWS = 8;
 
@@ -58,7 +56,17 @@ function browserTile() {
 /** Passes on a tile's own choices. @param {Tile} tile @param {Record<string, string>} look */
 function tell(tile, look) {
   if (tile.restyle) tile.restyle(look);
-  else { tile.el.dataset.show = look.show || ''; tile.el.dataset.brand = look.brand || ''; }
+  else {
+    const { el } = tile;
+    dressOpener(el, look);
+    const [icon, name] = [el.querySelector('.icon, .app-icon'), el.querySelector('.medium')];
+    if (name) name.textContent = look.title || (el.dataset.name = el.dataset.name || name.textContent || '');
+    // Its own icon is only hidden, as it can load later.
+    const own = el.querySelector('.own-icon');
+    if (own) own.remove();
+    if (icon) icon.classList.toggle('replaced', !!look.emoji);
+    if (icon && look.emoji) icon.after(h('span', { class: 'icon own-icon' }, emojiOf(look.emoji)));
+  }
 }
 
 /** How the clock looked when its style was kept apart from the page's. @param {string} owner @returns {Record<string, string>} */
@@ -267,7 +275,7 @@ function tilePage(root, page, title, standard) {
     const { el } = tile;
     const name = el.querySelector('.label, .medium');
     let changed = false;
-    chooseLook(el, { name: id === 'clock' ? 'Clock' : (name && name.textContent) || 'Tile', look: looks[id] || {}, size: sizeOf(id, el).join('x'), own: tile.choices || [...OPENER_SHOWN,
+    chooseLook(el, { name: id === 'clock' ? 'Clock' : (name && name.textContent) || 'Tile', look: looks[id] || {}, size: sizeOf(id, el).join('x'), groups: { Icon: ICON_GROUP, Sky: SKY_GROUP }, rest: 'What it shows', own: tile.choices || [...OPENER_SHOWN, ...ICON_SHOWN,
       ['brand', id === 'browser' ? 'Browser badge' : (tiles.store[id]?.name || 'App') + ' badge', [['', 'Logo'], ['round', 'Round logo'], ['large', 'Large logo']]]] }, (look, size) => {
       changed = true;
       looks[id] = look;

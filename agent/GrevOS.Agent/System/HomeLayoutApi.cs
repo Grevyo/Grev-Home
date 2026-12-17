@@ -34,8 +34,8 @@ public static partial class AgentHost
             if (request.Shown is not { Count: <= 80 } shown || request.Hidden is { Count: > 200 } ||
                 shown.Concat(request.Hidden ?? []).Any(id => id is null || !TileIdPattern().IsMatch(id)) ||
                 request.Sizes is { } sizes && (sizes.Count > 200 || sizes.Any(s => !TileIdPattern().IsMatch(s.Key) || s.Value is null || !TileSizePattern().IsMatch(s.Value))) ||
-                request.Looks is { } looks && (looks.Count > 200 || looks.Any(l => !TileIdPattern().IsMatch(l.Key) || l.Value is not { Count: <= 40 } look ||
-                    look.Any(c => !TileLookPattern().IsMatch(c.Key) || c.Value is null || !TileLookPattern().IsMatch(c.Value)))))
+                request.Looks is { } looks && (looks.Count > 200 || looks.Any(l => !TileIdPattern().IsMatch(l.Key) || l.Value is not { Count: <= 60 } look ||
+                    look.Any(c => !TileLookPattern().IsMatch(c.Key) || c.Value is null || !(c.Key == "title" ? IsTileName(c.Value) : TileChoicePattern().IsMatch(c.Value))))))
                 return Problem("That layout doesn't look right.");
             var layout = new HomeLayout(shown.Distinct().ToList(), request.Hidden, request.Sizes, request.Looks);
             store.SetSetting($"{page}.layout.{owner}", JsonSerializer.Serialize(layout, JsonOptions.Default));
@@ -51,6 +51,9 @@ public static partial class AgentHost
         });
     }
 
+    /// <summary>What someone called a tile: their own words, so anything that can be typed.</summary>
+    private static bool IsTileName(string name) => name.Trim().Length is > 0 and <= 40 && !name.Any(char.IsControl);
+
     private static HomeLayout? ReadLayout(HomeStore store, string page, string owner)
     {
         var json = store.GetSetting($"{page}.layout.{owner}");
@@ -63,6 +66,10 @@ public static partial class AgentHost
 
     [GeneratedRegex("^[#A-Za-z0-9]{1,20}$")]
     private static partial Regex TileLookPattern();
+
+    /// <summary>One choice, or several with commas between: people, lists and devices are kept by their ids.</summary>
+    [GeneratedRegex(@"^[#A-Za-z0-9][#A-Za-z0-9,._:-]{0,499}$")]
+    private static partial Regex TileChoicePattern();
 
     [GeneratedRegex("^[1-8]x[1-8]$")]
     private static partial Regex TileSizePattern();

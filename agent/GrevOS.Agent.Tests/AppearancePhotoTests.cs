@@ -128,6 +128,10 @@ public sealed class HomeLayoutTests(AgentFixture agent) : IClassFixture<AgentFix
         (await Client.PutAsJsonAsync("/api/home/layout/family", new { shown = new[] { "weather", "clock" }, sizes = new { clock = "2x1" } })).EnsureSuccessStatusCode();
         Assert.False((await Client.PutAsJsonAsync("/api/home/layout/family", new { shown = new[] { "clock" }, sizes = new { clock = "9x1" } })).IsSuccessStatusCode);
         Assert.False((await Client.PutAsJsonAsync("/api/home/layout/family", new { shown = new[] { "clock" }, looks = new { clock = new { paper = "red;" } } })).IsSuccessStatusCode);
+        // A tile can have a name of its own, and several choices at once.
+        (await Client.PutAsJsonAsync("/api/home/layout/family", new { shown = new[] { "weather", "clock" }, sizes = new { clock = "2x1" },
+            looks = new { agenda = new { title = "What's on, Mum?", who = "GH-0123456789AB,family", emoji = "1f3f4-200d-2620-fe0f" } } })).EnsureSuccessStatusCode();
+        Assert.False((await Client.PutAsJsonAsync("/api/home/layout/family", new { shown = new[] { "clock" }, looks = new { clock = new { title = new string('a', 41) } } })).IsSuccessStatusCode);
         var mine = await Client.GetFromJsonAsync<JsonElement>($"/api/home/layout/{adminId}");
         Assert.False(mine.GetProperty("personal").GetBoolean());
         Assert.Equal("weather", mine.GetProperty("layout").GetProperty("shown")[0].GetString());
