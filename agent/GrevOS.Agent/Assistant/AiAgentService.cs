@@ -600,6 +600,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     {
         ["meal plan"] = ("meals", "plan", "Meal plan"),
         ["our meals"] = ("meals", "ours", "Our meals"),
+        ["dinner ideas for tomorrow"] = ("meals", "tomorrow", "Tomorrow's dinner"),
         ["find recipes"] = ("meals", "find", "Find recipes"),
         ["shopping list"] = ("organiser", "lists", "Lists"),
         ["chores"] = ("organiser", "chores", "Chores"),
@@ -626,6 +627,10 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         ["my account"] = ("account", "", "Account settings"),
         ["emergency"] = ("emergency", "", "Emergency"),
         ["family hub"] = ("hub", "", "Family"),
+        ["whiteboard"] = ("whiteboard", "", "Whiteboard"),
+        ["voice messages"] = ("voice", "", "Voice messages"),
+        ["feelings"] = ("feelings", "", "Feelings"),
+        ["search"] = ("search", "", "Search"),
     };
 
     /// <summary>Runs one tool for the agent and returns a short result for it to read.</summary>

@@ -8,6 +8,9 @@ import { h, avatar, askPin, toast, formatTime, dateText } from '../ui.js';
 import { state, unlockAs, recentSession } from '../main.js';
 import { isNightTime } from '../appearance.js';
 import { lockLayout, lockParts, lockScene } from '../lock-scene.js';
+import { BOARDS } from '../lock-board.js';
+import { drawingOf, voiceOf, wordsOf, hush } from '../note-media.js';
+import { askFeeling } from './feelings.js';
 import { absence, atSchool, DAY_OFF_REASONS, startOfDay, addDays, eventStart, eventEnd, eventColour, timeLabel, loadEvents, dayKey } from '../cal.js';
 
 const NIGHT_BRIGHTNESS = 8;
@@ -133,10 +136,12 @@ export function renderLock(root) {
       const today = dayKey(new Date());
       notes = (await api.records('note')).records.map((/** @type {any} */ x) => x.record).filter((/** @type {any} */ n) => !n.date || n.date >= today);
     } catch { notes = []; }
-    const pinned = notes.filter((n) => n.pinned && !n.extra.to && !n.done).slice(0, 2);
+    const pinned = notes.filter((n) => n.pinned && !n.extra.to && !n.done).sort((a, b) => Number(!!b.extra.voice) - Number(!!a.extra.voice)).slice(0, 2);
     notesRow.replaceChildren(...pinned.map((n) => {
       const from = n.memberId ? status.members.find((m) => m.grevId === n.memberId) : null;
-      return h('div', { class: 'lock-note', style: { background: n.extra.colour || '#F7D046' } }, `📌 ${n.title}`, from ? h('span', { class: 'lock-note-from' }, ` — ${from.name}`) : '');
+      return h('div', { class: 'lock-note', style: { background: n.extra.colour || '#F7D046' } }, n.extra.voice ? '' : '📌 ', drawingOf(n), wordsOf(n),
+        // Everyone's message goes once somebody has heard it all.
+        voiceOf(n, () => api.completeRecord(n.id).then(loadNotes, () => {})), from ? h('span', { class: 'lock-note-from' }, ` — ${from.name}`) : '');
     }));
     paintMembers();
   };
@@ -144,17 +149,21 @@ export function renderLock(root) {
   /** Messages left for someone, shown once they've unlocked. @param {any} member */
   const showMessages = (member) => {
     const mine = forMember(member.grevId);
-    if (!mine.length) return;
+    if (!mine.length) { askFeeling(member); return; }
+    /** Recorded ones wait until they've been played. @type {Set<string>} */
+    const heard = new Set();
     const layer = h('div', { class: 'assistant-layer centre' });
     layer.append(h('div', { class: 'sheet messages-sheet' },
       h('h2', null, `💌 ${mine.length === 1 ? 'A message' : `${mine.length} messages`} for you, ${member.name}`),
       ...mine.map((n) => {
         const from = n.memberId ? status.members.find((m) => m.grevId === n.memberId) : null;
-        return h('div', { class: 'message-note', style: { background: n.extra.colour || '#F7D046' } }, h('div', { class: 'note-text' }, n.title), from ? h('div', { class: 'note-meta' }, `— ${from.name}`) : '');
+        return h('div', { class: 'message-note', style: { background: n.extra.colour || '#F7D046' } }, drawingOf(n), h('div', { class: 'note-text' }, wordsOf(n)), voiceOf(n, () => heard.add(n.id)), from ? h('div', { class: 'note-meta' }, `— ${from.name}`) : '');
       }),
       h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: async () => {
         layer.remove();
-        await Promise.all(mine.map((n) => api.completeRecord(n.id).catch(() => null)));
+        hush();
+        askFeeling(member);
+        await Promise.all(mine.filter((n) => !n.extra.voice || heard.has(n.id)).map((n) => api.completeRecord(n.id).catch(() => null)));
       } }, 'Got it 👍'))));
     document.body.append(layer);
   };
@@ -184,7 +193,7 @@ export function renderLock(root) {
     if (pin) enter(member, session);
   };
 
-  const stopParts = lockParts(scene);
+  const parts = lockParts(scene);
   tick();
   loadWeather();
   loadUpcoming();
@@ -195,10 +204,12 @@ export function renderLock(root) {
   const weatherTimer = setInterval(() => { loadWeather(); loadUpcoming(); loadNotes(); loadPresence(); }, 5 * 60 * 1000);
 
   screen.append(...lockLayout(scene.clock, membersRow, upcoming, notesRow));
+  screen.append(h('div', { class: 'lock-switch' }, ...BOARDS.map(([id, icon, name]) => h('button', { 'aria-label': name, onClick: () => parts.show(id) }, icon))));
   root.append(screen);
 
   return () => {
-    stopParts();
+    parts.stop();
+    hush();
     scene.stop();
     clearInterval(clock);
     clearInterval(weatherTimer);

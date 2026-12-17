@@ -23,8 +23,8 @@ public sealed partial class TabletControl(IServiceProvider services, MemberSessi
     [GeneratedRegex(@"^(POST|PUT|DELETE|PATCH) /api/(ai(/|$)|setup|installer|power|updates/install|server|members(/|$)|wifi/(forget|disconnect|connect)|store/[^/]+/remove|files/delete|apps/terminal|dots/[^/]+/remove|dots/pair|records/(lock|unlock)|grevdad|remote|screen$|display/sleep|smarthome(/remove)?$|calendar/sources/[^/]+$|calendar/accounts|guest$)", RegexOptions.IgnoreCase)]
     private static partial Regex Kept();
 
-    /// <summary>Calls that send a stream or a file rather than an answer: no use to the AI, and a live stream never ends.</summary>
-    [GeneratedRegex(@"^\w+ /api/(stream|files/raw|photos/[^/]+(/video)?$|media/pictures/[^/]+/file|media/local|media/library)", RegexOptions.IgnoreCase)]
+    /// <summary>Calls that send a stream or a file rather than an answer: no use to the AI, and a live stream never ends. And how somebody feels is between them and the grown-ups.</summary>
+    [GeneratedRegex(@"^\w+ /api/(stream|files/raw|photos/[^/]+(/video)?$|media/pictures/[^/]+/file|media/local|media/library|notes/media|board$|feelings)", RegexOptions.IgnoreCase)]
     private static partial Regex Streams();
 
     private static bool Refused(string call) => Kept().IsMatch(call) || Streams().IsMatch(call);

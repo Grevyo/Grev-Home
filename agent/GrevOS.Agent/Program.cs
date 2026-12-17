@@ -118,6 +118,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<BankHolidays>();
         builder.Services.AddSingleton<TimeOff>();
         builder.Services.AddSingleton<Clashes>();
+        builder.Services.AddSingleton<GrevOS.Agent.Assistant.SearchService>();
         builder.Services.AddSingleton<GrevOS.Agent.Assistant.WeekSummaryService>();
         builder.Services.AddSingleton<CalendarAccountService>();
         builder.Services.AddSingleton<OrganiserService>();
@@ -125,6 +126,8 @@ public static partial class AgentHost
         builder.Services.AddSingleton<GrevOS.Agent.Family.RecordsService>();
         builder.Services.AddSingleton<GrevOS.Agent.Family.MoneyService>();
         builder.Services.AddSingleton<GrevOS.Agent.Family.PollService>();
+        builder.Services.AddSingleton<GrevOS.Agent.Family.NoteMediaService>();
+        builder.Services.AddSingleton<GrevOS.Agent.Family.FeelingsService>();
         builder.Services.AddSingleton<GrevOS.Agent.Family.SchoolService>();
         builder.Services.AddSingleton<HouseholdCommands>();
         builder.Services.AddSingleton<GrevOS.Agent.Assistant.HomeLookups>();
@@ -516,7 +519,7 @@ public static partial class AgentHost
                     ? Results.Ok(new { unlocked = true, session = sessions.Start(grevId) })
                     : Problem(store.GetMember(grevId)?.PinKind == "words" ? "That password is not right." : "That PIN is not right.", StatusCodes.Status403Forbidden));
 
-        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records, GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.PollService polls, GrevOS.Agent.Family.SchoolService school, AppSessionService apps, MemberSessions sessions, GrevDadLinks links, TimeOff timeOff) =>
+        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records, GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.PollService polls, GrevOS.Agent.Family.SchoolService school, AppSessionService apps, MemberSessions sessions, GrevDadLinks links, TimeOff timeOff, GrevOS.Agent.Family.FeelingsService feelings) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
             {
@@ -536,6 +539,7 @@ public static partial class AgentHost
             money.ForgetMember(grevId);
             polls.ForgetMember(grevId);
             school.ForgetMember(grevId);
+            feelings.ForgetMember(grevId);
             apps.ForgetMember(grevId, store.GetMembers().Select(m => m.GrevId)); // their sign-ins in GrevStore apps
             return Results.Ok(new { removed = true });
         });
@@ -685,6 +689,7 @@ public static partial class AgentHost
         MapRecordsApi(api);
         MapMoneyApi(api);
         MapPollApi(api);
+        MapNoteMediaApi(api);
         MapGuestApi(api);
         MapSchoolApi(api);
         MapSmartHomeApi(api);

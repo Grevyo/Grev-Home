@@ -52,32 +52,35 @@ function memberSheet(member, done) {
   document.body.append(layer);
 }
 
+/** The parts of Settings: id, then picture and name. @type {[string, string][]} */
+export const SECTIONS = [
+  ['display', '🔆  Display'],
+  ['sound', '🔊  Sound'],
+  ['wifi', '📶  Wi-Fi'],
+  ['bluetooth', '🎧  Bluetooth'],
+  ['family', '👪  Family'],
+  ['calendars', '📅  Calendars'],
+  ['holiday', '🏖️  Holiday mode'],
+  ['bedtime', '🌙  Bedtime'],
+  ['presence', '🏠  Who’s home'],
+  ['location', '📍  Location'],
+  ['grevdad', '🔗  grev.dad'],
+  ['connections', '🖥️  Connections'],
+  ['ai', '✨  Local AI'],
+  ['smarthome', '💡  Smart home'],
+  ['photos', '🖼️  Photos'],
+  ['files', '🗂️  Files'],
+  ['updates', '⬆️  Updates'],
+  ['about', 'ℹ️  About'],
+  ['power', '⏻  Power'],
+];
+
 /** Opens one part of the settings. @param {string} id */
 export function openSettings(id) { go('settings', id); }
 
 /** @param {HTMLElement} root */
 export function renderSettings(root) {
-  const sections = [
-    ['display', '🔆  Display'],
-    ['sound', '🔊  Sound'],
-    ['wifi', '📶  Wi-Fi'],
-    ['bluetooth', '🎧  Bluetooth'],
-    ['family', '👪  Family'],
-    ['calendars', '📅  Calendars'],
-    ['holiday', '🏖️  Holiday mode'],
-    ['bedtime', '🌙  Bedtime'],
-    ['presence', '🏠  Who’s home'],
-    ['location', '📍  Location'],
-    ['grevdad', '🔗  grev.dad'],
-    ['connections', '🖥️  Connections'],
-    ['ai', '✨  Local AI'],
-    ['smarthome', '💡  Smart home'],
-    ['photos', '🖼️  Photos'],
-    ['files', '🗂️  Files'],
-    ['updates', '⬆️  Updates'],
-    ['about', 'ℹ️  About'],
-    ['power', '⏻  Power'],
-  ];
+  const sections = [...SECTIONS];
   /** Headings in the list, before the part each group starts with. @type {Record<string, string>} */
   const GROUPS = { display: 'Screen and sound', wifi: 'Connections', family: 'Family and home', ai: 'Extras', updates: 'This device' };
   // In those groups: Connections and Smart home sit with Wi-Fi and Bluetooth.

@@ -109,7 +109,7 @@ export function renderStock(root) {
   let habits = [];
   /** @type {string} 'all' | 'out' | 'low' | 'expiring' | 'loads' | 'history' | an area */
   let view = 'all';
-  let search = '';
+  let search = state.part; // something found by searching
   const body = h('div', { class: 'organiser-body' });
   const found = h('button', { onClick: () => openKeyboard({ title: 'Find something', value: search, maxLength: 40, onDone: (v) => {
     search = v.trim();

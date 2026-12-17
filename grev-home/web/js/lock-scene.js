@@ -6,6 +6,7 @@ import { state } from './main.js';
 import { SKY_CHOICES, sky } from './sky.js';
 import { EVERY_CHOICE, LOCK_PHOTO_CHOICES, ORDER_CHOICE, PHOTO_SOURCES, SWAP_CHOICE, VIDEOS_CHOICE, slides } from './slides.js';
 import { chooseLook, dress } from './tile-look.js';
+import { BOARDS, lockBoard } from './lock-board.js';
 import { CLOCK_FACES, writeClock } from './tiles.js';
 
 /** @typedef {import('./tile-look.js').Choice} Choice */
@@ -24,11 +25,11 @@ const placements = {
 };
 const groups = {
   Timing: ['part', 'after', 'rest'],
-  Background: ['behind', ...SKY_CHOICES.map(([id]) => id), 'dim', 'sun'],
+  Background: ['board', 'behind', ...SKY_CHOICES.map(([id]) => id), 'dim', 'sun'],
   Photos: ['photos', 'photos2', 'photos3', 'photos4', 'layout', 'every', 'swap', 'order', 'pan'],
   Motion: ['videos', 'preload', 'motion', 'still'],
   Positions: ['place', ...Object.keys(placements)],
-  Visibility: ['weather', 'plans', 'notes', 'home', 'people', 'hint'],
+  Visibility: ['weather', 'plans', 'notes', 'home', 'people', 'hint', 'switch'],
 };
 /** @type {[string, string][]} */
 const POSITIONS = [['', 'Default'], ['top', 'Top'], ['left', 'Left'], ['right', 'Right'], ['bottom', 'Bottom']];
@@ -39,6 +40,7 @@ const choicesFor = (look) => [
   .../** @type {Choice[]} */ (look.part === LATER ? [['after', 'Change to this after', [['', 'Never'], ['30', '30 seconds'], ['60', '1 minute'], ['120', '2 minutes'], ['300', '5 minutes'], ['600', '10 minutes'], ['1800', '30 minutes']]],
     // A photo frame that's been left a long time keeps changing photos, without the things that work the tablet hard.
     ['rest', 'Then rest, with just photos, after', [['', 'Never'], ['900', '15 minutes'], ['1800', '30 minutes'], ['3600', '1 hour'], ['7200', '2 hours']]]] : []),
+  ['board', 'Showing', BOARDS.map(([id, icon, name]) => /** @type {[string, string]} */ ([id, `${icon} ${name}`]))],
   ['behind', 'Background', [['photos', 'Photos'], ['scene', 'Sky and scenery'], ['colour', 'Colour'], ['fade', 'Fading colour'], ['plain', 'Plain']]],
   .../** @type {Choice[]} */ (look.behind === 'scene' ? SKY_CHOICES : look.behind && look.behind !== 'photos' ? [] : [
     ...PHOTO_SOURCES, EVERY_CHOICE, SWAP_CHOICE, ORDER_CHOICE, VIDEOS_CHOICE, ...LOCK_PHOTO_CHOICES,
@@ -54,6 +56,7 @@ const choicesFor = (look) => [
   // Nobody could unlock it without them. Later, a touch brings them back.
   .../** @type {Choice[]} */ (look.part === LATER ? [['people', 'People', SHOW]] : []),
   ['hint', '“Tap your picture”', SHOW],
+  ['switch', 'Buttons to change what it shows', SHOW],
 ];
 /** What a slideshow starts with, when it's turned on. */
 const SLIDESHOW = { plans: 'off', notes: 'off', home: 'off', people: 'off' };
@@ -83,17 +86,27 @@ export function lockScene(screen, weather) {
   const docks = Object.fromEntries(POSITIONS.slice(1).map(([id]) => [id, h('div', { class: 'lock-dock', 'data-dock': id })]));
   /** @type {Map<string, { element: HTMLElement, anchor: Comment }>} */
   const movable = new Map();
+  /** The calendar or smart home, when that's what it shows. @type {{ kind: string, el: HTMLElement, stop: () => void } | null} */
+  let board = null;
   const tick = () => writeClock(time, date, look || {}, status.timeFormat);
   const paint = () => {
     if (!look) return;
-    const behind = look.behind || 'photos';
+    // Behind the calendar or smart home is plain: nothing to read past, and photos and scenery don't run unseen.
+    const behind = look.board ? 'plain' : look.behind || 'photos';
+    if ((board ? board.kind : '') !== (look.board || '')) {
+      if (board) { board.stop(); board.el.remove(); }
+      board = look.board ? { kind: look.board, ...lockBoard(look.board) } : null;
+      if (board) screen.querySelector('.lock-middle')?.append(board.el);
+      screen.classList.toggle('with-board', !!board);
+    }
+    screen.classList.toggle('no-switch', !!look.switch);
     // At night the photos keep going, dimmed with the rest of the screen, resting (plain fades, no videos or panning).
     if (behind === 'photos') photos.play({ ...(night ? rested(look) : look), fit: '' });
     else { photos.pause(); screen.classList.remove('photos'); }
     screen.dataset.dim = look.dim || '';
     screen.classList.toggle('with-scene', behind === 'scene');
-    screen.classList.toggle('with-sun', behind === 'scene' || !look.sun);
-    screen.classList.toggle('no-sun', !!look.sun);
+    screen.classList.toggle('with-sun', behind === 'scene' || (!look.sun && !look.board));
+    screen.classList.toggle('no-sun', !!look.sun || !!look.board);
     for (const part of ['plans', 'notes', 'home', 'people', 'hint']) screen.classList.toggle(`no-${part}`, !!look[part]);
     screen.dataset.place = look.place || '';
     for (const [id, [, selector]] of Object.entries(placements)) {
@@ -124,7 +137,7 @@ export function lockScene(screen, weather) {
       part.classList.toggle('moved-clock-part', moved);
       dress(part, moved ? look : {});
     }
-    scene.path(!look.sun);
+    scene.path(!look.sun && !look.board);
     scene.paint(report, false, look, [time, date]);
     tick();
   };
@@ -140,7 +153,7 @@ export function lockScene(screen, weather) {
     night(is) { night = is; paint(); },
     /** Keeps the photos still while a PIN is typed. @param {boolean} on */
     hold(on) { photos.hold(on); },
-    stop() { clearInterval(timer); photos.stop(); },
+    stop() { clearInterval(timer); photos.stop(); if (board) board.stop(); },
   };
 }
 
@@ -160,7 +173,7 @@ export async function lockLook() {
 
 /**
  * Shows the lock screen's first part, then the second once it's been left for long enough, and rests it after longer still. A touch can reveal sign-in while keeping the second layout.
- * @param {{ restyle: (look: Record<string, string>) => void }} scene @returns {() => void} stops it
+ * @param {{ restyle: (look: Record<string, string>) => void }} scene @returns {{ stop: () => void, show: (board: string) => void }} show: what it shows from now on, whoever's here
  */
 export function lockParts(scene) {
   /** @type {Record<string, string>} */
@@ -200,7 +213,16 @@ export function lockParts(scene) {
   let on = true;
   window.addEventListener('pointerdown', touched);
   lockLook().catch(() => ({})).then((saved) => { if (on) { look = saved; first(); } });
-  return () => { on = false; clearTimeout(timer); clearTimeout(restTimer); window.removeEventListener('pointerdown', touched); };
+  return {
+    stop: () => { on = false; clearTimeout(timer); clearTimeout(restTimer); window.removeEventListener('pointerdown', touched); },
+    show: (board) => {
+      // Once it's been left a while, too: it was chosen to be looked at.
+      const later = partOf(look, LATER).after ? [`${LATER}board`] : [];
+      look = Object.fromEntries([...Object.entries(look).filter(([what]) => what !== 'board' && what !== `${LATER}board`), ...(board ? ['board', ...later].map((what) => [what, board]) : [])]);
+      first();
+      api.saveLockScreen(look).catch((e) => toast(/** @type {Error} */ (e).message));
+    },
+  };
 }
 
 /** Change how the lock screen looks, seeing it change. */

@@ -37,6 +37,10 @@ import { renderMoney } from './views/money.js';
 import { renderVotes } from './views/votes.js';
 import { renderGuests } from './views/guests.js';
 import { renderSchool } from './views/school.js';
+import { renderWhiteboard } from './views/whiteboard.js';
+import { renderVoice } from './views/voice.js';
+import { renderSearch } from './views/search.js';
+import { renderFeelings } from './views/feelings.js';
 import { renderAccount } from './views/account.js';
 import { stopMedia, pauseMedia } from './media-controls.js';
 import { setRadioOpener, play as playStation, stop as stopStation, nowPlaying } from './player.js';
@@ -116,7 +120,7 @@ export function travel(step) {
 }
 
 /** Shows a screen, or one part of it.
- * @param {'category' | 'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'admin' | 'calendar' | 'organiser' | 'meals' | 'kitchen' | 'videos' | 'store' | 'stock' | 'hub' | 'records' | 'smarthome' | 'dots' | 'weather' | 'radio' | 'tv' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'week' | 'money' | 'votes' | 'guests' | 'school' | 'account' | 'music' | 'youtube' | 'app'} screen @param {string} [part] */
+ * @param {'category' | 'installer' | 'setup' | 'lock' | 'home' | 'settings' | 'admin' | 'calendar' | 'organiser' | 'meals' | 'kitchen' | 'videos' | 'store' | 'stock' | 'whiteboard' | 'voice' | 'feelings' | 'search' | 'hub' | 'records' | 'smarthome' | 'dots' | 'weather' | 'radio' | 'tv' | 'emergency' | 'files' | 'photos' | 'routines' | 'today' | 'week' | 'money' | 'votes' | 'guests' | 'school' | 'account' | 'music' | 'youtube' | 'app'} screen @param {string} [part] */
 export function go(screen, part = '') {
   if (screen === 'music' || screen === 'youtube' || screen === 'app') { // full screen in the app, with nothing left over Grev Home
     document.querySelectorAll('body > .assistant-layer').forEach((el) => el.remove());
@@ -155,7 +159,7 @@ function show(to) {
   const stage = full ? root : h('main', { class: 'stage' });
   root.classList.toggle('with-panel', !full);
   root.replaceChildren(...(full ? [] : [sidePanel(), h('div', { class: 'page' }, statusBar(), stage)]));
-  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, category: renderCategory, settings: renderSettings, admin: renderAdmin, calendar: renderCalendar, organiser: renderOrganiser, meals: renderMeals, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, dots: renderDots, weather: renderWeather, radio: renderRadio, tv: renderTv, emergency: renderEmergency, files: renderFiles, photos: renderPhotos, routines: renderRoutines, today: renderToday, week: renderWeek, money: renderMoney, votes: renderVotes, guests: renderGuests, school: renderSchool, account: renderAccount };
+  const views = { installer: renderInstaller, setup: renderSetup, lock: renderLock, home: renderHome, category: renderCategory, settings: renderSettings, admin: renderAdmin, calendar: renderCalendar, organiser: renderOrganiser, meals: renderMeals, kitchen: renderKitchen, videos: renderVideos, store: renderStore, stock: renderStock, hub: renderHub, records: renderRecords, smarthome: renderSmartHome, dots: renderDots, weather: renderWeather, radio: renderRadio, tv: renderTv, emergency: renderEmergency, files: renderFiles, photos: renderPhotos, routines: renderRoutines, today: renderToday, week: renderWeek, money: renderMoney, votes: renderVotes, guests: renderGuests, school: renderSchool, whiteboard: renderWhiteboard, voice: renderVoice, feelings: renderFeelings, search: renderSearch, account: renderAccount };
   cleanup = /** @type {any} */ (views)[screen](stage) || null;
 }
 

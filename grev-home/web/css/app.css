@@ -1412,7 +1412,7 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .album-card.memory { border-color: #F7D046; }
 
 /* Message board on the lock screen, and notes for one person */
-.lock-notes { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
+.lock-notes { display: flex; align-items: flex-start; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
 .lock-note { color: #1b1b1b; padding: 12px 18px; border-radius: 6px; font-size: 22px; max-width: 460px; box-shadow: 0 6px 18px rgba(0,0,0,0.3); transform: rotate(-1deg); text-align: left; }
 .lock-note:nth-child(2) { transform: rotate(1.2deg); }
 .lock-note-from { opacity: 0.7; font-size: 18px; }
@@ -1576,3 +1576,79 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .photo-code-small canvas { background: #fff; padding: 8px; border-radius: 10px; flex: none; }
 .photo-import .list-item.choice { width: 100%; text-align: left; justify-content: flex-start; gap: 12px; }
 .photo-reading { font-size: 20px; text-align: center; padding: 30px 0; }
+
+/* ---- whiteboard, voice messages and feelings ---- */
+.board-screen { display: flex; flex-direction: column; gap: 12px; }
+.board-tools { flex: none; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.ink { width: 42px; min-height: 42px; height: 42px; padding: 0; border-radius: 50%; border: 3px solid rgba(255, 255, 255, 0.35); }
+.ink.on { border-color: #fff; outline: 3px solid var(--accent); }
+.nib { min-width: 52px; padding: 0; display: inline-grid; place-items: center; }
+.nib i { border-radius: 50%; background: currentColor; }
+.board-holder { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
+.board-canvas { background: #fbfbf8; border-radius: 14px; touch-action: none; }
+.note-drawing { display: block; width: 100%; max-height: 360px; object-fit: contain; border-radius: 6px; pointer-events: none; }
+.lock-note .note-drawing { max-height: 190px; }
+.pinned-note .note-drawing { max-height: 110px; }
+.voice-play { display: inline-flex; align-items: center; min-height: 48px; padding: 0 20px; margin: 8px 0; border-radius: 999px; background: #1b1b1b; color: #fff; font-size: 20px; cursor: pointer; }
+.voice-play.on { background: #D0342C; }
+.voice-body { display: flex; flex-direction: column; gap: 18px; }
+.voice-panel { flex: none; display: flex; flex-direction: row; align-items: center; gap: 24px; padding: 24px; min-height: 160px; }
+.voice-panel h2, .voice-panel p { margin: 0 0 6px; }
+.voice-check { flex: 1; display: flex; flex-direction: column; gap: 14px; }
+.voice-record { flex: none; width: 112px; height: 112px; padding: 0; display: grid; place-items: center; border-radius: 50%; font-size: 50px; background: #D0342C; color: #fff; }
+.voice-record.off { background: var(--panel); opacity: 0.6; }
+.faces { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 10px; }
+.faces button { height: auto; padding: 12px 4px; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 17px; }
+.faces button > span { font-size: 46px; line-height: 1; }
+.feeling-sheet { width: min(620px, 94vw); }
+.feeling-sheet .faces { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.feelings { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 16px; align-items: start; }
+.feeling { display: flex; flex-direction: column; align-items: stretch; gap: 14px; padding: 18px; border-top: 4px solid; }
+.feeling h2, .feeling p { margin: 0; }
+.feeling-days { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); text-align: center; }
+.feeling-days span { display: flex; flex-direction: column; gap: 4px; }
+.feeling-days b { font-size: 24px; }
+.feeling-days small, .feeling-days .none { color: var(--muted); }
+
+/* ---- the lock screen showing the calendar or smart home ---- */
+.lock.with-board .lock-middle { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 18px; margin: 8px 0 16px; }
+.lock.with-board :is(.lock-upcoming, .lock-home) { display: none; }
+.lock.with-board .lock-clock { flex-direction: row; justify-content: center; align-items: baseline; gap: 26px; zoom: 1 !important; }
+.lock.with-board .lock-clock .time { font-size: 72px; letter-spacing: -2px; }
+.lock.with-board .lock-clock .time:has(svg) { height: 110px; }
+.lock.with-board .lock-clock .date { font-size: 28px; }
+.lock.with-board .lock-clock .weather-line { margin: 0; font-size: 24px; }
+.lock.with-board .weather-tip, .lock.with-board .hint { display: none; }
+.lock.with-board .lock-notes { flex: none; margin: 0; align-items: center; }
+.lock.with-board .lock-note { padding: 8px 14px; font-size: 19px; max-height: 110px; overflow: hidden; }
+.lock.with-board .lock-note .note-drawing { max-height: 94px; }
+.lock.with-board .avatar.big { zoom: 0.7; }
+.lock-board { flex: 1; min-height: 0; text-align: left; }
+.lock-board.calendar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.lock-day { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); font-size: 20px; }
+.lock-day > b { font-size: 22px; }
+.lock-day small { display: block; color: var(--muted); font-size: 16px; }
+.lock-event { padding-left: 10px; border-left: 4px solid; line-height: 1.25; }
+.lock-dinner { margin-top: auto; }
+.lock-board.home { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: minmax(90px, 160px); align-content: center; gap: 14px; }
+.lock-board.home > p { grid-column: 1 / -1; text-align: center; font-size: 22px; }
+.lock-device { height: auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 4px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); font-size: 20px; text-align: left; overflow: hidden; }
+.lock-device > span { font-size: 28px; line-height: 1; }
+.lock-device small { color: var(--muted); font-size: 16px; }
+.lock-device.on { border-color: #FFC94A; background: rgba(255, 201, 74, 0.16); }
+.lock > .lock-switch { position: absolute; z-index: 2; right: 22px; bottom: 22px; display: flex; gap: 8px; opacity: 0.75; }
+.lock-switch button { width: 52px; min-height: 52px; padding: 0; font-size: 24px; }
+.lock.no-switch .lock-switch, .lock.no-people:not(.with-board) .lock-switch { display: none; }
+
+/* ---- search ---- */
+.status-bar .find { width: 56px; padding: 0; }
+.search-box { flex: 1; text-align: left; font-size: 24px; }
+.search-body { display: flex; flex-direction: column; gap: 16px; }
+.search-groups { columns: 2; column-gap: 16px; }
+.search-group { break-inside: avoid; margin-bottom: 16px; padding: 14px 18px; display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
+.search-group h2 { margin: 0 0 6px; font-size: 18px; color: var(--muted); }
+.search-group button { height: auto; min-height: 56px; padding: 8px 6px; display: flex; align-items: center; gap: 14px; border: 0; background: none; text-align: left; }
+.search-icon { flex: none; width: 36px; font-size: 28px; text-align: center; }
+.search-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.search-text b { font-size: 20px; font-weight: 600; }
+.search-text small { color: var(--muted); font-size: 16px; }

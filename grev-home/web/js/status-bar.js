@@ -34,9 +34,10 @@ const arrow = (/** @type {-1 | 1} */ step, /** @type {string} */ name, /** @type
 const [back, forward] = [arrow(-1, 'Back', '←'), arrow(1, 'Forward', '→')];
 const account = h('button', { class: 'chip', 'aria-label': 'Account settings', onClick: () => go('account') });
 const ask = h('button', { class: 'ask-grev', onClick: () => openAssistant() });
+const find = h('button', { class: 'find', 'aria-label': 'Search', onClick: () => go('search', 'new') }, '🔍');
 const bar = h('header', { class: 'status-bar' },
   h('button', { class: 'logo', 'aria-label': 'Home', onClick: () => go('home') }, h('img', { src: 'assets/grev-home-wordmark.png', alt: '' })), back, forward,
-  h('span', { class: 'spacer' }), mediaControls, actions, ask, account,
+  h('span', { class: 'spacer' }), mediaControls, actions, find, ask, account,
   h('button', { class: 'status', 'aria-label': 'Notifications and volume', onClick: openPanel }, bell, mutedIcon, wifiIcon, batteryIcon, time));
 
 /** The clock, written only when the minute changes (it's checked every second). */

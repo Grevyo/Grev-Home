@@ -66,7 +66,7 @@ export function renderCalendar(root) {
   const format = status.timeFormat;
 
   view = 'week';
-  let anchor = startOfDay(new Date());
+  let anchor = startOfDay(/^\d{4}-\d\d-\d\d$/.test(state.part) ? new Date(`${state.part}T12:00`) : new Date()); // a day found by searching
   /** @type {CalEvent[]} */
   let events = [];
   let loadToken = 0;

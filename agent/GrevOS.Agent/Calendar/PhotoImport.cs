@@ -79,7 +79,7 @@ public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner
 
     private static string Instructions(DateOnly today) => $"""
         You read photos and text of school letters, party invites, rotas, fixtures lists and flyers, and pull out the events in them.
-        Today is {today.ToString("dddd d MMMM yyyy", CultureInfo.GetCultureInfo("en-GB"))}.
+        Today is {today.ToString("dddd d MMMM yyyy", CultureInfo.InvariantCulture)}.
         Reply with only JSON: an array of objects with "title" (short, e.g. "Year 3 trip to the zoo"), "date" (YYYY-MM-DD),
         "start" and "end" (HH:mm, 24-hour, or null when there's no time), "location" (or null) and "notes" (one short line,
         e.g. "Bring a packed lunch", or null). A date with no year is the next one coming. Each day of something that runs
@@ -105,7 +105,7 @@ public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner
 
     private static string MenuInstructions(DateOnly today) => $"""
         You read photos and text of school lunch menus and list what's for lunch each day.
-        Today is {today.ToString("dddd d MMMM yyyy", CultureInfo.GetCultureInfo("en-GB"))}.
+        Today is {today.ToString("dddd d MMMM yyyy", CultureInfo.InvariantCulture)}.
         Reply with only JSON: an array of objects with "date" (YYYY-MM-DD) and "food" (the main choices that day in a few words,
         as a parent would say them, e.g. "Fish fingers or pasta bake, then jelly"). Copy what it says and never make up food.
         A menu with "week commencing" dates is for those weeks: give each day of the ones in the next four weeks.

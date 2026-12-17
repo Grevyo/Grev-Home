@@ -48,6 +48,10 @@ public static partial class AgentHost
         api.MapGet("/briefing", async (string? memberId, bool? tomorrow, HttpRequest http, BriefingService briefing, MemberSessions sessions, CancellationToken ct) =>
             Results.Ok(await briefing.GetAsync(memberId, tomorrow, ct, sessions.Who(http))));
 
+        // Anything in Grev Home, by the words in it.
+        api.MapGet("/search", (string? q, HttpRequest http, SearchService search, MemberSessions sessions) =>
+            q is { Length: > 80 } ? Problem("Use fewer words.") : Results.Ok(search.Find(q ?? "", sessions.Who(http), DateTime.Now)));
+
         // The week ahead, for its page and the Dots; and when the screen offers it.
         api.MapGet("/briefing/week", (WeekSummaryService week) => Results.Ok(week.Build(DateTime.Now)));
         api.MapPut("/briefing/week", (WeekSummaryTime request, HomeStore store) =>

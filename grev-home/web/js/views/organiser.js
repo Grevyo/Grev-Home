@@ -35,7 +35,7 @@ export function renderOrganiser(root) {
   const members = status.members;
   const me = state.member;
   /** @type {'lists' | 'chores'} */
-  let tab = /** @type {any} */ (state.part) || 'lists';
+  let tab = /** @type {any} */ (state.part.split(':')[0]) || 'lists';
 
   const tabs = h('div', { class: 'segmented' });
   const body = h('div', { class: 'organiser-body' });
@@ -60,7 +60,7 @@ export function renderOrganiser(root) {
   // ---- lists ------------------------------------------------------------------------------------
 
   /** @type {string | null} */
-  let currentList = null;
+  let currentList = state.part.split(':')[1] || null;
 
   async function paintLists() {
     let lists;

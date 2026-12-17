@@ -6,6 +6,7 @@ import { h, formatTime } from './ui.js';
 import { state } from './main.js';
 import { startOfDay, addDays, dayKey, eventStart, eventEnd, loadEvents, parseDay } from './cal.js';
 import { isPlaying, nowPlaying } from './player.js';
+import { boardPicture } from './views/whiteboard.js';
 import { timerSummaries } from './views/kitchen.js';
 
 /** @typedef {{ icon?: Node | string, text?: string, on?: boolean, photo?: string }} Live what to show instead of the tile's own; on: it's happening now; photo: a picture to fill it with */
@@ -166,6 +167,33 @@ export const LIVE = {
       if (!tell && !fill) return {};
       const all = [...await api.videos()].sort((a, b) => String(b.added).localeCompare(String(a.added)));
       return all.length ? { photo: fill ? all[0].thumbnail : '', text: tell === 'newest' ? all[0].title : tell === 'count' ? `${some(all.length, 'video')} saved` : undefined } : {};
+    },
+  },
+  whiteboard: {
+    every: 120,
+    choices: () => [['fill', 'Picture', [['', 'What’s on it'], ['off', 'Icon']]]],
+    now: async ({ fill }) => ({ photo: fill ? undefined : await boardPicture() || undefined }),
+  },
+  voice: {
+    every: 60,
+    choices: () => [['tell', 'Underneath', [['', 'How many are waiting'], ['who', 'Who they’re for'], ['off', 'What it’s for']]], whoChoice('Waiting for', [['all', 'The whole family']])],
+    now: async (look) => {
+      if (look.tell === 'off') return {};
+      const who = picked(look, 'who');
+      const waiting = (await api.records('note')).records.map((/** @type {any} */ x) => x.record).filter((/** @type {any} */ n) => n.extra.voice && !n.done && (!who || who.includes(n.extra.to || 'all')));
+      if (!waiting.length) return {};
+      return { text: look.tell ? `For ${few([...new Set(/** @type {string[]} */ (waiting.map((/** @type {any} */ n) => nameOf(n.extra.to) || 'everyone')))])}` : `${some(waiting.length, 'message')} waiting`, on: true };
+    },
+  },
+  feelings: {
+    every: 300,
+    choices: () => [['tell', 'Underneath', [['', 'Who hasn’t said today'], ['off', 'What it’s for']]], whoChoice('Whose')],
+    now: async (look) => {
+      const children = members().filter((m) => (picked(look, 'who') ? wants(look, m.grevId) : m.role === 'child'));
+      if (look.tell === 'off' || !children.length) return {};
+      const { said } = await api.feelings(1);
+      const left = children.filter((m) => !said.includes(m.grevId)).map((m) => m.name);
+      return left.length ? { text: `How is ${few(left, 2)}?`, on: true } : { text: 'Everyone’s said today' };
     },
   },
   rewards: {

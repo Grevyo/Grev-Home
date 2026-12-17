@@ -10,6 +10,7 @@ import { EVERY_CHOICE, FIT_CHOICE, ORDER_CHOICE, PHOTO_SOURCES, LOCK_PHOTO_CHOIC
 import { LIVE, known, page, picked, whoChoice } from './live.js';
 import { play } from './player.js';
 import { openViewer } from './views/photos.js';
+import { drawingOf, wordsOf } from './note-media.js';
 import { PERIODS, earns, leaderboard, nameOfChore, ownersOf, peopleFor, tickChore } from './chores.js';
 
 /** @param {string} tag @param {Record<string, any>} attrs */
@@ -610,8 +611,8 @@ export function notesTile(open) {
       const paper = (/** @type {any} */ n) => PAPERS[look.paper] || n.extra.colour || '#F7D046';
       const from = (/** @type {any} */ n) => { const m = look.from && n.memberId && state.status && state.status.members.find((x) => x.grevId === n.memberId); return m ? h('small', null, `– ${m.name}`) : ''; };
       refill(body, ...(notes.length
-        ? look.pins === 'plain' ? notes.map((/** @type {any} */ n) => h('div', { class: 'mini-note', style: { borderColor: paper(n) } }, `${n.pinned ? '📌 ' : ''}${n.title} `, from(n)))
-          : [h('div', { class: look.pins ? 'pinned-notes taped' : 'pinned-notes' }, ...notes.map((/** @type {any} */ n) => h('div', { class: 'pinned-note', style: { background: paper(n) } }, n.title, from(n))))]
+        ? look.pins === 'plain' ? notes.map((/** @type {any} */ n) => h('div', { class: 'mini-note', style: { borderColor: paper(n) } }, `${n.pinned ? '📌 ' : ''}${n.extra.voice ? '🎙️ ' : n.extra.drawing ? '🖍️ ' : ''}${n.title} `, from(n)))
+          : [h('div', { class: look.pins ? 'pinned-notes taped' : 'pinned-notes' }, ...notes.map((/** @type {any} */ n) => h('div', { class: 'pinned-note', style: { background: paper(n) } }, n.extra.voice ? '🎙️ ' : '', drawingOf(n), wordsOf(n) || (n.extra.voice ? n.title : ''), from(n))))]
         : [h('div', { class: 'medium' }, 'No notes'), h('div', { class: 'small' }, 'Tap to leave one for the family.')]));
     } catch (e) { refill(body, h('div', { class: 'small' }, /** @type {Error} */ (e).message)); }
   };
