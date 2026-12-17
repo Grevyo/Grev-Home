@@ -169,7 +169,7 @@ export function renderCalendar(root) {
       const on = (/** @type {string} */ day) => { const d = daily.get(day) || {}; daily.set(day, d); return d; };
       for (const m of meals) if (m.slot === 'dinner') on(m.day).dinner = m.text;
       for (const d of (weather && weather.days) || []) Object.assign(on(d.date), { icon: d.icon, max: Math.round(d.max) });
-      clashes = new Map(clashing.map((c) => [c.eventId, c.text]));
+      clashes = new Map(clashing.map((c) => /** @type {[string, string]} */ ([c.eventId, c.text])));
     } catch (e) {
       if (token !== loadToken) return;
       toast(/** @type {Error} */ (e).message);
