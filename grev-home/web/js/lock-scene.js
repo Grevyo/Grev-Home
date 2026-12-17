@@ -3,8 +3,7 @@
 import { api, lastWeather } from './api.js';
 import { h, avatar, toast } from './ui.js';
 import { state } from './main.js';
-import { SCENERY_CHOICE } from './scenery.js';
-import { sky } from './sky.js';
+import { SKY_CHOICES, sky } from './sky.js';
 import { EVERY_CHOICE, LOCK_PHOTO_CHOICES, ORDER_CHOICE, PHOTO_SOURCES, SWAP_CHOICE, VIDEOS_CHOICE, slides } from './slides.js';
 import { chooseLook, dress } from './tile-look.js';
 import { CLOCK_FACES, writeClock } from './tiles.js';
@@ -25,7 +24,7 @@ const placements = {
 };
 const groups = {
   Timing: ['part', 'after', 'rest'],
-  Background: ['behind', 'scene', 'dim', 'sun'],
+  Background: ['behind', ...SKY_CHOICES.map(([id]) => id), 'dim', 'sun'],
   Photos: ['photos', 'photos2', 'photos3', 'photos4', 'layout', 'every', 'swap', 'order', 'pan'],
   Motion: ['videos', 'preload', 'motion', 'still'],
   Positions: ['place', ...Object.keys(placements)],
@@ -41,7 +40,7 @@ const choicesFor = (look) => [
     // A photo frame that's been left a long time keeps changing photos, without the things that work the tablet hard.
     ['rest', 'Then rest, with just photos, after', [['', 'Never'], ['900', '15 minutes'], ['1800', '30 minutes'], ['3600', '1 hour'], ['7200', '2 hours']]]] : []),
   ['behind', 'Background', [['photos', 'Photos'], ['scene', 'Sky and scenery'], ['colour', 'Colour'], ['fade', 'Fading colour'], ['plain', 'Plain']]],
-  .../** @type {Choice[]} */ (look.behind === 'scene' ? [SCENERY_CHOICE] : look.behind && look.behind !== 'photos' ? [] : [
+  .../** @type {Choice[]} */ (look.behind === 'scene' ? SKY_CHOICES : look.behind && look.behind !== 'photos' ? [] : [
     ...PHOTO_SOURCES, EVERY_CHOICE, SWAP_CHOICE, ORDER_CHOICE, VIDEOS_CHOICE, ...LOCK_PHOTO_CHOICES,
     ['dim', 'Photo brightness', [['', 'Standard'], ['bright', 'Brighter'], ['full', 'Full'], ['dark', 'Darker']]]]),
   ['place', 'Clock', [['', 'In the middle'], ['top', 'At the top'], ['bottom', 'At the bottom'], ['off', 'Hide']]],
@@ -126,7 +125,7 @@ export function lockScene(screen, weather) {
       dress(part, moved ? look : {});
     }
     scene.path(!look.sun);
-    scene.paint(report, false, look.scene);
+    scene.paint(report, false, look, [time, date]);
     tick();
   };
   screen.append(photos.el, scene.el, photos.sound, ...Object.values(docks));
