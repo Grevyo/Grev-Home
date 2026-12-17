@@ -285,7 +285,7 @@ export const LIVE = {
     choices: () => [['tell', 'Underneath', [['', 'What it’s for'], ['on', 'Which are on'], ['away', 'Any that are off']]]],
     now: async ({ tell }) => {
       if (!tell) return {};
-      /** @type {any[]} */
+      /** @type {{ dots: any[] }} */
       const { dots } = await api.dots();
       if (!dots.length) return {};
       const [on, away] = [true, false].map((is) => dots.filter((d) => d.online === is).map((d) => d.settings.name));
