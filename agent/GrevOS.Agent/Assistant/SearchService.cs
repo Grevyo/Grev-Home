@@ -67,7 +67,8 @@ public sealed class SearchService(CalendarService calendar, OrganiserService org
         var today = DateOnly.FromDateTime(now);
         var members = store.GetMembers();
         string? Name(string? id) => members.FirstOrDefault(m => m.GrevId == id)?.Name;
-        string Day(DateOnly d) => d == today ? "Today" : d == today.AddDays(1) ? "Tomorrow" : d.ToString(Math.Abs(d.DayNumber - today.DayNumber) < 300 ? "ddd d MMM" : "d MMM yyyy", En);
+        string Day(string day) => DateOnly.TryParseExact(day, "yyyy-MM-dd", out var d) ? Say(d) : day;
+        string Say(DateOnly d) => d == today ? "Today" : d == today.AddDays(1) ? "Tomorrow" : d.ToString(Math.Abs(d.DayNumber - today.DayNumber) < 300 ? "ddd d MMM" : "d MMM yyyy", En);
         var hits = new List<(int Fit, SearchHit Hit)>();
         // The best few of each sort.
         void Add<T>(IEnumerable<T> things, Func<T, int> fit, Func<T, SearchHit> hit) =>
@@ -80,7 +81,7 @@ public sealed class SearchService(CalendarService calendar, OrganiserService org
         Add(events, e => Fit(words, e.Title, e.Location, e.Notes, Name(e.MemberId)), e =>
         {
             var start = e.AllDay ? DateTime.ParseExact(e.Start[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture) : DateTime.Parse(e.Start, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal).ToLocalTime();
-            return new("Calendar", "📅", e.Title, $"{Day(DateOnly.FromDateTime(start))}{(e.AllDay ? "" : $" at {start:HH:mm}")}{(e.Location is { Length: > 0 } at ? $", {at}" : "")}", $"calendar/{start:yyyy-MM-dd}", e.MemberId);
+            return new("Calendar", "📅", e.Title, $"{Say(DateOnly.FromDateTime(start))}{(e.AllDay ? "" : $" at {start:HH:mm}")}{(e.Location is { Length: > 0 } at ? $", {at}" : "")}", $"calendar/{start:yyyy-MM-dd}", e.MemberId);
         });
 
         foreach (var list in organiser.GetLists(viewer))
@@ -90,18 +91,18 @@ public sealed class SearchService(CalendarService calendar, OrganiserService org
         }
         Add(inventory.List(), i => Fit(words, i.Name, i.Notes, i.Location), i => new("Home supplies", i.Emoji ?? "🥫", i.Name, i.Quantity <= 0 ? "Run out" : $"{i.Quantity:0.##}{(i.Unit.Length > 0 ? " " + i.Unit : "")} left, {i.Location}", "stock/" + i.Name));
         Add(records.List("recipe"), r => Fit(words, r.Title, r.Body), r => new("Our meals", r.Extra.GetValueOrDefault("emoji") ?? "🍽️", r.Title, r.Extra.GetValueOrDefault("time"), "meals/recipe:" + r.Id));
-        Add(organiser.GetMeals(today.AddDays(-30), 90), m => Fit(words, m.Text), m => new("Meals planned", "🍽️", m.Text, $"{Day(DateOnly.ParseExact(m.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture))}, {m.Slot}", "meals/plan"));
+        Add(organiser.GetMeals(today.AddDays(-30), 90), m => Fit(words, m.Text), m => new("Meals planned", "🍽️", m.Text, $"{Day(m.Day)}, {m.Slot}", "meals/plan"));
 
         foreach (var (kind, (group, icon)) in Kinds)
             Add(records.List(kind).Where(r => RecordsService.VisibleTo(r, viewer) && !(kind == "note" && r.Extra.GetValueOrDefault("to") is { } to && to != viewer && r.MemberId != viewer)),
                 r => Fit(words, r.Title, [r.Body, Name(r.MemberId), .. r.Extra.Where(x => x.Key is "role" or "phone" or "email" or "address" or "carrier" or "tracking" or "where").Select(x => x.Value)]),
-                r => new(group, r.Extra.GetValueOrDefault("emoji") ?? icon, r.Title, kind == "contact" ? r.Extra.GetValueOrDefault("phone") ?? r.Extra.GetValueOrDefault("email") : r.Date is { } date && RecordsService.Parse(date) is { } d ? Day(d) : r.Body is { Length: > 80 } body ? body[..80] + "…" : r.Body, "records/" + kind, r.MemberId));
+                r => new(group, r.Extra.GetValueOrDefault("emoji") ?? icon, r.Title, kind == "contact" ? r.Extra.GetValueOrDefault("phone") ?? r.Extra.GetValueOrDefault("email") : r.Date is { } date && RecordsService.Parse(date) is { } d ? Say(d) : r.Body is { Length: > 80 } body ? body[..80] + "…" : r.Body, "records/" + kind, r.MemberId));
 
         Add(organiser.ChoresMade(), c => Fit(words, c.Title, c.Category), c => new("Chores", "🧹", c.Title, Name(c.MemberId), "organiser/chores", c.MemberId));
         Add(organiser.GetRoutines(), r => Fit(words, r.Title, [.. r.Routine!.Steps]), r => new("Routines", r.Routine!.Emoji ?? "🌅", r.Title, r.Routine.Time, "routines"));
-        Add(school.ListHomework().Where(h => !h.Done), h => Fit(words, h.Title, h.Subject, Name(h.MemberId)), h => new("School", "📚", h.Title, $"{h.Subject}, due {h.Due}", "school", h.MemberId));
-        Add(school.Breaks(today), b => Fit(words, b.Title), b => new("School", "🏖️", b.Title, $"{b.From} to {b.To}", "school"));
-        Add(school.Menu(), m => Fit(words, m.Food ?? ""), m => new("School", "🍽️", m.Food!, $"School lunch, {m.Date}", "school"));
+        Add(school.ListHomework().Where(h => !h.Done), h => Fit(words, h.Title, h.Subject, Name(h.MemberId)), h => new("School", "📚", h.Title, $"{h.Subject}, due {Day(h.Due)}", "school", h.MemberId));
+        Add(school.Breaks(today), b => Fit(words, b.Title), b => new("School", "🏖️", b.Title, $"{Day(b.From)} to {Day(b.To)}", "school"));
+        Add(school.Menu(), m => Fit(words, m.Food ?? ""), m => new("School", "🍽️", m.Food!, $"School lunch, {Day(m.Date)}", "school"));
         Add(polls.List(), p => Fit(words, p.Question, [.. p.Options]), p => new("Family votes", p.Emoji, p.Question, p.Closed is null ? "Open" : "Closed", "votes"));
         Add(videos.GetVideos(), v => Fit(words, v.Title, v.Channel), v => new("Videos", "▶️", v.Title, v.Channel, "videos/" + v.Id));
 

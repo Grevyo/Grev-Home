@@ -76,10 +76,14 @@ export const LIVE = {
   },
   'week-ahead': {
     every: 600,
-    choices: () => [['tell', 'Underneath', [['', 'What it’s for'], ['count', 'Plans in the next week'], ['busy', 'The busiest day']]]],
+    choices: () => [['tell', 'Underneath', [['', 'What it’s for'], ['count', 'Plans in the next week'], ['busy', 'The busiest day'], ['clash', 'Anything that clashes']]]],
     now: async ({ tell }) => {
       if (!tell) return {};
       const today = startOfDay(new Date());
+      if (tell === 'clash') {
+        const clashing = await api.calendarClashes(today.toISOString(), addDays(today, 7).toISOString());
+        return clashing.length ? { text: `⚠️ ${clashing[0].text}${clashing.length > 1 ? ` (+${clashing.length - 1})` : ''}`, on: true } : { text: 'Nothing clashes this week' };
+      }
       const all = (await loadEvents(today, addDays(today, 7))).filter((e) => !e.shift);
       if (!all.length) return { text: 'Nothing planned' };
       if (tell === 'count') return { text: `${some(all.length, 'plan')} this week`, on: true };
@@ -224,7 +228,7 @@ export const LIVE = {
   },
   school: {
     every: 300,
-    choices: () => [['tell', 'Underneath', [['', 'Homework to do'], ['due', 'What’s due next'], ['lunch', 'Today’s lunches'], ['break', 'Days until the holidays'], ['off', 'What it’s for']]], whoChoice('Whose')],
+    choices: () => [['tell', 'Underneath', [['', 'Homework to do'], ['due', 'What’s due next'], ['lunch', 'Today’s lunches'], ['menu', 'What’s for school lunch'], ['break', 'Days until the holidays'], ['off', 'What it’s for']]], whoChoice('Whose')],
     now: async (look) => {
       const { tell } = look;
       if (tell === 'off') return {};
@@ -235,6 +239,11 @@ export const LIVE = {
         if (!next) return { text: 'No holidays added yet' };
         const days = Math.round((parseDay(next.from).getTime() - parseDay(today).getTime()) / 86400000);
         return { text: days > 0 ? `${next.title} in ${some(days, 'day')}` : `${next.title} 🎉`, on: true };
+      }
+      if (tell === 'menu') {
+        // Today's until lunch is over, then the next day's.
+        const next = data.menu.find((/** @type {any} */ m) => m.date > today || (m.date === today && new Date().getHours() < 14));
+        return next ? { text: `${next.date === today ? 'Today' : parseDay(next.date).toLocaleDateString('en-GB', { weekday: 'long' })}: ${next.food}`, on: true } : { text: 'No menu added yet' };
       }
       if (tell === 'lunch') {
         const lunches = data.lunches.filter((/** @type {any} */ l) => l.day === new Date().getDay() && wants(look, l.memberId));
