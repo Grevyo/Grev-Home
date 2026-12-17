@@ -60,8 +60,8 @@ public sealed class PlanningTests(AgentFixture agent) : IClassFixture<AgentFixtu
         // Changing their hours doesn't give back what's been taken.
         Store.SetWork(sam, new WorkPattern("10:00", "18:00", "weekly", [1, 2, 3, 4, 5]));
         Assert.Equal(5, Left("2027-07-01").Taken);
-        Store.SetWork(sam, new WorkPattern("09:00", "17:00", "weekly", [1, 2, 3, 4, 5]));
 
+        // ...until it's cleared, which still works with the new hours.
         Assert.Equal(5, await Mark("2027-06-21", "2027-06-27", null));
         Assert.Equal(28, Left("2027-06-01").Left);
     }

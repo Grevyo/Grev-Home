@@ -373,16 +373,16 @@ public sealed class CalendarService : IDisposable
     }
 
     /// <summary>Every work shift someone was marked as off for, with the day it was on. Not school.</summary>
-    public IReadOnlyList<(string MemberId, string Why, DateOnly Day)> WorkAbsences()
+    public IReadOnlyList<(string Event, string MemberId, string Why, DateOnly Day)> WorkAbsences()
     {
         var local = GetLocalEvents(null).Where(e => e.Shift && e.MemberId is not null && e.Title != SchoolDayTitle).ToDictionary(e => e.Id, e => e.MemberId!);
-        var all = new List<(string, string, DateOnly)>();
+        var all = new List<(string, string, string, DateOnly)>();
         foreach (var group in Absences())
         {
             // "work:{who}:{stamp}" for someone's routine, "local:{event}:{stamp}" for a shift added by hand.
             if (group.Key.Split(':') is not [var kind, var id, var stamp] || !DateTime.TryParseExact(stamp, "yyyyMMddTHHmm", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var start)) continue;
             if ((kind == "work" ? id : kind == "local" ? local.GetValueOrDefault(id) : null) is not { } who) continue;
-            foreach (var absence in group.Where(a => a.MemberId == "" || a.MemberId == who)) all.Add((who, absence.Why, DateOnly.FromDateTime(start.ToLocalTime())));
+            foreach (var absence in group.Where(a => a.MemberId == "" || a.MemberId == who)) all.Add((group.Key, who, absence.Why, DateOnly.FromDateTime(start.ToLocalTime())));
         }
         return all;
     }

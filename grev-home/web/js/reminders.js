@@ -293,9 +293,9 @@ function weekAhead(status) {
   banner('🗓️', 'The week ahead', 'See what’s on, who’s working and what’s for tea this week', '#8B5CF6', false, () => go('week'));
   if (!at.announce || late > 15) return; // not read out hours later, when the screen comes back on
   api.weekSummary().then(async ({ spoken }) => {
-    // An announcement is 200 letters at most: whole sentences, a few at a time.
+    // An announcement is 200 letters at most: whole sentences, a few at a time, and a longer one split between words.
     let part = '';
-    for (const sentence of spoken.split(/(?<=[.!?]) /)) {
+    for (const sentence of spoken.split(/(?<=[.!?]) /).flatMap((s) => (s.length > 199 ? (s.match(/.{1,198}(?:\s|$)/g) || []).map((x) => x.trim()) : [s]))) {
       if (part && part.length + sentence.length > 199) { await api.announce(part, []); part = ''; }
       part = part ? `${part} ${sentence}` : sentence;
     }

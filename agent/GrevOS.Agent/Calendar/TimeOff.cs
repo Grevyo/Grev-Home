@@ -34,7 +34,7 @@ public sealed class TimeOff(HomeStore store, CalendarService calendar)
     public IReadOnlyList<LeaveLeft> Left(DateOnly today)
     {
         var all = new List<LeaveLeft>();
-        IReadOnlyList<(string MemberId, string Why, DateOnly Day)>? past = null;
+        IReadOnlyList<(string Event, string MemberId, string Why, DateOnly Day)>? past = null;
         foreach (var member in store.GetMembers())
         {
             if (Allowance(member.GrevId) is not { } gets) continue;
@@ -81,6 +81,16 @@ public sealed class TimeOff(HomeStore store, CalendarService calendar)
             if (why is null) calendar.SetAbsence(shift.Id, "", null);
             calendar.SetAbsence(shift.Id, id, why is null ? null : bankDays.Contains(day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) ? "bank" : why);
             days.Add((id, day));
+        }
+        if (why is null)
+        {
+            // Leave taken before someone's hours changed isn't on a shift any more, but it still counts until it's cleared.
+            foreach (var old in calendar.WorkAbsences().Where(a => a.Why is "leave" or "bank" && people.Contains(a.MemberId) && a.Day >= from && a.Day <= to))
+            {
+                calendar.SetAbsence(old.Event, "", null);
+                calendar.SetAbsence(old.Event, old.MemberId, null);
+                days.Add((old.MemberId, old.Day));
+            }
         }
         return days.Count;
     }
