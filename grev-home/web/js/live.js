@@ -136,6 +136,19 @@ export const LIVE = {
       return !low.length ? {} : { text: tell ? `Low: ${few(low.map((i) => i.name))}` : `${some(low.length, 'thing')} running low`, on: true };
     },
   },
+  tomorrow: {
+    every: 600,
+    choices: () => [['tell', 'Underneath', [['', 'What’s planned, or an idea'], ['prep', 'What to do tonight'], ['off', 'What it’s for']]], ['fill', 'Picture', [['', 'Icon'], ['on', 'A photo of it']]]],
+    now: async ({ tell, fill }) => {
+      const { planned, ideas } = await api.tomorrowMeals();
+      const idea = planned || (ideas || [])[0];
+      if (!idea) return {};
+      const photo = fill && idea.photo ? idea.photo : undefined;
+      if (tell === 'off') return { photo };
+      const tonight = [idea.defrost.length ? `🧊 Take out ${few(idea.defrost, 2)}` : '', idea.prep || ''].filter(Boolean).join(' · ');
+      return { photo, text: tell ? tonight || 'Nothing to do tonight' : planned ? planned.text : `How about ${idea.title}?`, on: !!planned || (!!tell && !!tonight) };
+    },
+  },
   timers: {
     every: 1,
     choices: () => [['tell', 'Running timers', [['', 'The next to finish'], ['all', 'All of them'], ['off', 'Hide']]]],

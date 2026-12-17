@@ -307,6 +307,23 @@ public static partial class AgentHost
 
         api.MapGet("/meals/ideas", (MealShopping meals) => Results.Ok(meals.Ideas(DateOnly.FromDateTime(DateTime.Now))));
 
+        // Dinner for tomorrow, from what's in the house (MealIdeasService).
+        api.MapGet("/meals/tomorrow", (MealIdeasService ideas) => Results.Ok(ideas.Now(DateOnly.FromDateTime(DateTime.Now))));
+        api.MapPost("/meals/tomorrow", (MealIdeasRequest request, MealIdeasService ideas) =>
+        {
+            var like = EmptyToNull(request.Like?.Trim());
+            if (like is { Length: > 80 }) return Problem("Keep what you fancy to 80 letters.");
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            ideas.Start(today, like);
+            return Results.Ok(ideas.Now(today));
+        });
+        api.MapPut("/meals/tomorrow/time", (MealIdeasTime request, GrevOS.Agent.Data.HomeStore store) =>
+        {
+            if (!Bedtime.IsTime(request.Time)) return Problem("Choose a time like 19:00.");
+            MealIdeasTime.Save(store, request);
+            return Results.Ok(request);
+        });
+
         api.MapPost("/meals/fill", (MealFillRequest request, MealShopping meals) =>
         {
             if (!DateOnly.TryParseExact(request.From, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from)) return Problem("Choose the week.");
@@ -342,6 +359,7 @@ public sealed record MadeRequest(MadeLeft[]? Left, string[]? Gone, string? Membe
 public sealed record MealLinesRequest(string[]? Lines, string? MemberId);
 public sealed record SeveralRequest(string? Text, string? Location, string? MemberId);
 public sealed record MealFillRequest(string? From, string? Slot);
+public sealed record MealIdeasRequest(string? Like);
 
 public sealed record ShoppedItem(string Name, double Quantity);
 public sealed record ShoppedRequest(List<ShoppedItem>? Items, string? MemberId);
