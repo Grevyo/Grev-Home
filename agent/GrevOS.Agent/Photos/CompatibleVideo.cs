@@ -15,6 +15,8 @@ internal static class CompatibleVideo
 {
     public const long Most = 2L * 1024 * 1024 * 1024;
     private const long MaxInput = 512L * 1024 * 1024;
+    /// <summary>A server that sends nothing for this long has gone.</summary>
+    private static readonly TimeSpan Quiet = TimeSpan.FromMinutes(1);
     private static readonly SemaphoreSlim Slots = new(2);
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> Making = new();
 
@@ -32,9 +34,62 @@ internal static class CompatibleVideo
 
     /// <summary>A photo no bigger than the screen (2736 by 1824), turned the right way up.</summary>
     public static Task SendScreenSized(AgentOptions options, string key, Func<CancellationToken, Task<Stream?>> open, HttpContext http, CancellationToken ct) =>
-        SendMade(options, "photo", key, ".jpg", "image/jpeg", open, http, ct, (input, output) => [
-            ["-i", input, "-vf", "scale=w=min(2736\\,iw):h=min(1824\\,ih):force_original_aspect_ratio=decrease", "-frames:v", "1", "-q:v", "3", "-f", "image2", output],
-        ]);
+        SendMade(options, "photo", key, ".jpg", "image/jpeg", open, http, ct, ScreenSized);
+
+    /// <summary>The short side, at most 1080, whichever way up.</summary>
+    private const string Smooth = "w=trunc(iw*min(1\\,1080/min(iw\\,ih))/2)*2:h=-2";
+
+    /// <summary>
+    /// A copy to keep of a video the tablet plays smoothly: H.264, at most 1080p and 30 frames a second (phones film 4K at
+    /// 60, eight times the work). One that's like that already is kept as it is.
+    /// </summary>
+    internal static Task<int> MakeSmoothAsync(string made, Func<CancellationToken, Task<Stream?>> open, long most, CancellationToken ct) =>
+        MakeAsync(Path.GetDirectoryName(made)!, made, open, (input, output) =>
+        {
+            string[] end = ["-map", "0:v:0", "-map", "0:a:0?"], sound = ["-c:a", "aac", "-movflags", "+faststart", "-f", "mp4", output];
+            string[][] ways = [
+                ["-hwaccel", "vaapi", "-hwaccel_device", "/dev/dri/renderD128", "-hwaccel_output_format", "vaapi", "-i", input, .. end,
+                    "-vf", $"scale_vaapi={Smooth}:format=nv12", "-fpsmax", "30", "-c:v", "h264_vaapi", .. sound],
+                // One filmed upright has to be turned, which the graphics chip's own frames can't be: it still decodes and encodes.
+                ["-vaapi_device", "/dev/dri/renderD128", "-hwaccel", "vaapi", "-i", input, .. end,
+                    "-vf", $"scale={Smooth},format=nv12,hwupload", "-fpsmax", "30", "-c:v", "h264_vaapi", .. sound],
+                ["-threads", "2", "-i", input, .. end, "-vf", $"scale={Smooth},format=yuv420p", "-fpsmax", "30", "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", .. sound],
+            ];
+            return PlaysEasily(input) ? [["-i", input, .. end, "-c", "copy", "-movflags", "+faststart", "-f", "mp4", output], .. ways] : ways;
+        }, ct, most);
+
+    internal static Task<int> MakeScreenSizedAsync(string made, Func<CancellationToken, Task<Stream?>> open, CancellationToken ct) =>
+        MakeAsync(Path.GetDirectoryName(made)!, made, open, ScreenSized, ct);
+
+    /// <summary>Whether a video is already no work: H.264 in ordinary colour, 1080p or less, 30 frames a second or less.</summary>
+    internal static bool PlaysEasily(string file)
+    {
+        try
+        {
+            var start = new ProcessStartInfo("/usr/bin/ffprobe") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var arg in new[] { "-v", "error", "-protocol_whitelist", "file", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height,pix_fmt,avg_frame_rate", "-of", "default=nw=1", file }) start.ArgumentList.Add(arg);
+            using var process = Process.Start(start)!;
+            _ = process.StandardError.ReadToEndAsync();
+            var said = process.StandardOutput.ReadToEndAsync();
+            if (!process.WaitForExit(20000)) { process.Kill(); return false; }
+            return EasyToPlay(said.Result);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
+    }
+
+    internal static bool EasyToPlay(string probe)
+    {
+        var about = probe.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(l => l.Split('=', 2)).Where(p => p.Length == 2)
+            .DistinctBy(p => p[0]).ToDictionary(p => p[0], p => p[1]);
+        var rate = about.GetValueOrDefault("avg_frame_rate", "").Split('/');
+        return about.GetValueOrDefault("codec_name") == "h264" && about.GetValueOrDefault("pix_fmt") is "yuv420p" or "yuvj420p"
+            && int.TryParse(about.GetValueOrDefault("width"), out var w) && int.TryParse(about.GetValueOrDefault("height"), out var h) && Math.Min(w, h) <= 1088
+            && rate.Length == 2 && double.TryParse(rate[0], out var frames) && double.TryParse(rate[1], out var seconds) && seconds > 0 && frames / seconds <= 31;
+    }
+
+    private static string[][] ScreenSized(string input, string output) => [
+        ["-i", input, "-vf", "scale=w=min(2736\\,iw):h=min(1824\\,ih):force_original_aspect_ratio=decrease", "-frames:v", "1", "-q:v", "3", "-f", "image2", output],
+    ];
 
     private static async Task SendMade(AgentOptions options, string kind, string key, string extension, string type,
         Func<CancellationToken, Task<Stream?>> open, HttpContext http, CancellationToken ct, Func<string, string, string[][]> ways)
@@ -65,11 +120,11 @@ internal static class CompatibleVideo
     }
 
     /// <returns>0 when it's made, or the status to answer with.</returns>
-    private static async Task<int> MakeAsync(string folder, string made, Func<CancellationToken, Task<Stream?>> open, Func<string, string, string[][]> ways, CancellationToken ct)
+    private static async Task<int> MakeAsync(string folder, string made, Func<CancellationToken, Task<Stream?>> open, Func<string, string, string[][]> ways, CancellationToken ct, long most = MaxInput)
     {
         Directory.CreateDirectory(folder);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        deadline.CancelAfter(TimeSpan.FromMinutes(30));
+        deadline.CancelAfter(TimeSpan.FromMinutes(most > MaxInput ? 120 : 30));
         var token = deadline.Token;
         var input = Path.Combine(folder, Path.GetRandomFileName() + ".in");
         var output = Path.Combine(folder, Path.GetRandomFileName() + ".part" + Path.GetExtension(made));
@@ -84,9 +139,12 @@ internal static class CompatibleVideo
                 await using var file = new FileStream(input, options);
                 var buffer = new byte[81920];
                 int n;
-                while ((n = await source.ReadAsync(buffer, token)) > 0)
+                using var quiet = CancellationTokenSource.CreateLinkedTokenSource(token);
+                quiet.CancelAfter(Quiet);
+                while ((n = await source.ReadAsync(buffer, quiet.Token)) > 0)
                 {
-                    if (file.Length + n > MaxInput) return 413;
+                    quiet.CancelAfter(Quiet);
+                    if (file.Length + n > most) return 413;
                     await file.WriteAsync(buffer.AsMemory(0, n), token);
                 }
             }
@@ -111,6 +169,7 @@ internal static class CompatibleVideo
             }
             return 415;
         }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested) { return 504; } // it takes too long here
         finally
         {
             File.Delete(input);

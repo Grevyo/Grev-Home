@@ -168,6 +168,8 @@ public static partial class AgentHost
             client.DefaultRequestHeaders.UserAgent.ParseAdd("GrevOS-Agent/0.3");
         });
         builder.Services.AddSingleton<GrevOS.Agent.Photos.PhotoService>();
+        builder.Services.AddSingleton<GrevOS.Agent.Photos.KeptMedia>();
+        builder.Services.AddHostedService<GrevOS.Agent.Photos.KeptMediaWorker>();
         builder.Services.AddHttpClient(GrevOS.Agent.Entertainment.RadioService.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);

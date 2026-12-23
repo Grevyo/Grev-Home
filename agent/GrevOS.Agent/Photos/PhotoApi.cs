@@ -39,9 +39,14 @@ public static partial class AgentHost
             return Results.Ok(new { memories, error });
         });
 
-        api.MapGet("/photos/{id}", async (string id, PhotoService photos, CancellationToken ct) =>
-            await photos.ImageAsync(id, ct) is { } image ? Results.File(image.Bytes, image.ContentType) : Results.NotFound());
+        // Copies of what's chosen, kept on this device.
+        api.MapGet("/photos/kept", (KeptMedia kept) => Results.Ok(kept.Status()));
+        api.MapPut("/photos/kept", (KeepPhotosRequest request, KeptMedia kept) => { kept.On = request.On; return Results.Ok(kept.Status()); });
+
+        api.MapGet("/photos/{id}", async (string id, PhotoService photos, KeptMedia kept, CancellationToken ct) =>
+            kept.Find(KeptMedia.ImmichKey("image", id)) is { } copy ? Results.File(copy, "image/jpeg") : await photos.ImageAsync(id, ct) is { } image ? Results.File(image.Bytes, image.ContentType) : Results.NotFound());
     }
 }
 
+public sealed record KeepPhotosRequest(bool On);
 public sealed record PhotoSaveRequest(string? Url, string? Key, string? Album, string? AdminGrevId, string? AdminPin);

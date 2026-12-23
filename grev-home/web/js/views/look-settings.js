@@ -51,6 +51,22 @@ export async function photoSettings(card) {
   /** @type {{ id: string, name: string, count: number }[]} */
   let albums = [];
   const result = h('div', { class: 'small-text' });
+  const copies = h('div', { class: 'kept-photos' });
+  /** Whether what's chosen is kept on this tablet, and how far it's got. */
+  const showKept = async () => {
+    const k = await api.keptPhotos().catch(() => null);
+    if (!k) return;
+    const size = k.bytes >= 1e9 ? `${(k.bytes / 1e9).toFixed(1)} GB` : `${Math.round(k.bytes / 1e6)} MB`;
+    copies.replaceChildren(
+      h('label', null, 'Keep copies on this tablet'),
+      h('div', { class: 'choices' }, ...[true, false].map((on) => h('button', { class: k.on === on ? 'choice on' : 'choice', onClick: async () => {
+        try { await api.keepPhotos(on); showKept(); } catch (e) { toast(/** @type {Error} */ (e).message); }
+      } }, on ? 'Yes, for smooth videos' : 'No, play from the server'))),
+      h('p', { class: 'muted' }, !k.on ? 'Videos play straight from where they’re kept, over the Wi-Fi. Any copies here are deleted.'
+        : `${k.of ? `${k.kept} of ${k.of} ready, using ${size}. ` : ''}${k.full ? 'This tablet is nearly full, so the rest play from the server. ' : k.doing ? `${k.doing}… ` : ''}Everything chosen for photo frames and the lock screen is copied once. Anything you remove from the album or folder is deleted here too.`));
+  };
+  const timer = setInterval(() => { if (card.isConnected) showKept(); else clearInterval(timer); }, 15 * 1000);
+  showKept();
   const paint = () => card.replaceChildren(
     h('h2', null, 'Photos'),
     h('p', { class: 'muted' }, 'Show the family\'s photos on tiles and the lock screen from your Immich photo library (an app on ZimaOS and most home servers). In Immich, open Account settings → API keys → New API key, and paste it here. The album here is used where nothing else has been chosen.'),
@@ -68,7 +84,7 @@ export async function photoSettings(card) {
     h('div', { class: 'row' },
       h('button', { onClick: test }, albums.length ? 'Test again' : 'Test and list albums'),
       h('button', { class: 'primary', onClick: save }, 'Save'),
-      saved.connected ? h('button', { class: 'danger', onClick: remove }, 'Disconnect') : null));
+      saved.connected ? h('button', { class: 'danger', onClick: remove }, 'Disconnect') : null), copies);
   async function test() {
     result.textContent = 'Testing…'; result.className = 'small-text muted';
     try {

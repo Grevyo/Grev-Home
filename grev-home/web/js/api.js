@@ -509,6 +509,10 @@ export const api = {
   // ---- appearance and photos ----
   /** @param {import('./appearance.js').Appearance} appearance */
   saveAppearance: (appearance) => request('PUT', '/api/settings/appearance', appearance),
+  /** Copies of the chosen photos and videos on this device. @returns {Promise<{ on: boolean, kept: number, of: number, bytes: number, full: boolean, doing: string | null }>} */
+  keptPhotos: () => request('GET', '/api/photos/kept'),
+  /** @param {boolean} on */
+  keepPhotos: (on) => request('PUT', '/api/photos/kept', { on }),
   photoSettings: () => request('GET', '/api/photos/settings'),
   /** @param {string} url @param {string | null} key @param {string | null} album @param {{ adminGrevId: string, adminPin: string | null }} approval */
   savePhotos: (url, key, album, approval) => request('PUT', '/api/photos/settings', { url, key, album, ...approval }),
