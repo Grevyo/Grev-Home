@@ -15,6 +15,8 @@ internal static class CompatibleVideo
 {
     public const long Most = 2L * 1024 * 1024 * 1024;
     private const long MaxInput = 512L * 1024 * 1024;
+    /// <summary>The device would be too full.</summary>
+    internal const int NoRoom = StatusCodes.Status507InsufficientStorage;
     /// <summary>A server that sends nothing for this long has gone.</summary>
     private static readonly TimeSpan Quiet = TimeSpan.FromMinutes(1);
     private static readonly SemaphoreSlim Slots = new(2);
@@ -43,7 +45,7 @@ internal static class CompatibleVideo
     /// A copy to keep of a video the tablet plays smoothly: H.264, at most 1080p and 30 frames a second (phones film 4K at
     /// 60, eight times the work). One that's like that already is kept as it is.
     /// </summary>
-    internal static Task<int> MakeSmoothAsync(string made, Func<CancellationToken, Task<Stream?>> open, long most, CancellationToken ct) =>
+    internal static Task<int> MakeSmoothAsync(string made, Func<CancellationToken, Task<Stream?>> open, long most, Func<bool> room, CancellationToken ct) =>
         MakeAsync(Path.GetDirectoryName(made)!, made, open, (input, output) =>
         {
             string[] end = ["-map", "0:v:0", "-map", "0:a:0?"], sound = ["-c:a", "aac", "-movflags", "+faststart", "-f", "mp4", output];
@@ -56,7 +58,7 @@ internal static class CompatibleVideo
                 ["-threads", "2", "-i", input, .. end, "-vf", $"scale={Smooth},format=yuv420p", "-fpsmax", "30", "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", .. sound],
             ];
             return PlaysEasily(input) ? [["-i", input, .. end, "-c", "copy", "-movflags", "+faststart", "-f", "mp4", output], .. ways] : ways;
-        }, ct, most);
+        }, ct, most, room);
 
     internal static Task<int> MakeScreenSizedAsync(string made, Func<CancellationToken, Task<Stream?>> open, CancellationToken ct) =>
         MakeAsync(Path.GetDirectoryName(made)!, made, open, ScreenSized, ct);
@@ -120,7 +122,7 @@ internal static class CompatibleVideo
     }
 
     /// <returns>0 when it's made, or the status to answer with.</returns>
-    private static async Task<int> MakeAsync(string folder, string made, Func<CancellationToken, Task<Stream?>> open, Func<string, string, string[][]> ways, CancellationToken ct, long most = MaxInput)
+    private static async Task<int> MakeAsync(string folder, string made, Func<CancellationToken, Task<Stream?>> open, Func<string, string, string[][]> ways, CancellationToken ct, long most = MaxInput, Func<bool>? room = null)
     {
         Directory.CreateDirectory(folder);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -138,13 +140,18 @@ internal static class CompatibleVideo
                 if (OperatingSystem.IsLinux()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
                 await using var file = new FileStream(input, options);
                 var buffer = new byte[81920];
-                int n;
+                int n, got = 0;
                 using var quiet = CancellationTokenSource.CreateLinkedTokenSource(token);
                 quiet.CancelAfter(Quiet);
                 while ((n = await source.ReadAsync(buffer, quiet.Token)) > 0)
                 {
                     quiet.CancelAfter(Quiet);
                     if (file.Length + n > most) return 413;
+                    if ((got += n) >= 32 * 1024 * 1024)
+                    {
+                        got = 0;
+                        if (room?.Invoke() == false) return NoRoom;
+                    }
                     await file.WriteAsync(buffer.AsMemory(0, n), token);
                 }
             }
@@ -157,9 +164,19 @@ internal static class CompatibleVideo
                 try
                 {
                     _ = process.StandardError.ReadToEndAsync(token);
-                    await process.WaitForExitAsync(token);
+                    var done = process.WaitForExitAsync(token);
+                    while (room is not null && await Task.WhenAny(done, Task.Delay(2000, token)) != done)
+                        if (!room()) return NoRoom;
+                    await done;
                 }
-                finally { if (!process.HasExited) process.Kill(); }
+                finally
+                {
+                    if (!process.HasExited)
+                    {
+                        process.Kill();
+                        process.WaitForExit(5000); // so what it was writing can be deleted
+                    }
+                }
                 if (process.ExitCode == 0 && File.Exists(output) && new FileInfo(output).Length > 0)
                 {
                     File.Move(output, made, overwrite: true);

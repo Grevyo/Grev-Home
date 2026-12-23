@@ -113,6 +113,7 @@ public sealed partial class ZimaService(HomeStore store, IHttpClientFactory http
         if (FullPath(root, path) is not { } folder) return (null, "That folder isn't there.");
         var (body, error) = await AskAsync($"/v2_1/files/file?path={Uri.EscapeDataString(folder)}&index=1&size=10000&sort=name&direction=asc", ct);
         if (error is not null) return (null, error);
+        if (!HasList(body, "content")) return (null, "ZimaOS's answer didn't make sense."); // not the same as an empty folder
         var inside = (path ?? "").Trim('/');
         return (List(body, "content").Select(f => (Name: Word(f["name"]), Item: f)).Where(f => f.Name is { } n && !n.StartsWith('.') && !n.Contains('/'))
             .Select(f => new FileEntry(f.Name!, inside.Length > 0 ? $"{inside}/{f.Name}" : f.Name!,
@@ -252,6 +253,13 @@ public sealed partial class ZimaService(HomeStore store, IHttpClientFactory http
     /// <summary>A list, whether or not it's wrapped in something.</summary>
     private static IEnumerable<JsonObject> List(JsonNode? body, string field) =>
         (body as JsonArray ?? (body as JsonObject)?[field] as JsonArray ?? ((body as JsonObject)?["data"] as JsonObject)?[field] as JsonArray ?? []).OfType<JsonObject>();
+
+    /// <summary>Whether an answer has the list at all. An empty one can be null.</summary>
+    private static bool HasList(JsonNode? body, string field)
+    {
+        static bool In(JsonNode? node, string field) => node is JsonObject o && o.TryGetPropertyValue(field, out var list) && list is null or JsonArray;
+        return body is JsonArray || In(body, field) || In((body as JsonObject)?["data"], field);
+    }
 
     private static string? Word(JsonNode? node) => node is JsonValue v && v.ToString() is { Length: > 0 } text ? text : null;
 

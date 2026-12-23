@@ -67,7 +67,7 @@ check "the compatibility stream contains moving video" test "$(ffprobe -v error 
 curl -fs -X PUT -H "X-GrevOS-Token: $token" -H 'Content-Type: application/json' -d '{"on":true}' http://127.0.0.1:8470/api/photos/kept >/dev/null
 kept=""
 for _ in $(seq 1 90); do
-    kept="$(find /var/lib/grevos/kept -name '*.mp4' 2>/dev/null | head -1)"
+    kept="$(find /var/lib/grevos/kept -name '*.mp4' 2>/dev/null | head -1 || true)" # files come and go while it's made
     [ -n "$kept" ] && break
     sleep 2
 done

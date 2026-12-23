@@ -144,6 +144,40 @@ public sealed class KeptMediaTests(AgentFixture agent) : IClassFixture<AgentFixt
     }
 
     [Fact]
+    public async Task A_video_that_didnt_fit_isnt_fetched_again_until_theres_more_room()
+    {
+        long free = 10L << 30;
+        var tries = 0;
+        Kept.FreeSpace = () => free;
+        var make = Kept.Make!;
+        Kept.Make = (copy, path, ct) => { if (!copy.Video) return make(copy, path, ct); tries++; return Task.FromResult(free < 12L << 30 ? CompatibleVideo.NoRoom : 415); };
+        await Look();
+        await Look();
+        Assert.Equal((1, 1, true), (tries, Copies, Kept.Status().Full));
+        free = 20L << 30;
+        await Look();
+        Assert.Equal((2, false), (tries, Kept.Status().Full));
+    }
+
+    [Fact]
+    public async Task A_daily_mix_is_kept_until_its_source_changes()
+    {
+        Store.SetSetting("lock.look", "{}"); // everything, from the album in Settings
+        Store.SetSetting("photos.album", Album);
+        await Look();
+        Assert.Equal(2, Copies);
+        Store.SetSetting("photos.album", null);
+        void Mix(string id) => agent.Feeds.Responses[$"{Immich}/api/search/random"] = (HttpStatusCode.OK, $$"""[{"id":"{{id}}","type":"IMAGE"}]""");
+        const string first = "3b1b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d", second = "4c1b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d";
+        Mix(first);
+        await Look();
+        Assert.Equal(1, Copies);
+        Mix(second);
+        await Look(); // the same day
+        Assert.NotNull(Kept.Find(KeptMedia.ImmichKey("image", first)));
+    }
+
+    [Fact]
     public async Task Turning_it_off_deletes_the_copies()
     {
         await Look();

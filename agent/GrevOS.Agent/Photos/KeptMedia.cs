@@ -15,7 +15,8 @@ namespace GrevOS.Agent.Photos;
 public sealed record ChosenMedia(string Kind, string Source, string Id, string? Name, string? Live, string Key, string? LiveKey, string? Version, string? LiveVersion);
 
 /// <summary>What was in an album or a folder the last time it could be asked.</summary>
-public sealed record ChosenList(DateTimeOffset At, IReadOnlyList<ChosenMedia> Items);
+/// <param name="From">The Immich and album it came from.</param>
+public sealed record ChosenList(DateTimeOffset At, IReadOnlyList<ChosenMedia> Items, string? From = null);
 
 /// <param name="File">The copy, or null when there isn't one: the original does (see <paramref name="Why"/>).</param>
 /// <param name="Why">"fine": it's on this device and easy to play already. "cannot": a copy can't be made.</param>
@@ -45,6 +46,8 @@ public sealed class KeptMedia(AgentOptions options, HomeStore store, PhotoServic
     private string _looked = "";
     private DateTimeOffset _lookedAt;
     private bool _full;
+    /// <summary>How much was free when a video didn't fit. It isn't fetched again until there's clearly more.</summary>
+    private long? _tight;
     /// <summary>What wouldn't come last time: tried after everything else.</summary>
     private readonly HashSet<string> _missed = [];
     private string? _doing;
@@ -56,7 +59,7 @@ public sealed class KeptMedia(AgentOptions options, HomeStore store, PhotoServic
     public bool On { get => store.GetSetting("photos.keep") != "off"; set { store.SetSetting("photos.keep", value ? null : "off"); _looked = ""; } }
 
     /// <summary>Makes a copy at a path: 0 when it's made, or a status. Tests make them without FFmpeg.</summary>
-    internal Func<ChosenCopy, string, CancellationToken, Task<int>> Make { get; set; } = MakeAsync;
+    internal Func<ChosenCopy, string, CancellationToken, Task<int>>? Make { get; set; }
     internal Func<long?>? FreeSpace { get; set; }
 
     /// <param name="Open">The original. Null when it can't be had now.</param>
@@ -212,6 +215,7 @@ public sealed class KeptMedia(AgentOptions options, HomeStore store, PhotoServic
     private async Task LookAsync(DateTimeOffset now, CancellationToken ct)
     {
         var inUse = AgentHost.PicturesInUse(store);
+        var from = $"{photos.Url}|{photos.Album}";
         foreach (var id in inUse)
         {
             if (AgentHost.ReadChoice(store, id) is not { } choice) continue;
@@ -219,10 +223,10 @@ public sealed class KeptMedia(AgentOptions options, HomeStore store, PhotoServic
             lock (_gate) before = State().Lists.GetValueOrDefault(id);
             // A random mix is picked once a day, so it isn't always fetching.
             var random = choice.From is null or "immich" && choice.Photo is null && (choice.From is null ? photos.Album : choice.Album) is null;
-            if (random && photos.Connected && before is { Items.Count: > 0 } && now - before.At < TimeSpan.FromDays(1) && now >= before.At) continue;
+            if (random && photos.Connected && before is { Items.Count: > 0 } && before.From == from && now - before.At < TimeSpan.FromDays(1) && now >= before.At) continue;
             var (items, error) = await AskAsync(id, choice, ct);
             if (items is null) { logger.LogInformation("Kept photos: {Error}", error); continue; } // as it was
-            lock (_gate) State().Lists[id] = new ChosenList(now, items);
+            lock (_gate) State().Lists[id] = new ChosenList(now, items, from);
         }
         lock (_gate)
         {
@@ -254,15 +258,15 @@ public sealed class KeptMedia(AgentOptions options, HomeStore store, PhotoServic
             {
                 if (!On || Chosen() != chosen || since.Elapsed >= Every) return; // something else was chosen, or it's time: look again first
                 var copy = wanted[i];
-                var free = FreeSpace is { } f ? f() : FilesService.Free(options.DataDirectory);
-                if (free < Spare) { _full = true; logger.LogInformation("Kept photos: this device is nearly full, so the rest play from where they are."); return; }
+                var free = Free();
+                if (free < Spare || copy.Video && free < _tight + 1024L * 1024 * 1024) { _full = true; logger.LogInformation("Kept photos: this device is nearly full, so the rest play from where they are."); return; }
                 _doing = copy.Video ? "Getting videos ready" : "Copying photos";
                 if (copy.Video) await CoolAsync(ct);
                 var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{copy.Key}\n{copy.Version}")))[..32] + (copy.Video ? ".mp4" : ".jpg");
                 var path = Path.Combine(Folder, name);
                 var watch = Stopwatch.StartNew();
                 int made;
-                try { made = await Make(copy, path, ct); }
+                try { made = await (Make ?? MakeAsync)(copy, path, ct); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or HttpRequestException || ex is OperationCanceledException && !ct.IsCancellationRequested) { made = 404; }
                 if (made == 404)
                 {
@@ -271,6 +275,8 @@ public sealed class KeptMedia(AgentOptions options, HomeStore store, PhotoServic
                     if (++missed >= 3) return;
                     continue;
                 }
+                if (made == CompatibleVideo.NoRoom) { (_full, _tight) = (true, free); return; }
+                if (copy.Video) _tight = null;
                 missed = 0;
                 lock (_gate)
                 {
@@ -294,6 +300,8 @@ public sealed class KeptMedia(AgentOptions options, HomeStore store, PhotoServic
         finally { _doing = null; }
     }
 
+    private long? Free() => FreeSpace is { } f ? f() : FilesService.Free(options.DataDirectory);
+
     /// <summary>Waits for the processor to cool, for up to ten minutes.</summary>
     private async Task CoolAsync(CancellationToken ct)
     {
@@ -302,7 +310,7 @@ public sealed class KeptMedia(AgentOptions options, HomeStore store, PhotoServic
 
     internal const int AsItIs = 1;
 
-    private static async Task<int> MakeAsync(ChosenCopy copy, string path, CancellationToken ct)
+    private async Task<int> MakeAsync(ChosenCopy copy, string path, CancellationToken ct)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (copy.Ready)
@@ -314,7 +322,7 @@ public sealed class KeptMedia(AgentOptions options, HomeStore store, PhotoServic
             return 0;
         }
         if (copy.Local is { } local && CompatibleVideo.PlaysEasily(local)) return AsItIs;
-        return copy.Video ? await CompatibleVideo.MakeSmoothAsync(path, copy.Open, BiggestVideo, ct) : await CompatibleVideo.MakeScreenSizedAsync(path, copy.Open, ct);
+        return copy.Video ? await CompatibleVideo.MakeSmoothAsync(path, copy.Open, BiggestVideo, () => !(Free() < Spare), ct) : await CompatibleVideo.MakeScreenSizedAsync(path, copy.Open, ct);
     }
 }
 
