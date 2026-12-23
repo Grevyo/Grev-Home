@@ -79,12 +79,13 @@ public static partial class AgentHost
         api.MapGet("/media/library", (FilesService files) =>
             Results.Ok(files.StandbyMedia().Select(f => new { kind = f.Kind, source = "local", id = f.Path, name = f.Name, taken = f.Modified })));
 
-        api.MapGet("/media/local", async (string? path, bool? compatible, string? size, HttpContext http, FilesService files, GrevOS.Agent.AgentOptions options, CancellationToken ct) =>
+        api.MapGet("/media/local", async (string? path, bool? compatible, string? size, HttpContext http, FilesService files, KeptMedia kept, GrevOS.Agent.AgentOptions options, CancellationToken ct) =>
         {
             if (path is null || !FilesService.IsStandbyPath(path)) return Results.NotFound();
             var full = files.Resolve(FilesService.Family, path);
             if (full is null || !File.Exists(full)) return Results.NotFound();
             var info = new FileInfo(full);
+            if (FilesService.KindOf(path) == "video" && kept.Find(KeptMedia.LocalKey(path), $"{info.Length}:{info.LastWriteTimeUtc.Ticks}") is { } copy) return Results.File(copy, "video/mp4", enableRangeProcessing: true);
             var key = $"local:{full}:{info.Length}:{info.LastWriteTimeUtc.Ticks}";
             Task<Stream?> Open(CancellationToken _) => Task.FromResult<Stream?>(File.OpenRead(full));
             if (compatible == true && FilesService.KindOf(path) == "video")
@@ -114,8 +115,13 @@ public static partial class AgentHost
             return Results.Ok(new { assets = assets.Take(1000), error });
         });
 
-        api.MapGet("/photos/{id}/video", async (string id, bool? compatible, HttpContext http, PhotoService photos, GrevOS.Agent.AgentOptions options, CancellationToken ct) =>
+        api.MapGet("/photos/{id}/video", async (string id, bool? compatible, HttpContext http, PhotoService photos, KeptMedia kept, GrevOS.Agent.AgentOptions options, CancellationToken ct) =>
         {
+            if (kept.Find(KeptMedia.ImmichKey("video", id)) is { } copy)
+            {
+                await Results.File(copy, "video/mp4", enableRangeProcessing: true).ExecuteAsync(http);
+                return;
+            }
             if (compatible == true)
             {
                 await CompatibleVideo.Send(options, $"immich:{id}", async token =>

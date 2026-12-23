@@ -310,6 +310,12 @@ export function slides(changed) {
       [items[end], items[other]] = [items[other], items[end]];
     }
   };
+  /** What can show now: a video whose copy is still being made waits, unless there's nothing else. @param {any[]} all @returns {MediaItem[]} */
+  const usable = (all) => {
+    const wanted = all.filter((i) => !look.videos || i.kind === 'image');
+    const now = wanted.filter((i) => !i.waiting);
+    return now.length ? now : wanted;
+  };
   const load = async () => {
     const request = ++loading;
     const revision = slide;
@@ -320,12 +326,12 @@ export function slides(changed) {
       if (request !== loading || !key) return;
       for (const item of all) received.set(JSON.stringify([item.source, item.id]), item);
       if (sources.length > 1 && !items.length && received.size) {
-        items = [...received.values()].filter(i => !look.videos || i.kind === 'image');
+        items = usable([...received.values()]);
         if (items.length) { shuffle(); at = 0; next(); }
       }
     }));
     if (request !== loading || !key) return;
-    const available = [...received.values()].filter(i => !look.videos || i.kind === 'image');
+    const available = usable([...received.values()]);
     if (revision !== slide) {
       const known = new Set(items.map(i => JSON.stringify([i.source, i.id])));
       const added = available.filter(i => !known.has(JSON.stringify([i.source, i.id])));
@@ -344,8 +350,28 @@ export function slides(changed) {
     if (!items.length) { hear(null); clear(); changed(false); }
     next();
   };
-  // Photos are added, and a server may have been off.
-  const refresh = setInterval(() => { if (key && (!items.length || at >= items.length)) load(); }, 5 * 60 * 1000);
+  /** Takes out what's gone from the album, and puts in what's new, without starting again. */
+  const update = async () => {
+    const request = ++loading;
+    const sources = [...new Set(photoKeys.map((k) => look[k]).filter(Boolean))];
+    const all = await Promise.all((sources.length ? sources : ['all']).map((id) => api.pictures(id))).catch(() => null);
+    if (!all || all.some((a) => a.error) || request !== loading || !key || at > items.length) return;
+    const name = (/** @type {MediaItem} */ i) => JSON.stringify([i.source, i.id]);
+    const now = new Map(usable(all.flatMap((a) => a.items)).map((i) => /** @type {[string, MediaItem]} */ ([name(i), i])));
+    if (!now.size) { load(); return; }
+    const stay = (/** @type {MediaItem[]} */ some) => some.flatMap((i) => now.get(name(i)) || []);
+    const known = new Set(items.map(name));
+    const added = [...now.values()].filter((i) => !known.has(name(i)));
+    const before = stay(items.slice(0, at));
+    const alone = items.length === 1;
+    items = [...before, ...stay(items.slice(at)), ...added];
+    at = before.length;
+    showingAt = Math.max(0, at - 1);
+    if (added.length) shuffle(at);
+    if (alone && items.length > 1 && !timer) timer = window.setTimeout(next, Number(look.every || 30) * 1000);
+  };
+  // Photos are added and taken away, and a server may have been off.
+  const refresh = setInterval(() => { if (!key) return; if (!items.length || at >= items.length) load(); else update(); }, 5 * 60 * 1000);
   return {
     el, sound,
     /** The one showing. @returns {[MediaItem[], number]} */

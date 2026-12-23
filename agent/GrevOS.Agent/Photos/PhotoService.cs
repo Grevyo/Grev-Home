@@ -9,13 +9,14 @@ namespace GrevOS.Agent.Photos;
 /// <summary>
 /// The lock screen's photo frame, from the family's Immich server (a popular photo library app on ZimaOS, Unraid
 /// and NAS boxes). Grev Home asks Immich for photos with an API key and shows them on the lock screen; nothing is
-/// copied or uploaded. A shared album keeps it to the photos the family chose; without one, Immich picks at random.
+/// uploaded, and copies of what's chosen are kept here (KeptMedia). A shared album keeps it to the photos the family chose; without one, Immich picks at random.
 /// </summary>
 public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeProvider? time = null)
 {
     public const string HttpClientName = "photos";
+    /// <summary>The error for an album that's been deleted, or isn't shared with this key any more. Immich answers 400 for those: anything else is Immich having trouble.</summary>
+    public const string Gone = "That album isn't in Immich any more.";
     private readonly TimeProvider _time = time ?? TimeProvider.System;
-    private (DateTimeOffset At, IReadOnlyList<ImmichAsset> Assets)? _cache;
     private (string Day, DateTimeOffset At, IReadOnlyList<PhotoMemory> Memories)? _memories;
 
     public string? Url => store.GetSetting("photos.url");
@@ -25,7 +26,6 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
 
     public string? Save(string? url, string? key, string? album)
     {
-        _cache = null;
         _memories = null;
         if (url is null)
         {
@@ -62,36 +62,6 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
         }
     }
 
-    /// <summary>Photos and videos for standby, from the album or at random. Kept for half an hour.</summary>
-    public async Task<(IReadOnlyList<ImmichAsset> Assets, string? Error)> ListMediaAsync(CancellationToken ct)
-    {
-        if (!Connected) return ([], "Photos aren't set up.");
-        if (_cache is { } cache && _time.GetUtcNow() - cache.At < TimeSpan.FromMinutes(30)) return (cache.Assets, null);
-        try
-        {
-            using var client = Client(store.GetSetting("photos.key"));
-            IEnumerable<JsonObject> assets;
-            if (Album is { } album)
-            {
-                (assets, var error) = await InAlbumAsync(client, album, ct);
-                if (error is not null) return ([], error);
-            }
-            else
-            {
-                using var response = await client.PostAsJsonAsync($"{Url}/api/search/random", new { size = 80 }, ct);
-                if (!response.IsSuccessStatusCode) return ([], $"Immich answered {(int)response.StatusCode}.");
-                assets = (await response.Content.ReadFromJsonAsync<JsonArray>(ct) ?? []).OfType<JsonObject>();
-            }
-            var list = assets.Select(ToAsset).OfType<ImmichAsset>().OrderBy(_ => Random.Shared.Next()).Take(300).ToList();
-            _cache = (_time.GetUtcNow(), list);
-            return (list, null);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
-        {
-            return ([], $"Couldn't reach Immich ({ex.Message}).");
-        }
-    }
-
     /// <summary>The Immich albums, for the Photos app.</summary>
     public async Task<(IReadOnlyList<(string Id, string Name, int Count, string? Cover)> Albums, string? Error)> AlbumsAsync(CancellationToken ct)
     {
@@ -118,6 +88,7 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
     private async Task<(IEnumerable<JsonObject> Assets, string? Error)> InAlbumAsync(HttpClient client, string album, CancellationToken ct)
     {
         using var response = await client.GetAsync($"{Url}/api/albums/{album}", ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.BadRequest) return ([], Gone);
         if (!response.IsSuccessStatusCode) return ([], $"Immich answered {(int)response.StatusCode}.");
         if ((await response.Content.ReadFromJsonAsync<JsonObject>(ct))?["assets"] is JsonArray listed) return (listed.OfType<JsonObject>(), null);
         var found = new List<JsonObject>();
@@ -127,8 +98,9 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
             if (search.StatusCode == System.Net.HttpStatusCode.Forbidden) return ([], "Immich's API key can't read photos. Make a new one with every permission, and save it in Settings → Photos.");
             if (!search.IsSuccessStatusCode) return ([], $"Immich answered {(int)search.StatusCode}.");
             var answer = (await search.Content.ReadFromJsonAsync<JsonObject>(ct))?["assets"];
-            found.AddRange((answer?["items"] as JsonArray ?? []).OfType<JsonObject>());
-            if (answer?["nextPage"] is null) break;
+            if (answer?["items"] is not JsonArray items) return ([], "Immich's answer didn't make sense."); // not the same as an empty album
+            found.AddRange(items.OfType<JsonObject>());
+            if (answer["nextPage"] is null) break;
         }
         return (found, null);
     }
@@ -211,20 +183,23 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
         }
     }
 
-    /// <summary>One photo.</summary>
-    public async Task<ImmichAsset> AssetAsync(string id, CancellationToken ct)
+    /// <summary>One photo. Null, with why, when it's gone or Immich can't be reached.</summary>
+    public async Task<(ImmichAsset? Asset, string? Error)> AssetAsync(string id, CancellationToken ct)
     {
+        if (!Connected) return (null, "Photos aren't set up.");
+        if (!Guid.TryParse(id, out var guid)) return (null, Gone);
         try
         {
-            if (Connected && Guid.TryParse(id, out var guid))
-            {
-                using var client = Client(store.GetSetting("photos.key"));
-                using var response = await client.GetAsync($"{Url}/api/assets/{guid}", ct);
-                if (response.IsSuccessStatusCode && await response.Content.ReadFromJsonAsync<JsonObject>(ct) is { } asset && ToAsset(asset) is { } found) return found;
-            }
+            using var client = Client(store.GetSetting("photos.key"));
+            using var response = await client.GetAsync($"{Url}/api/assets/{guid}", ct);
+            if (response.StatusCode == System.Net.HttpStatusCode.BadRequest) return (null, Gone);
+            if (!response.IsSuccessStatusCode) return (null, $"Immich answered {(int)response.StatusCode}.");
+            return await response.Content.ReadFromJsonAsync<JsonObject>(ct) is { } asset && ToAsset(asset) is { } found ? (found, null) : (null, Gone);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException) { }
-        return new ImmichAsset(id, "image", null, null);
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+        {
+            return (null, $"Couldn't reach Immich ({ex.Message}).");
+        }
     }
 
     private static ImmichAsset? ToAsset(JsonObject a)
@@ -232,11 +207,12 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
         var id = a["id"]?.GetValue<string>();
         if (id is null || !Guid.TryParse(id, out _)) return null;
         var type = a["type"]?.GetValue<string>() switch { null or "IMAGE" => "image", "VIDEO" => "video", _ => null };
-        if (type is null) return null;
+        if (type is null || a["isTrashed"] is JsonValue thrown && thrown.TryGetValue<bool>(out var trashed) && trashed) return null;
         var name = a["originalFileName"] is JsonValue n && n.TryGetValue<string>(out var file) ? file : null;
         var taken = a["fileCreatedAt"] is JsonValue t && t.TryGetValue<string>(out var at) ? at : null;
         var live = a["livePhotoVideoId"] is JsonValue l && l.TryGetValue<string>(out var video) ? video : null;
-        return new ImmichAsset(id, type, name, taken, live);
+        var version = a["checksum"] is JsonValue c && c.TryGetValue<string>(out var sum) ? sum : null;
+        return new ImmichAsset(id, type, name, taken, live, version);
     }
 
     /// <summary>
@@ -317,7 +293,7 @@ public sealed class PhotoService(HomeStore store, IHttpClientFactory http, TimeP
 }
 
 /// <summary>One photo or video in Immich. <paramref name="Type"/> is image or video. <paramref name="Live"/>: the video of a live photo.</summary>
-public sealed record ImmichAsset(string Id, string Type, string? Name, string? Taken, string? Live = null);
+public sealed record ImmichAsset(string Id, string Type, string? Name, string? Taken, string? Live = null, [property: System.Text.Json.Serialization.JsonIgnore] string? Version = null);
 
 /// <summary>The photos from one past year on today's date.</summary>
 public sealed record PhotoMemory(int YearsAgo, int Year, IReadOnlyList<ImmichAsset> Assets);

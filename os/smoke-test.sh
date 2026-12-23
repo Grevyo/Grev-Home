@@ -63,6 +63,15 @@ runuser -u grevos -- mkdir -p /var/lib/grevos/files/Videos
 ffmpeg -loglevel error -f lavfi -i testsrc2=size=160x90:rate=10 -t 1 -c:v mpeg4 /var/lib/grevos/files/Videos/test.mov
 curl -fs -H "X-GrevOS-Token: $token" 'http://127.0.0.1:8470/api/media/local?path=Videos%2Ftest.mov&compatible=true' -o /tmp/converted.mp4
 check "the compatibility stream contains moving video" test "$(ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of csv=p=0 /tmp/converted.mp4)" = 10
+# The lock screen shows everything on the device, so a copy that plays smoothly is made of it in the background.
+curl -fs -X PUT -H "X-GrevOS-Token: $token" -H 'Content-Type: application/json' -d '{"on":true}' http://127.0.0.1:8470/api/photos/kept >/dev/null
+kept=""
+for _ in $(seq 1 90); do
+    kept="$(find /var/lib/grevos/kept -name '*.mp4' 2>/dev/null | head -1 || true)" # files come and go while it's made
+    [ -n "$kept" ] && break
+    sleep 2
+done
+check "a smooth copy of the video is kept" test "$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$kept")" = h264
 
 step "GrevStore"
 check "Firefox ESR is the built-in browser" command -v firefox-esr

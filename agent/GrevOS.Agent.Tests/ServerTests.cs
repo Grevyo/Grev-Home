@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -70,6 +71,14 @@ public sealed class ServerTests(AgentFixture agent) : IClassFixture<AgentFixture
         var choose = new HttpRequestMessage(HttpMethod.Post, "/api/media/pictures") { Content = JsonContent.Create(new { from = "server", root = "server:/media/ZimaOS-HD", album = "Pics" }) };
         choose.Headers.Add("X-GrevOS-Unlock", unlock.GetProperty("token").GetString());
         var chosen = (await (await Client.SendAsync(choose)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+        // An answer that isn't a list isn't an empty folder: copies kept from it mustn't be deleted.
+        var lister = agent.Services.GetRequiredService<GrevOS.Agent.Servers.ZimaService>();
+        const string odd = "/v2_1/files/file?path=%2Fmedia%2FZimaOS-HD%2FOdd&index=1&size=10000&sort=name&direction=asc";
+        foreach (var (answer, isList) in new[] { ("{}", false), ("<html>", false), ("""{"content":"no"}""", false), ("""{"content":null}""", true), ("""{"data":{"content":[]}}""", true) })
+        {
+            Answer(odd, answer);
+            Assert.Equal(isList, (await lister.ListAsync("server:/media/ZimaOS-HD", "Odd", default)).Entries is not null);
+        }
         var pictures = await Client.GetFromJsonAsync<JsonElement>($"/api/media/pictures/{chosen}");
         Assert.Equal($"{chosen}/Pics/cat.jpg", Assert.Single(pictures.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
         Assert.Equal("cat", await Client.GetStringAsync($"/api/media/pictures/{chosen}/file?path=Pics/cat.jpg"));
