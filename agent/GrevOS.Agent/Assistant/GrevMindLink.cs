@@ -101,7 +101,7 @@ public sealed partial class GrevMindLink(HomeStore store, IHttpClientFactory htt
         if (!Connected) return;
         var body = new JsonObject
         {
-            ["id"] = id, ["text"] = text, ["member"] = member, ["reply"] = reply.Reply, ["source"] = reply.Source, ["ms"] = ms,
+            ["id"] = id, ["text"] = text, ["member"] = member, ["reply"] = reply.Reply, ["source"] = reply.Source, ["outcome"] = AiAgentService.Outcome(reply.Reply), ["ms"] = ms,
             ["status"] = reply.Source == "error" ? "failed" : DotsService.AsksBack(reply.Reply) ? "needs_answer" : "done",
             ["changes"] = Texts(reply.Changes), ["actions"] = Actions(reply), ["sources"] = Sources(reply),
         };
@@ -161,7 +161,7 @@ public sealed class GrevMindWorker(GrevMindLink link, AiAgentService ai, Briefin
         }
         var result = new JsonObject
         {
-            ["reply"] = reply.Reply, ["source"] = reply.Source, ["changes"] = GrevMindLink.Texts(reply.Changes), ["actions"] = GrevMindLink.Actions(reply), ["sources"] = GrevMindLink.Sources(reply),
+            ["reply"] = reply.Reply, ["source"] = reply.Source, ["outcome"] = AiAgentService.Outcome(reply.Reply), ["changes"] = GrevMindLink.Texts(reply.Changes), ["actions"] = GrevMindLink.Actions(reply), ["sources"] = GrevMindLink.Sources(reply),
             ["confirm"] = reply.Confirm is { } c ? new JsonObject { ["tool"] = c.Tool, ["arguments"] = c.Arguments.DeepClone(), ["question"] = c.Question } : null,
         };
         // Done already: worth a few tries to say so, or it could be asked for again.

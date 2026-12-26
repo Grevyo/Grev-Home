@@ -441,6 +441,9 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     private static partial System.Text.RegularExpressions.Regex Claim();
 
     private const string Checked = "(checked)";
+    /// <summary>How it really ended, for GrevMind: not done is never reported as done.</summary>
+    internal static string? Outcome(string reply) => reply is OnlyLooking or GrevOS.Agent.Kitchen.HouseholdCommands.OnlyHere ? "refused" : reply == NotDone ? "failed" : null;
+
     private const string NotDone = "I haven't managed to do that, so nothing was changed. Try saying it another way.";
 
     private static void Doubt(Turn turn, JsonArray messages, JsonNode reply)

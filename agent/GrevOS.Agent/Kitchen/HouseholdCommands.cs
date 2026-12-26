@@ -24,7 +24,7 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         var said = Clean(text);
         if (said.Length == 0) return new CommandResult(false, "", []);
 
-        if (outside && (WifiPattern().IsMatch(said) || MoneyPattern().IsMatch(said))) return new CommandResult(true, "I only say that on the tablet or a GrevDot.", []);
+        if (outside && (WifiPattern().IsMatch(said) || MoneyPattern().IsMatch(said))) return new CommandResult(true, OnlyHere, []);
         if (BinsPattern().IsMatch(said)) return Bins(DateOnly.FromDateTime(DateTime.Now));
         if (MealPattern().Match(said) is { Success: true } meal) return Meal(meal.Groups["meal"].Value, meal.Groups["tomorrow"].Success);
         if (CookPattern().IsMatch(said) && Cook() is { } ideas) return ideas;
@@ -315,6 +315,8 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
 
     [GeneratedRegex(@"(?:,|\band\b|\bthen\b|\balso\b)\s+(?:then\s+|also\s+|please\s+)*(?:add|take|remove|delete|cross|move|tell|remind|show|play|mark|tick|turn|what|when|who)\b\s+\w")]
     private static partial Regex TwoJobsPattern();
+
+    internal const string OnlyHere = "I only say that on the tablet or a GrevDot.";
 
     [GeneratedRegex(@"^(?:can you\s+)?(?:add|put|stick|pop|chuck|bung|whack|get)\s+(?:it|that|this|them|those|these|both)\s+(?:to|on|onto)\b")]
     private static partial Regex PointingPattern();
