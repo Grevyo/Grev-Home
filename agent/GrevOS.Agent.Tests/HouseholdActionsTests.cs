@@ -55,7 +55,7 @@ public sealed class HouseholdActionsTests(AgentFixture agent) : IClassFixture<Ag
     {
         var commands = agent.Services.GetRequiredService<GrevOS.Agent.Kitchen.HouseholdCommands>();
         Assert.False(commands.Run("remind me to buy a card on friday", null).Handled);
-        Assert.Contains("Paint", commands.Run("stick paint on the list", null).Reply);
+        Assert.Contains("Paint", commands.Run("stick paint on the list for when I next go shopping", null).Reply);
         Assert.Contains("Glue", commands.Run("we're completely out of glue now", null).Reply, StringComparison.OrdinalIgnoreCase);
         Assert.NotNull(await Say("remind me to buy a card on friday"));
         Assert.False(commands.Run("we've used up the squash, and take string off the list", null).Handled);

@@ -263,10 +263,10 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
             {
                 if (ct.IsCancellationRequested) throw;
-                logger.LogWarning("AI agent did not answer: {Message}", ex.Message);
+                logger.LogWarning("AI agent did not answer: {Message} {Detail}", ex.Message, ex.InnerException?.Message);
                 // The server was restarted, or its AI moved or was renamed: find it again and ask once more, unless
                 // something was already done (asking again could do it twice).
-                if (attempt == 0 && ex is HttpRequestException && turn.Changes.Count == 0 && turn.Show is null
+                if (attempt == 0 && ex is HttpRequestException { StatusCode: not System.Net.HttpStatusCode.BadGateway } && turn.Changes.Count == 0 && turn.Show is null
                     && await ReconnectAsync(connected, ct) is { } found)
                 {
                     connected = found;
@@ -437,7 +437,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
 
     internal static bool ClaimsAChange(string text) => Claim().IsMatch(text.Replace('’', '\''));
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"^\W*(?:(?:ok|okay|sure|great|right|done)\W+)*(?:added|removed|moved|booked|marked|recorded|deleted|cancelled|updated|all\s+done|done)\b|\b(?:i've|i\s+have|we've)\s+(?:now\s+|just\s+|also\s+)?(?:added|removed|moved|booked|marked|recorded|deleted|cancelled|cleared|updated|scheduled|taken|put|set|noted\s+down|turned|switched|started)\b|\b(?:has|have|'s)\s+(?:now\s+)?been\s+(?:added|removed|marked|recorded|booked|deleted|cleared|taken\s+off|scheduled|updated)\b|\bi'll\s+(?:add|remove|move|mark|record|remind|set|book|put)\b(?!.*\?)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\W*(?:(?:ok|okay|sure|great|right|done)\W+)*(?:added|removed|moved|booked|marked|recorded|deleted|cancelled|updated|all\s+done|done)\b|\b(?:i've|i\s+have|we've)\s+(?:now\s+|just\s+|also\s+)?(?:added|removed|moved|booked|marked|recorded|deleted|cancelled|cleared|updated|scheduled|taken|put|set|noted|logged|crossed|ticked|turned|switched|started)\b|\b(?:has|have|'s)\s+(?:now\s+)?been\s+(?:added|removed|marked|recorded|booked|deleted|cleared|taken\s+off|scheduled|updated)\b|\b(?:is|are)\s+(?:now\s+)?off\s+(?:the|your)\s+(?:shopping\s+)?list\b|\bi'll\s+(?:add|remove|move|mark|record|remind|set|book|put)\b(?!.*\?)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex Claim();
 
     private const string Checked = "(checked)";
@@ -1051,6 +1051,9 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         if (!response.IsSuccessStatusCode)
         {
             var detail = text.Length > 160 ? text[..160] : text;
+            // This is read out loud: what went wrong inside is for the log.
+            if ((int)response.StatusCode >= 500)
+                throw new HttpRequestException("its AI model isn't running just now. Lists, the calendar and home supplies still work.", new InvalidOperationException($"{(int)response.StatusCode}: {detail}"), response.StatusCode);
             throw new HttpRequestException($"The agent answered {(int)response.StatusCode}{((int)response.StatusCode is 401 or 403 ? " (check the key)" : "")}: {detail}");
         }
         return JsonNode.Parse(text);
@@ -1059,6 +1062,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     private static string Describe(Exception ex) => ex switch
     {
         TaskCanceledException => "it took too long to answer.",
+        HttpRequestException { Message: var m, StatusCode: not null } => m,
         HttpRequestException { Message: var m } when m.StartsWith("The agent", StringComparison.Ordinal) => m,
         HttpRequestException => "it can't be reached. Check the address and that it is on the home network.",
         JsonException => "its answer wasn't JSON GrevOS understands.",

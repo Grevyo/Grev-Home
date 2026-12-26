@@ -297,7 +297,7 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
     [GeneratedRegex(@"^(?:we(?:'ve| have)?|i(?:'ve| have)?)?\s*(?:just\s+)?(?:(?:completely|totally)\s+)?(?:run|ran)\s+(?:completely\s+)?out\s+of\s+(?<items>.+?)(?:\s+(?:now|again))?$|^(?:we(?:'re| are)\s+|i(?:'m| am)\s+)?(?:(?:all|completely|totally|right)\s+)?out\s+of\s+(?<items>.+?)(?:\s+(?:now|again))?$|^there(?:'s| is| are)\s+no\s+(?:more\s+)?(?<items>.+?)(?:\s+left)?$|^(?:we(?:'ve| have)\s+|i(?:'ve| have)\s+)?(?:finished|used up)\s+(?:all\s+)?(?:the\s+)?(?<items>.+)$|^no\s+more\s+(?<items>.+)$")]
     private static partial Regex RunOutPattern();
 
-    [GeneratedRegex(@"^(?:can you\s+)?(?:add|put|stick|pop|chuck|bung|whack|get)\s+(?<items>.+?)\s+(?:to|on|onto)\s+(?:the\s+|my\s+|our\s+)?(?<list>.*?)\s*list$")]
+    [GeneratedRegex(@"^(?:can you\s+)?(?:add|put|stick|pop|chuck|bung|whack|get)\s+(?<items>.+?)\s+(?:to|on|onto)\s+(?:the\s+|my\s+|our\s+)?(?<list>.*?)\s*list(?:\s+for\s+(?:when\b.*|next\s+time\b.*|the\s+next\s+shop|later))?$")]
     private static partial Regex AddToListPattern();
 
     [GeneratedRegex(@"^(?:we\s+|i\s+)?(?:need|want)\s+(?:to\s+buy\s+|to\s+get\s+)?(?!to\s)(?:some\s+|more\s+)?(?<items>.+)$|^(?:remind\s+me\s+to\s+)?buy\s+(?:some\s+|more\s+)?(?<items>.+)$")]
