@@ -1,0 +1,156 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using GrevOS.Agent.Assistant;
+using GrevOS.Agent.Calendar;
+using GrevOS.Agent.Organiser;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+namespace GrevOS.Agent.Tests;
+
+/// <summary>Requests that reach the tablet through GrevMind (StackChan, the Control Centre): what they may do, and what is really saved.</summary>
+public sealed class GrevMindLinkTests(AgentFixture agent) : IClassFixture<AgentFixture>, IAsyncLifetime
+{
+    private const string Server = "http://grevmind.test:1234";
+    private GrevMindWorker Worker => agent.Services.GetServices<IHostedService>().OfType<GrevMindWorker>().Single();
+    private GrevMindLink Link => agent.Services.GetRequiredService<GrevMindLink>();
+    private OrganiserService Lists => agent.Services.GetRequiredService<OrganiserService>();
+    private CalendarService Calendar => agent.Services.GetRequiredService<CalendarService>();
+    private string admin = "";
+
+    public async Task InitializeAsync()
+    {
+        var status = await agent.Client.GetFromJsonAsync<JsonElement>("/api/status");
+        if (!status.GetProperty("setupComplete").GetBoolean())
+            (await agent.Client.PostAsJsonAsync("/api/setup", new { householdName = "Test", memberName = "Admin", colour = "#2FC7FF", pin = "4321" })).EnsureSuccessStatusCode();
+        admin = (await agent.Client.GetFromJsonAsync<JsonElement>("/api/status")).GetProperty("members")[0].GetProperty("grevId").GetString()!;
+        (await agent.Client.PutAsJsonAsync("/api/ai", new { connection = new { type = "openai", url = Server + "/v1", model = "gm-home-1", name = "GrevMind", shareHousehold = true, allowActions = true }, key = "k", adminGrevId = admin, adminPin = "4321" })).EnsureSuccessStatusCode();
+    }
+
+    public Task DisposeAsync() { Link.Connected = false; return Task.CompletedTask; }
+
+    private Task<AiReply> Job(string text, bool readOnly = false, bool dry = false, bool research = false) =>
+        Worker.AnswerAsync(new JsonObject { ["kind"] = "ask", ["request"] = "r-1", ["text"] = text, ["readOnly"] = readOnly, ["dry"] = dry, ["research"] = research, ["remembered"] = new JsonArray("Sam is allergic to nuts") }, default);
+
+    private void Model(params (string Tool, object Args)[] calls) => agent.Feeds.Queued.GetOrAdd(Server + "/v1/chat/completions", _ => new()).Enqueue(JsonSerializer.Serialize(new
+    {
+        choices = new[] { new { message = new { role = "assistant", content = "", tool_calls = calls.Select((c, i) => new { id = "c" + i, type = "function", function = new { name = c.Tool, arguments = JsonSerializer.Serialize(c.Args) } }) } } },
+    }));
+    private void Says(string text) => agent.Feeds.Queued.GetOrAdd(Server + "/v1/chat/completions", _ => new()).Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = text } } } }));
+    private JsonNode LastSent() => JsonNode.Parse(agent.Feeds.Seen.Last(s => s.Url == Server + "/v1/chat/completions").Body)!;
+
+    [Theory]
+    [InlineData("add plasters to the shopping list")]
+    [InlineData("we've run out of plasters")]
+    [InlineData("remind me to buy plasters tomorrow at 3pm")]
+    [InlineData("add a dentist appointment to the calendar on friday at 3pm")]
+    [InlineData("set a timer for 5 minutes")]
+    public async Task A_device_that_may_only_look_changes_nothing(string said)
+    {
+        var events = Calendar.GetLocalEvents().Count;
+        var reply = await Job(said, readOnly: true);
+        Assert.Contains("nothing was changed", reply.Reply);
+        Assert.Contains("rehearsal", (await Job(said, readOnly: true, dry: true)).Reply);
+        Assert.DoesNotContain("Plasters", Lists.ShoppingList());
+        Assert.Equal(events, Calendar.GetLocalEvents().Count);
+    }
+
+    [Fact]
+    public async Task The_ai_cannot_change_anything_either_when_only_looking()
+    {
+        Model(("add_to_list", new { item = "Glitter" }), ("tablet_do", new { method = "POST", path = "/api/chores", body = "{}" }));
+        Says("I can't do that.");
+        var reply = await Job("could you sort out glitter for the party", readOnly: true);
+        Assert.All(reply.Actions!, a => Assert.False(a.Changed));
+        Assert.DoesNotContain("Glitter", Lists.ShoppingList());
+        var offered = LastSent()["tools"]!.AsArray().Select(t => t!["function"]!["name"]!.ToString()).ToList();
+        Assert.DoesNotContain("add_to_list", offered);
+        Assert.DoesNotContain("play_youtube", offered);
+
+        // A rehearsal offers them, so it shows what would be chosen, and still does none of it.
+        Model(("add_to_list", new { item = "Glitter" }));
+        Says("I'd add glitter.");
+        reply = await Job("could you sort out glitter for the party", readOnly: true, dry: true);
+        Assert.Equal("add_to_list", Assert.Single(reply.Actions!).Tool);
+        Assert.DoesNotContain("Glitter", Lists.ShoppingList());
+    }
+
+    [Fact]
+    public async Task A_device_that_may_change_things_does_and_says_what()
+    {
+        var reply = await Job("add plant food to the shopping list");
+        Assert.Equal("grevos", reply.Source);
+        Assert.NotEmpty(reply.Changes);
+        Assert.Contains(Lists.ShoppingList(), i => i.Contains("lant food"));
+    }
+
+    [Fact]
+    public async Task What_leaves_the_house_leaves_out_the_wifi_password_and_money()
+    {
+        agent.Services.GetRequiredService<Data.HomeStore>().SetSetting("guest.wifi.name", "Guests");
+        agent.Services.GetRequiredService<Data.HomeStore>().SetSetting("guest.wifi.password", "open-sesame");
+        Assert.DoesNotContain("open-sesame", (await Job("what's the wifi password")).Reply);
+        Assert.Contains("only say that on the tablet", (await Job("how much money has Admin got")).Reply);
+        foreach (var path in new[] { "/api/guest", "/api/settings", "/api/money", "/api/chores/../guest", "api/records" }) Model(("tablet_do", new { method = "GET", path }));
+        Model(("tablet_do", new { method = "DELETE", path = "/api/chores/1" }));
+        Says("I can't get that.");
+        var reply = await Job("dig out the guest network details");
+        Assert.Equal(6, reply.Actions!.Count);
+        Assert.All(reply.Actions, a => Assert.Contains("only be done on the tablet", a.Result));
+    }
+
+    [Fact]
+    public async Task Removing_an_event_waits_for_a_yes_then_removes_just_that_one()
+    {
+        var day = DateTime.Today.AddDays(3);
+        foreach (var title in new[] { "Judo", "Violin" }) Calendar.SaveLocalEvent(new LocalEvent("", title, false, day.AddHours(10).ToUniversalTime(), day.AddHours(11).ToUniversalTime(), null, null, null, null));
+        Model(("remove_calendar_event", new { title = "Judo", date = day.ToString("yyyy-MM-dd") }));
+        var asked = await Job("get rid of judo please");
+        Assert.StartsWith("Shall I take 'Judo' off the calendar on ", asked.Reply);
+        Assert.Empty(asked.Changes);
+        Assert.Contains(Calendar.GetLocalEvents(), e => e.Title == "Judo");
+
+        var done = await Worker.AnswerAsync(new JsonObject { ["kind"] = "do", ["tool"] = asked.Confirm!.Tool, ["arguments"] = asked.Confirm.Arguments.DeepClone() }, default);
+        Assert.Single(done.Changes);
+        Assert.Equal(["Violin"], Calendar.GetLocalEvents().Where(e => e.Title is "Judo" or "Violin").Select(e => e.Title));
+        // A yes is only for calls that ask.
+        Assert.Empty((await Worker.AnswerAsync(new JsonObject { ["kind"] = "do", ["tool"] = "tablet_do", ["arguments"] = new JsonObject { ["method"] = "POST", ["path"] = "/api/chores" } }, default)).Changes);
+    }
+
+    [Fact]
+    public async Task Research_and_what_is_remembered_reach_the_ai_and_the_sources_come_back()
+    {
+        agent.Feeds.Responses[Server + "/grevmind/v1/research"] = (HttpStatusCode.OK, """{"text":"Found on the web. (1) Snow due [met.test]: Snow on Monday.","sources":[{"title":"Snow due","url":"https://met.test/snow","date":"2026-12-26"}]}""");
+        Model(("search_web", new { query = "snow monday uk" }));
+        Says("Snow is due on Monday, says met.test.");
+        var reply = await Job("any travel trouble expected on monday", research: true);
+        Assert.Equal("https://met.test/snow", Assert.Single(reply.Sources!).Url);
+        Assert.Contains("Sam is allergic to nuts", LastSent()["messages"]![1]!["content"]!.ToString());
+        Assert.Contains("Snow on Monday", LastSent()["messages"]!.AsArray()[^1]!["content"]!.ToString());
+
+        Says("I can't look that up.");
+        await Job("any travel trouble expected on monday");
+        Assert.DoesNotContain("search_web", LastSent()["tools"]!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task Memories_go_to_grevmind_and_nothing_is_claimed_without_it()
+    {
+        var ai = agent.Services.GetRequiredService<AiAgentService>();
+        agent.Feeds.Responses[Server + "/grevmind/v1/requests"] = ((HttpStatusCode)0, "");
+        Assert.Contains("nothing was changed", (await ai.AskAsync("remember that Sam likes jazz", [], null, null, default)).Reply);
+        agent.Feeds.Responses[Server + "/grevmind/v1/requests"] = (HttpStatusCode.OK, """{"summary":"I'll remember that Sam likes jazz."}""");
+        Assert.Equal("I'll remember that Sam likes jazz.", (await ai.AskAsync("remember that Sam likes jazz", [], null, null, default)).Reply);
+        Assert.False(GrevMindLink.IsMemory("remember to put the bins out"));
+    }
+
+    [Fact]
+    public async Task Only_the_connected_ais_own_address_and_only_with_the_household_shared()
+    {
+        Assert.Equal(Server, Link.Address());
+        (await agent.Client.PutAsJsonAsync("/api/ai", new { connection = new { type = "openai", url = Server + "/v1", model = "gm-home-1", shareHousehold = false, allowActions = true }, adminGrevId = admin, adminPin = "4321" })).EnsureSuccessStatusCode();
+        Assert.Null(Link.Address());
+    }
+}

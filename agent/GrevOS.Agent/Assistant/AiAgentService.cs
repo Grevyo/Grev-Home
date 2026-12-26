@@ -26,7 +26,13 @@ public sealed record AiFound(string App, string Type, string Url, bool NeedsKey,
 public sealed record AiMessage(string Role, string Content);
 
 /// <param name="Show">A page for the screen to open with the answer, e.g. a YouTube video to play.</param>
-public sealed record AiReply(string Reply, string Source, IReadOnlyList<string> Changes, AiShow? Show = null);
+public sealed record AiReply(string Reply, string Source, IReadOnlyList<string> Changes, AiShow? Show = null)
+{
+    /// <summary>What was done and looked up on the way, for GrevMind's history.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyList<AiAction>? Actions { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyList<AiSource>? Sources { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public AiConfirm? Confirm { get; init; }
+}
 
 /// <summary>A page the assistant opens: a screen, the part of it (e.g. "yt:VIDEOID,VIDEOID" plays a YouTube video, or the next if it won't play) and what it is.</summary>
 public sealed record AiShow(string Screen, string Part, string Title);
@@ -38,7 +44,7 @@ public sealed record AiShow(string Screen, string Part, string Title);
 /// </summary>
 public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory http, HouseholdCommands commands, InventoryService inventory,
     OrganiserService organiser, CalendarService calendar, SmartHome.SmartHomeService smartHome, HomeLookups lookups, VideoService videos,
-    RecipeFinder recipes, CalendarAccountService accounts, TabletControl tablet, GrevOS.Agent.Entertainment.RadioService radio, GrevOS.Agent.Store.StoreService apps, HouseholdActions actions, ILogger<AiAgentService> logger)
+    RecipeFinder recipes, CalendarAccountService accounts, TabletControl tablet, GrevOS.Agent.Entertainment.RadioService radio, GrevOS.Agent.Store.StoreService apps, HouseholdActions actions, GrevMindLink hub, ILogger<AiAgentService> logger)
 {
     /// <summary>What one question's tools did: what changed, and a page to open.</summary>
     private sealed class Turn
@@ -47,6 +53,12 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         public AiShow? Show { get; set; }
         /// <summary>A guest asked (on a Dot): no family lists, supplies or calendar, and no changes to them.</summary>
         public bool Guest { get; init; }
+        public AskFor How { get; init; } = new();
+        public List<AiAction> Actions { get; } = [];
+        public List<AiSource> Sources { get; } = [];
+        public AiConfirm? Confirm { get; set; }
+        public string? RequestId { get; init; }
+        public IReadOnlyList<string> Remembered { get; init; } = [];
     }
 
     public const string HttpClientName = "ai";
@@ -183,23 +195,54 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     }
 
     /// <summary>Answers a question or command: household commands first (offline), then the connected agent.</summary>
-    public async Task<AiReply> AskAsync(string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, CancellationToken ct, bool guest = false)
+    public async Task<AiReply> AskAsync(string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, CancellationToken ct, bool guest = false, AskFor? how = null)
+    {
+        // Asked through GrevMind: it has the request already, and has looked at what it remembers.
+        if (how is not null) return await AnswerAsync(message, history, memberId, viewer, guest, how, how.RequestId, ct);
+        if (!guest && hub.Address() is not null && GrevMindLink.IsMemory(message)) return await hub.MemoryAsync(message, viewer, ct);
+        var id = Guid.NewGuid().ToString("N");
+        var began = System.Diagnostics.Stopwatch.StartNew();
+        var reply = await AnswerAsync(message, history, memberId, viewer, guest, new AskFor(Research: !guest && hub.Connected), id, ct);
+        hub.Report(id, message, guest ? null : memberId, reply, began.ElapsedMilliseconds);
+        return reply;
+    }
+
+    /// <summary>Does exactly what someone said yes to: only the kinds of call that ask first.</summary>
+    public async Task<AiReply> DoConfirmedAsync(string tool, JsonObject args, CancellationToken ct)
+    {
+        if (!NeedsYes.Contains(tool)) return new AiReply("That isn't something to say yes to. Nothing was changed.", "error", []);
+        var turn = new Turn();
+        var said = await RunToolAsync(tool, args, null, null, turn, ct);
+        return new AiReply(said, "grevos", turn.Changes) { Actions = turn.Actions };
+    }
+
+    private static readonly HashSet<string> NeedsYes = ["remove_calendar_event"];
+    private const string OnlyLooking = "This device can only look things up, so nothing was changed.";
+    private const string Rehearsed = "This would be done now. It's a rehearsal, so nothing was changed.";
+
+    private async Task<AiReply> AnswerAsync(string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, bool guest, AskFor how, string? requestId, CancellationToken ct)
     {
         if (!guest)
         {
-            var local = commands.Run(message, memberId, viewer);
+            var local = commands.Run(message, memberId, viewer, look: how.ReadOnly, outside: how.Outside);
+            if (local.Handled && local.Reply.Length == 0) return new AiReply(how.Rehearse ? Rehearsed : OnlyLooking, "grevos", []);
             if (local.Handled) return new AiReply(local.Reply, "grevos", local.Changes);
             if (lookups.Run(message, memberId, viewer, DateTime.Now) is { } quick) return new AiReply(quick, "grevos", []);
-            if (KitchenTimer.Asked(message) is { } timer) return new AiReply(timer.Reply, "grevos", [], timer.Show);
-            if (await actions.RunAsync(message, memberId, viewer, DateTime.Now, ct) is { } did) return new AiReply(did.Reply, "grevos", did.Changes);
+            if (KitchenTimer.Asked(message) is { } timer) return how.ReadOnly ? new AiReply(how.Rehearse ? Rehearsed : OnlyLooking, "grevos", []) : new AiReply(timer.Reply, "grevos", [], timer.Show);
+            if (await actions.RunAsync(message, memberId, viewer, DateTime.Now, ct, look: how.ReadOnly) is { } did)
+                return new AiReply(did.Reply.Length > 0 ? did.Reply : how.Rehearse ? Rehearsed : OnlyLooking, "grevos", did.Changes);
         }
-        if (await smartHome.CommandAsync(message, ct) is { } device) return new AiReply(device.Reply, "grevos", device.Change.Length > 0 ? [device.Change] : []);
+        if (!how.ReadOnly && await smartHome.CommandAsync(message, ct) is { } device) return new AiReply(device.Reply, "grevos", device.Change.Length > 0 ? [device.Change] : []);
 
         if (Connection is not { } connected)
         {
             return new AiReply("I can look after the shopping list and home supplies (try \"we've run out of milk\") and switch smart home devices (\"turn off the kitchen lights\"). For anything else, connect your AI in Settings → Local AI.", "grevos", []);
         }
-        var turn = new Turn { Guest = guest };
+        var turn = new Turn
+        {
+            Guest = guest, How = how, RequestId = requestId,
+            Remembered = how.Remembered ?? (guest ? [] : await hub.RememberedAsync(viewer, message, ct)),
+        };
         for (var attempt = 0; ; attempt++)
         {
             var connection = guest ? connected with { ShareHousehold = false } : connected;
@@ -212,7 +255,9 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                     "homeassistant" => await HomeAssistantAsync(connection, message, ct),
                     _ => await WebhookAsync(connection, message, history, memberId, viewer, turn, ct),
                 };
-                return new AiReply(string.IsNullOrWhiteSpace(reply) ? (turn.Show is { } shown ? shown.Title : "(The agent didn't say anything.)") : reply.Trim(), "agent", turn.Changes, turn.Show);
+                if (turn.Confirm is { } confirm) reply = confirm.Question;
+                return new AiReply(string.IsNullOrWhiteSpace(reply) ? (turn.Show is { } shown ? shown.Title : "(The agent didn't say anything.)") : reply.Trim(), "agent", turn.Changes, turn.Show)
+                    { Actions = turn.Actions, Sources = turn.Sources, Confirm = turn.Confirm };
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
             {
@@ -226,7 +271,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                     connected = found;
                     continue;
                 }
-                return new AiReply($"{connection.Name ?? "Your AI"} didn't answer: {Describe(ex)}", "error", turn.Changes);
+                return new AiReply($"{connection.Name ?? "Your AI"} didn't answer: {Describe(ex)}", "error", turn.Changes) { Actions = turn.Actions };
             }
         }
     }
@@ -307,13 +352,14 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
 
     private async Task<string> OpenAiAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, Turn turn, CancellationToken ct)
     {
-        var messages = Conversation(c, message, history, memberId);
+        var messages = Conversation(c, message, history, memberId, turn.Remembered);
         using var client = Client(store.GetSetting("ai.key"));
+        if (turn.RequestId is { } id && hub.Connected) client.DefaultRequestHeaders.TryAddWithoutValidation(GrevMindLink.RequestHeader, id);
         for (var round = 0; ; round++)
         {
             // Thinking off: small models that think (Qwen, DeepSeek) answer in a second instead of ten. Servers that don't know it ignore it.
             var request = new JsonObject { ["model"] = c.Model, ["messages"] = messages.DeepClone(), ["stream"] = false, ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false } };
-            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools(c.ShareHousehold, !turn.Guest);
+            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools(c.ShareHousehold, !turn.Guest && (!turn.How.ReadOnly || turn.How.Rehearse), turn.How);
             var body = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/chat/completions", request, ct);
             var reply = body?["choices"]?[0]?["message"] ?? throw new InvalidOperationException("The agent sent an answer GrevOS doesn't understand.");
             var calls = reply["tool_calls"]?.AsArray();
@@ -337,6 +383,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = call?["id"]?.GetValue<string>() ?? name, ["content"] = result });
                 if (SaysWhatItDid.Contains(name) && turn.Changes.Count > before) done.Add(result);
             }
+            if (turn.Confirm is not null) return "";
             if (round == 0 && calls.Count > 0 && done.Count == calls.Count) return string.Join(" ", done);
         }
     }
@@ -380,12 +427,13 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
 
     private async Task<string> OllamaAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, Turn turn, CancellationToken ct)
     {
-        var messages = Conversation(c, message, history, memberId);
+        var messages = Conversation(c, message, history, memberId, turn.Remembered);
         using var client = Client(store.GetSetting("ai.key"));
+        if (turn.RequestId is { } id && hub.Connected) client.DefaultRequestHeaders.TryAddWithoutValidation(GrevMindLink.RequestHeader, id);
         for (var round = 0; ; round++)
         {
             var request = new JsonObject { ["model"] = c.Model, ["messages"] = messages.DeepClone(), ["stream"] = false };
-            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools(c.ShareHousehold, !turn.Guest);
+            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools(c.ShareHousehold, !turn.Guest && (!turn.How.ReadOnly || turn.How.Rehearse), turn.How);
             var body = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/api/chat", request, ct);
             var reply = body?["message"] ?? throw new InvalidOperationException("The agent sent an answer GrevOS doesn't understand.");
             var calls = reply["tool_calls"]?.AsArray();
@@ -401,6 +449,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 messages.Add(new JsonObject { ["role"] = "tool", ["content"] = result });
                 if (SaysWhatItDid.Contains(name) && turn.Changes.Count > before) done.Add(result);
             }
+            if (turn.Confirm is not null) return "";
             if (round == 0 && calls.Count > 0 && done.Count == calls.Count) return string.Join(" ", done);
         }
     }
@@ -420,7 +469,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             ["history"] = new JsonArray(history.TakeLast(20).Select(m => (JsonNode)new JsonObject { ["role"] = m.Role, ["content"] = m.Content }).ToArray()),
             ["memberId"] = memberId,
             ["household"] = c.ShareHousehold ? HouseholdContext() : null,
-            ["tools"] = c.AllowActions ? Tools(c.ShareHousehold, !turn.Guest) : new JsonArray(),
+            ["tools"] = c.AllowActions ? Tools(c.ShareHousehold, !turn.Guest && (!turn.How.ReadOnly || turn.How.Rehearse), turn.How) : new JsonArray(),
             ["source"] = "grev-home",
         };
         using var content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json");
@@ -463,7 +512,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     /// With tools, the instructions never change, so the AI server keeps them worked out between questions and answers
     /// quicker; the time and who's asking go with the question. Without tools, the household goes in the instructions.
     /// </summary>
-    private JsonArray Conversation(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId)
+    private JsonArray Conversation(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, IReadOnlyList<string>? remembered = null)
     {
         var system = new StringBuilder();
         system.Append("You are the assistant on a family's Grev Home touchscreen in their kitchen. Answer briefly and warmly, ")
@@ -488,7 +537,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             if (members.Count > 0) who += " Family: " + string.Join(", ", members.Select(m => $"{m.Name} ({m.GrevId})")) + ".";
             // The coming week's dates, so "next Tuesday" is the same day whenever it's worked out.
             var week = string.Join(", ", Enumerable.Range(1, 7).Select(d => DateTime.Today.AddDays(d).ToString("ddd yyyy-MM-dd", CultureInfo.InvariantCulture)));
-            message = $"[{DateTime.Now.ToString("dddd d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture)}. Coming days: {week}.{who}]\n{message}";
+            message = $"[{DateTime.Now.ToString("dddd d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture)}. Coming days: {week}.{who}{Known(remembered)}]\n{message}";
         }
         var messages = new JsonArray { new JsonObject { ["role"] = "system", ["content"] = system.ToString() } };
         foreach (var m in history.TakeLast(20).Where(m => m.Role is "user" or "assistant" && !string.IsNullOrWhiteSpace(m.Content)))
@@ -498,6 +547,10 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         messages.Add(new JsonObject { ["role"] = "user", ["content"] = message });
         return messages;
     }
+
+    /// <summary>What GrevMind remembers that fits, as facts beside the question.</summary>
+    private static string Known(IReadOnlyList<string>? remembered) => remembered is not { Count: > 0 } ? ""
+        : " They've told you before: " + string.Join("; ", remembered.Take(5).Select(r => r.Replace('[', '(').Replace(']', ')').ReplaceLineEndings(" "))) + ".";
 
     /// <summary>What the agent may know: the date, the family's first names, today's and tomorrow's events and meals, the shopping list and low stock.</summary>
     public JsonObject HouseholdContext()
@@ -525,7 +578,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     }
 
     /// <summary>What the agent can look up and do (OpenAI tool format, which Ollama shares). Looking in the house needs ShareHousehold.</summary>
-    public static JsonArray Tools(bool household = true, bool changes = true)
+    public static JsonArray Tools(bool household = true, bool changes = true, AskFor? how = null)
     {
         static JsonObject Tool(string name, string description, JsonObject properties, params string[] required) => new()
         {
@@ -618,6 +671,10 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                     ["body"] = Str("The JSON body, for POST and PUT (optional)"),
                 }, "method", "path"),
         ];
+        // Only looking: nothing that opens or plays on the screen either.
+        if (how is { ReadOnly: true, Rehearse: false }) always.RemoveAll(t => !Looks.Contains(t["function"]!["name"]!.GetValue<string>()));
+        if (how is { Research: true }) always.Add(Tool("search_web", "Search the web for news, or facts that change or you aren't sure of. Say which site it came from. Put nothing about the family in the search.",
+            new JsonObject { ["query"] = Str("What to search for, e.g. 'M4 traffic today'") }, "query"));
         return changes ? [.. lookups, .. always, .. actions] : [.. lookups, .. always];
     }
 
@@ -659,8 +716,32 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         ["search"] = ("search", "", "Search"),
     };
 
-    /// <summary>Runs one tool for the agent and returns a short result for it to read.</summary>
+    /// <summary>Tools that only look.</summary>
+    private static readonly HashSet<string> Looks = ["get_shopping_list", "get_home_supplies", "check_stock", "food_to_use_up", "get_weather", "meal_ideas", "find_our_recipes", "get_calendar", "search_web", "tablet_actions"];
+
+    /// <summary>What another device may reach of the tablet's own calls: everyday things, and never a removal.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(GET|POST|PUT) /?(api/)?(chores|lists|meals|inventory|weather|radio|sound|routines|recipes|coming-up|bins|events)(/|\?|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex Everyday();
+
+    /// <summary>Runs one tool for the agent, if this request may, and notes what came of it.</summary>
     private async Task<string> RunToolAsync(string name, JsonObject args, string? memberId, string? viewer, Turn turn, CancellationToken ct)
+    {
+        var before = turn.Changes.Count;
+        var call = name == "tablet_do" ? $"{args["method"]?.ToString().Trim().ToUpperInvariant()} {args["path"]?.ToString().Trim()}" : "";
+        string result;
+        if (turn.How.ReadOnly && !Looks.Contains(name) && !call.StartsWith("GET ", StringComparison.Ordinal)) result = turn.How.Rehearse ? Rehearsed : OnlyLooking;
+        else if (turn.How.Outside && name == "tablet_do" && (!Everyday().IsMatch(call) || call.Contains("..", StringComparison.Ordinal))) result = "That can only be done on the tablet itself. Nothing was changed.";
+        else if (turn.How.Outside && NeedsYes.Contains(name))
+        {
+            turn.Confirm ??= new AiConfirm(name, (JsonObject)args.DeepClone(), $"Shall I take '{args["title"]}' off the calendar on {(DateOnly.TryParse(args["date"]?.ToString(), CultureInfo.InvariantCulture, out var day) ? day.ToString("dddd d MMMM", CultureInfo.InvariantCulture) : "that day")}?");
+            result = "They need to say yes first. Nothing was removed.";
+        }
+        else result = await RunAsync(name, args, memberId, viewer, turn, ct);
+        turn.Actions.Add(new AiAction(name, (JsonObject)args.DeepClone(), result, turn.Changes.Count > before));
+        return result;
+    }
+
+    private async Task<string> RunAsync(string name, JsonObject args, string? memberId, string? viewer, Turn turn, CancellationToken ct)
     {
         string Arg(string key) => args[key]?.ToString()?.Trim() ?? "";
         var household = !turn.Guest && (Connection?.ShareHousehold ?? false);
@@ -678,6 +759,11 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 if (!DateTime.TryParseExact(Arg("from"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from)) from = now.Date;
                 if (!DateTime.TryParseExact(Arg("to"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var to) || to <= from) to = from.AddDays(1);
                 return lookups.Calendar(from, to > from.AddDays(31) ? from.AddDays(31) : to, viewer, null, now);
+            case "search_web" when turn.How.Research:
+                if (Arg("query") is not { Length: > 2 and <= 240 } query) return "Say what to search for.";
+                var (found, sources) = await hub.ResearchAsync(query, turn.RequestId, ct);
+                turn.Sources.AddRange(sources);
+                return found;
             case "set_timer":
                 if (!double.TryParse(Arg("minutes"), NumberStyles.Float, CultureInfo.InvariantCulture, out var minutes) || KitchenTimer.Start(minutes, Arg("label")) is not { } timer) return "Timers can be from a second to 24 hours. Nothing was started.";
                 turn.Show = timer.Show;

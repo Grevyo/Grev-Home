@@ -17,11 +17,14 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
     GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.SchoolService school, GrevOS.Agent.Data.HomeStore store, MealShopping meals)
 {
     /// <param name="viewer">Who is unlocked, for adding to their private lists.</param>
-    public CommandResult Run(string text, string? memberId, string? viewer = null)
+    /// <param name="look">Nothing may change: a command that would is Handled, with no reply.</param>
+    /// <param name="outside">Asked on another device, whose words may leave the house: not the Wi-Fi password or anyone's money.</param>
+    public CommandResult Run(string text, string? memberId, string? viewer = null, bool look = false, bool outside = false)
     {
         var said = Clean(text);
         if (said.Length == 0) return new CommandResult(false, "", []);
 
+        if (outside && (WifiPattern().IsMatch(said) || MoneyPattern().IsMatch(said))) return new CommandResult(true, "I only say that on the tablet or a GrevDot.", []);
         if (BinsPattern().IsMatch(said)) return Bins(DateOnly.FromDateTime(DateTime.Now));
         if (MealPattern().Match(said) is { Success: true } meal) return Meal(meal.Groups["meal"].Value, meal.Groups["tomorrow"].Success);
         if (CookPattern().IsMatch(said) && Cook() is { } ideas) return ideas;
@@ -30,6 +33,9 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         if (WifiPattern().IsMatch(said)) return GuestWifi();
         if (HomeworkPattern().Match(said) is { Success: true } hw) return Homework(hw.Groups["name"].Value, memberId);
         if (BirthdayPattern().Match(said) is { Success: true } bd) return Birthday(bd.Groups["name"].Value, bd.Groups["old"].Success, memberId);
+
+        if (look && (RunOutPattern().IsMatch(said) || AddToListPattern().IsMatch(said) || NeedPattern().IsMatch(said) || UsedPattern().IsMatch(said) || BoughtPattern().IsMatch(said)))
+            return new CommandResult(true, "", []);
 
         if (RunOutPattern().Match(said) is { Success: true } runOut) return RanOut(Items(runOut.Groups["items"].Value), memberId);
 

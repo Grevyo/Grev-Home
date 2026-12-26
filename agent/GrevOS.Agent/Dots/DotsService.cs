@@ -762,6 +762,15 @@ public sealed partial class DotsService
         return new(Say: show.Screen == "music" ? $"Playing {show.Title} on the screen." : say, Show: show);
     }
 
+    /// <summary>Opens an answer's page on the screen for something other than a Dot, and says where it really is.</summary>
+    public string ShowFor(string who, string say, AiShow? show)
+    {
+        if (show is null) return say;
+        if (_sessions.LockedNow && show.Screen != KitchenTimer.Screen) return $"I found {show.Title}, but the screen's locked, so it can't open. Unlock it and ask again.";
+        ShowOnScreen(show, show.Screen == KitchenTimer.Screen ? "" : say, who);
+        return show.Screen == "music" ? $"Playing {show.Title} on the screen." : say;
+    }
+
     /// <summary>
     /// A song's sound for the screen to play on its own (its "sound" page: a station, like the radio), from the GrevDots
     /// audio service on the voice server, which is the server the AI is on. Null when there's no AI to find it by.

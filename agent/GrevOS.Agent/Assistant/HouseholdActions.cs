@@ -20,8 +20,8 @@ public sealed record ActionResult(string Reply, params IReadOnlyList<string> Cha
 public sealed partial class HouseholdActions(HomeStore store, OrganiserService organiser, InventoryService inventory, CalendarService calendar,
     WeatherService weather, HomeLookups lookups)
 {
-    /// <summary>Does it, or null when it isn't one of these (nothing has been touched).</summary>
-    public async Task<ActionResult?> RunAsync(string text, string? memberId, string? viewer, DateTime now, CancellationToken ct)
+    /// <summary>Does it, or null when it isn't one of these (nothing has been touched). Only looking, one that would change something comes back with no reply.</summary>
+    public async Task<ActionResult?> RunAsync(string text, string? memberId, string? viewer, DateTime now, CancellationToken ct, bool look = false)
     {
         var said = SpacePattern().Replace(WakePattern().Replace(text.Trim().ToLowerInvariant().Replace('’', '\''), ""), " ").Trim().TrimEnd('.', '!', '?').Trim();
         if (said.Length is 0 or > 200) return null;
@@ -33,6 +33,8 @@ public sealed partial class HouseholdActions(HomeStore store, OrganiserService o
             var when = SpokenWhen.Parse(said, now);
             return when.Problem is null ? await WeatherAsync(when.Day ?? DateOnly.FromDateTime(now), now, ct) : null;
         }
+        if (look && !TwoJobsPattern().IsMatch(said) && (OffListPattern().IsMatch(said) || DonePattern().IsMatch(said) || MovePattern().IsMatch(said) || RemindPattern().IsMatch(said)
+            || EventPattern().Match(said) is { Success: true } e && (e.Groups["calendar"].Success || AppointmentPattern().IsMatch(e.Groups["what"].Value)))) return new("");
         if (OffListPattern().Match(said) is { Success: true } off) return OffList(HouseholdCommands.Items(off.Groups["items"].Value));
         if (DonePattern().Match(said) is { Success: true } done) return FinishChore(done.Groups["chore"].Value, memberId, now, sure: false);
 
