@@ -119,6 +119,65 @@ public sealed class GrevMindLinkTests(AgentFixture agent) : IClassFixture<AgentF
         Assert.Empty((await Worker.AnswerAsync(new JsonObject { ["kind"] = "do", ["tool"] = "tablet_do", ["arguments"] = new JsonObject { ["method"] = "POST", ["path"] = "/api/chores" } }, default)).Changes);
     }
 
+    [Theory]
+    [InlineData("the vet can only fit us in at 11 now instead", "tomorrow at 11am", 8, 11)] // the AI made up the day
+    [InlineData("the vet's been put back to half 5", "today at 5:30pm", 8, 17)]
+    [InlineData("the vet can only do tomorrow at 11 now", "tomorrow at 11am", 1, 11)] // they said it
+    [InlineData("can the vet be a day later", "in 9 days", 9, 16)]
+    public async Task A_new_time_without_a_day_stays_on_the_same_day(string said, string to, int days, int hour)
+    {
+        foreach (var old in Calendar.GetLocalEvents().Where(e => e.Title == "Vet").ToList()) Calendar.DeleteLocalEvent(old.Id);
+        var start = DateTime.Today.AddDays(8).AddHours(16);
+        Calendar.SaveLocalEvent(new LocalEvent("", "Vet", false, start.ToUniversalTime(), start.AddHours(1).ToUniversalTime(), null, null, null, null));
+        Model(("move_calendar_event", new { title = "vet", to }));
+        var reply = await Job(said);
+        Assert.Single(reply.Changes);
+        var now = Assert.Single(Calendar.GetLocalEvents(), e => e.Title == "Vet").Start.ToLocalTime();
+        Assert.Equal((DateTime.Today.AddDays(days), hour), (now.Date, now.Hour));
+    }
+
+    [Theory]
+    [InlineData("school rang, parents evening is at half 4 now")]
+    [InlineData("school have rung again, they want us at parents evening at half 4")]
+    public async Task A_change_to_something_there_already_is_not_added_twice(string said)
+    {
+        foreach (var old in Calendar.GetLocalEvents().Where(e => e.Title == "Parents' evening").ToList()) Calendar.DeleteLocalEvent(old.Id);
+        var start = DateTime.Today.AddDays(3).AddHours(14);
+        Calendar.SaveLocalEvent(new LocalEvent("", "Parents' evening", false, start.ToUniversalTime(), start.AddHours(1).ToUniversalTime(), null, null, null, null));
+        Model(("add_calendar_event", new { title = "Parents evening", when = "tomorrow at 4pm" }));
+        Model(("move_calendar_event", new { title = "parents evening", to = "4pm" })); // half 4, heard as 4
+        var reply = await Job(said);
+        Assert.Single(reply.Changes);
+        Assert.Equal(start.Date.AddHours(16.5), Assert.Single(Calendar.GetLocalEvents(), e => e.Title.StartsWith("Parents", StringComparison.Ordinal)).Start.ToLocalTime());
+
+        // A second one is still added when that's what they want.
+        Model(("add_calendar_event", new { title = "Parents' evening", when = "in 5 days at 4pm" }));
+        Assert.Single((await Job("there's another parents evening now, in 5 days at 4pm")).Changes);
+        Assert.Equal(2, Calendar.GetLocalEvents().Count(e => e.Title == "Parents' evening"));
+        foreach (var old in Calendar.GetLocalEvents().Where(e => e.Title == "Parents' evening").ToList()) Calendar.DeleteLocalEvent(old.Id);
+    }
+
+    [Fact]
+    public async Task A_day_said_before_the_time_still_adds_a_second_one()
+    {
+        var start = DateTime.Today.AddDays(8).AddHours(16);
+        Calendar.SaveLocalEvent(new LocalEvent("", "Optician", false, start.ToUniversalTime(), start.AddHours(1).ToUniversalTime(), null, null, null, null));
+        Model(("add_calendar_event", new { title = "Optician", when = "in 3 days at 3pm" }));
+        await agent.Services.GetRequiredService<AiAgentService>().AskAsync("3 please", [new AiMessage("user", "add the optician in 3 days"), new AiMessage("assistant", "What time?")], null, null, default);
+        Assert.Equal(2, Calendar.GetLocalEvents().Count(e => e.Title == "Optician"));
+    }
+
+    [Fact]
+    public async Task A_day_offered_just_before_counts_as_said()
+    {
+        foreach (var old in Calendar.GetLocalEvents().Where(e => e.Title == "Vet").ToList()) Calendar.DeleteLocalEvent(old.Id);
+        var start = DateTime.Today.AddDays(8).AddHours(16);
+        Calendar.SaveLocalEvent(new LocalEvent("", "Vet", false, start.ToUniversalTime(), start.AddHours(1).ToUniversalTime(), null, null, null, null));
+        Model(("move_calendar_event", new { title = "vet", to = "tomorrow at 11am" }));
+        await agent.Services.GetRequiredService<AiAgentService>().AskAsync("yes please", [new AiMessage("assistant", "Shall I move the vet to tomorrow at 11am?")], null, null, default);
+        Assert.Equal(DateTime.Today.AddDays(1), Assert.Single(Calendar.GetLocalEvents(), e => e.Title == "Vet").Start.ToLocalTime().Date);
+    }
+
     [Fact]
     public async Task Research_and_what_is_remembered_reach_the_ai_and_the_sources_come_back()
     {

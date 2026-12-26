@@ -141,26 +141,34 @@ public sealed partial class HouseholdActions(HomeStore store, OrganiserService o
         return new($"Added {title} to the calendar for {spoken}.", $"Calendar: {title}, {spoken}");
     }
 
-    /// <summary>Moves one event to another day, time or both; what isn't said stays as it was.</summary>
+    /// <summary>Whether those words name that event, whatever the capitals and apostrophes ("parents evening").</summary>
+    public static bool Named(string title, string words)
+    {
+        string a = Plain(title), b = Plain(words);
+        return a.Length > 0 && b.Length > 0 && (a.Contains(b, StringComparison.Ordinal) || b.Contains(a, StringComparison.Ordinal));
+        static string Plain(string s) => s.Trim().ToLowerInvariant().Replace("'", "").Replace("’", "");
+    }
+
     /// <summary>When something is, by its name: the next few on the calendar. Not sure it's an event: null when there's none.</summary>
     public ActionResult? FindEvent(string title, string? viewer, DateTime now, bool sure = true)
     {
         var words = TitlePattern().Replace(title.Trim().ToLowerInvariant(), "").Trim();
         if (words.Length < 3) return sure ? new("Which event?") : null;
         var found = calendar.GetEvents(now.Date.ToUniversalTime(), now.Date.AddDays(366).ToUniversalTime(), viewer)
-            .Where(e => !e.Missed && (e.Title.Contains(words, StringComparison.OrdinalIgnoreCase) || words.Contains(e.Title, StringComparison.OrdinalIgnoreCase)))
+            .Where(e => !e.Missed && Named(e.Title, words))
             .OrderBy(e => e.Start, StringComparer.Ordinal).Take(3).ToList();
         if (found.Count == 0) return sure ? new($"There's no '{words}' on the calendar in the next year.") : null;
         return new(string.Join(" ", found.Select(e => $"{e.Title} is {Said(e, now)}.")));
     }
 
+    /// <summary>Moves one event to another day, time or both; what isn't said stays as it was.</summary>
     public ActionResult MoveEvent(string title, DateOnly? on, DateOnly? toDay, TimeOnly? toTime, string? viewer, DateTime now)
     {
         var words = TitlePattern().Replace(title.Trim().ToLowerInvariant(), "").Trim();
         if (words.Length == 0) return new("Which event? Nothing was moved.");
         var start = on?.ToDateTime(TimeOnly.MinValue) ?? now.Date;
         var found = calendar.GetEvents(start.ToUniversalTime(), (on is null ? start.AddDays(120) : start.AddDays(1)).ToUniversalTime(), viewer)
-            .Where(e => !e.Shift && (e.Title.Contains(words, StringComparison.OrdinalIgnoreCase) || words.Contains(e.Title, StringComparison.OrdinalIgnoreCase)))
+            .Where(e => !e.Shift && Named(e.Title, words))
             .DistinctBy(e => (e.SourceId, e.EventId)).OrderBy(e => e.Start, StringComparer.Ordinal).ToList();
         if (found.Count == 0) return new($"There's no '{words}' on the calendar{(on is { } d ? $" {SpokenWhen.Say(d, null, now)}" : "")}. Nothing was moved.");
         if (found.Count > 1) return new($"Which one: {string.Join(", or ", found.Take(4).Select(e => $"{e.Title} {Said(e, now)}"))}?");

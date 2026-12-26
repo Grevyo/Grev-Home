@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using GrevOS.Agent.Calendar;
 using GrevOS.Agent.Data;
 using GrevOS.Agent.Kitchen;
@@ -62,6 +63,9 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         public bool FromWeb { get; set; }
         /// <summary>They asked something and wanted nothing changed, so nothing is.</summary>
         public bool JustAsked { get; init; }
+        /// <summary>What they said, and what was said just before; empty when there were no words (a yes pressed on a screen).</summary>
+        public string Said { get; init; } = "";
+        public IReadOnlyList<string> Before { get; init; } = [];
         public string? RequestId { get; init; }
         public IReadOnlyList<string> Remembered { get; init; } = [];
     }
@@ -246,6 +250,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         var turn = new Turn
         {
             Guest = guest, How = how, RequestId = requestId, JustAsked = OnlyAQuestion(message),
+            Said = message, Before = [.. history.TakeLast(6).Select(h => h.Content)],
             Remembered = how.Remembered ?? (guest ? [] : await hub.RememberedAsync(viewer, message, ct)),
         };
         for (var attempt = 0; ; attempt++)
@@ -713,7 +718,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                     ["start"] = Str("Only if they said it: start time, HH:mm"),
                     ["end"] = Str("Only if they said it: end time, HH:mm"),
                 }, "date"),
-            Tool("add_calendar_event", "Add an event or a reminder to the family calendar. Not for work shifts (that's add_work_shift). If they didn't say what it is or when, ask them first (one short question): never guess a time.",
+            Tool("add_calendar_event", "Add an event or a reminder to the family calendar. Not for work shifts (that's add_work_shift). If they didn't say what it is or when, ask them first (one short question): never guess a time. For something there already that has changed, use move_calendar_event.",
                 new JsonObject
                 {
                     ["title"] = Str("What it is, e.g. 'Dentist' or 'Ring mum'"),
@@ -721,7 +726,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                     ["end"] = Str("Only if they said it: end, local time like 2026-12-05T16:30"),
                     ["location"] = Str("Where (optional)"),
                 }, "title", "when"),
-            Tool("move_calendar_event", "Move an event on the family calendar to another day or time. It finds the event itself.",
+            Tool("move_calendar_event", "Move an event on the family calendar to another day or time. It finds the event itself, so never ask which day it is on. Given only a time, it stays on its day.",
                 new JsonObject { ["title"] = Str("Its title, e.g. 'Dentist'"), ["to"] = Str("The new day, time or both in their own words, e.g. '4pm' or 'Tuesday at 10am'"), ["on"] = Str("Only if they said it: the day it's on now, in their own words") }, "title", "to"),
             Tool("remove_from_shopping_list", "Take something off the shopping list.", new JsonObject { ["item"] = Str("e.g. 'milk'") }, "item"),
             Tool("finish_chore", "Mark one of today's chores as done.", new JsonObject { ["chore"] = Str("e.g. 'dishwasher'") }, "chore"),
@@ -891,8 +896,8 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         if (name == "add_work_shift") return AddShift(Arg("person"), Arg("date"), Arg("start"), Arg("end"), memberId, changes);
         ActionResult? did = name switch
         {
-            "add_calendar_event" => AddEvent(Arg("title"), Arg("when") is { Length: > 0 } said ? said : Arg("start"), Arg("end"), Arg("location"), now),
-            "move_calendar_event" => MoveEvent(Arg("title"), Arg("on"), Arg("to"), viewer, now),
+            "add_calendar_event" => AddEvent(Arg("title"), Arg("when") is { Length: > 0 } said ? said : Arg("start"), Arg("end"), Arg("location"), viewer, now, turn),
+            "move_calendar_event" => MoveEvent(Arg("title"), Arg("on"), Arg("to"), viewer, now, turn),
             "remove_from_shopping_list" when Arg("item").Length is > 0 and <= 80 => actions.OffList([Arg("item")]),
             "finish_chore" => actions.FinishChore(Arg("chore"), memberId, now),
             _ => null,
@@ -990,30 +995,69 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     }
 
     /// <summary>The day and time are worked out here from the words, never by the AI.</summary>
-    private ActionResult AddEvent(string title, string when, string end, string location, DateTime now)
+    private ActionResult AddEvent(string title, string when, string end, string location, string? viewer, DateTime now, Turn turn)
     {
         var at = SpokenWhen.Parse(when, now);
         if (at.Problem is { } problem) return new($"{problem} Nothing was added.");
         if (at.Day is null && at.Time is null) return new("When is it? Ask them. Nothing was added.");
+        // "The dentist need us at half 4 now" is about the one there already, not a second one.
+        // The same when they said no day at all: whatever day the AI has, it made up.
+        if (turn.Said.Length > 0 && !AnotherWords().IsMatch(turn.Said) && (ChangeWords().IsMatch(turn.Said) || !SaidDay(turn, at.Day ?? DateOnly.MinValue, now)) && OnlyDay(title, viewer) is { } there)
+            return new($"'{there.Title}' is already on the calendar on {there.Day}, and this sounds like a change to it. Use move_calendar_event with the new time. Nothing was added.");
         var day = at.Day ?? DateOnly.FromDateTime(at.Time > TimeOnly.FromDateTime(now) ? now : now.AddDays(1));
         DateTime? to = DateTime.TryParse(end, CultureInfo.InvariantCulture, DateTimeStyles.None, out var e) ? e : null;
         return actions.AddEvent(title, day, at.Time, to, location, now);
     }
 
-    private ActionResult MoveEvent(string title, string on, string to, string? viewer, DateTime now)
+    private ActionResult MoveEvent(string title, string on, string to, string? viewer, DateTime now, Turn turn)
     {
         var at = SpokenWhen.Parse(to, now);
+        // "They can only do 11 now" says no day, so it stays on its own: the AI sometimes fills in today or tomorrow.
+        if (at.Problem is null && at.Day is { } day && !SaidDay(turn, day, now)) at = at with { Day = null };
+        // "Half 4" sometimes comes back as 4: when they said just one time and it's that hour, theirs is the right one.
+        if (at.Time is { } time && OnlyTime(turn.Said, now) is { } theirs && theirs != time && theirs.Hour % 12 == time.Hour % 12) at = at with { Time = theirs };
         if (at.Problem is { } problem) return new($"{problem} Nothing was moved.");
         if (at.Day is null && at.Time is null) return new("When should it move to? Ask them. Nothing was moved.");
         return actions.MoveEvent(title, SpokenWhen.Parse(on, now).Day, at.Day, at.Time, viewer, now);
     }
+
+    /// <summary>The time they said, when they said exactly one.</summary>
+    private static TimeOnly? OnlyTime(string said, DateTime now)
+    {
+        var first = SpokenWhen.Parse(said, now);
+        return first.Problem is null && first.Time is { } time && SpokenWhen.Parse(first.Rest, now).Time is null ? time : null;
+    }
+
+    [GeneratedRegex(@"\b(now|instead|rather than|any ?more|moved|moving|changed|shifted|rescheduled|pushed|brought forward|put back|(later|earlier) than)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ChangeWords();
+    [GeneratedRegex(@"\b(add|book|another|new|second|extra|also|as well|too)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex AnotherWords();
+
+    /// <summary>Whether a day came from them: they said one, however they put it, or this one was mentioned just before.</summary>
+    private static bool SaidDay(Turn turn, DateOnly day, DateTime now)
+    {
+        if (turn.Said.Length == 0 || DayWords().IsMatch(turn.Said) || SpokenWhen.Parse(turn.Said, now).Day is not null) return true;
+        foreach (var text in turn.Before)
+        {
+            var left = text;
+            for (var i = 0; i < 8 && SpokenWhen.Parse(left, now) is { Day: { } mentioned } found; i++)
+            {
+                if (mentioned == day) return true;
+                left = found.Rest;
+            }
+        }
+        return false;
+    }
+
+    [GeneratedRegex(@"\b(\w*day|days|weeks?|months?|fortnight|weekend|tomorrow|tomoz|tmrw|tonight|mon|tues?|weds?|thurs?|fri|sat|sun|christmas|easter|new year|(jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)[a-z]*|\d+(st|nd|rd|th)|\d+[/-]\d+)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex DayWords();
 
     /// <summary>The one event coming up by that name; null when there are none, or several to choose from.</summary>
     private (string Title, string Day)? OnlyDay(string title, string? viewer)
     {
         if (title.Trim().Length < 3) return null;
         var days = calendar.GetEvents(DateTime.Today.ToUniversalTime(), DateTime.Today.AddDays(366).ToUniversalTime(), viewer)
-            .Where(e => !e.Shift && e.Title.Contains(title.Trim(), StringComparison.OrdinalIgnoreCase)).Take(2)
+            .Where(e => !e.Shift && HouseholdActions.Named(e.Title, title)).Take(2)
             .Select(e => (e.Title, e.AllDay ? e.Start[..10] : DateTimeOffset.Parse(e.Start, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal).ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))).ToList();
         return days.Count == 1 ? days[0] : null;
     }
