@@ -32,7 +32,10 @@ if [ -d /sys/module/intel_ipu6_isys ]; then camera=",WebRtcPipeWireCamera"; fi
 # rasterisation, straight into its own memory), so the 2736x1824 screen isn't drawn by the processor.
 # Chromium's own background work (checking for component updates, sync, crash reports) is switched off: the screen
 # only shows Grev Home, and GrevOS updates it. Its disk cache is kept small.
-exec cage -d -s -- /usr/lib/grevos/kiosk/kiosk-session chromium \
+#
+# Signing in gives the session one privilege (waking the tablet by an alarm) that the camera's permission service doesn't
+# have. Linux then won't let that service see who's asking, so it refuses and the browser waits for good: it's dropped.
+exec setpriv --ambient-caps=-all --inh-caps=-all -- cage -d -s -- /usr/lib/grevos/kiosk/kiosk-session chromium \
     --kiosk \
     --ozone-platform=wayland \
     --user-data-dir="$profile" \
