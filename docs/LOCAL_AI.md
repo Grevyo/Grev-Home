@@ -17,3 +17,18 @@ Umbrel and the like run each AI app on its own port, so Grev Home tries these:
 
 For an app on another port, add it to the address (`192.168.1.50:4000`). Ollama needs no key. Open WebUI needs an API
 key, made in its own settings under Account.
+
+## When the AI is GrevMind
+
+If the connected AI is GrevMind on the family's server, the tablet links to it by itself, with the same address and key. The tablet always
+calls out, so nothing on it is opened to the network.
+
+- **Everyday requests need no AI.** Lists, supplies, the calendar, chores, timers and reminders are understood by the tablet, and work with the
+  server or the internet down.
+- **What's said to be done was done.** If the AI claims a change that no tool made, it's asked once more, and then the answer says nothing was changed. A plain question never changes anything.
+- **Other devices** GrevMind lets in can ask the tablet things. They get everyday jobs only: never the Wi-Fi password or money, and nothing
+  comes off the calendar without a yes. A device that may only look changes nothing.
+- "Remember that…" and "forget that…" go to GrevMind's memory. "Remember to…" is still a reminder.
+- What was asked and done goes to GrevMind's history, which the family can see and clear in its Control Centre.
+
+Without GrevMind, all of this is simply off and everything else works as before.
