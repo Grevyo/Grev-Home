@@ -196,20 +196,20 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
 
         var reply = await Ask("Can you sort out candles for Saturday's cake?");
         Assert.Equal("agent", reply.GetProperty("source").GetString());
-        Assert.Equal("Done - candles are on the list.", reply.GetProperty("reply").GetString());
+        // What the tool did is the answer: the AI isn't asked to say it again its own way.
+        Assert.Equal("Added Birthday candles to the shopping list.", reply.GetProperty("reply").GetString());
         Assert.Contains(reply.GetProperty("changes").EnumerateArray(), c => c.GetString()!.Contains("Birthday candles"));
+        queue.Clear();
 
         var sent = agent.Feeds.Seen.Where(s => s.Url == url).ToList();
         Assert.Equal("Bearer k1", sent[^1].Auth);
-        var first = JsonNode.Parse(sent[^2].Body)!;
+        var first = JsonNode.Parse(Assert.Single(sent).Body)!;
         Assert.Equal("llama3", first["model"]!.GetValue<string>());
         // With tools the instructions never change (so the server keeps them worked out); the time goes with the question.
         Assert.DoesNotContain("shoppingList", first["messages"]![0]!["content"]!.GetValue<string>());
         Assert.StartsWith("[", first["messages"]!.AsArray()[^1]!["content"]!.GetValue<string>());
         Assert.False(first["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
-        Assert.Equal(19, first["tools"]!.AsArray().Count);
-        var second = JsonNode.Parse(sent[^1].Body)!;
-        Assert.Equal("tool", second["messages"]!.AsArray()[^1]!["role"]!.GetValue<string>());
+        Assert.Equal(28, first["tools"]!.AsArray().Count);
     }
 
     [Fact]
@@ -350,13 +350,13 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         var reply = await Ask("remove the dentist on 2 March");
         Assert.DoesNotContain(calendar.GetLocalEvents(), e => e.Title == "Dentist");
         Assert.Contains("Calendar: removed Dentist", reply.GetProperty("changes")[0].GetString());
-        var told = JsonNode.Parse(agent.Feeds.Seen.Last(x => x.Url == gm + "/chat/completions").Body)!["messages"]!.AsArray()[^1]!;
-        Assert.Contains("Removed 'Dentist'", told["content"]!.GetValue<string>());
+        Assert.Contains("Removed 'Dentist'", reply.GetProperty("reply").GetString());
+        queue.Clear();
 
         // Gone already: the AI is told plainly that nothing was removed.
         Remove("dentist");
         await Ask("remove the dentist on 2 March");
-        told = JsonNode.Parse(agent.Feeds.Seen.Last(x => x.Url == gm + "/chat/completions").Body)!["messages"]!.AsArray()[^1]!;
+        var told = JsonNode.Parse(agent.Feeds.Seen.Last(x => x.Url == gm + "/chat/completions").Body)!["messages"]!.AsArray()[^1]!;
         Assert.Contains("Nothing was removed", told["content"]!.GetValue<string>());
     }
 
@@ -378,7 +378,10 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
                 choices = new[] { new { message = new { role = "assistant", content = (string?)null, tool_calls = new[] { new { id = "c1", type = "function", function = new { name = "add_work_shift", arguments = JsonSerializer.Serialize(args) } } } } } },
             }));
             queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Done." } } } }));
-            await Ask("add a shift");
+            var reply = await Ask("add a shift");
+            queue.Clear();
+            // Added: that's the answer. Not added: the AI is told why.
+            if (reply.GetProperty("changes").GetArrayLength() > 0) return reply.GetProperty("reply").GetString()!;
             return JsonNode.Parse(agent.Feeds.Seen.Last(x => x.Url == gm + "/chat/completions").Body)!["messages"]!.AsArray()[^1]!["content"]!.GetValue<string>();
         }
         DateTime Local(int day, int hour) => new DateTime(2027, 3, day, hour, 0, 0, DateTimeKind.Local).ToUniversalTime();

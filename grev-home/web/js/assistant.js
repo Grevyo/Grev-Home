@@ -6,7 +6,7 @@ import { api } from './api.js';
 import { h, openKeyboard, toast } from './ui.js';
 import { state, go } from './main.js';
 import { foundVideo } from './views/videos.js';
-import { startTimer, stopTimer, timerSummaries } from './views/kitchen.js';
+import { startTimer, startTimerFor, stopTimer, timerSummaries } from './views/kitchen.js';
 import { parseTimerCommand, durationWords, isTimer } from './timer-words.js';
 
 /** @type {{ role: 'user' | 'assistant', content: string, source?: string, changes?: string[] }[]} */
@@ -62,8 +62,9 @@ export function openAssistant(asked) {
     try {
       const reply = await api.askAi(text, previous, state.member ? state.member.grevId : null);
       history.push({ role: 'assistant', content: reply.reply, source: reply.source, changes: reply.changes });
+      if (reply.show && reply.show.screen === 'timer') startTimerFor(reply.show.part, reply.show.title);
       // It opened something (a video, recipes): show it, with the answer over it.
-      if (reply.show) {
+      else if (reply.show) {
         busy = false;
         status.textContent = '';
         foundVideo(reply.show.part, reply.show.title);

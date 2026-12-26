@@ -17,11 +17,14 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
     GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.SchoolService school, GrevOS.Agent.Data.HomeStore store, MealShopping meals)
 {
     /// <param name="viewer">Who is unlocked, for adding to their private lists.</param>
-    public CommandResult Run(string text, string? memberId, string? viewer = null)
+    /// <param name="look">Nothing may change: a command that would is Handled, with no reply.</param>
+    /// <param name="outside">Asked on another device, whose words may leave the house: not the Wi-Fi password or anyone's money.</param>
+    public CommandResult Run(string text, string? memberId, string? viewer = null, bool look = false, bool outside = false)
     {
         var said = Clean(text);
         if (said.Length == 0) return new CommandResult(false, "", []);
 
+        if (outside && (WifiPattern().IsMatch(said) || MoneyPattern().IsMatch(said))) return new CommandResult(true, OnlyHere, []);
         if (BinsPattern().IsMatch(said)) return Bins(DateOnly.FromDateTime(DateTime.Now));
         if (MealPattern().Match(said) is { Success: true } meal) return Meal(meal.Groups["meal"].Value, meal.Groups["tomorrow"].Success);
         if (CookPattern().IsMatch(said) && Cook() is { } ideas) return ideas;
@@ -31,6 +34,13 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         if (HomeworkPattern().Match(said) is { Success: true } hw) return Homework(hw.Groups["name"].Value, memberId);
         if (BirthdayPattern().Match(said) is { Success: true } bd) return Birthday(bd.Groups["name"].Value, bd.Groups["old"].Success, memberId);
 
+        // Two different jobs in one sentence, or "put it on the list" (whatever "it" was), are for the AI, which has the conversation.
+        if (TwoJobsPattern().IsMatch(said) || PointingPattern().IsMatch(said)) return new CommandResult(false, "", []);
+        if (VaguePattern().IsMatch(said)) return new CommandResult(true, "What should I add to the list?", []);
+
+        if (look && (RunOutPattern().IsMatch(said) || AddToListPattern().IsMatch(said) || NeedPattern().IsMatch(said) || UsedPattern().IsMatch(said) || BoughtPattern().IsMatch(said)))
+            return new CommandResult(true, "", []);
+
         if (RunOutPattern().Match(said) is { Success: true } runOut) return RanOut(Items(runOut.Groups["items"].Value), memberId);
 
         if (AddToListPattern().Match(said) is { Success: true } add)
@@ -38,7 +48,8 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
             var list = add.Groups["list"].Value.Trim();
             return AddToList(Items(add.Groups["items"].Value), list is "shopping" or "" ? null : list, memberId, viewer);
         }
-        if (NeedPattern().Match(said) is { Success: true } need) return AddToList(Items(need.Groups["items"].Value), null, memberId);
+        // "Remind me to buy a card on Friday" is a reminder, not something called "a card on Friday".
+        if (NeedPattern().Match(said) is { Success: true } need && !(said.StartsWith("remind", StringComparison.Ordinal) && Assistant.SpokenWhen.Parse(said, DateTime.Now) is { } at && (at.Day is not null || at.Time is not null))) return AddToList(Items(need.Groups["items"].Value), null, memberId);
 
         if (UsedPattern().Match(said) is { Success: true } used)
         {
@@ -283,10 +294,10 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
     [GeneratedRegex(@"^(?:(?:hey|hi|ok|okay|oi|oy|yo)[,!]?\s+)?(?:grev\s*mind|grev|jarvis|alexa|mycroft|rhasspy)[,!]?\s*|^please\s+")]
     private static partial Regex WakePattern();
 
-    [GeneratedRegex(@"^(?:we(?:'ve| have)?|i(?:'ve| have)?)?\s*(?:just\s+)?(?:run|ran)\s+out\s+of\s+(?<items>.+)$|^(?:we(?:'re| are)\s+|i(?:'m| am)\s+)?(?:all\s+)?out\s+of\s+(?<items>.+)$|^there(?:'s| is| are)\s+no\s+(?:more\s+)?(?<items>.+?)(?:\s+left)?$|^(?:we(?:'ve| have)\s+|i(?:'ve| have)\s+)?(?:finished|used up)\s+(?:all\s+)?(?:the\s+)?(?<items>.+)$|^no\s+more\s+(?<items>.+)$")]
+    [GeneratedRegex(@"^(?:we(?:'ve| have)?|i(?:'ve| have)?)?\s*(?:just\s+)?(?:(?:completely|totally)\s+)?(?:run|ran)\s+(?:completely\s+)?out\s+of\s+(?<items>.+?)(?:\s+(?:now|again))?$|^(?:we(?:'re| are)\s+|i(?:'m| am)\s+)?(?:(?:all|completely|totally|right)\s+)?out\s+of\s+(?<items>.+?)(?:\s+(?:now|again))?$|^there(?:'s| is| are)\s+no\s+(?:more\s+)?(?<items>.+?)(?:\s+left)?$|^(?:we(?:'ve| have)\s+|i(?:'ve| have)\s+)?(?:finished|used up)\s+(?:all\s+)?(?:the\s+)?(?<items>.+)$|^no\s+more\s+(?<items>.+)$")]
     private static partial Regex RunOutPattern();
 
-    [GeneratedRegex(@"^(?:can you\s+)?(?:add|put)\s+(?<items>.+?)\s+(?:to|on|onto)\s+(?:the\s+|my\s+|our\s+)?(?<list>.*?)\s*list$")]
+    [GeneratedRegex(@"^(?:can you\s+)?(?:add|put|stick|pop|chuck|bung|whack|get)\s+(?<items>.+?)\s+(?:to|on|onto)\s+(?:the\s+|my\s+|our\s+)?(?<list>.*?)\s*list(?:\s+for\s+(?:when\b.*|next\s+time\b.*|the\s+next\s+shop|later))?$")]
     private static partial Regex AddToListPattern();
 
     [GeneratedRegex(@"^(?:we\s+|i\s+)?(?:need|want)\s+(?:to\s+buy\s+|to\s+get\s+)?(?!to\s)(?:some\s+|more\s+)?(?<items>.+)$|^(?:remind\s+me\s+to\s+)?buy\s+(?:some\s+|more\s+)?(?<items>.+)$")]
@@ -301,6 +312,17 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
 
     [GeneratedRegex(@"\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*")]
     private static partial Regex SplitPattern();
+
+    [GeneratedRegex(@"(?:,|\band\b|\bthen\b|\balso\b)\s+(?:then\s+|also\s+|please\s+)*(?:add|take|remove|delete|cross|move|tell|remind|show|play|mark|tick|turn|what|when|who)\b\s+\w")]
+    private static partial Regex TwoJobsPattern();
+
+    internal const string OnlyHere = "I only say that on the tablet or a GrevDot.";
+
+    [GeneratedRegex(@"^(?:can you\s+)?(?:add|put|stick|pop|chuck|bung|whack|get)\s+(?:it|that|this|them|those|these|both)\s+(?:to|on|onto)\b")]
+    private static partial Regex PointingPattern();
+
+    [GeneratedRegex(@"^(?:can you\s+)?(?:add|put|stick|pop|chuck|bung|whack|get)\s+(?:(?:the|a|that)\s+)?(?:things?|stuff|something|thingy|whatsit)\s+(?:to|on|onto)\s+(?:the\s+|my\s+|our\s+)?(?:shopping\s+)?list$")]
+    private static partial Regex VaguePattern();
 
     [GeneratedRegex(@"^(?:the|some|more|a|an|any)\s+")]
     private static partial Regex ArticlePattern();

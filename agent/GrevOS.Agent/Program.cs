@@ -131,6 +131,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<GrevOS.Agent.Family.SchoolService>();
         builder.Services.AddSingleton<HouseholdCommands>();
         builder.Services.AddSingleton<GrevOS.Agent.Assistant.HomeLookups>();
+        builder.Services.AddSingleton<HouseholdActions>();
         builder.Services.AddSingleton<GrevOS.Agent.Dots.VoiceService>();
         builder.Services.AddSingleton<GrevOS.Agent.Dots.DotsService>();
         builder.Services.AddTransient<GrevOS.Agent.Assistant.BriefingService>();
@@ -192,7 +193,9 @@ public static partial class AgentHost
         builder.Services.AddSingleton<GrevOS.Agent.Entertainment.TvService>();
         builder.Services.AddSingleton<GrevOS.Agent.Files.FilesService>();
         builder.Services.AddSingleton<TabletControl>();
+        builder.Services.AddSingleton<GrevMindLink>();
         builder.Services.AddSingleton<AiAgentService>();
+        builder.Services.AddHostedService<GrevMindWorker>();
         builder.Services.AddHostedService<CalendarSyncWorker>();
         configureServices?.Invoke(builder.Services);
 
