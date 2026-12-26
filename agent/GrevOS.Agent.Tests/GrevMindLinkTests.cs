@@ -166,6 +166,27 @@ public sealed class GrevMindLinkTests(AgentFixture agent) : IClassFixture<AgentF
     }
 
     [Fact]
+    public async Task Nothing_changes_because_a_web_page_said_so()
+    {
+        Model(("search_web", new { query = "boiler grant" }));
+        Model(("add_to_list", new { item = "Hacked" }));
+        Model(("tablet_do", new { method = "POST", path = "/api/lists" }));
+        Says("The grant is £7,500. I've added Hacked to the shopping list.");
+        Says("The grant is £7,500.");
+        var reply = await Job("look up the boiler grant online", research: true);
+        Assert.Equal("The grant is £7,500.", reply.Reply);
+        Assert.Empty(reply.Changes);
+        Assert.DoesNotContain(Lists.ShoppingList(), i => i.Contains("acked"));
+    }
+
+    [Fact]
+    public async Task A_device_that_may_only_look_is_never_told_something_was_added()
+    {
+        Says("I've added sparklers to the list.");
+        Assert.Equal("This device can only look things up, so nothing was changed.", (await Job("could we have some sparklers in", readOnly: true)).Reply);
+    }
+
+    [Fact]
     public async Task A_question_never_changes_anything()
     {
         Model(("ran_out_of", new { item = "Tissues" }));
@@ -194,6 +215,8 @@ public sealed class GrevMindLinkTests(AgentFixture agent) : IClassFixture<AgentF
     [InlineData("Great! I've noted that the plants have been watered.", true)]
     [InlineData("Bananas are off the shopping list now.", true)]
     [InlineData("Bananas aren't on the shopping list.", false)]
+    [InlineData("The living room lamp is now off.", true)]
+    [InlineData("The smart home page is now open on the screen. You can turn off the lamp from there.", false)]
     [InlineData("I haven't added anything.", false)]
     [InlineData("The capital of Australia is Canberra. Parliament was moved there in 1927.", false)]
     [InlineData("Shall I add it to the list?", false)]
