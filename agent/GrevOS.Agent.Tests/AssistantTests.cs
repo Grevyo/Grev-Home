@@ -209,7 +209,7 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         Assert.DoesNotContain("shoppingList", first["messages"]![0]!["content"]!.GetValue<string>());
         Assert.StartsWith("[", first["messages"]!.AsArray()[^1]!["content"]!.GetValue<string>());
         Assert.False(first["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
-        Assert.Equal(26, first["tools"]!.AsArray().Count);
+        Assert.Equal(27, first["tools"]!.AsArray().Count);
     }
 
     [Fact]

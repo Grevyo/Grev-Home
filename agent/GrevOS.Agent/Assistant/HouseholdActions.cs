@@ -50,6 +50,7 @@ public sealed partial class HouseholdActions(HomeStore store, OrganiserService o
         if (RemindPattern().Match(said) is { Success: true } remind) return AddSaid(remind.Groups["what"].Value, now, needsTime: false);
         if (EventPattern().Match(said) is { Success: true } add && (add.Groups["calendar"].Success || AppointmentPattern().IsMatch(add.Groups["what"].Value)))
             return AddSaid(add.Groups["what"].Value + " " + add.Groups["after"].Value, now, needsTime: true);
+        if (WhenPattern().Match(said) is { Success: true } asked && FindEvent(asked.Groups["what"].Value, viewer, now, sure: false) is { } events) return events;
         if (OnDayPattern().Match(said) is { Success: true } on)
         {
             var when = SpokenWhen.Parse(on.Groups["when"].Value, now);
@@ -140,6 +141,18 @@ public sealed partial class HouseholdActions(HomeStore store, OrganiserService o
     }
 
     /// <summary>Moves one event to another day, time or both; what isn't said stays as it was.</summary>
+    /// <summary>When something is, by its name: the next few on the calendar. Not sure it's an event: null when there's none.</summary>
+    public ActionResult? FindEvent(string title, string? viewer, DateTime now, bool sure = true)
+    {
+        var words = TitlePattern().Replace(title.Trim().ToLowerInvariant(), "").Trim();
+        if (words.Length < 3) return sure ? new("Which event?") : null;
+        var found = calendar.GetEvents(now.Date.ToUniversalTime(), now.Date.AddDays(366).ToUniversalTime(), viewer)
+            .Where(e => !e.Missed && (e.Title.Contains(words, StringComparison.OrdinalIgnoreCase) || words.Contains(e.Title, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(e => e.Start, StringComparer.Ordinal).Take(3).ToList();
+        if (found.Count == 0) return sure ? new($"There's no '{words}' on the calendar in the next year.") : null;
+        return new(string.Join(" ", found.Select(e => $"{e.Title} is {Said(e, now)}.")));
+    }
+
     public ActionResult MoveEvent(string title, DateOnly? on, DateOnly? toDay, TimeOnly? toTime, string? viewer, DateTime now)
     {
         var words = TitlePattern().Replace(title.Trim().ToLowerInvariant(), "").Trim();
@@ -252,7 +265,8 @@ public sealed partial class HouseholdActions(HomeStore store, OrganiserService o
     [GeneratedRegex(@"\s+(?:(?:have|do|did|has)\s+(?:we|i)(?:\s+still)?(?:\s+(?:got|have))?|(?:is|are)\s+(?:there|we\s+on))?(?:\s*\b(?:left|in|over|remaining|in\s+the\s+(?:house|fridge|freezer|cupboard)))*$")] private static partial Regex LeftPattern();
     [GeneratedRegex(@"\b(?:weather|forecast)\b|^(?:will|is)\s+it\s+(?:going\s+to\s+)?(?:be\s+)?(?:rain(?:ing|y)?|snow(?:ing|y)?|sunny|cold|hot|warm|dry|wet|windy)\b|^do\s+i\s+need\s+(?:a|an|my)\s+(?:coat|umbrella)\b")] private static partial Regex WeatherPattern();
     [GeneratedRegex(@"^(?:take|remove|delete|cross|get|scrub|knock)\s+(?:off\s+)?(?:the\s+)?(?<items>.+?)\s+(?:off|from|out\s+of)\s+(?:of\s+)?(?:the|my|our)\s+shopping(?:\s+list)?$")] private static partial Regex OffListPattern();
-    [GeneratedRegex(@"^(?:mark|tick|set|check)\s+(?:off\s+)?(?:the\s+)?(?<chore>.+?)(?:\s+(?:off|as\s+(?:done|finished|complete)|done|complete))$|^(?:i(?:'ve|\s+have)?|we(?:'ve|\s+have)?)\s+(?:just\s+)?(?:done|finished|emptied|cleaned|hoovered|washed|taken\s+out|tidied|fed|made)\s+(?:the\s+)?(?<chore>.+)$|^(?:the\s+)?(?<chore>.+?)(?:'s|\s+is|\s+are|\s+has\s+been)\s+(?:done|finished)$")] private static partial Regex DonePattern();
+    [GeneratedRegex(@"^(?:when(?:'s|\s+is|\s+are)|what\s+(?:day|time|date)(?:'s|\s+is|\s+are))\s+(?<what>.+)$")] private static partial Regex WhenPattern();
+    [GeneratedRegex(@"^(?:mark|tick|set|check)\s+(?:off\s+)?(?:the\s+)?(?<chore>.+?)(?:\s+(?:off|as\s+(?:done|finished|complete)|done|complete))$|^(?:i(?:'ve|\s+have)?|we(?:'ve|\s+have)?)\s+(?:just\s+)?(?:done|finished|emptied|cleaned|hoovered|washed|taken\s+out|tidied|fed|made)\s+(?:the\s+)?(?<chore>.+)$|^(?:the\s+)?(?<chore>.+?)(?:'s|\s+is|\s+are|\s+has\s+been)\s+(?:done|finished)$|^that's\s+(?:the\s+)?(?<chore>.+?)\s+(?:done|finished|sorted|emptied|cleaned|hoovered|washed|watered|fed)$")] private static partial Regex DonePattern();
     [GeneratedRegex(@"\b(?:and|then|also)\s+(?:then\s+|also\s+)?(?:please\s+)?(?:add|put|stick|tell|remind|remove|take|delete|move|play|show|set|mark|what|who|when|how|book|turn|open|find|check|let)\b")] private static partial Regex TwoJobsPattern();
     [GeneratedRegex(@"^(?:move|change|push|shift|reschedule|put)\s+(?:back\s+)?(?<what>.+?)\s+(?:back\s+)?to\s+(?<to>(?!the\s+(?:calendar|list|shopping)).+)$")] private static partial Regex MovePattern();
     [GeneratedRegex(@"^(?:set\s+(?:a|me\s+a)\s+reminder|remind\s+(?:me|us))\s+(?:(?:to|about|for)\s+)?(?<what>.+)$")] private static partial Regex RemindPattern();

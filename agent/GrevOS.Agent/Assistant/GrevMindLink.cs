@@ -21,8 +21,9 @@ public sealed record AiSource(string Title, string Url, string? Date);
 /// <summary>How a request may be answered, when it isn't someone at the screen or a Dot.</summary>
 /// <param name="ReadOnly">Nothing may change, on the screen either.</param>
 /// <param name="Rehearse">With ReadOnly: the AI still chooses what it would do, and none of it is done.</param>
+/// <param name="Direct">Straight to the AI, without the tablet's own answers first: for comparing models.</param>
 /// <param name="Outside">From another device through GrevMind: no Wi-Fi password or money, only everyday calls, and a yes before anything is removed.</param>
-public sealed record AskFor(bool ReadOnly = false, bool Rehearse = false, bool Outside = false, bool Research = false, string? RequestId = null, IReadOnlyList<string>? Remembered = null);
+public sealed record AskFor(bool ReadOnly = false, bool Rehearse = false, bool Outside = false, bool Research = false, string? RequestId = null, IReadOnlyList<string>? Remembered = null, bool Direct = false);
 
 /// <summary>
 /// GrevMind on the family's server, when the connected AI is one: the same address and key, nothing more to set up. The
@@ -127,6 +128,8 @@ public sealed class GrevMindWorker(GrevMindLink link, AiAgentService ai, Briefin
         {
             try
             {
+                // No AI connected yet: only a setting to look at, so soon after it's connected this carries on.
+                if (link.Address() is not { } at) { await Task.Delay(TimeSpan.FromSeconds(3), stop); continue; }
                 var next = await link.PostAsync("link/next", new JsonObject { ["wait"] = 25, ["about"] = new JsonObject { ["version"] = AgentVersion() } }, TimeSpan.FromSeconds(40), stop);
                 if (next is (HttpStatusCode.OK, { } body))
                 {
@@ -135,8 +138,8 @@ public sealed class GrevMindWorker(GrevMindLink link, AiAgentService ai, Briefin
                     if (body["job"] is JsonObject job) _ = Task.Run(() => DoAsync(job, stop), stop);
                     continue;
                 }
-                // No GrevMind there (another AI, or none): look again now and then. Only unreachable: soon, and then less often.
-                await Task.Delay(TimeSpan.FromSeconds(next is not null || link.Address() is null ? 60 : wait), stop);
+                // Another kind of AI there: look again now and then. Only unreachable: soon, and then less often. Changed in Settings: now.
+                for (var left = next is not null ? 60 : wait; left > 0 && link.Address() == at; left -= 3) await Task.Delay(TimeSpan.FromSeconds(3), stop);
                 wait = Math.Min(wait * 2, 60);
             }
             catch (OperationCanceledException) { return; }
@@ -175,11 +178,12 @@ public sealed class GrevMindWorker(GrevMindLink link, AiAgentService ai, Briefin
         if (job["kind"]?.ToString() == "do") return await ai.DoConfirmedAsync(job["tool"]?.ToString() ?? "", job["arguments"] as JsonObject ?? [], ct);
         var text = job["text"]?.ToString().Trim() ?? "";
         if (text.Length is 0 or > 2000) return new AiReply("I didn't catch that.", "error", []);
-        if (BriefingService.IsAsk(text)) return new AiReply((await briefing.GetAsync(null, text.Contains("tomorrow", StringComparison.OrdinalIgnoreCase) ? true : null, ct)).Spoken, "grevos", []);
-        if (WeekSummaryService.IsAsk(text)) return new AiReply(week.Build(DateTime.Now).Spoken, "grevos", []);
+        var direct = Yes("direct");
+        if (!direct && BriefingService.IsAsk(text)) return new AiReply((await briefing.GetAsync(null, text.Contains("tomorrow", StringComparison.OrdinalIgnoreCase) ? true : null, ct)).Spoken, "grevos", []);
+        if (!direct && WeekSummaryService.IsAsk(text)) return new AiReply(week.Build(DateTime.Now).Spoken, "grevos", []);
         var history = (job["history"] as JsonArray ?? []).Select(m => new AiMessage(m?["role"]?.ToString() ?? "", m?["content"]?.ToString() ?? "")).ToList();
         var look = Yes("readOnly");
-        var how = new AskFor(look, Yes("dry"), true, Yes("research"), job["request"]?.ToString(), [.. (job["remembered"] as JsonArray ?? []).Select(r => r?.ToString()).OfType<string>()]);
+        var how = new AskFor(look, Yes("dry"), true, Yes("research"), job["request"]?.ToString(), [.. (job["remembered"] as JsonArray ?? []).Select(r => r?.ToString()).OfType<string>()], direct);
         // The person is only who the device says it is, so nobody's private things are opened: no viewer.
         var reply = await ai.AskAsync(text, history, member, null, ct, how: how);
         return look ? reply : reply with { Reply = dots.ShowFor("GrevMind", reply.Reply, reply.Show) };

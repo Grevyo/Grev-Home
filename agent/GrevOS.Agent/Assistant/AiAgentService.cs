@@ -57,6 +57,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         public List<AiAction> Actions { get; } = [];
         public List<AiSource> Sources { get; } = [];
         public AiConfirm? Confirm { get; set; }
+        public bool Doubted { get; set; }
         public string? RequestId { get; init; }
         public IReadOnlyList<string> Remembered { get; init; } = [];
     }
@@ -222,7 +223,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
 
     private async Task<AiReply> AnswerAsync(string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, bool guest, AskFor how, string? requestId, CancellationToken ct)
     {
-        if (!guest)
+        if (!guest && !how.Direct)
         {
             var local = commands.Run(message, memberId, viewer, look: how.ReadOnly, outside: how.Outside);
             if (local.Handled && local.Reply.Length == 0) return new AiReply(how.Rehearse ? Rehearsed : OnlyLooking, "grevos", []);
@@ -232,7 +233,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             if (await actions.RunAsync(message, memberId, viewer, DateTime.Now, ct, look: how.ReadOnly) is { } did)
                 return new AiReply(did.Reply.Length > 0 ? did.Reply : how.Rehearse ? Rehearsed : OnlyLooking, "grevos", did.Changes);
         }
-        if (!how.ReadOnly && await smartHome.CommandAsync(message, ct) is { } device) return new AiReply(device.Reply, "grevos", device.Change.Length > 0 ? [device.Change] : []);
+        if (!how.ReadOnly && !how.Direct && await smartHome.CommandAsync(message, ct) is { } device) return new AiReply(device.Reply, "grevos", device.Change.Length > 0 ? [device.Change] : []);
 
         if (Connection is not { } connected)
         {
@@ -367,7 +368,15 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             {
                 var text = reply["content"]?.GetValue<string>() ?? "";
                 // Some small models write a tool call as text instead (Qwen's XML form): do it, as if they'd asked properly.
-                if (!WrittenCalls(text, out var written)) return Finished(text);
+                if (!WrittenCalls(text, out var written))
+                {
+                    if (!c.AllowActions || !Unfounded(text, turn)) return Finished(text);
+                    // A tool was tried and said why not: that's the answer.
+                    if (turn.Actions.LastOrDefault() is { } tried && !Looks.Contains(tried.Tool) && tried.Tool != Checked) return tried.Result;
+                    if (turn.Doubted) return NotDone;
+                    Doubt(turn, messages, reply);
+                    continue;
+                }
                 if (round >= MaxToolRounds + 2) return "I couldn't finish that. Try asking in a simpler way.";
                 reply = new JsonObject { ["role"] = "assistant", ["content"] = "", ["tool_calls"] = written };
                 calls = written;
@@ -419,6 +428,29 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         return JsonValue.Create(value);
     }
 
+    /// <summary>
+    /// Small models sometimes say they've done something without doing it. Every real change goes through a tool, so an
+    /// answer that claims one when no tool made one isn't passed on: the AI is told so once, and then it's owned up to.
+    /// </summary>
+    private static bool Unfounded(string text, Turn turn) =>
+        turn.Changes.Count == 0 && turn.Show is null && turn.Confirm is null && !(turn.How.ReadOnly && turn.Actions.Count > 0) && ClaimsAChange(text);
+
+    internal static bool ClaimsAChange(string text) => Claim().IsMatch(text.Replace('’', '\''));
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\W*(?:(?:ok|okay|sure|great|right|done)\W+)*(?:added|removed|moved|booked|marked|recorded|deleted|cancelled|updated|all\s+done|done)\b|\b(?:i've|i\s+have|we've)\s+(?:now\s+|just\s+|also\s+)?(?:added|removed|moved|booked|marked|recorded|deleted|cancelled|cleared|updated|scheduled|taken|put|set|noted\s+down|turned|switched|started)\b|\b(?:has|have|'s)\s+(?:now\s+)?been\s+(?:added|removed|marked|recorded|booked|deleted|cleared|taken\s+off|scheduled|updated)\b|\bi'll\s+(?:add|remove|move|mark|record|remind|set|book|put)\b(?!.*\?)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex Claim();
+
+    private const string Checked = "(checked)";
+    private const string NotDone = "I haven't managed to do that, so nothing was changed. Try saying it another way.";
+
+    private static void Doubt(Turn turn, JsonArray messages, JsonNode reply)
+    {
+        turn.Doubted = true;
+        turn.Actions.Add(new AiAction(Checked, [], "The AI said it had changed something, but no tool had. It was asked again.", false));
+        messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = reply["content"]?.DeepClone() });
+        messages.Add(new JsonObject { ["role"] = "user", ["content"] = "Nothing has been changed yet: you didn't use a tool. Use the right tool now to do what I asked, or say plainly that it isn't done." });
+    }
+
     /// <summary>A reply with no tool-call text left in it.</summary>
     internal static string Finished(string text) =>
         text.Contains("<tool_call>", StringComparison.Ordinal) || text.Contains("<function=", StringComparison.Ordinal) ? "I couldn't finish that. Try asking in a simpler way." : text;
@@ -437,7 +469,16 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             var body = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/api/chat", request, ct);
             var reply = body?["message"] ?? throw new InvalidOperationException("The agent sent an answer GrevOS doesn't understand.");
             var calls = reply["tool_calls"]?.AsArray();
-            if (calls is null || calls.Count == 0) return Finished(reply["content"]?.GetValue<string>() ?? "");
+            if (calls is null || calls.Count == 0)
+            {
+                var text = reply["content"]?.GetValue<string>() ?? "";
+                if (!c.AllowActions || !Unfounded(text, turn)) return Finished(text);
+                // A tool was tried and said why not: that's the answer.
+                    if (turn.Actions.LastOrDefault() is { } tried && !Looks.Contains(tried.Tool) && tried.Tool != Checked) return tried.Result;
+                    if (turn.Doubted) return NotDone;
+                Doubt(turn, messages, reply);
+                continue;
+            }
             messages.Add(reply.DeepClone());
             var done = new List<string>();
             foreach (var call in calls)
@@ -611,6 +652,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 Tool("food_to_use_up", "Food in the house that's going off soon, with the dates.", new JsonObject()),
                 Tool("get_calendar", "What's on the family calendar from one day up to another.",
                     new JsonObject { ["from"] = Str("First day, yyyy-mm-dd"), ["to"] = Str("Day after the last, yyyy-mm-dd") }, "from", "to"),
+                Tool("find_calendar_event", "When something on the calendar is, by its name, whatever the day.", new JsonObject { ["title"] = Str("e.g. 'haircut'") }, "title"),
                 Tool("meal_ideas", "Our saved meals we could cook now with what's in the house, and what each still needs.", new JsonObject()),
                 Tool("find_our_recipes", "Search our saved meals by name or ingredient, e.g. 'chicken'.", new JsonObject { ["search"] = Str("e.g. 'chicken'") }, "search"),
             ]
@@ -657,8 +699,8 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 new JsonObject { ["title"] = Str("Its title, e.g. 'Dentist'"), ["to"] = Str("The new day, time or both in their own words, e.g. '4pm' or 'Tuesday at 10am'"), ["on"] = Str("Only if they said it: the day it's on now, in their own words") }, "title", "to"),
             Tool("remove_from_shopping_list", "Take something off the shopping list.", new JsonObject { ["item"] = Str("e.g. 'milk'") }, "item"),
             Tool("finish_chore", "Mark one of today's chores as done.", new JsonObject { ["chore"] = Str("e.g. 'dishwasher'") }, "chore"),
-            Tool("remove_calendar_event", "Remove an event from the family calendar. Only this removes one.",
-                new JsonObject { ["title"] = Str("Its title, as get_calendar gives it"), ["date"] = Str("The day it's on, yyyy-mm-dd") }, "title", "date"),
+            Tool("remove_calendar_event", "Remove an event from the family calendar. It finds the event by its title. Only this removes one.",
+                new JsonObject { ["title"] = Str("Its title, e.g. 'Haircut'"), ["date"] = Str("Only if they said it: the day it's on, yyyy-mm-dd") }, "title"),
             Tool("play_radio", "Play a radio station on the screen, e.g. 'BBC Radio 2'.", new JsonObject { ["station"] = Str("The station's name") }, "station"),
             Tool("open_app", "Open an app full screen, e.g. Netflix, YouTube, Spotify, Discord, Firefox.", new JsonObject { ["app"] = Str("The app's name") }, "app"),
             Tool("tablet_actions", "Everything else the tablet can do (chores, lists, meals, money, school, rewards, votes, smart home, settings, sound, apps, files, Dots…): " +
@@ -717,7 +759,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     };
 
     /// <summary>Tools that only look.</summary>
-    private static readonly HashSet<string> Looks = ["get_shopping_list", "get_home_supplies", "check_stock", "food_to_use_up", "get_weather", "meal_ideas", "find_our_recipes", "get_calendar", "search_web", "tablet_actions"];
+    private static readonly HashSet<string> Looks = ["get_shopping_list", "get_home_supplies", "check_stock", "food_to_use_up", "get_weather", "meal_ideas", "find_our_recipes", "get_calendar", "find_calendar_event", "search_web", "tablet_actions"];
 
     /// <summary>What another device may reach of the tablet's own calls: everyday things, and never a removal.</summary>
     [System.Text.RegularExpressions.GeneratedRegex(@"^(GET|POST|PUT) /?(api/)?(chores|lists|meals|inventory|weather|radio|sound|routines|recipes|coming-up|bins|events)(/|\?|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
@@ -729,9 +771,10 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         var before = turn.Changes.Count;
         var call = name == "tablet_do" ? $"{args["method"]?.ToString().Trim().ToUpperInvariant()} {args["path"]?.ToString().Trim()}" : "";
         string result;
+        if (name == "remove_calendar_event" && (args["date"]?.ToString() ?? "").Trim().Length == 0 && OnlyDay(args["title"]?.ToString() ?? "", viewer) is { } only) (args["title"], args["date"]) = (only.Title, only.Day);
         if (turn.How.ReadOnly && !Looks.Contains(name) && !call.StartsWith("GET ", StringComparison.Ordinal)) result = turn.How.Rehearse ? Rehearsed : OnlyLooking;
         else if (turn.How.Outside && name == "tablet_do" && (!Everyday().IsMatch(call) || call.Contains("..", StringComparison.Ordinal))) result = "That can only be done on the tablet itself. Nothing was changed.";
-        else if (turn.How.Outside && NeedsYes.Contains(name))
+        else if (turn.How.Outside && NeedsYes.Contains(name) && DateOnly.TryParse(args["date"]?.ToString(), CultureInfo.InvariantCulture, out _))
         {
             turn.Confirm ??= new AiConfirm(name, (JsonObject)args.DeepClone(), $"Shall I take '{args["title"]}' off the calendar on {(DateOnly.TryParse(args["date"]?.ToString(), CultureInfo.InvariantCulture, out var day) ? day.ToString("dddd d MMMM", CultureInfo.InvariantCulture) : "that day")}?");
             result = "They need to say yes first. Nothing was removed.";
@@ -753,6 +796,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             case "check_stock" when household: return Arg("item").Length is > 0 and <= 80 ? actions.Stock(Arg("item"), now).Reply : "Say what to look for.";
             case "food_to_use_up" when household: return actions.Expiring(now).Reply;
             case "get_weather": return (await actions.WeatherAsync(SpokenWhen.Parse(Arg("day"), now).Day ?? DateOnly.FromDateTime(now), now, ct)).Reply;
+            case "find_calendar_event" when household: return actions.FindEvent(Arg("title"), viewer, now)!.Reply;
             case "meal_ideas" when household: return lookups.MealIdeas(now);
             case "find_our_recipes" when household: return lookups.FindOurRecipes(Arg("search"), now);
             case "get_calendar" when household:
@@ -931,11 +975,21 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         return actions.MoveEvent(title, SpokenWhen.Parse(on, now).Day, at.Day, at.Time, viewer, now);
     }
 
+    /// <summary>The one event coming up by that name; null when there are none, or several to choose from.</summary>
+    private (string Title, string Day)? OnlyDay(string title, string? viewer)
+    {
+        if (title.Trim().Length < 3) return null;
+        var days = calendar.GetEvents(DateTime.Today.ToUniversalTime(), DateTime.Today.AddDays(366).ToUniversalTime(), viewer)
+            .Where(e => !e.Shift && e.Title.Contains(title.Trim(), StringComparison.OrdinalIgnoreCase)).Take(2)
+            .Select(e => (e.Title, e.AllDay ? e.Start[..10] : DateTimeOffset.Parse(e.Start, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal).ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))).ToList();
+        return days.Count == 1 ? days[0] : null;
+    }
+
     /// <summary>Removes one event the family made or can change, found by its title on a day. Repeating ones are left to the calendar itself.</summary>
     private async Task<string> RemoveEventAsync(string title, string date, string? viewer, List<string> changes, CancellationToken ct)
     {
         if (title.Length is 0 or > 120) return "Say which event to remove.";
-        if (!DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return "Say which day the event is on.";
+        if (!DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return $"Say which day the event is on. {actions.FindEvent(title, viewer, DateTime.Now)?.Reply} Nothing was removed.";
         var spoken = day.ToString("dddd d MMMM", CultureInfo.InvariantCulture);
         var onDay = calendar.GetEvents(day.ToUniversalTime(), day.AddDays(1).ToUniversalTime(), viewer).Where(e => !e.Shift).ToList();
         var exact = onDay.Where(e => e.Title.Equals(title, StringComparison.OrdinalIgnoreCase)).ToList();

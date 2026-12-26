@@ -106,7 +106,7 @@ public sealed class GrevMindLinkTests(AgentFixture agent) : IClassFixture<AgentF
     {
         var day = DateTime.Today.AddDays(3);
         foreach (var title in new[] { "Judo", "Violin" }) Calendar.SaveLocalEvent(new LocalEvent("", title, false, day.AddHours(10).ToUniversalTime(), day.AddHours(11).ToUniversalTime(), null, null, null, null));
-        Model(("remove_calendar_event", new { title = "Judo", date = day.ToString("yyyy-MM-dd") }));
+        Model(("remove_calendar_event", new { title = "judo" })); // the day is found from its name
         var asked = await Job("get rid of judo please");
         Assert.StartsWith("Shall I take 'Judo' off the calendar on ", asked.Reply);
         Assert.Empty(asked.Changes);
@@ -145,6 +145,36 @@ public sealed class GrevMindLinkTests(AgentFixture agent) : IClassFixture<AgentF
         Assert.Equal("I'll remember that Sam likes jazz.", (await ai.AskAsync("remember that Sam likes jazz", [], null, null, default)).Reply);
         Assert.False(GrevMindLink.IsMemory("remember to put the bins out"));
     }
+
+    [Fact]
+    public async Task A_change_the_ai_only_says_it_made_is_never_passed_on()
+    {
+        // Told it hasn't, it does it properly.
+        Says("I've added tinsel to the shopping list!");
+        Model(("add_to_list", new { item = "Tinsel" }));
+        Says("Tinsel is on the list.");
+        var reply = await Job("could you see that tinsel gets bought");
+        Assert.Contains(Lists.ShoppingList(), i => i.Contains("insel"));
+        Assert.NotEmpty(reply.Changes);
+
+        // Says it twice without doing it: that's owned up to.
+        Says("I've removed the baubles from your list.");
+        Says("Done! The baubles have been removed.");
+        reply = await Job("we can live without the baubles");
+        Assert.StartsWith("I haven't managed to do that", reply.Reply);
+        Assert.Empty(reply.Changes);
+    }
+
+    [Theory]
+    [InlineData("I've recorded that you're out of pasta.", true)]
+    [InlineData("Stick washing up liquid has been added to the shopping list.", true)]
+    [InlineData("Done.", true)]
+    [InlineData("Great, I'll remind you tomorrow.", true)]
+    [InlineData("I haven't added anything.", false)]
+    [InlineData("The capital of Australia is Canberra. Parliament was moved there in 1927.", false)]
+    [InlineData("Shall I add it to the list?", false)]
+    [InlineData("There's no concert on the calendar, so nothing was moved.", false)]
+    public void Knows_a_claim_from_an_answer(string said, bool claim) => Assert.Equal(claim, AiAgentService.ClaimsAChange(said));
 
     [Fact]
     public async Task Only_the_connected_ais_own_address_and_only_with_the_household_shared()

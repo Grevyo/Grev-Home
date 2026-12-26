@@ -42,6 +42,28 @@ public sealed class HouseholdActionsTests(AgentFixture agent) : IClassFixture<Ag
         Assert.Contains("Nothing was moved", (await Say("move the opera to 4pm"))!.Reply);
     }
 
+    [Fact]
+    public async Task Finds_when_something_is_by_its_name()
+    {
+        await Say("add eye test appointment on wednesday at 2pm");
+        Assert.Contains("is Wednesday 30 December at 2pm.", (await Say("what day is my eye test"))!.Reply);
+        Assert.Null(await Say("when is the next world cup"));
+    }
+
+    [Fact]
+    public async Task A_dated_reminder_to_buy_something_is_a_reminder()
+    {
+        var commands = agent.Services.GetRequiredService<GrevOS.Agent.Kitchen.HouseholdCommands>();
+        Assert.False(commands.Run("remind me to buy a card on friday", null).Handled);
+        Assert.Contains("Paint", commands.Run("stick paint on the list", null).Reply);
+        Assert.Contains("Glue", commands.Run("we're completely out of glue now", null).Reply, StringComparison.OrdinalIgnoreCase);
+        Assert.NotNull(await Say("remind me to buy a card on friday"));
+        Assert.False(commands.Run("we've used up the squash, and take string off the list", null).Handled);
+        Assert.False(commands.Run("put it on the list", null).Handled);
+        Assert.EndsWith("?", commands.Run("put the thing on the list", null).Reply);
+        Assert.Equal(2, commands.Run("add salt and pepper to the list", null).Changes.Count);
+    }
+
     [Theory]
     [InlineData("add a dentist appointment on 31 february at 3pm")]
     [InlineData("add an optician appointment today at 9am")]
