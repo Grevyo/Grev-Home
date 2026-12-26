@@ -7,9 +7,13 @@ import { h } from './ui.js';
 
 /** @typedef {import('./photo-import.js').FoundItem} FoundItem */
 
+/** The cameras there are. The browser can wait on the tablet for good, so an answer that's slow to come counts as none. */
+const seen = async () => (await Promise.race([navigator.mediaDevices.enumerateDevices(),
+  /** @type {Promise<never>} */ (new Promise((_, no) => { window.setTimeout(() => no(new Error('No answer about cameras.')), 3000); }))])).filter((d) => d.kind === 'videoinput');
+
 /** Whether the tablet can see a camera. */
 export async function hasCamera() {
-  try { return (await navigator.mediaDevices.enumerateDevices()).some((d) => d.kind === 'videoinput'); } catch { return false; }
+  try { return (await seen()).length > 0; } catch { return false; }
 }
 
 const BARCODE = /^\d{8,14}$/;
@@ -88,7 +92,7 @@ export function tabletCamera({ hint, width, found: foundItem, ready }) {
     words.textContent = hint;
     if (ready) ready();
     // Names come once the camera's allowed.
-    const found = await seen();
+    const found = await seen().catch(() => cameras);
     if (done || mine !== starts) return;
     cameras = found;
     flip.hidden = cameras.length < 2;
@@ -101,8 +105,6 @@ export function tabletCamera({ hint, width, found: foundItem, ready }) {
     clearTimeout(timer);
     timer = window.setTimeout(foundItem ? look : watch, 500);
   }
-
-  const seen = async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
 
   /** What to do now, for a barcode at the front camera. */
   function guide() {
