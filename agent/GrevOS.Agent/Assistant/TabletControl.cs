@@ -162,6 +162,8 @@ public sealed partial class TabletControl(IServiceProvider services, MemberSessi
         var text = Encoding.UTF8.GetString(response.ToArray());
         if (context.Response.ContentType is { } type && !type.Contains("json", StringComparison.OrdinalIgnoreCase) && !type.StartsWith("text/", StringComparison.OrdinalIgnoreCase))
             text = $"({type}, {response.Length} bytes)";
+        if (text.Length == 0 && context.Response.StatusCode is (400 or 415))
+            text = "The details weren't in the shape this call takes. Check each one's type, and leave out any you don't need.";
         return (context.Response.StatusCode, text.Length > MostText ? text[..MostText] + "…" : text);
     }
 

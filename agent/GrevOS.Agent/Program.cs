@@ -131,6 +131,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<GrevOS.Agent.Family.SchoolService>();
         builder.Services.AddSingleton<HouseholdCommands>();
         builder.Services.AddSingleton<GrevOS.Agent.Assistant.HomeLookups>();
+        builder.Services.AddSingleton<HouseholdActions>();
         builder.Services.AddSingleton<GrevOS.Agent.Dots.VoiceService>();
         builder.Services.AddSingleton<GrevOS.Agent.Dots.DotsService>();
         builder.Services.AddTransient<GrevOS.Agent.Assistant.BriefingService>();

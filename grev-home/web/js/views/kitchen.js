@@ -107,6 +107,12 @@ export function startTimer(minutes, label) {
   ensureTicker();
 }
 
+/** Starts a timer the agent asked for. @param {string} seconds @param {string} label */
+export function startTimerFor(seconds, label) {
+  const n = Number(seconds);
+  if (n >= 1 && n <= 24 * 3600) startTimer(n / 60, label);
+}
+
 export function activeTimers() { return timers.length; }
 
 /** @param {HTMLElement} root */

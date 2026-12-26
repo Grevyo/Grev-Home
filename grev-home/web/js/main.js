@@ -15,7 +15,7 @@ import { renderAdmin } from './views/admin.js';
 import { renderCalendar } from './views/calendar.js';
 import { renderOrganiser } from './views/organiser.js';
 import { renderMeals, cooking } from './views/meals.js';
-import { renderKitchen, activeTimers } from './views/kitchen.js';
+import { renderKitchen, activeTimers, startTimerFor } from './views/kitchen.js';
 import { renderVideos, videoPlaying, foundVideo } from './views/videos.js';
 import { playOnYouTube, openAppById } from './apps.js';
 import { renderInstaller } from './views/installer.js';
@@ -260,6 +260,8 @@ function watchDots() {
     }
     // "Goodnight" said to a Dot: the screen locks and goes to sleep.
     if (show.show.screen === 'sleep') { stopMedia(); sleepScreen(); return; }
+    // A timer set on a Dot runs here, locked or not.
+    if (show.show.screen === 'timer') { startTimerFor(show.show.part, show.show.title); return; }
     if (!state.status || state.screen === 'lock' || state.screen === 'installer' || state.screen === 'setup') return;
     foundVideo(show.show.part, show.show.title);
     go(show.show.screen, show.show.part);

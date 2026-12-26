@@ -38,7 +38,7 @@ public sealed record AiShow(string Screen, string Part, string Title);
 /// </summary>
 public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory http, HouseholdCommands commands, InventoryService inventory,
     OrganiserService organiser, CalendarService calendar, SmartHome.SmartHomeService smartHome, HomeLookups lookups, VideoService videos,
-    RecipeFinder recipes, CalendarAccountService accounts, TabletControl tablet, GrevOS.Agent.Entertainment.RadioService radio, GrevOS.Agent.Store.StoreService apps, ILogger<AiAgentService> logger)
+    RecipeFinder recipes, CalendarAccountService accounts, TabletControl tablet, GrevOS.Agent.Entertainment.RadioService radio, GrevOS.Agent.Store.StoreService apps, HouseholdActions actions, ILogger<AiAgentService> logger)
 {
     /// <summary>What one question's tools did: what changed, and a page to open.</summary>
     private sealed class Turn
@@ -51,6 +51,12 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
 
     public const string HttpClientName = "ai";
     public static readonly string[] Types = ["openai", "ollama", "webhook", "homeassistant"];
+    /// <summary>
+    /// Tools whose result says exactly what was done. When every call in a round is one of these and each changed
+    /// something, that's the answer: the AI isn't asked to put it another way, which is slower and sometimes wrong.
+    /// </summary>
+    private static readonly HashSet<string> SaysWhatItDid = ["add_to_list", "ran_out_of", "used_stock", "bought_stock", "add_work_shift", "add_calendar_event",
+        "move_calendar_event", "remove_calendar_event", "remove_from_shopping_list", "finish_chore"];
     private const int MaxToolRounds = 8; // finding a call, looking something up, then doing it takes three or four
 
     public AiConnection? Connection
@@ -184,6 +190,8 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             var local = commands.Run(message, memberId, viewer);
             if (local.Handled) return new AiReply(local.Reply, "grevos", local.Changes);
             if (lookups.Run(message, memberId, viewer, DateTime.Now) is { } quick) return new AiReply(quick, "grevos", []);
+            if (KitchenTimer.Asked(message) is { } timer) return new AiReply(timer.Reply, "grevos", [], timer.Show);
+            if (await actions.RunAsync(message, memberId, viewer, DateTime.Now, ct) is { } did) return new AiReply(did.Reply, "grevos", did.Changes);
         }
         if (await smartHome.CommandAsync(message, ct) is { } device) return new AiReply(device.Reply, "grevos", device.Change.Length > 0 ? [device.Change] : []);
 
@@ -319,13 +327,17 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 calls = written;
             }
             messages.Add(reply.DeepClone());
+            var done = new List<string>();
             foreach (var call in calls)
             {
+                var before = turn.Changes.Count;
                 var name = call?["function"]?["name"]?.GetValue<string>() ?? "";
                 var argsText = call?["function"]?["arguments"]?.GetValue<string>() ?? "{}";
                 var result = await RunToolAsync(name, ParseArgs(argsText), memberId, viewer, turn, ct);
                 messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = call?["id"]?.GetValue<string>() ?? name, ["content"] = result });
+                if (SaysWhatItDid.Contains(name) && turn.Changes.Count > before) done.Add(result);
             }
+            if (round == 0 && calls.Count > 0 && done.Count == calls.Count) return string.Join(" ", done);
         }
     }
 
@@ -379,12 +391,17 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             var calls = reply["tool_calls"]?.AsArray();
             if (calls is null || calls.Count == 0) return Finished(reply["content"]?.GetValue<string>() ?? "");
             messages.Add(reply.DeepClone());
+            var done = new List<string>();
             foreach (var call in calls)
             {
+                var before = turn.Changes.Count;
                 var name = call?["function"]?["name"]?.GetValue<string>() ?? "";
                 var args = call?["function"]?["arguments"] is JsonObject o ? o : ParseArgs(call?["function"]?["arguments"]?.ToString() ?? "{}");
-                messages.Add(new JsonObject { ["role"] = "tool", ["content"] = await RunToolAsync(name, args, memberId, viewer, turn, ct) });
+                var result = await RunToolAsync(name, args, memberId, viewer, turn, ct);
+                messages.Add(new JsonObject { ["role"] = "tool", ["content"] = result });
+                if (SaysWhatItDid.Contains(name) && turn.Changes.Count > before) done.Add(result);
             }
+            if (round == 0 && calls.Count > 0 && done.Count == calls.Count) return string.Join(" ", done);
         }
     }
 
@@ -459,6 +476,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                   .Append("If something you need is missing, ask one short question and stop; their answer comes next. ")
                   .Append("The shopping list (what to buy) and the home supplies (what's in the house) are separate: never mix them up. ")
                   .Append("A shift (\"add Sam's shift on Friday\", \"Sam shift tomorrow\") is one add_work_shift call: give times only if they said them, never guess them. ")
+                  .Append("Answer general knowledge (facts, sums, how to cook something) yourself, straight away and with real numbers. ")
                   .Append("You can do anything the tablet can: for anything without its own tool, find the call with tablet_actions and make it with tablet_do.");
         }
         else if (c.ShareHousehold) system.Append("\n\nHousehold right now (JSON): ").Append(HouseholdContext().ToJsonString());
@@ -536,6 +554,8 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             [
                 Tool("get_shopping_list", "The shopping list: things the family still needs to buy. Not what's in the house (that's get_home_supplies).", new JsonObject()),
                 Tool("get_home_supplies", "The home supplies: what the house has in (and how much), what's run out, running low or to use up soon. Not the shopping list (that's get_shopping_list).", new JsonObject()),
+                Tool("check_stock", "How much of one thing is in the house, and when to use it by.", new JsonObject { ["item"] = Str("e.g. 'milk'") }, "item"),
+                Tool("food_to_use_up", "Food in the house that's going off soon, with the dates.", new JsonObject()),
                 Tool("get_calendar", "What's on the family calendar from one day up to another.",
                     new JsonObject { ["from"] = Str("First day, yyyy-mm-dd"), ["to"] = Str("Day after the last, yyyy-mm-dd") }, "from", "to"),
                 Tool("meal_ideas", "Our saved meals we could cook now with what's in the house, and what each still needs.", new JsonObject()),
@@ -544,6 +564,8 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             : [];
         List<JsonObject> always =
         [
+            Tool("get_weather", "The weather forecast for one day.", new JsonObject { ["day"] = Str("In their own words, e.g. 'tomorrow' or 'Saturday' (default today)") }),
+            Tool("set_timer", "Start a kitchen timer on the tablet.", new JsonObject { ["minutes"] = Num("How many minutes, e.g. 10 or 0.5"), ["label"] = Str("What it's for, only if they said, e.g. 'Pasta'") }, "minutes"),
             Tool("play_youtube", "Play a song (from YouTube Music) or a video (from YouTube) on the screen.", new JsonObject
             {
                 ["search"] = Str("The song and artist, or the video, e.g. 'Mr Brightside The Killers'"),
@@ -570,14 +592,18 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                     ["start"] = Str("Only if they said it: start time, HH:mm"),
                     ["end"] = Str("Only if they said it: end time, HH:mm"),
                 }, "date"),
-            Tool("add_calendar_event", "Add an event to the family calendar. Not for work shifts (that's add_work_shift). If they didn't say what it is or when, ask them first (one short question): never guess a time.",
+            Tool("add_calendar_event", "Add an event or a reminder to the family calendar. Not for work shifts (that's add_work_shift). If they didn't say what it is or when, ask them first (one short question): never guess a time.",
                 new JsonObject
                 {
-                    ["title"] = Str("What it is"),
-                    ["start"] = Str("Start, local time, ISO 8601 like 2026-12-05T15:30 (or 2026-12-05 for all day)"),
-                    ["end"] = Str("End, same format (optional)"),
+                    ["title"] = Str("What it is, e.g. 'Dentist' or 'Ring mum'"),
+                    ["when"] = Str("The day and time in their own words, e.g. 'next Friday at 3pm' or 'tomorrow'. Don't work out the date: Grev Home does."),
+                    ["end"] = Str("Only if they said it: end, local time like 2026-12-05T16:30"),
                     ["location"] = Str("Where (optional)"),
-                }, "title", "start"),
+                }, "title", "when"),
+            Tool("move_calendar_event", "Move an event on the family calendar to another day or time. It finds the event itself.",
+                new JsonObject { ["title"] = Str("Its title, e.g. 'Dentist'"), ["to"] = Str("The new day, time or both in their own words, e.g. '4pm' or 'Tuesday at 10am'"), ["on"] = Str("Only if they said it: the day it's on now, in their own words") }, "title", "to"),
+            Tool("remove_from_shopping_list", "Take something off the shopping list.", new JsonObject { ["item"] = Str("e.g. 'milk'") }, "item"),
+            Tool("finish_chore", "Mark one of today's chores as done.", new JsonObject { ["chore"] = Str("e.g. 'dishwasher'") }, "chore"),
             Tool("remove_calendar_event", "Remove an event from the family calendar. Only this removes one.",
                 new JsonObject { ["title"] = Str("Its title, as get_calendar gives it"), ["date"] = Str("The day it's on, yyyy-mm-dd") }, "title", "date"),
             Tool("play_radio", "Play a radio station on the screen, e.g. 'BBC Radio 2'.", new JsonObject { ["station"] = Str("The station's name") }, "station"),
@@ -643,12 +669,19 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         {
             case "get_shopping_list" when household: return lookups.ShoppingList();
             case "get_home_supplies" when household: return lookups.HomeSupplies(now);
+            case "check_stock" when household: return Arg("item").Length is > 0 and <= 80 ? actions.Stock(Arg("item"), now).Reply : "Say what to look for.";
+            case "food_to_use_up" when household: return actions.Expiring(now).Reply;
+            case "get_weather": return (await actions.WeatherAsync(SpokenWhen.Parse(Arg("day"), now).Day ?? DateOnly.FromDateTime(now), now, ct)).Reply;
             case "meal_ideas" when household: return lookups.MealIdeas(now);
             case "find_our_recipes" when household: return lookups.FindOurRecipes(Arg("search"), now);
             case "get_calendar" when household:
                 if (!DateTime.TryParseExact(Arg("from"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from)) from = now.Date;
                 if (!DateTime.TryParseExact(Arg("to"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var to) || to <= from) to = from.AddDays(1);
                 return lookups.Calendar(from, to > from.AddDays(31) ? from.AddDays(31) : to, viewer, null, now);
+            case "set_timer":
+                if (!double.TryParse(Arg("minutes"), NumberStyles.Float, CultureInfo.InvariantCulture, out var minutes) || KitchenTimer.Start(minutes, Arg("label")) is not { } timer) return "Timers can be from a second to 24 hours. Nothing was started.";
+                turn.Show = timer.Show;
+                return timer.Reply;
             case "play_youtube":
                 if (Arg("search") is not { Length: > 0 and <= 120 } song) return "Say what to play.";
                 // Songs come from YouTube Music, so it's the real song; videos, or a song it doesn't have, from YouTube.
@@ -693,7 +726,19 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             return result.Reply;
         }
         if (name == "add_work_shift") return AddShift(Arg("person"), Arg("date"), Arg("start"), Arg("end"), memberId, changes);
-        if (name == "add_calendar_event") return AddEvent(Arg("title"), Arg("start"), Arg("end"), Arg("location"), changes);
+        ActionResult? did = name switch
+        {
+            "add_calendar_event" => AddEvent(Arg("title"), Arg("when") is { Length: > 0 } said ? said : Arg("start"), Arg("end"), Arg("location"), now),
+            "move_calendar_event" => MoveEvent(Arg("title"), Arg("on"), Arg("to"), viewer, now),
+            "remove_from_shopping_list" when Arg("item").Length is > 0 and <= 80 => actions.OffList([Arg("item")]),
+            "finish_chore" => actions.FinishChore(Arg("chore"), memberId, now),
+            _ => null,
+        };
+        if (did is not null)
+        {
+            changes.AddRange(did.Changes);
+            return did.Reply;
+        }
         if (name == "remove_calendar_event") return await RemoveEventAsync(Arg("title"), Arg("date"), viewer, changes, ct);
         if (name == "play_radio")
         {
@@ -781,24 +826,23 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         return null;
     }
 
-    private string AddEvent(string title, string start, string end, string location, List<string> changes)
+    /// <summary>The day and time are worked out here from the words, never by the AI.</summary>
+    private ActionResult AddEvent(string title, string when, string end, string location, DateTime now)
     {
-        if (title.Length is 0 or > 80) return "The event needs a title.";
-        var allDay = start.Length == 10;
-        if (allDay)
-        {
-            if (!DateTime.TryParseExact(start, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) return "The start date isn't valid.";
-            var endDay = DateTime.TryParseExact(end, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var e) && e >= day ? e.AddDays(1) : day.AddDays(1);
-            calendar.SaveLocalEvent(new LocalEvent("", title, true, DateTime.SpecifyKind(day, DateTimeKind.Utc), DateTime.SpecifyKind(endDay, DateTimeKind.Utc), null, NullIfEmpty(location), null, null));
-        }
-        else
-        {
-            if (!DateTime.TryParse(start, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal | DateTimeStyles.AdjustToUniversal, out var from)) return "The start time isn't valid.";
-            var to = DateTime.TryParse(end, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal | DateTimeStyles.AdjustToUniversal, out var t) && t > from ? t : from.AddHours(1);
-            calendar.SaveLocalEvent(new LocalEvent("", title, false, from, to, null, NullIfEmpty(location), null, null));
-        }
-        changes.Add($"Calendar: {title} ({start})");
-        return $"Added '{title}' to the calendar.";
+        var at = SpokenWhen.Parse(when, now);
+        if (at.Problem is { } problem) return new($"{problem} Nothing was added.");
+        if (at.Day is null && at.Time is null) return new("When is it? Ask them. Nothing was added.");
+        var day = at.Day ?? DateOnly.FromDateTime(at.Time > TimeOnly.FromDateTime(now) ? now : now.AddDays(1));
+        DateTime? to = DateTime.TryParse(end, CultureInfo.InvariantCulture, DateTimeStyles.None, out var e) ? e : null;
+        return actions.AddEvent(title, day, at.Time, to, location, now);
+    }
+
+    private ActionResult MoveEvent(string title, string on, string to, string? viewer, DateTime now)
+    {
+        var at = SpokenWhen.Parse(to, now);
+        if (at.Problem is { } problem) return new($"{problem} Nothing was moved.");
+        if (at.Day is null && at.Time is null) return new("When should it move to? Ask them. Nothing was moved.");
+        return actions.MoveEvent(title, SpokenWhen.Parse(on, now).Day, at.Day, at.Time, viewer, now);
     }
 
     /// <summary>Removes one event the family made or can change, found by its title on a day. Repeating ones are left to the calendar itself.</summary>

@@ -744,6 +744,8 @@ public sealed partial class DotsService
             ? show.Part[(show.Part.IndexOf(':') + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries) : [];
         if (show.Screen == "music" && ids.Length > 0 && dot.Settings.Sound.MusicOn == "dot" && dot.State.Can?.Contains("play") == true)
             return new(Say: $"Playing {show.Title}.", Play: new DotPlay(ids, show.Title));
+        // A timer runs on the tablet whether or not it's locked.
+        if (show.Screen == KitchenTimer.Screen) { ShowOnScreen(show, "", dot.Settings.Name); return new(Say: say); }
         if (_sessions.LockedNow)
         {
             // Nothing opens over the lock screen, but a song's sound can play behind it.
