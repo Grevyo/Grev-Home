@@ -23,6 +23,10 @@ fi
 # 0.3.7 ran in sway, which can outlive the update from it and keep the screen.
 pkill -KILL -u "$(id -u)" -x 'sway|chromium|app-launcher|kiosk-session|sound-level|dot-speaker|screen-mode|remote-control|wayvnc|internal-displa' && sleep 1
 
+# The Surface's own cameras, when their driver is on, only reach the browser through PipeWire.
+camera=""
+if [ -d /sys/module/intel_ipu6_isys ]; then camera=",WebRtcPipeWireCamera"; fi
+
 # Video (TV, YouTube Kitchen, Live Photos) is decoded by the graphics chip (intel-media-va-driver) rather than the
 # processor, which uses far less power and keeps the tablet cool. The graphics chip also draws the page itself (GPU
 # rasterisation, straight into its own memory), so the 2736x1824 screen isn't drawn by the processor.
@@ -38,7 +42,7 @@ exec cage -d -s -- /usr/lib/grevos/kiosk/kiosk-session chromium \
     --disable-session-crashed-bubble \
     --enable-gpu-rasterization \
     --enable-zero-copy \
-    --enable-features=AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL \
+    --enable-features="AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL$camera" \
     --disable-features=Translate,TouchpadOverscrollHistoryNavigation \
     --overscroll-history-navigation=0 \
     --disable-pinch \

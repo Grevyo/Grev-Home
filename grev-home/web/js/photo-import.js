@@ -70,7 +70,7 @@ export async function photoImport(how) {
       footer(type, h('button', { onClick: close }, 'Cancel')));
   };
   if (camera) {
-    live = tabletCamera(barcode ? { hint: 'Hold the barcode up to the camera, inside the box.', width: 1280, found: gotItem }
+    live = tabletCamera(barcode ? { hint: 'Hold the barcode up to the camera, inside the box.', width: 1920, found: gotItem }
       : { hint: `Hold the ${thing} flat in the light, so it fills the picture.`, width: 2592, ready: () => take.removeAttribute('disabled') });
     show(live.el, h('div', { class: 'row' },
       started && started.url ? h('button', { class: 'ghost', onClick: byPhone }, '📱 Use a phone') : null,
