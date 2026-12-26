@@ -165,6 +165,27 @@ public sealed class GrevMindLinkTests(AgentFixture agent) : IClassFixture<AgentF
         Assert.Empty(reply.Changes);
     }
 
+    [Fact]
+    public async Task A_question_never_changes_anything()
+    {
+        Model(("ran_out_of", new { item = "Tissues" }));
+        Says("You're out of tissues.");
+        var reply = await Job("are we alright for tissues at the moment do you reckon");
+        Assert.Empty(reply.Changes);
+        Assert.DoesNotContain(Lists.ShoppingList(), i => i.Contains("issues"));
+    }
+
+    [Theory]
+    [InlineData("are we alright for loo roll", true)]
+    [InlineData("how many are left?", true)]
+    [InlineData("what have we got on Friday", true)]
+    [InlineData("is there any milk, if not add it to the list", false)]
+    [InlineData("can you put milk on the list", false)]
+    [InlineData("what about adding milk", false)]
+    [InlineData("have you got the list? pop milk on it", false)]
+    [InlineData("we're out of milk", false)]
+    public void Knows_a_question_from_a_request(string said, bool question) => Assert.Equal(question, AiAgentService.OnlyAQuestion(said));
+
     [Theory]
     [InlineData("I've recorded that you're out of pasta.", true)]
     [InlineData("Stick washing up liquid has been added to the shopping list.", true)]

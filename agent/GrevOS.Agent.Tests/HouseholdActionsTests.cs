@@ -43,6 +43,14 @@ public sealed class HouseholdActionsTests(AgentFixture agent) : IClassFixture<Ag
     }
 
     [Fact]
+    public async Task Says_which_chores_are_left()
+    {
+        Assert.Matches("^(There are no chores today|Every chore is done today|Still to do today: )", (await Say("what chores are left today"))!.Reply);
+        Assert.NotNull(await Say("which jobs still need doing"));
+        Assert.Null(await Say("which jobs are there on friday"));
+    }
+
+    [Fact]
     public async Task Finds_when_something_is_by_its_name()
     {
         await Say("add eye test appointment on wednesday at 2pm");

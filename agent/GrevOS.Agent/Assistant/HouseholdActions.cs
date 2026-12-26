@@ -50,6 +50,7 @@ public sealed partial class HouseholdActions(HomeStore store, OrganiserService o
         if (RemindPattern().Match(said) is { Success: true } remind) return AddSaid(remind.Groups["what"].Value, now, needsTime: false);
         if (EventPattern().Match(said) is { Success: true } add && (add.Groups["calendar"].Success || AppointmentPattern().IsMatch(add.Groups["what"].Value)))
             return AddSaid(add.Groups["what"].Value + " " + add.Groups["after"].Value, now, needsTime: true);
+        if (ChoresPattern().IsMatch(said)) return new(Chores(now));
         if (WhenPattern().Match(said) is { Success: true } asked && FindEvent(asked.Groups["what"].Value, viewer, now, sure: false) is { } events) return events;
         if (OnDayPattern().Match(said) is { Success: true } on)
         {
@@ -205,6 +206,17 @@ public sealed partial class HouseholdActions(HomeStore store, OrganiserService o
     // ---- chores and the weather -----------------------------------------------------------------
 
     /// <summary>Marks one of today's chores as done. Unsure words ("I've done the shopping") that match none are left alone: null.</summary>
+    /// <summary>Today's chores: what's left, and what's been done.</summary>
+    public string Chores(DateTime now)
+    {
+        var chores = organiser.GetChoresFor(DateOnly.FromDateTime(now));
+        if (chores.Count == 0) return "There are no chores today.";
+        string Named(ChoreToday c) => c.MemberId is { } who && store.GetMember(who)?.Name is { } name ? $"{c.Title} ({name})" : c.Title;
+        var left = chores.Where(c => !c.Done).Select(Named).ToList();
+        var done = chores.Where(c => c.Done).Select(c => c.Title).ToList();
+        return (left.Count == 0 ? "Every chore is done today." : $"Still to do today: {Join(left)}.") + (left.Count > 0 && done.Count > 0 ? $" Done: {Join(done)}." : "");
+    }
+
     public ActionResult? FinishChore(string words, string? memberId, DateTime now, bool sure = true)
     {
         var today = DateOnly.FromDateTime(now);
@@ -265,6 +277,7 @@ public sealed partial class HouseholdActions(HomeStore store, OrganiserService o
     [GeneratedRegex(@"\s+(?:(?:have|do|did|has)\s+(?:we|i)(?:\s+still)?(?:\s+(?:got|have))?|(?:is|are)\s+(?:there|we\s+on))?(?:\s*\b(?:left|in|over|remaining|in\s+the\s+(?:house|fridge|freezer|cupboard)))*$")] private static partial Regex LeftPattern();
     [GeneratedRegex(@"\b(?:weather|forecast)\b|^(?:will|is)\s+it\s+(?:going\s+to\s+)?(?:be\s+)?(?:rain(?:ing|y)?|snow(?:ing|y)?|sunny|cold|hot|warm|dry|wet|windy)\b|^do\s+i\s+need\s+(?:a|an|my)\s+(?:coat|umbrella)\b")] private static partial Regex WeatherPattern();
     [GeneratedRegex(@"^(?:take|remove|delete|cross|get|scrub|knock)\s+(?:off\s+)?(?:the\s+)?(?<items>.+?)\s+(?:off|from|out\s+of)\s+(?:of\s+)?(?:the|my|our)\s+shopping(?:\s+list)?$")] private static partial Regex OffListPattern();
+    [GeneratedRegex(@"^(?:what|which)\s+(?:chores|jobs)\b(?!.*\b(?:tomorrow|yesterday|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b)(?=.*\b(?:left|still|today|need|to do|doing|done|are there)\b)|^(?:have we|are there|is there)\s+(?:got\s+)?any\s+(?:chores|jobs)\s+(?:left|to do|today)\b")] private static partial Regex ChoresPattern();
     [GeneratedRegex(@"^(?:when(?:'s|\s+is|\s+are)|what\s+(?:day|time|date)(?:'s|\s+is|\s+are))\s+(?<what>.+)$")] private static partial Regex WhenPattern();
     [GeneratedRegex(@"^(?:mark|tick|set|check)\s+(?:off\s+)?(?:the\s+)?(?<chore>.+?)(?:\s+(?:off|as\s+(?:done|finished|complete)|done|complete))$|^(?:i(?:'ve|\s+have)?|we(?:'ve|\s+have)?)\s+(?:just\s+)?(?:done|finished|emptied|cleaned|hoovered|washed|taken\s+out|tidied|fed|made)\s+(?:the\s+)?(?<chore>.+)$|^(?:the\s+)?(?<chore>.+?)(?:'s|\s+is|\s+are|\s+has\s+been)\s+(?:done|finished)$|^that's\s+(?:the\s+)?(?<chore>.+?)\s+(?:done|finished|sorted|emptied|cleaned|hoovered|washed|watered|fed)$")] private static partial Regex DonePattern();
     [GeneratedRegex(@"\b(?:and|then|also)\s+(?:then\s+|also\s+)?(?:please\s+)?(?:add|put|stick|tell|remind|remove|take|delete|move|play|show|set|mark|what|who|when|how|book|turn|open|find|check|let)\b")] private static partial Regex TwoJobsPattern();

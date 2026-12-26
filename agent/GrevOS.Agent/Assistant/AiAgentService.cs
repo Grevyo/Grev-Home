@@ -58,6 +58,8 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         public List<AiSource> Sources { get; } = [];
         public AiConfirm? Confirm { get; set; }
         public bool Doubted { get; set; }
+        /// <summary>They asked something and wanted nothing changed, so nothing is.</summary>
+        public bool JustAsked { get; init; }
         public string? RequestId { get; init; }
         public IReadOnlyList<string> Remembered { get; init; } = [];
     }
@@ -241,7 +243,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         }
         var turn = new Turn
         {
-            Guest = guest, How = how, RequestId = requestId,
+            Guest = guest, How = how, RequestId = requestId, JustAsked = OnlyAQuestion(message),
             Remembered = how.Remembered ?? (guest ? [] : await hub.RememberedAsync(viewer, message, ct)),
         };
         for (var attempt = 0; ; attempt++)
@@ -432,6 +434,15 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     /// Small models sometimes say they've done something without doing it. Every real change goes through a tool, so an
     /// answer that claims one when no tool made one isn't passed on: the AI is told so once, and then it's owned up to.
     /// </summary>
+    internal static bool OnlyAQuestion(string text) => Question().IsMatch(text.Trim()) && !Wanting().IsMatch(text);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(?:(?:hey|hi|ok|okay|so|and|um|er|please)\W+)*(?:are|is|do|does|did|have|has|was|were|how\s+(?:many|much|long|old|far|do|does|are|is)|what|what's|which|who|who's|when|when's|where|where's|why|am)\b(?!\s+about\b)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex Question();
+
+    // Any word that could be asking for something to be done, or saying that it has been.
+    [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:add|put|remind|book|move|change|remove|delete|take|cross|tick|mark|set|cancel|make|get|buy|order|record|note|pop|stick|chuck|if\s+not|else|otherwise|then|and)\b|[.;!]\s+\w", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex Wanting();
+
     private static bool Unfounded(string text, Turn turn) =>
         turn.Changes.Count == 0 && turn.Show is null && turn.Confirm is null && !(turn.How.ReadOnly && turn.Actions.Count > 0) && ClaimsAChange(text);
 
@@ -442,7 +453,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
 
     private const string Checked = "(checked)";
     /// <summary>How it really ended, for GrevMind: not done is never reported as done.</summary>
-    internal static string? Outcome(string reply) => reply is OnlyLooking or GrevOS.Agent.Kitchen.HouseholdCommands.OnlyHere ? "refused" : reply == NotDone ? "failed" : null;
+    internal static string? Outcome(string reply) => reply is OnlyLooking or GrevOS.Agent.Kitchen.HouseholdCommands.OnlyHere ? "refused" : reply == NotDone ? "failed" : reply == Rehearsed ? "planned" : null;
 
     private const string NotDone = "I haven't managed to do that, so nothing was changed. Try saying it another way.";
 
@@ -451,7 +462,9 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         turn.Doubted = true;
         turn.Actions.Add(new AiAction(Checked, [], "The AI said it had changed something, but no tool had. It was asked again.", false));
         messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = reply["content"]?.DeepClone() });
-        messages.Add(new JsonObject { ["role"] = "user", ["content"] = "Nothing has been changed yet: you didn't use a tool. Use the right tool now to do what I asked, or say plainly that it isn't done." });
+        messages.Add(new JsonObject { ["role"] = "user", ["content"] = turn.JustAsked
+            ? "Nothing was changed, and I didn't ask for anything to be: I only asked a question. Just answer it, from what you looked up."
+            : "Nothing has been changed yet: you didn't use a tool. Use the right tool now to do what I asked, or say plainly that it isn't done." });
     }
 
     /// <summary>A reply with no tool-call text left in it.</summary>
@@ -656,6 +669,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 Tool("get_calendar", "What's on the family calendar from one day up to another.",
                     new JsonObject { ["from"] = Str("First day, yyyy-mm-dd"), ["to"] = Str("Day after the last, yyyy-mm-dd") }, "from", "to"),
                 Tool("find_calendar_event", "When something on the calendar is, by its name, whatever the day.", new JsonObject { ["title"] = Str("e.g. 'haircut'") }, "title"),
+                Tool("get_chores", "Today's chores: what still needs doing, whose job it is, and what's done.", new JsonObject()),
                 Tool("meal_ideas", "Our saved meals we could cook now with what's in the house, and what each still needs.", new JsonObject()),
                 Tool("find_our_recipes", "Search our saved meals by name or ingredient, e.g. 'chicken'.", new JsonObject { ["search"] = Str("e.g. 'chicken'") }, "search"),
             ]
@@ -762,7 +776,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     };
 
     /// <summary>Tools that only look.</summary>
-    private static readonly HashSet<string> Looks = ["get_shopping_list", "get_home_supplies", "check_stock", "food_to_use_up", "get_weather", "meal_ideas", "find_our_recipes", "get_calendar", "find_calendar_event", "search_web", "tablet_actions"];
+    private static readonly HashSet<string> Looks = ["get_shopping_list", "get_home_supplies", "check_stock", "food_to_use_up", "get_weather", "meal_ideas", "find_our_recipes", "get_calendar", "find_calendar_event", "get_chores", "search_web", "tablet_actions"];
 
     /// <summary>What another device may reach of the tablet's own calls: everyday things, and never a removal.</summary>
     [System.Text.RegularExpressions.GeneratedRegex(@"^(GET|POST|PUT) /?(api/)?(chores|lists|meals|inventory|weather|radio|sound|routines|recipes|coming-up|bins|events)(/|\?|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
@@ -776,6 +790,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         string result;
         if (name == "remove_calendar_event" && (args["date"]?.ToString() ?? "").Trim().Length == 0 && OnlyDay(args["title"]?.ToString() ?? "", viewer) is { } only) (args["title"], args["date"]) = (only.Title, only.Day);
         if (turn.How.ReadOnly && !Looks.Contains(name) && !call.StartsWith("GET ", StringComparison.Ordinal)) result = turn.How.Rehearse ? Rehearsed : OnlyLooking;
+        else if (turn.JustAsked && SaysWhatItDid.Contains(name)) result = "They only asked a question, so nothing was changed. Answer it from what you've looked up.";
         else if (turn.How.Outside && name == "tablet_do" && (!Everyday().IsMatch(call) || call.Contains("..", StringComparison.Ordinal))) result = "That can only be done on the tablet itself. Nothing was changed.";
         else if (turn.How.Outside && NeedsYes.Contains(name) && DateOnly.TryParse(args["date"]?.ToString(), CultureInfo.InvariantCulture, out _))
         {
@@ -799,6 +814,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             case "check_stock" when household: return Arg("item").Length is > 0 and <= 80 ? actions.Stock(Arg("item"), now).Reply : "Say what to look for.";
             case "food_to_use_up" when household: return actions.Expiring(now).Reply;
             case "get_weather": return (await actions.WeatherAsync(SpokenWhen.Parse(Arg("day"), now).Day ?? DateOnly.FromDateTime(now), now, ct)).Reply;
+            case "get_chores" when household: return actions.Chores(now);
             case "find_calendar_event" when household: return actions.FindEvent(Arg("title"), viewer, now)!.Reply;
             case "meal_ideas" when household: return lookups.MealIdeas(now);
             case "find_our_recipes" when household: return lookups.FindOurRecipes(Arg("search"), now);
