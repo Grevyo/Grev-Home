@@ -32,10 +32,13 @@ public sealed class AppearancePhotoTests(AgentFixture agent) : IClassFixture<Age
     {
         var status = await Client.GetFromJsonAsync<JsonElement>("/api/status");
         Assert.Equal("dark", status.GetProperty("appearance").GetProperty("theme").GetString());
-        var saved = await Client.PutAsJsonAsync("/api/settings/appearance", new { theme = "light", textSize = "xlarge", reduceMotion = true, accent = "#FF9F1C", nightStart = "21:30", nightEnd = "07:00", photoFrame = false });
+        var saved = await Client.PutAsJsonAsync("/api/settings/appearance", new { theme = "light", textSize = "xlarge", reduceMotion = true, accent = "#FF9F1C", nightStart = "21:30", nightEnd = "07:00", photoFrame = false, size = 85 });
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         status = await Client.GetFromJsonAsync<JsonElement>("/api/status");
         Assert.Equal("xlarge", status.GetProperty("appearance").GetProperty("textSize").GetString());
+        Assert.Equal(85, status.GetProperty("appearance").GetProperty("size").GetInt32());
+        var tiny = await Client.PutAsJsonAsync("/api/settings/appearance", new { theme = "dark", textSize = "normal", accent = "#FF9F1C", nightStart = "21:30", nightEnd = "07:00", size = 20 });
+        Assert.Equal(HttpStatusCode.BadRequest, tiny.StatusCode);
         var bad = await Client.PutAsJsonAsync("/api/settings/appearance", new { theme = "neon", textSize = "normal", accent = "#FF9F1C", nightStart = "21:30", nightEnd = "07:00" });
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
         bad = await Client.PutAsJsonAsync("/api/settings/appearance", new { theme = "dark", textSize = "normal", accent = "#FF9F1C", nightStart = "25:00", nightEnd = "07:00" });

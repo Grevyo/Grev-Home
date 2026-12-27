@@ -5,7 +5,8 @@ import { h, toast, textField } from '../ui.js';
 import { adminApproval } from '../admin.js';
 import { onServer } from './connections.js';
 import { editLockScreen } from '../lock-scene.js';
-import { applyAppearance, DEFAULT_APPEARANCE } from '../appearance.js';
+import { numberField } from '../pickers.js';
+import { applyAppearance, sizeOf, DEFAULT_APPEARANCE } from '../appearance.js';
 import { state, refreshStatus } from '../main.js';
 
 const ACCENTS = ['#2FC7FF', '#8B5CF6', '#3EE08F', '#FF9F1C', '#FF5C7A', '#F7D046'];
@@ -27,8 +28,9 @@ export function appearanceCard() {
     h('h2', null, 'Appearance'),
     h('label', null, 'Theme'),
     choices([['dark', '🌙 Dark'], ['light', '☀️ Light'], ['contrast', '◐ High contrast']], () => look.theme, (v) => { look.theme = v; }),
-    h('label', null, 'Text size'),
-    choices([['normal', 'Normal'], ['large', 'Large'], ['xlarge', 'Extra large']], () => look.textSize, (v) => { look.textSize = v; }),
+    h('label', null, 'Size of everything'),
+    numberField({ title: 'Size of everything', value: sizeOf(look), steps: [-5, 5], min: 70, max: 130, unit: (n) => `${n}%`, onChange: (n) => { look.size = n || 100; save(); } }),
+    h('p', { class: 'muted' }, 'Smaller fits more on the screen. 100% is the usual size.'),
     h('label', null, 'Colour'),
     h('div', { class: 'choices swatches' }, ...ACCENTS.map((c) => h('button', { class: look.accent === c ? 'choice on' : 'choice', style: { background: c }, onClick: () => { look.accent = c; save(); } }))),
     h('label', null, 'Movement'),

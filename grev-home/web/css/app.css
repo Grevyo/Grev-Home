@@ -934,14 +934,11 @@ h3.fold-head { padding: 6px 14px; border: 1px solid var(--line); border-radius: 
 
 /* ---- Appearance (Settings → Display): themes, text size, reduced motion ---- */
 body { zoom: var(--zoom, 1); }
-html.text-large { --zoom: 1.12; }
-html.text-xlarge { --zoom: 1.25; }
+html { --zoom: var(--size, 1); } /* --size: Settings → Display → Size of everything */
 /* The tablet's screen has very small pixels, so everything on it is drawn bigger, by the same amount. Sizes in vh and vw
    don't follow the zoom, so they're divided by it. In code, zoomOf (ui.js) is for places on the screen. */
 @media (min-width: 2000px) {
-  html { --zoom: 1.5; }
-  html.text-large { --zoom: 1.65; }
-  html.text-xlarge { --zoom: 1.8; }
+  html { --zoom: calc(1.5 * var(--size, 1)); }
 }
 html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after { transition: none !important; animation: none !important; }
 /* Moving things stop while nobody can see them: under an app, or on the dimmed lock screen at night. */
