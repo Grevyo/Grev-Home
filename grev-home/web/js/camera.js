@@ -22,12 +22,12 @@ const BARCODE = /^\d{8,14}$/;
 const CHOSEN = 'grev-camera';
 const isFront = (/** @type {MediaDeviceInfo | undefined} */ camera) => !!camera && /front/i.test(camera.label);
 
-/** What to do, a step at a time, while a barcode's looked for: the front camera is blurrier side to side than up and down, so thin upright lines run together. */
+/** What to do, a step at a time, while a barcode's looked for. Either way round reads; on its side is a little better, as the front camera is blurrier side to side than up and down. */
 const FRONT_STEPS = [
-  '⬆️ Hold the barcode up to the camera above the screen, turned on its side like this.',
+  '⬆️ Hold the barcode up to the camera above the screen, any way round.',
   '🐢 Slowly bring it closer, until it fills the outline.',
   '✋ Keep it still for a moment, out of any shadow.',
-  '↔️ Not reading? Move it back a little, or tilt it if it’s shiny.',
+  '↔️ Not reading? Move it back a little, turn it on its side, or tilt it if it’s shiny.',
 ];
 const STEP_MS = 5000;
 /** The same number has to be read twice, in separate pictures no further apart than this. */

@@ -184,15 +184,20 @@ export function readStrip(light) {
       for (const kind of KINDS) {
         const w0 = (r - l) / kind.lines;
         if (w0 < 1.8) continue;
-        /** @type {{ code: string, sum: number, x: number, w: number }[]} */
+        /** @type {{ code: string, sum: number, x: number, w: number, f: number, o: number }[]} */
         const tries = [];
-        for (let f = 0.82; f < 1.06; f += 0.012) {
-          for (let o = -5; o <= 5; o += 0.5) {
-            const w = f * w0;
-            const x = (l + r) / 2 - (kind.lines / 2 - o) * w;
-            const best = numbers(p, kind, x, w, 1);
-            if (best.length) tries.push({ ...best[0], x, w });
-          }
+        /** @param {number} f @param {number} o */
+        const attempt = (f, o) => {
+          const w = f * w0;
+          const best = numbers(p, kind, (l + r) / 2 - (kind.lines / 2 - o) * w, w, 1);
+          if (best.length) tries.push({ ...best[0], x: (l + r) / 2 - (kind.lines / 2 - o) * w, w, f, o });
+        };
+        // Everywhere roughly, then closely around the best few.
+        for (let f = 0.82; f < 1.06; f += 0.02) for (let o = -5; o <= 5; o += 1) attempt(f, o);
+        tries.sort((a, b) => b.sum - a.sum);
+        for (const t of tries.slice(0, 4)) {
+          if (t.sum < 0.45) continue;
+          for (let df = -0.012; df < 0.013; df += 0.006) for (let d = -0.5; d <= 0.5; d += 0.25) if (df || d) attempt(t.f + df, t.o + d);
         }
         tries.sort((a, b) => b.sum - a.sum);
         for (const t of tries.slice(0, 3)) {
@@ -305,6 +310,22 @@ export function stripAt(g, spot, long, deep) {
   return out;
 }
 
+/** Turns a spot to where its lines are sharpest: a degree out smears thin lines together. @param {Grey} g @param {{ x: number, y: number, angle: number }} spot @param {number} deep */
+function lineUp(g, spot, deep) {
+  let best = { spot, much: -1 };
+  /** @param {number} angle */
+  const turn = (angle) => {
+    const p = stripAt(g, { ...spot, angle }, 200, deep);
+    let much = 0;
+    for (let i = 2; i < p.length; i++) much += (p[i] - p[i - 2]) ** 2;
+    if (much > best.much) best = { spot: { ...spot, angle }, much };
+  };
+  for (let d = -8; d <= 8; d += 2) turn(spot.angle + (d * Math.PI) / 180);
+  const near = best.spot.angle;
+  for (const d of [-1, -0.5, 0.5, 1]) turn(near + (d * Math.PI) / 180);
+  return best.spot;
+}
+
 /** Half the size, for a barcode held close. @param {Grey} g @returns {Grey} */
 function half(g) {
   const [w, h] = [g.w >> 1, g.h >> 1];
@@ -315,21 +336,40 @@ function half(g) {
   return { data, w, h };
 }
 
+const DEEP = 50;
+
 /** Whether to believe it. Seen twice in separate pictures as well, before it's used. @param {Read | null} read */
 export const sure = (read) => !!read && (read.code.length === 8 ? read.fit >= 0.95 && read.clear >= 2 : read.fit >= 0.92 && read.clear >= 1.6);
 
-/** The barcode in a picture; the nearest to one when none can be believed. @param {Grey} g @param {number} [most] places to look, at each size @returns {Read | null} */
-export function readBarcode(g, most = 3) {
+/** Places looked at before, in the same size of picture, and how often nothing was read there. @typedef {{ x: number, y: number, angle: number, size: number, times: number }[]} Known */
+
+/**
+ * The barcode in a picture; the nearest to one when none can be believed.
+ * @param {Grey} g @param {number} [most] places to look, at each size
+ * @param {Known} [known] kept from one picture to the next: what stays put and never reads (a door frame) is mostly passed over
+ * @returns {Read | null}
+ */
+export function readBarcode(g, most = 3, known = []) {
   /** @type {Read | null} */
   let best = null;
-  for (const [picture, times] of /** @type {[Grey, number][]} */ ([[g, 1], [half(g), 2]])) {
-    for (const spot of striped(picture, most)) {
-      const read = readStrip(stripAt(picture, spot, 440, 50));
+  /** @type {Known} */
+  const now = [];
+  for (const [picture, size] of /** @type {[Grey, number][]} */ ([[g, 1], [half(g), 2]])) {
+    let looked = 0;
+    for (const spot of striped(picture, known.length ? most * 2 : most)) {
+      const before = known.find((k) => k.size === size && Math.hypot(k.x - spot.x, k.y - spot.y) < 10 && Math.abs(Math.sin(k.angle - spot.angle)) < 0.05);
+      const times = (before?.times || 0) + 1;
+      now.push({ ...spot, size, times });
+      // Still tried now and then: it could be a barcode held very still.
+      if (looked >= most || (times > 3 && times % 4)) continue;
+      looked++;
+      const read = readStrip(stripAt(picture, lineUp(picture, spot, DEEP), 440, DEEP));
       if (!read) continue;
-      read.line *= times;
-      if (sure(read)) return read;
+      read.line *= size;
+      if (sure(read)) { known.length = 0; return read; }
       if (!best || read.fit > best.fit) best = read;
     }
   }
+  known.splice(0, known.length, ...now);
   return best;
 }
