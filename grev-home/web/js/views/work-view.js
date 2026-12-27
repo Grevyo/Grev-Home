@@ -50,7 +50,7 @@ const hoursText = (minutes) => `${Number((minutes / 60).toFixed(1))} h`;
 const minutesOf = (/** @type {CalEvent} */ e) => Math.round((eventEnd(e).getTime() - eventStart(e).getTime()) / 60000);
 
 /**
- * @param {{ events: CalEvent[], members: CalMember[], first: Date, weeks: number, month: number | null, title: string, format: string,
+ * @param {{ events: CalEvent[], members: CalMember[], first: Date, weeks: number, month: number | null, title: HTMLElement, format: string,
  *   open: (e: CalEvent) => void, openDay: (day: Date) => void }} o events: only work; month: the one shown, when it's a month
  */
 export function workView({ events, members, first, weeks, month, title, format, open, openDay }) {
