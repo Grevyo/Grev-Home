@@ -34,6 +34,44 @@ public sealed class FamilyRecordsTests(AgentFixture agent) : IClassFixture<Agent
         return JsonDocument.Parse(text).RootElement;
     }
 
+    [Theory]
+    [InlineData("24", "1 tablet", "23")]
+    [InlineData("24 tablets", "2 tablets", "22 tablets")]
+    [InlineData("24", "", "23")]
+    [InlineData("1", "2 tablets", "1")] // not enough to count
+    [InlineData("1 bottle", "5ml", "1 bottle")]
+    [InlineData("100", "5ml", "100")]
+    public async Task Doses_are_reminded_of_without_saying_what_and_counted(string stock, string dose, string after)
+    {
+        var unlock = (await Post("/api/records/unlock", new { adminGrevId = adminId, adminPin = "1234" })).GetProperty("token").GetString();
+        var added = await Post("/api/records/medication", new { title = "Secretol", memberId = adminId, extra = new { dose, stock, remind = "20:00, 08:00,08:00" } }, unlock);
+        var id = added.GetProperty("id").GetString();
+        Assert.Equal("08:00,20:00", added.GetProperty("extra").GetProperty("remind").GetString());
+
+        async Task<string?> Left()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/records/medication");
+            request.Headers.Add("X-GrevOS-Unlock", unlock);
+            var all = await (await Client.SendAsync(request)).Content.ReadFromJsonAsync<JsonElement>();
+            return all.GetProperty("records").EnumerateArray().Select(r => r.GetProperty("record")).First(r => r.GetProperty("id").GetString() == id).GetProperty("extra").GetProperty("stock").GetString();
+        }
+
+        var text = await Client.GetStringAsync("/api/medicines/doses");
+        Assert.DoesNotContain("Secretol", text);
+        Assert.Equal(["08:00", "20:00"], JsonDocument.Parse(text).RootElement.EnumerateArray().Where(d => d.GetProperty("id").GetString() == id).Select(d => d.GetProperty("time").GetString()!).ToArray());
+
+        for (var i = 0; i < 2; i++) await Post($"/api/medicines/{id}/taken", new { time = "08:00" }); // twice is still once
+        Assert.Equal(after, await Left());
+        Assert.True(JsonDocument.Parse(await Client.GetStringAsync("/api/medicines/doses")).RootElement.EnumerateArray().First(d => d.GetProperty("id").GetString() == id).GetProperty("taken").GetBoolean());
+        await Post($"/api/medicines/{id}/taken", new { time = "08:00", taken = false });
+        Assert.Equal(stock, await Left());
+
+        Assert.Equal(HttpStatusCode.NotFound, (await Client.PostAsJsonAsync($"/api/medicines/{id}/taken", new { time = "09:00" })).StatusCode);
+        using var bad = new HttpRequestMessage(HttpMethod.Post, "/api/records/medication") { Content = JsonContent.Create(new { title = "x", extra = new { remind = "8am" } }) };
+        bad.Headers.Add("X-GrevOS-Unlock", unlock);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Client.SendAsync(bad)).StatusCode);
+    }
+
     [Fact]
     public async Task Notes_are_pinned_first_and_unknown_fields_are_refused()
     {

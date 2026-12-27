@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 
 namespace GrevOS.Agent.Family;
@@ -23,6 +24,9 @@ public sealed record OwedReward(string MemberId, string Reward, int Count, strin
 
 /// <summary>Points earned from chores, spent on rewards and left to spend.</summary>
 public sealed record PointsBalance(string MemberId, int Earned, int Spent, int Balance);
+
+/// <summary>A medicine to take at a time today, by its record's id.</summary>
+public sealed record Dose(string Id, string? MemberId, string Time, bool Taken);
 
 public static class RecordKinds
 {
@@ -50,7 +54,7 @@ public static class RecordKinds
         ["bag"] = ["days", "emoji"],
         ["alarm"] = ["time", "days", "emoji"],
         ["bill"] = ["provider", "account"],
-        ["medication"] = ["dose", "times", "stock"],
+        ["medication"] = ["dose", "times", "stock", "remind"], // remind: "08:00,20:00", when the screen says so
         ["wish"] = ["link", "price", "emoji"], // MemberId is whose wish; Done is bought (and boughtBy who), kept from them
     };
 
@@ -85,6 +89,7 @@ public sealed class RecordsService
             CREATE INDEX IF NOT EXISTS records_kind ON records(kind);
             CREATE TABLE IF NOT EXISTS redemptions (
                 id TEXT PRIMARY KEY, reward_id TEXT NOT NULL, reward TEXT NOT NULL, member_id TEXT NOT NULL, points INTEGER NOT NULL, at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS medicine_taken (record_id TEXT NOT NULL, day TEXT NOT NULL, time TEXT NOT NULL, at TEXT NOT NULL, counted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (record_id, day, time));
             CREATE TABLE IF NOT EXISTS reward_givers (member_id TEXT NOT NULL, reward TEXT NOT NULL COLLATE NOCASE, from_id TEXT NULL, PRIMARY KEY (member_id, reward));
             """);
         using (var connection = Open()) Data.HomeStore.AddColumn(connection, "redemptions", "owed", "INTEGER NOT NULL DEFAULT 0"); // those from before were given there and then
@@ -154,6 +159,7 @@ public sealed class RecordsService
     public bool Remove(string id)
     {
         // Redemptions keep their history (they hold the reward's name).
+        Execute("DELETE FROM medicine_taken WHERE record_id = $id", ("$id", id));
         return Execute("DELETE FROM records WHERE id = $id", ("$id", id)) > 0;
     }
 
@@ -215,6 +221,52 @@ public sealed class RecordsService
         if (due.Count == 0) return null;
         var day = due.Min(x => x.Due!.Value);
         return (day, due.Where(x => x.Due == day).Select(x => x.Bin).ToList());
+    }
+
+    // ---- medicines ------------------------------------------------------------------------------------
+
+    /// <summary>Today's doses of the medicines with reminders. Says who for, never what: anyone at the screen can see it.</summary>
+    public IReadOnlyList<Dose> Doses(DateOnly day)
+    {
+        var taken = Query("SELECT record_id, time FROM medicine_taken WHERE day = $day", r => (r.GetString(0), r.GetString(1)), ("$day", Day(day))).ToHashSet();
+        return List("medication").SelectMany(m => (m.Extra.GetValueOrDefault("remind") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(time => new Dose(m.Id, m.MemberId, time, taken.Contains((m.Id, time))))).OrderBy(d => d.Time, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Ticks a dose as taken, or not after all, and counts how many are left. False when there's no such dose.</summary>
+    public bool TakeDose(string id, DateOnly day, string time, bool taken)
+    {
+        if (Get(id) is not { Kind: "medication" } medicine || Doses(day).FirstOrDefault(d => d.Id == id && d.Time == time) is not { } dose) return false;
+        if (dose.Taken == taken) return true;
+        if (taken)
+        {
+            var left = CountDown(medicine, -1);
+            Execute("INSERT INTO medicine_taken(record_id, day, time, at, counted) VALUES ($id, $day, $time, $at, $counted); DELETE FROM medicine_taken WHERE day < $old",
+                ("$id", id), ("$day", Day(day)), ("$time", time), ("$at", _time.GetUtcNow().ToString("O")), ("$counted", left is null ? 0 : 1), ("$old", Day(day.AddDays(-60))));
+            if (left is not null) Save(left);
+            return true;
+        }
+        var counted = Query("SELECT counted FROM medicine_taken WHERE record_id = $id AND day = $day AND time = $time", r => r.GetInt32(0), ("$id", id), ("$day", Day(day)), ("$time", time)).FirstOrDefault();
+        Execute("DELETE FROM medicine_taken WHERE record_id = $id AND day = $day AND time = $time", ("$id", id), ("$day", Day(day)), ("$time", time));
+        if (counted == 1 && CountDown(medicine, 1) is { } back) Save(back);
+        return true;
+    }
+
+    /// <summary>
+    /// The medicine with one dose fewer (or more) left: "24" or "24 tablets", by the "2 tablets" its dose says. Null when that
+    /// can't be counted, like a bottle, or 5ml of anything.
+    /// </summary>
+    private static FamilyRecord? CountDown(FamilyRecord medicine, int doses)
+    {
+        const string things = "tablets?|capsules?|pills?|sachets?|doses?|patch(?:es)?";
+        var left = Regex.Match(medicine.Extra.GetValueOrDefault("stock") ?? "", $@"^(\d{{1,4}})(\s*(?:{things})?)$", RegexOptions.IgnoreCase);
+        var dose = (medicine.Extra.GetValueOrDefault("dose") ?? "").Trim();
+        var each = Regex.Match(dose, $@"^(\d{{1,2}})\s*(?:{things})?$", RegexOptions.IgnoreCase);
+        if (!left.Success || (dose.Length > 0 && !each.Success)) return null;
+        var now = int.Parse(left.Groups[1].Value, CultureInfo.InvariantCulture);
+        var by = each.Success ? int.Parse(each.Groups[1].Value, CultureInfo.InvariantCulture) : 1;
+        if (doses < 0 && now < by) return null;
+        return medicine with { Extra = new Dictionary<string, string>(medicine.Extra) { ["stock"] = $"{now + doses * by}{left.Groups[2].Value}" } };
     }
 
     // ---- rewards --------------------------------------------------------------------------------------

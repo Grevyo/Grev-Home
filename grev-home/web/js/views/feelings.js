@@ -77,6 +77,6 @@ export function renderFeelings(root) {
     } catch (e) { toast(/** @type {Error} */ (e).message); }
   }
 
-  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, h('span', { class: 'title' }, '😊 How is everyone?'), h('span', { class: 'spacer' }), asking), body));
+  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'How is everyone?'), h('span', { class: 'spacer' }), asking), body));
   load();
 }

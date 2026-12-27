@@ -12,13 +12,26 @@ import { appIcon, closeApp, homeApps, onOpenApps, openApp, openApps } from './ap
  * @type {{ id: string, icon: string, name: string, tiles: string[] }[]}
  */
 export const CATEGORIES = [
-  { id: 'plans', icon: '📌', name: 'Plans', tiles: ['agenda', 'search', 'week-ahead', 'week', 'today', 'calendar', 'school', 'weather-page'] },
-  { id: 'kitchen', icon: '🍽️', name: 'Kitchen', tiles: ['dinner', 'tomorrow', 'lists', 'stock', 'timers', 'videos'] },
-  { id: 'family', icon: '👪', name: 'Family', tiles: ['notes', 'whiteboard', 'voice', 'feelings', 'chores', 'rewards', 'routines', 'money', 'votes', 'wishes', 'hub'] },
-  { id: 'house', icon: '💡', name: 'House', tiles: ['smarthome', 'dots', 'guests', 'lock-screen', 'files'] },
+  { id: 'plans', icon: '📌', name: 'Plans', tiles: ['agenda', 'week', 'today', 'week-ahead', 'calendar', 'reminders', 'alarms', 'school', 'bags', 'weather-page'] },
+  { id: 'kitchen', icon: '🍽️', name: 'Kitchen', tiles: ['dinner', 'tomorrow', 'lists', 'stock', 'recipes', 'timers', 'videos'] },
+  { id: 'family', icon: '👪', name: 'Family', tiles: ['notes', 'whiteboard', 'voice', 'feelings', 'chores', 'routines', 'rewards', 'money', 'votes', 'wishes', 'contacts', 'medicines'] },
+  { id: 'house', icon: '💡', name: 'House', tiles: ['smarthome', 'dots', 'bins', 'emergency', 'parcels', 'plants', 'info', 'bills', 'guests', 'lock-screen', 'files'] },
   { id: 'apps', icon: '🎬', name: 'Apps', tiles: ['browser', 'photos', 'tv', 'radio', 'store'] },
 ];
 const STANDARD = ['calendar', ...CATEGORIES.map((c) => `page:${c.id}`)];
+
+/** The features whose screens aren't called the same. @type {Record<string, string>} */
+const SCREENS = { week: 'week-ahead', weather: 'weather-page', meals: 'dinner', kitchen: 'timers', 'records/note': 'notes', 'records/countdown': 'week', 'records/reward': 'rewards', 'records/wish': 'wishes', 'records/reminder': 'reminders',
+  'records/alarm': 'alarms', 'records/bag': 'bags', 'records/contact': 'contacts', 'records/medication': 'medicines', 'records/bin': 'bins', 'records/parcel': 'parcels', 'records/plant': 'plants', 'records/info': 'info', 'records/bill': 'bills' };
+
+/** The button to light for a screen: its own if it's on the side bar, or its category's. @param {string} screen @param {string} part @returns {string} */
+export function sideOf(screen, part) {
+  if (screen === 'category') return `page:${part}`;
+  const id = screen === 'organiser' ? part.split(':')[0] || 'lists' : SCREENS[screen === 'records' ? `records/${part}` : screen] || screen;
+  if (shown.includes(id)) return id;
+  const category = CATEGORIES.find((c) => c.tiles.includes(id));
+  return category ? `page:${category.id}` : id === 'hub' ? 'page:family' : id;
+}
 
 /** @typedef {{ icon: string, name: string, open: () => void, app?: import('./apps.js').StoreApp }} Item */
 /** @param {Item} item */

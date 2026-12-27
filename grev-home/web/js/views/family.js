@@ -46,7 +46,7 @@ export const KINDS = {
     empty: 'Keep important numbers here: the doctor, school, plumber, grandparents.',
   },
   info: {
-    name: 'Household info', icon: '🏠', blurb: 'Bin day, guest Wi-Fi, how-tos', add: '+ Info', titleLabel: 'Title, e.g. Bin day', body: 'Details',
+    name: 'Household info', icon: '📋', blurb: 'Bin day, guest Wi-Fi, how-tos', add: '+ Info', titleLabel: 'Title, e.g. Bin day', body: 'Details',
     extra: [{ key: 'emoji', label: 'Picture', kind: 'emoji', options: ['🗑️', '📶', '🔥', '🚰', '🔌', '🐾', '🚗', '🔑', '📋', '🧺'] }],
     empty: 'Write down things everyone needs to know: bin days, the guest Wi-Fi, where the stopcock is.',
   },
@@ -97,7 +97,7 @@ export const KINDS = {
     doneLabel: '✅ Paid', locked: true, empty: 'Add bills and subscriptions. They are only shown after an admin enters their PIN.',
   },
   wish: {
-    name: 'Wishlists', icon: '🎁', blurb: 'Gift ideas, kept a surprise', add: '+ Wish', titleLabel: 'What, e.g. Lego Technic car', member: 'Whose wish',
+    name: 'Wishlists', icon: '💝', blurb: 'Gift ideas, kept a surprise', add: '+ Wish', titleLabel: 'What, e.g. Lego Technic car', member: 'Whose wish',
     body: 'Notes, e.g. size or colour (optional)',
     extra: [{ key: 'price', label: 'About how much (optional)', max: 20 }, { key: 'link', label: 'Where to get it (optional)', max: 600 },
       { key: 'emoji', label: 'Picture', kind: 'emoji', options: ['🎁', '🧸', '🎮', '📚', '👕', '👟', '⚽', '🎨', '🎧', '🚲', '💄', '🧩'] }],
@@ -419,7 +419,7 @@ export function renderRecords(root) {
 
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('span', { class: 'title' }, `${info.icon} ${info.name}`),
+      h('span', { class: 'title' }, info.name),
       h('span', { class: 'spacer' }),
       lockButton,
       h('button', { class: 'primary', onClick: () => { if (info.locked && !unlocked()) { load(); return; } editor(null); } }, info.add)),
@@ -448,16 +448,16 @@ export function renderEmergency(root) {
         h('h3', { class: 'device-group' }, 'Family contacts'),
         people.length ? h('div', { class: 'em-contacts' }, ...people.map((c) => h('div', { class: 'em-contact' },
           h('div', { class: 'small muted' }, c.extra.role || 'Contact'), h('div', { class: 'medium' }, c.title), h('div', { class: 'em-phone' }, c.extra.phone))))
-          : h('p', { class: 'muted' }, 'Add contacts with phone numbers in Family hub → Contacts (choose "Emergency" for the most important).'),
+          : h('p', { class: 'muted' }, 'Add contacts with phone numbers in Family → Contacts (choose "Emergency" for the most important).'),
         h('h3', { class: 'device-group' }, 'Good to know'),
         notes.length ? h('div', { class: 'record-list' }, ...notes.map((n) => h('div', { class: 'record-row' }, h('span', { class: 'icon' }, n.extra.emoji || '🏠'),
           h('div', { class: 'record-main' }, h('div', { class: 'medium' }, n.title), n.body ? h('div', { class: 'small' }, n.body) : null))))
-          : h('p', { class: 'muted' }, 'Add things like where the stopcock and fuse box are in Family hub → Household info.'));
+          : h('p', { class: 'muted' }, 'Add things like where the stopcock and fuse box are in House → Household info.'));
     } catch (e) { toast(/** @type {Error} */ (e).message); }
   };
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('span', { class: 'title' }, '🚨 Emergency'),
+      h('span', { class: 'title' }, 'Emergency'),
       h('span', { class: 'spacer' })),
     body));
   load();

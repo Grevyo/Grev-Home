@@ -151,6 +151,25 @@ public static partial class AgentHost
             : Results.Content("<!DOCTYPE html><meta name=viewport content=\"width=device-width\"><p style=\"font:20px system-ui;padding:24px\">That code has been used or has run out. Start again on the screen.</p>", "text/html; charset=utf-8"));
         dot.MapPost("/phone/{code}", (string code, HttpRequest request, GrevOS.Agent.Calendar.PhotoImport import, CancellationToken ct) => TakePhotoAsync(code, request, import, ct));
 
+        // A list on a phone (PhoneLists): the code in the address is the key, and only opens that list.
+        static IResult Over() => Results.Json(new { error = "That code has run out." }, statusCode: StatusCodes.Status410Gone);
+        dot.MapGet("/list/{code}", () => Results.Content(GrevOS.Agent.Organiser.PhoneLists.Page, "text/html; charset=utf-8"));
+        dot.MapGet("/list/{code}/items", (string code, GrevOS.Agent.Organiser.PhoneLists phones, GrevOS.Agent.Organiser.OrganiserService lists) =>
+            phones.Get(code) is { } list ? Results.Ok(new { name = $"{list.Icon} {list.Name}", items = lists.GetItems(list.Id).Select(i => new { i.Id, i.Text, i.Done }) }) : Over());
+        dot.MapPost("/list/{code}/items", (string code, GrevOS.Agent.Organiser.PhoneListChange change, GrevOS.Agent.Organiser.PhoneLists phones, GrevOS.Agent.Organiser.OrganiserService lists) =>
+        {
+            if (phones.Get(code) is not { } list) return Over();
+            var text = (change.Text ?? "").Trim();
+            if (text.Length is 0 or > 120) return Problem("Type what to add, in 120 characters or fewer.");
+            if (lists.GetItems(list.Id).Count >= 500) return Problem("That list is full.");
+            var item = lists.AddItem(list.Id, text, null);
+            if (change.Done == true) lists.SetItemDone(list.Id, item.Id, true);
+            return Results.Ok(new { item.Id });
+        });
+        dot.MapPut("/list/{code}/items/{itemId}", (string code, string itemId, GrevOS.Agent.Organiser.PhoneListChange change, GrevOS.Agent.Organiser.PhoneLists phones, GrevOS.Agent.Organiser.OrganiserService lists) =>
+            phones.Get(code) is not { } list ? Over() : change.Done is not { } done ? Problem("Say whether it's ticked.")
+            : lists.SetItemDone(list.Id, itemId, done) ? Results.Ok(new { saved = true }) : Results.NotFound());
+
         dot.MapPost("/pair", (DotHello hello, HttpContext http, DotsService dots) =>
         {
             try

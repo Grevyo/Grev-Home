@@ -57,12 +57,12 @@ export function renderAdmin(root) {
   }
 
   if (!state.member || !state.member.isAdmin) {
-    root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, h('span', { class: 'title' }, '🛡️ Admin')),
+    root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'Admin')),
       h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Unlock as an admin to see this.'))));
     return;
   }
   root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' }, h('span', { class: 'title' }, '🛡️ Admin')),
+    h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'Admin')),
     h('div', { class: 'settings' }, nav, pane)));
   show();
   return () => { if (paneCleanup) paneCleanup(); };

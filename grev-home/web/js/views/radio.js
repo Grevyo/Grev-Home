@@ -101,7 +101,7 @@ export function renderRadio(root) {
   }
 
   const off = onPlayerChange(paint);
-  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, h('span', { class: 'title' }, '📻 Radio')), filters, player, body));
+  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'Radio')), filters, player, body));
   loadFavourites();
   api.radioPlaces().then((p) => { if (p.countries.length) { places = p; paint(); } }).catch(() => {});
   search();

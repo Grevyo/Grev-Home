@@ -2,7 +2,7 @@
 // Calendar app: day, week, month, year and list views, search, and a touch editor for events made on the screen.
 // Events from connected accounts can be changed here too; ones from calendar links are read-only.
 import { api } from '../api.js';
-import { h, avatar, dontTap, toast, textField, formatTime, closeOverlay, dateText, openKeyboard, colourPicker, folds } from '../ui.js';
+import { h, avatar, dontTap, toast, textField, formatTime, closeOverlay, dateText, openKeyboard, colourPicker, folds, zoomOf } from '../ui.js';
 import { qrCanvas } from '../qr.js';
 import { photoImport, tickList } from '../photo-import.js';
 import { state, go, onBack } from '../main.js';
@@ -430,8 +430,8 @@ export function renderCalendar(root) {
   let pinch = null;
   const between = (/** @type {TouchEvent} */ e) => {
     const [a, b] = [e.touches[0], e.touches[1]];
-    const box = body.getBoundingClientRect();
-    return { apart: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: (a.clientX + b.clientX) / 2 - box.left, y: (a.clientY + b.clientY) / 2 - box.top };
+    const [box, by] = [body.getBoundingClientRect(), zoomOf(body)];
+    return { apart: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: ((a.clientX + b.clientX) / 2 - box.left) / by, y: ((a.clientY + b.clientY) / 2 - box.top) / by };
   };
   body.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 2 || !body.querySelector('.timeline')) return;
@@ -460,7 +460,8 @@ export function renderCalendar(root) {
   /** Where it would go: a day, and a time in the day and week. @param {number} x @param {number} y */
   function place(x, y) {
     if (!moving) return;
-    moving.ghost.style.transform = `translate(${x - moving.x}px, ${y - moving.y}px)`;
+    const by = zoomOf(moving.ghost);
+    moving.ghost.style.transform = `translate(${(x - moving.x) / by}px, ${(y - moving.y) / by}px)`;
     const over = document.elementsFromPoint(x, y).map((el) => /** @type {HTMLElement | null} */ (el.closest('[data-day]'))).find((el) => el && body.contains(el));
     body.querySelectorAll('.drop-here').forEach((el) => { if (el !== over) el.classList.remove('drop-here'); });
     const label = /** @type {HTMLElement} */ (moving.ghost.querySelector('small') || moving.ghost);
@@ -492,10 +493,10 @@ export function renderCalendar(root) {
       dontTap();
       if (!e.editable || e.shift) { toast(e.eventId.startsWith('home:') || e.shift ? 'That comes from somewhere else, so it can’t be dragged. Tap it to see.' : 'That calendar can’t be changed here.'); return; }
       if (e.repeat) { toast('That repeats, so dragging one isn’t possible. Tap it to change them all.'); return; }
-      const box = chipEl.getBoundingClientRect();
+      const [box, by] = [chipEl.getBoundingClientRect(), zoomOf(document.body)];
       const ghost = /** @type {HTMLElement} */ (chipEl.cloneNode(true));
       ghost.classList.add('event-ghost');
-      Object.assign(ghost.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+      Object.assign(ghost.style, { left: `${box.left / by}px`, top: `${box.top / by}px`, width: `${box.width / by}px`, height: `${box.height / by}px` });
       document.body.append(ghost);
       chipEl.classList.add('being-moved');
       moving = { e, chip: chipEl, ghost, x, y, to: null };

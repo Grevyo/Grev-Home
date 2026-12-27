@@ -7,7 +7,7 @@ import { applyAppearance } from './appearance.js';
 import { renderSetup } from './views/setup.js';
 import { renderLock } from './views/lock.js';
 import { renderHome, renderCategory } from './views/home.js';
-import { sidePanel } from './side-panel.js';
+import { sidePanel, sideOf } from './side-panel.js';
 import { statusBar, startStatusBar } from './status-bar.js';
 import { forgetPrivateNotifications } from './notifications.js';
 import { renderSettings } from './views/settings.js';
@@ -133,7 +133,7 @@ export function go(screen, part = '') {
     part = '';
   }
   const from = { screen: state.screen, part: state.part, side: state.side };
-  const to = { screen, part, side: screen === 'category' ? `page:${part}` : screen === 'home' || screen === 'settings' || screen === 'admin' ? screen : state.side };
+  const to = { screen, part, side: sideOf(screen, part) };
   if (FULL.includes(screen)) {
     visited = [];
     at = -1;

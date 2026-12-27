@@ -2,7 +2,7 @@
 // The home page (a few tiles worth a glance) and the category pages that hold everything else.
 // "Edit" lets each family member (or the family as a whole) choose which tiles are on each page, and their order.
 import { api } from '../api.js';
-import { h, dontTap, toast } from '../ui.js';
+import { h, dontTap, toast, zoomOf } from '../ui.js';
 import { state, go } from '../main.js';
 import { CATEGORIES, editSidePanel } from '../side-panel.js';
 import { barActions } from '../status-bar.js';
@@ -201,10 +201,10 @@ function tilePage(root, page, title, standard) {
     });
     handle.addEventListener('pointermove', (e) => {
       if (!pull) return;
-      const gap = parseFloat(getComputedStyle(grid).columnGap);
+      const [gap, zoom] = [parseFloat(getComputedStyle(grid).columnGap), zoomOf(grid)];
       const row = parseFloat(getComputedStyle(grid).gridTemplateRows) + gap;
-      const columns = pull.from[0] + Math.round((e.clientX - pull.x) / ((grid.clientWidth + gap) / COLUMNS));
-      const rows = pull.from[1] + Math.round((e.clientY - pull.y) / row);
+      const columns = pull.from[0] + Math.round((e.clientX - pull.x) / ((grid.clientWidth + gap) * zoom / COLUMNS));
+      const rows = pull.from[1] + Math.round((e.clientY - pull.y) / (row * zoom));
       sizes[id] = `${Math.min(COLUMNS, Math.max(1, columns))}x${Math.min(ROWS, Math.max(1, rows))}`;
       fit(id, el);
     });
@@ -240,7 +240,8 @@ function tilePage(root, page, title, standard) {
   /** Every tile there is, in groups. Tapping one puts it on the page, or takes it off. */
   function addTiles() {
     const groups = [{ id: 'glance', icon: '👀', name: 'At a glance', tiles: Object.keys(GLANCE) },
-      ...CATEGORIES.map((c) => ({ ...c, tiles: [...c.tiles.filter((id) => !GLANCE[id]), ...(c.id === 'apps' ? tiles.apps : [])] }))];
+      ...CATEGORIES.map((c) => ({ ...c, tiles: [...c.tiles.filter((id) => !GLANCE[id]), ...(c.id === 'apps' ? tiles.apps : [])] })),
+      { id: 'more', icon: '➕', name: 'More', tiles: Object.keys(FEATURES).filter((id) => !GLANCE[id] && !CATEGORIES.some((c) => c.tiles.includes(id))) }];
     let open = groups[0];
     let added = '';
     const close = () => {
@@ -316,7 +317,7 @@ function tilePage(root, page, title, standard) {
   // ---- moving tiles (edit mode), by their handle: a finger anywhere else on one scrolls the page ----
   /** @type {{ el: HTMLElement, startX: number, startY: number, x: number, y: number, swapX: number, swapY: number } | null} */
   let drag = null;
-  const follow = () => { if (drag) drag.el.style.transform = `translate(${drag.x - drag.startX}px, ${drag.y - drag.startY}px)`; };
+  const follow = () => { if (drag) drag.el.style.transform = `translate(${(drag.x - drag.startX) / zoomOf(drag.el)}px, ${(drag.y - drag.startY) / zoomOf(drag.el)}px)`; };
   /** @param {HTMLElement} el */
   function mover(el) {
     const handle = h('span', { class: 'tile-move', 'aria-label': 'Move' }, '✥');
@@ -363,7 +364,7 @@ function tilePage(root, page, title, standard) {
     const by = drag.y < top + 90 ? -12 : drag.y > bottom - 90 ? 12 : 0;
     const was = grid.scrollTop;
     if (by) grid.scrollTop += by;
-    const gone = grid.scrollTop - was;
+    const gone = (grid.scrollTop - was) * zoomOf(grid);
     if (gone) { drag.startY -= gone; drag.swapY -= gone; follow(); swap(); }
     requestAnimationFrame(nearEdge);
   }

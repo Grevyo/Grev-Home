@@ -42,8 +42,33 @@ async function plans() {
 export const known = { lists: [], devices: [], stations: [] };
 const PAGES = { blue: '#2f6fd0', green: '#2f9a5f', purple: '#7a4fc0', orange: '#d97a22', black: '#2b3048' };
 
+/** The next record of one kind that's due. @param {string} kind @returns {LiveTile} */
+const due = (kind) => ({
+  every: 300,
+  choices: () => [['tell', 'Underneath', [['', 'What’s next'], ['off', 'What it’s for']]]],
+  now: async ({ tell }) => {
+    const next = tell === 'off' ? [] : (await api.comingUp(30)).filter((/** @type {any} */ x) => x.record.kind === kind);
+    if (!next.length) return {};
+    const { days } = next[0];
+    const all = next.filter((/** @type {any} */ x) => x.days === days).map((/** @type {any} */ x) => x.record.title);
+    return { text: `${few(all, 2)} ${days < 0 ? '(overdue)' : days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`}`, on: days <= 1 };
+  },
+});
+
 /** @type {Record<string, LiveTile>} */
 export const LIVE = {
+  reminders: due('reminder'),
+  bins: due('bin'),
+  plants: due('plant'),
+  parcels: due('parcel'),
+  alarms: {
+    every: 300,
+    choices: () => [['tell', 'Underneath', [['', 'When they ring'], ['off', 'What it’s for']]]],
+    now: async ({ tell }) => {
+      const on = tell === 'off' ? [] : (await api.records('alarm')).records.map((/** @type {any} */ x) => x.record).filter((/** @type {any} */ r) => !r.done && r.extra.time);
+      return on.length ? { text: few(on.map((/** @type {any} */ r) => r.extra.time).sort()) } : {};
+    },
+  },
   today: {
     every: 300,
     choices: () => [['tell', 'Underneath', [['', 'What it’s for'], ['plans', 'Plans and chores today'], ['next', 'The next plan'], ['weather', 'The weather'], ['home', 'Dinner and bins']]]],

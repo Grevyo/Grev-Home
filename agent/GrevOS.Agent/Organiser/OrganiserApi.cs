@@ -1,4 +1,5 @@
 using System.Globalization;
+using GrevOS.Agent;
 using GrevOS.Agent.Calendar;
 using GrevOS.Agent.Data;
 using GrevOS.Agent.Organiser;
@@ -50,6 +51,21 @@ public static partial class AgentHost
 
         one.MapPost("/items/{itemId}/toggle", (string id, string itemId, MemberAction request, OrganiserService o) =>
             o.ToggleItem(id, itemId, request.MemberId) is { } item ? Results.Ok(item) : Results.NotFound());
+
+        one.MapPut("/items/{itemId}", (string id, string itemId, NewItemRequest request, OrganiserService o) =>
+        {
+            if (string.IsNullOrWhiteSpace(request.Text)) return Problem("Type what it should say.");
+            if (request.Text.Trim().Length > 120) return Problem("Keep it to 120 characters or fewer.");
+            return o.RenameItem(id, itemId, request.Text.Trim()) switch { null => Results.NotFound(), false => Problem("That's already on the list."), _ => Results.Ok(new { saved = true }) };
+        });
+
+        // A code for a phone to open the list with (none when the tablet isn't on the home Wi-Fi).
+        one.MapPost("/phone", (string id, PhoneLists phones, AgentOptions options, GrevOS.Agent.SystemServices.RemoteService remote) =>
+        {
+            if (options.DotsPort <= 0 || remote.Get().Address is not { } at) return Results.Ok(new { url = (string?)null, expires = (DateTimeOffset?)null });
+            var (code, expires) = phones.Start(id);
+            return Results.Ok(new { url = (string?)$"http://{at}:{options.DotsPort}/dots/list/{code}", expires = (DateTimeOffset?)expires });
+        });
 
         one.MapDelete("/items/{itemId}", (string id, string itemId, OrganiserService o) =>
             o.RemoveItem(id, itemId) ? Results.Ok(new { removed = true }) : Results.NotFound());

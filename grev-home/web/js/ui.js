@@ -32,6 +32,8 @@ export function h(tag, attrs, ...children) {
 // touch would open whatever is under it: so a touch that moved or scrolled taps nothing, nor does one that starts just
 // after it, nor the same finger still resting there. (While it scrolls, the browser hardly says where the finger is.)
 const touch = { x: 0, y: 0, moved: false, resting: false, taps: true, scrolled: -5000, lifted: -5000 };
+/** How much bigger something is drawn than its own sizes say (see --zoom in app.css): places on the screen are divided by it. @param {Element} el @returns {number} */
+export const zoomOf = (el) => /** @type {any} */ (el).currentCSSZoom || 1;
 const apart = (/** @type {{ clientX: number, clientY: number }} */ p) => Math.hypot(p.clientX - touch.x, p.clientY - touch.y);
 const listening = { capture: true, passive: true };
 window.addEventListener('pointerdown', (e) => {

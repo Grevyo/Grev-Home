@@ -2,7 +2,7 @@
 // The family whiteboard: draw or write on it with a finger (several at once, too). It stays until it's rubbed out, and what's on it can be
 // left for someone as a note. Nothing is drawn unless a finger moves, so an open whiteboard costs no more than a still page.
 import { api } from '../api.js';
-import { h, toast, avatar, textField } from '../ui.js';
+import { h, toast, avatar, textField, zoomOf } from '../ui.js';
 import { state } from '../main.js';
 
 /** One line: colour ('' rubs out, 'clear' wipes it all), width, and its points one after another. @typedef {{ c: string, w: number, p: number[] }} Stroke */
@@ -94,8 +94,8 @@ export function renderWhiteboard(root) {
     const room = holder.getBoundingClientRect();
     if (!room.width || !room.height) return;
     const width = Math.min(room.width, room.height * WIDE / HIGH);
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${width * HIGH / WIDE}px`;
+    canvas.style.width = `${width / zoomOf(holder)}px`;
+    canvas.style.height = `${width * HIGH / WIDE / zoomOf(holder)}px`;
     const sharp = Math.round(width * Math.min(2, devicePixelRatio));
     if (canvas.width !== sharp) { canvas.width = sharp; canvas.height = Math.round(sharp * HIGH / WIDE); }
     paint(canvas, strokes);

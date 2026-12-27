@@ -201,6 +201,13 @@ public sealed class OrganiserService
     public bool ListExists(string id, string? viewer = null) =>
         Query("SELECT 1 FROM lists WHERE id = $id AND (private_to IS NULL OR private_to = $viewer)", r => true, ("$id", id), ("$viewer", viewer)).Count > 0;
 
+    /// <summary>One list, whoever's it is.</summary>
+    public FamilyList? GetList(string id)
+    {
+        var owner = Query("SELECT private_to FROM lists WHERE id = $id", r => NullableString(r, 0), ("$id", id)).FirstOrDefault();
+        return GetLists(owner).FirstOrDefault(l => l.Id == id);
+    }
+
     /// <summary>Shares a private list with the family.</summary>
     public void ShareList(string id) => Execute("UPDATE lists SET private_to = NULL WHERE id = $id", ("$id", id));
 
@@ -268,6 +275,22 @@ public sealed class OrganiserService
             WHERE id = $id AND list_id = $list
             """, ("$id", itemId), ("$list", listId), ("$member", memberId), ("$now", Now()));
         return changed > 0 ? GetItems(listId).First(i => i.Id == itemId) : null;
+    }
+
+    /// <summary>Ticks or unticks an item, whichever it is now. False when it's gone.</summary>
+    public bool SetItemDone(string listId, string itemId, bool done) => Execute("""
+        UPDATE list_items SET done_by = CASE WHEN done = $done THEN done_by END, done_at = CASE WHEN done = $done THEN done_at WHEN $done = 1 THEN $now END, done = $done
+        WHERE id = $id AND list_id = $list
+        """, ("$done", done ? 1 : 0), ("$id", itemId), ("$list", listId), ("$now", Now())) > 0;
+
+    /// <summary>Changes what an item says. Null when it's gone, false when the list already has that.</summary>
+    public bool? RenameItem(string listId, string itemId, string text)
+    {
+        var items = GetItems(listId);
+        if (items.All(i => i.Id != itemId)) return null;
+        if (items.Any(i => i.Id != itemId && string.Equals(i.Text, text, StringComparison.OrdinalIgnoreCase))) return false;
+        Execute("UPDATE list_items SET text = $text WHERE id = $id AND list_id = $list", ("$text", text), ("$id", itemId), ("$list", listId));
+        return true;
     }
 
     private static readonly string[] GrownUpPacking = ["Clothes", "Pyjamas", "Toothbrush", "Toiletries", "Medicines", "Phone charger", "Swimwear", "Sunglasses"];
