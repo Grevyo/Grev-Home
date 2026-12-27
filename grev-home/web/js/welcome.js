@@ -34,7 +34,7 @@ export function welcomeTablet() {
   window.addEventListener('pagehide', finish);
 }
 
-// Cuts follow the sloping edges of the 433 × 240 wordmark. Swap the
+// Cuts follow the sloping edges of the 433 x 240 wordmark. Swap the
 // assembled letters for the original before zooming to avoid hairline gaps.
 function wordmark() {
   const cuts = [[0,0], [144,125], [156,150], [178,192], [227,227],
@@ -178,15 +178,23 @@ function village() {
       <g class="puppy">
         <ellipse rx="48" ry="8" fill="#133763" opacity=".3"/>
         <g class="bound">
-          <path class="wag" d="M19 -17Q58 -17 53 -48" fill="none" stroke="#efa051" stroke-width="15" stroke-linecap="round"/>
-          <rect x="-27" y="-53" width="58" height="53" rx="22" fill="#ce733b"/>
-          <path d="M-12 -24V-5M10 -24V-5" stroke="#fff1d2" stroke-width="16" stroke-linecap="round"/>
-          <rect x="-25" y="-43" width="49" height="10" rx="5" fill="#ff4761"/>
-          <rect x="-35" y="-96" width="70" height="59" rx="28" fill="#ffbb64"/>
-          <path d="M-20 -91Q-52 -100 -47 -61Q-36 -36 -20 -91M20 -91Q52 -100 47 -61Q36 -36 20 -91" fill="#893e34"/>
-          <rect x="-6" y="-54" width="12" height="21" rx="6" fill="#ff7382"/>
-          <ellipse cy="-54" rx="18" ry="11" fill="#fff1d2"/>
-          <g fill="#392438"><circle cx="-15" cy="-70" r="4"/><circle cx="15" cy="-70" r="4"/><ellipse cy="-59" rx="7" ry="5"/></g>
+          <path class="wag" d="M19 -17Q53 -20 55 -49" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/>
+          <rect x="-25" y="-53" width="59" height="53" rx="21" fill="#e9edf5"/>
+          <ellipse cx="23" cy="-21" rx="11" ry="14" fill="#20212b"/>
+          <path d="M-12 -24V-5M7 -24V-5" stroke="white" stroke-width="15" stroke-linecap="round"/>
+          <rect x="-25" y="-43" width="49" height="10" rx="5" fill="#f33c51"/>
+          <circle cy="-31" r="5" fill="#ffca46"/>
+          <path d="M-34 -72Q-36 -96 0 -96T34 -72L25 -51Q20 -39 0 -39T-25 -51Z" fill="white"/>
+          <path d="M-33 -75Q-32 -93 -9 -94Q4 -69 -9 -60Q-28 -51 -33 -75" fill="#20212b"/>
+          <path d="M-17 -93Q-33 -103 -46 -83L-37 -63Q-33 -57 -30 -68ZM17 -93Q33 -103 46 -83L37 -63Q33 -57 30 -68Z" fill="#13141c"/>
+          <rect x="-6" y="-53" width="12" height="18" rx="6" fill="#ff7382"/>
+          <ellipse cy="-53" rx="17" ry="10" fill="#eef1f6"/>
+          <g fill="#11121c">
+            <circle cx="-15" cy="-71" r="5" stroke="white" stroke-width="1.4"/>
+            <circle cx="15" cy="-71" r="5"/>
+            <path d="M-7 -60Q-7 -64 0 -64T7 -60Q0 -49 -7 -60"/>
+          </g>
+          <g fill="white"><circle cx="-16" cy="-73" r="1.8"/><circle cx="14" cy="-73" r="1.8"/></g>
         </g>
       </g>
     </g>
