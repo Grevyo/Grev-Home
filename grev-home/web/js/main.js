@@ -5,6 +5,7 @@ import { closeOverlay, h, setDateFormat, toast } from './ui.js';
 import { startMinimise } from './minimise.js';
 import { applyAppearance } from './appearance.js';
 import { renderSetup } from './views/setup.js';
+import { welcomeTablet } from './welcome.js';
 import { renderLock } from './views/lock.js';
 import { renderHome, renderCategory } from './views/home.js';
 import { sidePanel, sideOf } from './side-panel.js';
@@ -290,6 +291,7 @@ async function start() {
       const status = await refreshStatus();
       // On the Grevbian USB stick, Grev Home is the installer.
       go(status.installer ? 'installer' : status.setupComplete ? 'lock' : 'setup');
+      if (state.screen === 'lock') welcomeTablet();
       resetIdle();
       watchPowerButton();
       if (!status.installer) { startReminders(); startStatusBar(); watchDots(); setInterval(offerUpdate, 10 * 60 * 1000); reportScreen(); setInterval(reportScreen, 60 * 1000); }

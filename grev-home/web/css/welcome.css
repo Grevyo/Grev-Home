@@ -1,0 +1,46 @@
+#welcome {
+  position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
+  width: 100%; height: 100%; max-width: none; max-height: none; overflow: hidden;
+  background: radial-gradient(ellipse at 50% 55%, #344885, #121941 55%, #070b1a 90%);
+  animation: welcome-out 1s 9.35s ease-in-out forwards;
+}
+#welcome::backdrop { background: transparent; }
+#welcome :is(.studio, .village, .home-mark) {
+  position: absolute; inset: 0; margin: auto; display: grid; place-items: center;
+}
+#welcome .studio { background: white; animation: welcome-card 1.75s both; }
+#welcome .studio img { width: min(64vw, 102vh); animation: welcome-studio 1.75s ease-out both; }
+#welcome .village { animation: welcome-away .85s 6.32s both; }
+#welcome svg { width: min(100vw, 141vh); height: auto; }
+#welcome :is(.grow, .arrive, .roof, .glint, .wag) { transform-box: fill-box; transform-origin: center bottom; }
+#welcome .grow { animation: welcome-grow .52s cubic-bezier(.22,.84,.4,1.22) both; }
+#welcome .roof { animation: welcome-roof .58s 2.13s both; }
+#welcome .arrive { animation: welcome-hop .57s both; }
+#welcome .wag { transform-origin: left bottom; animation: welcome-wag .19s ease-in-out infinite alternate; }
+#welcome .glint { transform-origin: center; animation: welcome-glint 1.4s ease-in-out infinite alternate; }
+#welcome .trail { stroke-dasharray: .3 1.1; animation: welcome-sweep 1.1s 5.81s both; }
+#welcome .home-mark {
+  width: min(76vw, 129vh); filter: drop-shadow(0 0 26px #559aff80);
+  animation: welcome-logo 1.05s 6.43s cubic-bezier(.17,.75,.29,1) both;
+}
+@keyframes welcome-out { to { opacity: 0; } }
+@keyframes welcome-card { 0%, 100% { opacity: 0; } 19%, 60% { opacity: 1; } }
+@keyframes welcome-studio { from { opacity: 0; transform: scale(.88); } 25% { opacity: 1; } }
+@keyframes welcome-away { to { opacity: 0; transform: scale(.72); } }
+@keyframes welcome-grow { from { transform: scale(.5,0); } }
+@keyframes welcome-roof {
+  from { opacity: 0; transform: translateY(-95px); }
+  65% { opacity: 1; transform: translateY(8px); }
+}
+@keyframes welcome-hop {
+  from { opacity: 0; transform: scale(.25); }
+  50% { opacity: 1; transform: translateY(-21px); }
+  76% { transform: scale(1.05,.91); }
+}
+@keyframes welcome-wag { to { transform: rotate(-32deg); } }
+@keyframes welcome-glint { from { opacity: .24; transform: scale(.4); } }
+@keyframes welcome-sweep { from { stroke-dashoffset: .31; } to { stroke-dashoffset: -1.01; } }
+@keyframes welcome-logo {
+  from { opacity: 0; transform: translateX(-55%) scale(.15) rotate(-12deg); }
+  58% { opacity: 1; transform: scale(1.06); }
+}
