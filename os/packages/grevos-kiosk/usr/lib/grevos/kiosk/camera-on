@@ -12,7 +12,14 @@ n=$(cat "$tries" 2>/dev/null)
 echo $((${n:-0} + 1)) > "$tries"
 sync
 for m in dw9719 ov5693 ov8865 intel_ipu6 intel_ipu6_isys; do modprobe "$m" || echo "$m didn't load"; done
-for _ in $(seq 10); do [ ! -e /dev/media0 ] || break; sleep 0.5; done
+# The screen's media service looks for cameras once, as it starts, so it has to wait for the cameras themselves: they come
+# about a second after their driver. Ten seconds at most, so a camera that never comes can't hold the tablet up.
+for _ in $(seq 40); do
+    names=$(cat /sys/class/video4linux/v4l-subdev*/name 2>/dev/null)
+    [[ $names != *ov5693* || $names != *ov8865* ]] || break
+    sleep 0.25
+done
+udevadm settle --timeout=5 || true
 # A minute with no trouble from the kernel counts as a good start.
 systemd-run --quiet --collect --on-active=60 --unit=grevos-camera-fine /bin/bash -c "journalctl -kq -b | grep -qE 'Oops|BUG:|general protection' || rm -f $tries"
-echo "The camera is on."
+if [[ $names == *ov5693* ]]; then echo "The camera is on."; else echo "The front camera didn't come on in time."; fi
