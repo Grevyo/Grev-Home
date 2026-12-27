@@ -4,7 +4,7 @@
 // Alarms ring full screen until someone taps Stop or Snooze. A banner also warns when rain is on the way.
 import { api } from './api.js';
 import { onChange } from './changes.js';
-import { h, formatTime } from './ui.js';
+import { h, formatTime, toast } from './ui.js';
 import { state, awayToday, go } from './main.js';
 import { addNotification } from './notifications.js';
 import { loadEvents, startOfDay, addDays, eventStart, duration } from './cal.js';
@@ -186,7 +186,7 @@ async function check() {
       shown.add(key);
       const who = nameOf(doses[0].memberId);
       banner('💊', who ? `Medicine for ${who}` : 'Medicine time', `${formatTime(at(todayKey(), doses[0].time), status.timeFormat)}${doses.length > 1 ? ` · ${doses.length} medicines` : ''}`, colourOf(doses[0].memberId), false, undefined,
-        { label: '✓ Taken', run: () => { Promise.all(doses.map((d) => api.takeDose(d.id, d.time, true))).catch(() => {}); } });
+        { label: '✓ Taken', run: () => { Promise.all(doses.map((d) => api.takeDose(d.id, d.time, true))).catch(() => { shown.delete(key); toast('That wasn’t saved. Try again.'); }); } });
     }
   } catch { /* agent restarting */ }
   try {

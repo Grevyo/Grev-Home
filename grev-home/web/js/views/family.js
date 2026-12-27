@@ -197,7 +197,7 @@ export function renderRecords(root) {
       if (kind === 'medication') doses = await api.doses().catch(() => []);
       rows = data.records; extras = data;
       if (kind === 'countdown') {
-        rows = [...rows, ...birthdaysAhead(366, rows.map((x) => x.record))].sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
+        rows = [...rows, ...birthdaysAhead(366, rows.map((x) => x.record))].sort((a, b) => Number(b.record.pinned) - Number(a.record.pinned) || (a.due || '9').localeCompare(b.due || '9'));
       }
     } catch (e) {
       if (/** @type {any} */ (e).status === 403) { load(); return; }
@@ -387,7 +387,7 @@ export function renderRecords(root) {
         const paint = () => box.replaceChildren(...times().map((t, i) => h('div', { class: 'row' },
           timeField({ title: f.label, value: t, onChange: (v) => { const all = times(); all[i] = v || all[i]; keep(all); } }),
           h('button', { class: 'ghost', 'aria-label': `No reminder at ${t}`, onClick: () => { keep(times().filter((_, n) => n !== i)); paint(); } }, '✕'))),
-        times().length < 8 ? h('button', { class: 'choice', onClick: () => { keep([...times(), ['08:00', '20:00', '13:00'].find((t) => !times().includes(t)) || '18:00']); paint(); } }, '+ Add a time') : '');
+        times().length < 8 ? h('button', { class: 'choice', onClick: () => { keep([...times(), ['08:00', '20:00', '13:00', '18:00', '10:00', '16:00', '22:00', '06:00', '12:00'].find((t) => !times().includes(t)) || '08:00']); paint(); } }, '+ Add a time') : '');
         paint();
         fields.push(h('label', null, f.label), box);
         continue;
@@ -469,8 +469,8 @@ export function renderRecords(root) {
         record ? h('button', { class: 'danger', onClick: async () => {
           try { await api.removeRecord(record.id); } catch (e) { toast(/** @type {Error} */ (e).message); return; }
           close();
-          // A bought wish can't come back without giving it away, and a private note's owner is set by the agent.
-          if (kind === 'wish' && record.done) toast('Removed');
+          // A bought wish can't come back without giving it away, and a note's drawing or recording goes with it.
+          if ((kind === 'wish' && record.done) || record.extra.drawing || record.extra.voice) toast('Removed');
           else {
             const { title, body: words, date, repeat, amount, memberId, pinned, done, extra } = record;
             toast(`${kind === 'note' ? 'Taken down' : `${title} removed`}`, { label: 'Undo', run: async () => {
