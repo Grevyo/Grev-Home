@@ -1,4 +1,5 @@
 #welcome {
+  --scene: min(70.83vw, 88vh);
   position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
   width: 100%; height: 100%; max-width: none; max-height: none; overflow: hidden;
   background: radial-gradient(ellipse at 50% 55%, #344885, #121941 55%, #070b1a 90%);
@@ -8,10 +9,17 @@
 #welcome :is(.studio, .village, .home-mark) {
   position: absolute; inset: 0; margin: auto; display: grid; place-items: center;
 }
-#welcome .studio { background: white; animation: welcome-card 1.75s both; }
-#welcome .studio img { width: min(64vw, 102vh); animation: welcome-studio 1.75s ease-out both; }
-#welcome .village { animation: welcome-away .85s 6.32s both; }
-#welcome svg { width: min(100vw, 141vh); height: auto; }
+/* Reverse the white JPEG background to black, then screen it into the sky. */
+#welcome .studio {
+  inset: 3% auto auto 3%; width: min(18vw, 26vh); mix-blend-mode: screen;
+  animation: welcome-studio 7s both;
+}
+#welcome .studio img {
+  width: 100%; filter: invert(1) hue-rotate(180deg) saturate(1.4);
+  animation: welcome-float 4s ease-in-out infinite alternate;
+}
+#welcome .village { top: 14%; animation: welcome-away .88s 6.28s both; }
+#welcome svg { height: var(--scene); width: auto; }
 #welcome :is(.grow, .arrive, .roof, .glint, .wag) { transform-box: fill-box; transform-origin: center bottom; }
 #welcome .grow { animation: welcome-grow .52s cubic-bezier(.22,.84,.4,1.22) both; }
 #welcome .roof { animation: welcome-roof .58s 2.13s both; }
@@ -19,13 +27,48 @@
 #welcome .wag { transform-origin: left bottom; animation: welcome-wag .19s ease-in-out infinite alternate; }
 #welcome .glint { transform-origin: center; animation: welcome-glint 1.4s ease-in-out infinite alternate; }
 #welcome .trail { stroke-dasharray: .3 1.1; animation: welcome-sweep 1.1s 5.81s both; }
+#welcome .walk { animation: welcome-walk 1.1s var(--start) both; }
+#welcome .bounce { animation: welcome-bob .275s var(--start) 4; }
+#welcome .step { transform-origin: 14px -43px; animation: welcome-step .55s var(--start) 2; }
+#welcome .wave { transform-origin: 22px -84px; animation: welcome-wave 1.55s calc(var(--start) + .85s) both; }
+#welcome .puppy { animation: welcome-run 1.6s 4.18s both; }
+#welcome .bound { animation: welcome-bound .32s 4.18s 5; }
 #welcome .home-mark {
-  width: min(76vw, 129vh); filter: drop-shadow(0 0 26px #559aff80);
-  animation: welcome-logo 1.05s 6.43s cubic-bezier(.17,.75,.29,1) both;
+  width: min(98vw, 182vh); height: fit-content; filter: drop-shadow(0 0 18px #559aff80);
+  animation: welcome-logo 1.32s 6.18s cubic-bezier(.32,.03,.16,1) both;
 }
+#welcome .home-mark img { width: 100%; animation: welcome-build 2s 1.35s both; }
 @keyframes welcome-out { to { opacity: 0; } }
-@keyframes welcome-card { 0%, 100% { opacity: 0; } 19%, 60% { opacity: 1; } }
-@keyframes welcome-studio { from { opacity: 0; transform: scale(.88); } 25% { opacity: 1; } }
+@keyframes welcome-studio { 0%,100% { opacity: 0; } 10%,87% { opacity: 1; } }
+@keyframes welcome-float {
+  0% { transform: translate(0, 0) rotate(-3deg); }
+  52% { transform: translate(8%, 14%) rotate(2deg); }
+  100% { transform: translate(15%, -8%) rotate(-2deg); }
+}
+@keyframes welcome-walk {
+  from { opacity: 0; transform: translateX(var(--from)); }
+  20% { opacity: 1; }
+  85% { transform: translateX(calc(var(--from) * .05)); }
+}
+@keyframes welcome-step {
+  25% { transform: rotate(27deg) translateY(var(--lift)); }
+  75% { transform: rotate(-22deg) translateY(var(--land)); }
+}
+@keyframes welcome-bob { 50% { transform: translateY(-9px); } }
+@keyframes welcome-wave {
+  22%, 50%, 78% { transform: rotate(-137deg); }
+  36%, 64% { transform: rotate(-101deg); }
+}
+@keyframes welcome-run {
+  0% { opacity: 0; transform: translate(-610px, 10px); }
+  13% { opacity: 1; }
+  50% { transform: translate(-282px, 55px); }
+  85% { transform: translate(-36px, 17px); }
+}
+@keyframes welcome-bound {
+  45% { transform: translateY(-23px) rotate(6deg); }
+  88% { transform: scale(1.04, .94); }
+}
 @keyframes welcome-away { to { opacity: 0; transform: scale(.72); } }
 @keyframes welcome-grow { from { transform: scale(.5,0); } }
 @keyframes welcome-roof {
@@ -40,7 +83,16 @@
 @keyframes welcome-wag { to { transform: rotate(-32deg); } }
 @keyframes welcome-glint { from { opacity: .24; transform: scale(.4); } }
 @keyframes welcome-sweep { from { stroke-dashoffset: .31; } to { stroke-dashoffset: -1.01; } }
+/* The G rises with the walls, then the two halves of the name join it. */
+@keyframes welcome-build {
+  0% { clip-path: inset(100% 68% 0 0); }
+  33% { clip-path: inset(0 68% 0 0); }
+  61% { clip-path: inset(0 46% 0 0); }
+  72% { clip-path: inset(0 46% 0 0); }
+  100% { clip-path: inset(0); }
+}
 @keyframes welcome-logo {
-  from { opacity: 0; transform: translateX(-55%) scale(.15) rotate(-12deg); }
-  58% { opacity: 1; transform: scale(1.06); }
+  from { transform: translateY(calc(var(--scene) * -.413)) scale(.265); }
+  78% { transform: scale(1.025); }
+  to { transform: scale(1); }
 }
