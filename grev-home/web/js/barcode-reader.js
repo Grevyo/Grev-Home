@@ -12,7 +12,7 @@ const B = C.map((c) => [...c].reverse().join(''));
 const PARITY = ['000000', '001011', '001101', '001110', '010011', '011001', '011100', '010101', '010110', '011010'];
 /** Samples per thinnest line. */
 const S = 4;
-const BLURS = [0.35, 0.6, 0.85];
+const BLURS = [0.4, 0.7, 1.0];
 const SPAN = 9 * S;
 
 /** @param {number[] | Float64Array} x @param {number} sigma in thinnest lines */
@@ -180,30 +180,48 @@ function fitOf(p, code, x, w, blurAt) {
   return spread > 1e-6 ? 1 - (total - explained) / spread : 0;
 }
 
-/** Where the lines start and stop along a strip: a few guesses. Faint patches inside are bridged. @param {Float64Array} p @returns {[number, number][]} */
-function ends(p) {
-  const n = 9;
-  const busy = new Float64Array(p.length);
-  for (let i = 0; i < p.length; i++) {
-    for (let j = -n; j <= n; j++) { const k = Math.max(1, Math.min(p.length - 2, i + j)); busy[i] += Math.abs(p[k + 1] - p[k - 1]) / 2; }
-  }
+/**
+ * Where the lines might start and stop along a strip, the likeliest first. The edge of a label looks like a line too, so it's
+ * the pairs with busy lines between them and plain paper just outside that count. @param {Float64Array} p @param {number} [most] @returns {[number, number][]}
+ */
+function ends(p, most = 4) {
+  const n = 5;
+  const sum = new Float64Array(p.length + 1);
+  for (let i = 0; i < p.length; i++) { const k = Math.max(1, Math.min(p.length - 2, i)); sum[i + 1] = sum[i] + Math.abs(p[k + 1] - p[k - 1]) / 2; }
+  /** How busy it is between two places. @param {number} from @param {number} to */
+  const busy = (from, to) => { const [l, r] = [Math.max(0, Math.round(from)), Math.min(p.length, Math.round(to))]; return r > l ? (sum[r] - sum[l]) / (r - l) : 0; };
   const mid = p.length >> 1;
-  const usual = [...busy.slice(Math.max(0, mid - 120), mid + 120)].sort((a, b) => a - b)[Math.floor(Math.min(240, p.length) * 0.6)];
+  const each = Array.from(p, (_, i) => busy(i - n, i + n + 1));
+  const usual = each.slice(Math.max(0, mid - 120), mid + 120).sort((x, y) => x - y)[Math.floor(Math.min(240, p.length) * 0.6)];
+  /** @type {number[]} */
+  const starts = [];
+  /** @type {number[]} */
+  const stops = [];
+  for (const f of [0.5, 0.3, 0.18]) {
+    for (let i = 1; i < p.length; i++) {
+      const [was, is] = [each[i - 1] > f * usual, each[i] > f * usual];
+      if (is && !was && starts.every((v) => Math.abs(v - i - n + 1) > 4)) starts.push(i + n - 1);
+      if (was && !is && stops.every((v) => Math.abs(v - i + n) > 4)) stops.push(i - n);
+    }
+  }
+  /** @type {{ at: [number, number], score: number }[]} */
+  const pairs = [];
+  for (const l of starts) {
+    for (const r of stops) {
+      const long = r - l;
+      if (long < 125 || Math.abs((l + r) / 2 - mid) > long * 0.45) continue;
+      const edge = Math.max(6, long * 0.07);
+      const inside = busy(l, r);
+      // The plainest stretch inside: a gap as wide as the paper round a barcode means it isn't all one barcode.
+      let gap = inside;
+      for (let i = l; i + edge * 1.1 < r; i += 3) gap = Math.min(gap, busy(i, i + edge * 1.1));
+      pairs.push({ at: [l, r], score: (inside + gap - busy(l - edge, l - 2) - busy(r + 2, r + edge)) / inside });
+    }
+  }
+  pairs.sort((x, y) => y.score - x.score);
   /** @type {[number, number][]} */
   const out = [];
-  for (const f of [0.3, 0.45, 0.18]) {
-    /** @type {number[]} */
-    const on = [];
-    busy.forEach((v, i) => { if (v > f * usual) on.push(i); });
-    if (!on.length) continue;
-    let l = on.reduce((b, v, i) => (Math.abs(v - mid) < Math.abs(on[b] - mid) ? i : b), 0);
-    let r = l;
-    while (l > 0 && on[l] - on[l - 1] < 14) l--;
-    while (r < on.length - 1 && on[r + 1] - on[r] < 14) r++;
-    const from = on[l] + n - 1;
-    const to = on[r] - n + 1;
-    if (to - from > 130 && out.every((o) => Math.abs(o[0] - from) + Math.abs(o[1] - to) > 8)) out.push([from, to]);
-  }
+  for (const { at: [l, r] } of pairs) if (out.length < most && out.every((o) => Math.abs(o[0] - l) + Math.abs(o[1] - r) > 9)) out.push([l, r]);
   return out;
 }
 
@@ -230,7 +248,7 @@ export function readStrip(light) {
           if (sum > 0.45) tries.push({ sum, x, w, f, o });
         };
         // Everywhere roughly, then closely around the best few.
-        for (let f = 0.82; f < 1.06; f += 0.02) for (let o = -5; o <= 5; o += 1) attempt(f, o);
+        for (let f = 0.92; f < 1.07; f += 0.02) for (let o = -4; o <= 4; o += 1) attempt(f, o);
         tries.sort((a, b) => b.sum - a.sum);
         for (const t of tries.slice(0, 4)) {
           for (let df = -0.012; df < 0.013; df += 0.006) for (let d = -0.5; d <= 0.5; d += 0.25) if (df || d) attempt(t.f + df, t.o + d);
@@ -249,8 +267,15 @@ export function readStrip(light) {
           }
         }
       }
+      const read = pick(found);
+      if (certain(read)) return read;
     }
   }
+  return pick(found);
+}
+
+/** The best of what was found, and how clearly. @param {{ code: string, fit: number, line: number }[]} found @returns {Read | null} */
+function pick(found) {
   if (!found.length) return null;
   const best = found.reduce((a, b) => (b.fit > a.fit ? b : a));
   const next = found.reduce((m, f) => (f.code !== best.code && f.fit > m ? f.fit : m), 0);
@@ -289,7 +314,7 @@ export function striped(g, most) {
         }
       }
       // Every block counts about the same, however strong its lines.
-      const k = 1 / (xx + yy + 15 * D * D);
+      const k = 1 / (xx + yy + 5 * D * D);
       across[by * w + bx] = (xx - yy) * k;
       slant[by * w + bx] = 2 * xy * k;
     }
@@ -372,10 +397,23 @@ function half(g) {
   return { data, w, h };
 }
 
-const DEEP = 50;
+
+/** Smaller, for a barcode held close, and as it is, for one further off. Each picture starts with the next, as there may not be time for all. @param {Grey} g @param {number} turn @returns {[Grey, number][]} */
+function sizes(g, turn) {
+  const h = half(g);
+  /** @type {[Grey, number][]} */
+  const all = [[h, 2], [g, 1], [half(h), 4]];
+  return [...all.slice(turn % 3), ...all.slice(0, turn % 3)];
+}
+
+/** How long to spend on a picture: a sharp one takes a tenth of a second, and there's always another coming. */
+const LONG_MS = 400;
 
 /** Whether to believe it. Seen twice in separate pictures as well, before it's used. @param {Read | null} read */
 export const sure = (read) => !!read && (read.code.length === 8 ? read.fit >= 0.95 && read.clear >= 2 : read.fit >= 0.92 && read.clear >= 1.6);
+
+/** Whether one look is enough: right ones stand well apart from guesses. @param {Read | null} read */
+export const certain = (read) => !!read && read.code.length === 13 && read.fit >= 0.955 && read.clear >= 2.4;
 
 /** Places looked at before, in the same size of picture, and how often nothing was read there. @typedef {{ x: number, y: number, angle: number, size: number, times: number }[]} Known */
 
@@ -383,23 +421,28 @@ export const sure = (read) => !!read && (read.code.length === 8 ? read.fit >= 0.
  * The barcode in a picture; the nearest to one when none can be believed.
  * @param {Grey} g @param {number} [most] places to look, at each size
  * @param {Known} [known] kept from one picture to the next: what stays put and never reads (a door frame) is mostly passed over
+ * @param {number} [turn] how many pictures there have been
  * @returns {Read | null}
  */
-export function readBarcode(g, most = 3, known = []) {
+export function readBarcode(g, most = 3, known = [], turn = 0) {
+  const start = performance.now();
   /** @type {Read | null} */
   let best = null;
   /** @type {Known} */
   const now = [];
-  for (const [picture, size] of /** @type {[Grey, number][]} */ ([[g, 1], [half(g), 2]])) {
+  for (const [picture, size] of /** @type {[Grey, number][]} */ (sizes(g, turn))) {
+    if (performance.now() - start > LONG_MS) break;
     let looked = 0;
     for (const spot of striped(picture, known.length ? most * 2 : most)) {
       const before = known.find((k) => k.size === size && Math.hypot(k.x - spot.x, k.y - spot.y) < 10 && Math.abs(Math.sin(k.angle - spot.angle)) < 0.05);
       const times = (before?.times || 0) + 1;
       now.push({ ...spot, size, times });
       // Still tried now and then: it could be a barcode held very still.
-      if (looked >= most || (times > 3 && times % 4)) continue;
+      if (looked >= most || (times > 12 && times % 3)) continue;
+      if (looked && performance.now() - start > LONG_MS) break;
       looked++;
-      const read = readStrip(stripAt(picture, lineUp(picture, spot, DEEP), 440, DEEP));
+      const deep = size === 1 ? 50 : 30;
+      const read = readStrip(stripAt(picture, lineUp(picture, spot, deep), 440, deep));
       if (!read) continue;
       read.line *= size;
       if (sure(read)) { known.length = 0; return read; }

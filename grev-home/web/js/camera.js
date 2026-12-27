@@ -22,16 +22,18 @@ const BARCODE = /^\d{8,14}$/;
 const CHOSEN = 'grev-camera';
 const isFront = (/** @type {MediaDeviceInfo | undefined} */ camera) => !!camera && /front/i.test(camera.label);
 
-/** What to do, a step at a time, while a barcode's looked for. Either way round reads; on its side is a little better, as the front camera is blurrier side to side than up and down. */
+/** What to do, a step at a time, while a barcode's looked for. The front camera can't focus close up: about 20 cm is best, which is where a barcode fits the outline. */
 const FRONT_STEPS = [
-  '⬆️ Hold the barcode up to the camera above the screen, any way round.',
-  '🐢 Slowly bring it closer, until it fills the outline.',
-  '✋ Keep it still for a moment, out of any shadow.',
-  '↔️ Not reading? Move it back a little, turn it on its side, or tilt it if it’s shiny.',
+  '⬆️ Hold the barcode up to the camera above the screen, about 20 cm away.',
+  '🔲 Move it into the outline. Any way round is fine.',
+  '✋ Hold it there for a second.',
+  '↔️ Not reading? Move it back a little, or tilt it if it’s shiny.',
 ];
+/** How much the front camera's picture is enlarged on the screen for a barcode (as in app.css), so it isn't held too close. */
+const ZOOM = 2;
 const STEP_MS = 5000;
-/** The same number has to be read twice, in separate pictures no further apart than this. */
-const AGREE_MS = 8000;
+/** A number that isn't certain from one picture has to turn up in others too, all within this long. */
+const AGREE_MS = 15000;
 
 /**
  * The camera's picture, to take a photo with (snap), or with found to watch for a barcode.
@@ -63,11 +65,12 @@ export function tabletCamera({ hint, width, found: foundItem, ready }) {
   let starts = 0;
   let since = 0;
   let looks = 0;
+  let reads = 0;
   /** What zbar has found, looking by itself while the reader carries on. @type {FoundItem | null} */
   let other = null;
   let asking = false;
-  /** What was read last, and when. */
-  let last = { code: '', at: 0 };
+  /** Numbers read but not certain: when, and how much each counts. @type {{ code: string, at: number, worth: number }[]} */
+  let maybe = [];
   /** When it last looked like a barcode. */
   let glimpsed = 0;
   /** @type {Worker | null} */
@@ -146,25 +149,32 @@ export function tabletCamera({ hint, width, found: foundItem, ready }) {
     return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
   }
 
-  /** What the reader makes of the picture now: a number once it's been read twice. @returns {Promise<string | null>} */
+  /** What the reader makes of the picture now: a number, once it's certain or a few pictures agree. @returns {Promise<string | null>} */
   async function read() {
     const worker = reader;
     if (!worker) return null;
-    const frame = await createImageBitmap(video);
-    /** @type {{ read: import('./barcode-reader.js').Read | null, sure: boolean }} */
+    // Mostly the middle, a bit more than is on the screen: it's quicker, and the lens is sharpest there. Now and then all of it.
+    const part = isFront(cameras[at]) && ++reads % 4 ? 'middle' : 'whole';
+    const [w, h] = [video.videoWidth, video.videoHeight];
+    const high = Math.round((h / ZOOM) * 1.25);
+    const wide = Math.min(w, Math.round((high * 4) / 3));
+    const frame = part === 'middle' ? await createImageBitmap(video, (w - wide) >> 1, (h - high) >> 1, wide, high) : await createImageBitmap(video);
+    /** @type {{ read: import('./barcode-reader.js').Read | null, sure: boolean, certain: boolean }} */
     const got = await new Promise((resolve, reject) => {
       worker.onmessage = (e) => resolve(e.data);
       worker.onerror = () => { reader = null; reject(new Error('The reader stopped.')); };
       // It's ended without an answer when the camera's put away.
       window.setTimeout(() => reject(new Error('The reader took too long.')), 10000);
-      worker.postMessage(frame, [frame]);
+      worker.postMessage({ frame, part }, [frame]);
     });
-    if (got.sure || (got.read && got.read.fit > 0.88)) glimpsed = Date.now();
-    if (!got.sure || !got.read) return null;
-    const { code } = got.read;
-    if (last.code === code && Date.now() - last.at < AGREE_MS) return code;
-    last = { code, at: Date.now() };
-    return null;
+    if (!got.read) return null;
+    const { code, fit, clear } = got.read;
+    if (got.certain) return code;
+    const worth = got.sure ? 2 : fit >= 0.9 && clear >= 1.3 ? 1 : 0;
+    if (!worth) return null;
+    glimpsed = Date.now();
+    maybe = [...maybe.filter((m) => Date.now() - m.at < AGREE_MS), { code, at: Date.now(), worth }];
+    return maybe.reduce((sum, m) => sum + (m.code === code ? m.worth : 0), 0) >= 3 ? code : null;
   }
 
   /** One look at the camera. */
