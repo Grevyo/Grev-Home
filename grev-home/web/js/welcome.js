@@ -12,7 +12,7 @@ export function welcomeTablet() {
   intro.setAttribute('aria-label', 'Welcome to Grev Home. Tap to skip.');
   intro.innerHTML = `
     <div class="village">${village()}</div>
-    <div class="home-mark"><img alt="Grev Home" src="assets/grev-home-wordmark.png"></div>
+    <div class="home-mark">${wordmark()}</div>
     <div class="studio"><img alt="GrevCo" src="assets/grevco.jpeg"></div>`;
   const music = new Audio('assets/welcome-home.mp3');
   music.volume = 0.52;
@@ -34,6 +34,24 @@ export function welcomeTablet() {
   window.addEventListener('pagehide', finish);
 }
 
+// Cuts follow the sloping edges of the 433 × 240 wordmark. Swap the
+// assembled letters for the original before zooming to avoid hairline gaps.
+function wordmark() {
+  const cuts = [[0,0], [144,125], [156,150], [178,192], [227,227],
+    [282,282], [321,321], [378,378], [433,433]];
+  const image = 'assets/grev-home-wordmark.png';
+  const letters = cuts.slice(1).map(([top,bottom], i) => {
+    const [left, base] = cuts[i];
+    const edge = x => x / 433 * 100 + '%';
+    const clip = `polygon(${edge(left)} 0,${edge(top)} 0,${edge(bottom)} 100%,${edge(base)} 100%)`;
+    return `<img alt="" src="${image}" style="clip-path:${clip};
+      transform-origin:${edge((left + top) / 2)} 55%; --dx:${(i - 3.5) * 29}%;
+      --dy:${i % 2 ? -116 : 144}%; --tilt:${i % 2 ? 48 : -56}deg;
+      animation-delay:${1.1 + i * .215}s, 3.46s">`;
+  });
+  return letters.join('') + `<img alt="Grev Home" src="${image}">`;
+}
+
 // All positions are relative to the feet, so the children can hop into place
 // on the same ground line as the adults.
 function person(x, y, size, delay, skin, hair, shirt, style) {
@@ -43,7 +61,7 @@ function person(x, y, size, delay, skin, hair, shirt, style) {
       <ellipse rx="40" ry="7" fill="#133763" opacity=".32"/>
       <g class="bounce">
       ${[-1, 1].map(dir => `<g transform="scale(${dir} 1)">
-        <g class="step" style="--lift:${dir === side ? -10 : 0}px; --land:${dir === side ? 0 : -10}px">
+        <g class="step${style === 'quiff' && dir === -1 ? ' kick' : ''}" style="--lift:${dir === side ? -10 : 0}px; --land:${dir === side ? 0 : -10}px">
           <path d="M14 -48V-9h6" fill="none" stroke="#303769" stroke-width="19" stroke-linecap="round"/>
           <path d="M12 -6h18" stroke="#fff2da" stroke-width="11" stroke-linecap="round"/>
         </g>
@@ -67,6 +85,48 @@ function person(x, y, size, delay, skin, hair, shirt, style) {
       <path d="M-7 -110q7 8 14 0" stroke="#682f47" fill="none" stroke-width="3.5" stroke-linecap="round"/>
       <path d="M-27 -112h6M21 -112h6" stroke="#f67778" opacity=".6" stroke-width="8" stroke-linecap="round"/>
     </g></g></g>`;
+}
+
+function garden() {
+  return `<g class="grow" style="animation-delay:2.34s">
+    ${[0,1].map(i => `<g transform="translate(${i ? 960 : 0} 0) scale(${i ? -1 : 1} 1)">
+      <path d="M110 443H288" stroke="#ffdda1" stroke-width="11"/>
+      ${[126,161,196,231,266].map(x => `<path fill="#fff1d1" d="M${x} 470v-51l10 -10 10 10v51z"/>`).join('')}
+      <path fill="#227a77" d="M98 470q0 -34 31 -26q13 -36 46 -1q25 -8 32 27"/>
+      ${[123,150,182].map((x,j)=>`<g transform="translate(${x} ${j===1?437:453})">
+        <path d="M-5 0H5M0 -5V5" stroke="${j===1?'#ff8792':'#fff5db'}" stroke-width="8" stroke-linecap="round"/>
+        <circle r="4" fill="#ffb520"/>
+      </g>`).join('')}
+    </g>`).join('')}
+  </g>`;
+}
+
+function toys() {
+  return `<g transform="translate(396 531)">
+    <g class="football">
+      <circle r="19" fill="#fffaf0" stroke="#303864" stroke-width="2"/>
+      <g fill="#242d52">
+        <path d="M0 -8L8 -2L5 7H-5L-8 -2Z"/>
+        ${[0,72,144,216,288].map(a=>`<path transform="rotate(${a})" d="M-5 -18L-4 -14L0 -12L4 -14L5 -18Q0 -20 -5 -18M0 -13V-7" stroke="#242d52" stroke-width="1.6"/>`).join('')}
+      </g>
+    </g>
+  </g>
+  <g transform="translate(616 569)">
+    <g class="rc-car">
+      <ellipse cy="9" rx="48" ry="6" fill="#174e6c" opacity=".45"/>
+      <path d="M28 -13L38 -48" stroke="#354169" stroke-width="3"/>
+      <circle cx="38" cy="-48" r="5" fill="#ff5152"/>
+      <path d="M-27 -15L-11 -32H17L29 -14" fill="#9ff2ff" stroke="#db3946" stroke-width="6"/>
+      <path d="M6 -31V-12" stroke="#db3946" stroke-width="4"/>
+      <rect x="-45" y="-18" width="87" height="19" rx="7" fill="#ff5347"/>
+      <rect x="-46" y="-13" width="10" height="7" rx="3" fill="#ffed8d"/>
+      <path d="M-10 -13H14L-8 -3H-15L0 -10Z" fill="#ffea62"/>
+      ${[-26,25].map(x=>`<g transform="translate(${x} 0)">
+        <circle r="12" fill="#202944"/><circle r="6" fill="#c3dcff"/>
+        <path class="hub" stroke="#556786" stroke-width="3" d="M-5 0H5M0 -5V5"/>
+      </g>`).join('')}
+    </g>
+  </g>`;
 }
 
 function village() {
@@ -109,8 +169,9 @@ function village() {
       <path d="M0 -43V43M-36 0H36" stroke="#fff9dd" stroke-width="8"/>
       <rect x="-49" y="46" width="98" height="13" rx="6" fill="#ce7156"/>
     </g></g>`).join('')}
-    ${person(337,524,1.17,3.08,'#ffcfb1','#47263a','#408adf','curls')}
-    ${person(608,523,1.08,3.34,'#ffddc6','#77384a','#f36b79','bun')}
+    ${garden()}
+    ${person(337,524,1.17,3.08,'#ffcfb1','#aa663c','#408adf','curls')}
+    ${person(608,523,1.08,3.34,'#ffddc6','#c37b4f','#f36b79','bun')}
     ${person(433,548,.80,3.62,'#ffdac1','#f5bd41','#ffac29','quiff')}
     ${person(516,549,.69,3.88,'#ffdfc9','#ffda61','#18b5a3','curls')}
     <g transform="translate(698 534)">
@@ -129,6 +190,7 @@ function village() {
         </g>
       </g>
     </g>
+    ${toys()}
     ${[256,310,652,723,765,195,570,372].map((x,i)=>`<g transform="translate(${x} ${i<4?567:503})"><use href="#welcome-star" class="glint" style="animation-delay:-${i*.27}s"/></g>`).join('')}
     <path class="trail" d="M-90 514C230 680 1070 412 762 278S-50 429 276 467S846 340 1080 84" fill="none" stroke="#a2faff" stroke-width="12" stroke-linecap="round" pathLength="1"/>
   </svg>`;

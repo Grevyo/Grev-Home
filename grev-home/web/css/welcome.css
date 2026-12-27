@@ -11,7 +11,7 @@
 }
 /* Reverse the white JPEG background to black, then screen it into the sky. */
 #welcome .studio {
-  inset: 3% auto auto 3%; width: min(18vw, 26vh); mix-blend-mode: screen;
+  inset: 3% auto auto 3%; width: min(8vw, 12vh); mix-blend-mode: screen;
   animation: welcome-studio 7s both;
 }
 #welcome .studio img {
@@ -37,7 +37,11 @@
   width: min(98vw, 182vh); height: fit-content; filter: drop-shadow(0 0 18px #559aff80);
   animation: welcome-logo 1.32s 6.18s cubic-bezier(.32,.03,.16,1) both;
 }
-#welcome .home-mark img { width: 100%; animation: welcome-build 2s 1.35s both; }
+#welcome .home-mark img { grid-area: 1 / 1; width: 100%; }
+#welcome .home-mark img:not(:last-child) {
+  animation: welcome-fly .82s cubic-bezier(.18,.78,.26,1) both, welcome-hide 0s forwards;
+}
+#welcome .home-mark img:last-child { animation: welcome-show 0s 3.46s both; }
 @keyframes welcome-out { to { opacity: 0; } }
 @keyframes welcome-studio { 0%,100% { opacity: 0; } 10%,87% { opacity: 1; } }
 @keyframes welcome-float {
@@ -83,13 +87,48 @@
 @keyframes welcome-wag { to { transform: rotate(-32deg); } }
 @keyframes welcome-glint { from { opacity: .24; transform: scale(.4); } }
 @keyframes welcome-sweep { from { stroke-dashoffset: .31; } to { stroke-dashoffset: -1.01; } }
-/* The G rises with the walls, then the two halves of the name join it. */
-@keyframes welcome-build {
-  0% { clip-path: inset(100% 68% 0 0); }
-  33% { clip-path: inset(0 68% 0 0); }
-  61% { clip-path: inset(0 46% 0 0); }
-  72% { clip-path: inset(0 46% 0 0); }
-  100% { clip-path: inset(0); }
+@keyframes welcome-fly {
+  from { opacity: 0; transform: translate(var(--dx),var(--dy)) rotate(var(--tilt)) scale(1.8); }
+  35% { opacity: 1; }
+  80% { transform: translateY(4%) scale(.93); }
+  to { transform: none; }
+}
+@keyframes welcome-hide { to { visibility: hidden; } }
+@keyframes welcome-show { from { visibility: hidden; } to { visibility: visible; } }
+#welcome .step.kick { animation: welcome-step .55s var(--start) 2, welcome-kick .46s 4.95s; }
+@keyframes welcome-kick {
+  30% { transform: rotate(20deg); }
+  60% { transform: rotate(-56deg); }
+}
+/* The ball meets the older boy's shoe at 5.2 seconds. */
+#welcome .football {
+  animation: welcome-pass 1.74s 4.52s both, welcome-bounce 1.06s 5.2s both;
+}
+@keyframes welcome-pass {
+  0% { opacity: 0; transform: translateX(-197px) rotate(-600deg); }
+  12% { opacity: 1; }
+  39% { transform: none; }
+  100% { transform: translateX(-214px) rotate(-645deg); }
+}
+@keyframes welcome-bounce {
+  0%, 54%, 84%, 100% { translate: 0 0; animation-timing-function: ease-out; }
+  27% { translate: 0 -76px; animation-timing-function: ease-in; }
+  69% { translate: 0 -24px; animation-timing-function: ease-in; }
+  92% { translate: 0 -6px; animation-timing-function: ease-in; }
+}
+#welcome .rc-car { animation: welcome-drive 2.6s 3.3s both; }
+#welcome .hub { animation: welcome-roll 2.6s 3.3s both; }
+@keyframes welcome-drive {
+  from { opacity: 0; transform: translate(290px,-58px); }
+  15% { opacity: 1; }
+  46% { transform: translate(-33px,6px) rotate(-5deg); }
+  71% { transform: translate(106px,-8px); }
+  to { transform: none; }
+}
+@keyframes welcome-roll {
+  46% { transform: rotate(-1540deg); }
+  71% { transform: rotate(-880deg); }
+  to { transform: rotate(-1390deg); }
 }
 @keyframes welcome-logo {
   from { transform: translateY(calc(var(--scene) * -.413)) scale(.265); }
