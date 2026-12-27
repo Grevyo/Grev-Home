@@ -11,8 +11,8 @@ namespace GrevOS.Agent.Calendar;
 /// <summary>An event read from a photo, to check before it goes on the calendar. Start and End are HH:mm, or null all day.</summary>
 public sealed record FoundEvent(string Title, string Date, string? Start, string? End, string? Location, string? Notes);
 
-/// <summary>Something for home supplies read from a receipt or a barcode. PackSize and Unit come with a barcode, when it says.</summary>
-public sealed record FoundItem(string Name, double Quantity, double? PackSize = null, string? Unit = null, string? Barcode = null);
+/// <summary>Something for home supplies read from a receipt or a barcode. PackSize, Unit and Pack (boxes, tins) come with a barcode, when it says; with no Unit, PackSize is how many are in it.</summary>
+public sealed record FoundItem(string Name, double Quantity, double? PackSize = null, string? Unit = null, string? Barcode = null, string? Pack = null);
 
 /// <summary>What school is giving for lunch on a day, read from a menu: "Fish fingers or pasta bake".</summary>
 public sealed record FoundMenuDay(string Date, string Food);
@@ -230,17 +230,18 @@ public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner
         try
         {
             using var client = http.CreateClient(HttpClientName);
-            var got = await client.GetAsync($"{options.FoodBaseUrl}/api/v2/product/{code}.json?fields=product_name,product_name_en,generic_name,quantity", ct);
+            var got = await client.GetAsync($"{options.FoodBaseUrl}/api/v2/product/{code}.json?fields=product_name,product_name_en,generic_name,quantity,packaging_tags", ct);
             if (!got.IsSuccessStatusCode) return null;
             using var doc = JsonDocument.Parse(await got.Content.ReadAsStringAsync(ct));
             if (!doc.RootElement.TryGetProperty("product", out var product)) return null;
             string? Text(string name) => product.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString()!.Trim() is { Length: > 0 } t ? t : null;
             if ((Text("product_name_en") ?? Text("product_name") ?? Text("generic_name")) is not { } name) return null;
-            var (size, unit) = Text("quantity") is { } q && SizePattern().Match(q) is { Success: true } m
-                && double.TryParse(m.Groups["n"].Value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n)
-                ? m.Groups["u"].Value.ToLowerInvariant() switch { "kg" => (n * 1000, "g"), "l" => (n * 1000, "ml"), "cl" => (n * 10, "ml"), var u => (n, u) }
-                : ((double?)null, (string?)null);
-            return new FoundItem(name[..Math.Min(60, name.Length)], 1, size, unit, code);
+            var (tidy, size, unit) = Contents(name, Text("quantity"));
+            var tags = product.TryGetProperty("packaging_tags", out var t) && t.ValueKind == JsonValueKind.Array
+                ? t.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!).ToList() : [];
+            // Several tins are a pack of them.
+            string? pack = PackWords.FirstOrDefault(p => tags.Any(tag => tag.Split(':', '-').Contains(p.Word)) && (unit is not null || p.Many is "boxes" or "bags")).Many;
+            return new FoundItem(tidy[..Math.Min(60, tidy.Length)], 1, size, unit, code, pack);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
@@ -248,6 +249,67 @@ public sealed partial class PhotoImport(AiAgentService ai, ICommandRunner runner
             return null;
         }
     }
+
+    private static readonly (string Word, string Many)[] PackWords = [("box", "boxes"), ("can", "tins"), ("tin", "tins"), ("bottle", "bottles"), ("bag", "bags")];
+
+    /// <summary>
+    /// A product's name without how much is in it, and that on its own: "6 Deep Filled Mince Pies" and "360g = 6 x 60g" are Deep Filled Mince
+    /// Pies, 6 in each. A count comes with no unit; otherwise it's the weight or volume. Numbers that belong to the name (7 Up) stay.
+    /// </summary>
+    internal static (string Name, double? Size, string? Unit) Contents(string name, string? quantity)
+    {
+        static int? Count(Match m) => m.Success && int.TryParse(m.Groups["c"].Value, out var c) && c is > 1 and <= 500 ? c : null;
+        static (double Size, string Unit)? Measure(string text) => SizePattern().Match(text) is { Success: true } m
+            && double.TryParse(m.Groups["n"].Value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && n > 0
+            ? m.Groups["u"].Value.ToLowerInvariant() switch { "kg" => (n * 1000, "g"), "l" => (n * 1000, "ml"), "cl" => (n * 10, "ml"), var u => (n, u) } : null;
+
+        quantity ??= "";
+        var count = Count(TimesPattern().Match(quantity)) ?? Count(TimesAfterPattern().Match(quantity)) ?? Count(JustCountPattern().Match(quantity));
+        var measure = Measure(quantity);
+        var tidy = name;
+        if (CountAfterPattern().Match(tidy) is { Success: true, Index: > 0 } after && Count(after) is { } last && (count is null || count == last)) (count, tidy) = (last, tidy[..after.Index]);
+        if (SizeAfterPattern().Match(tidy) is { Success: true, Index: > 0 } weight)
+        {
+            count ??= Count(TimesPattern().Match(weight.Value.TrimStart(' ', ',', '-', '(')));
+            measure ??= Measure(weight.Value);
+            tidy = tidy[..weight.Index];
+        }
+        // A number in front is how many when the pack says so too, or when it's clearly several of something.
+        if (CountBeforePattern().Match(tidy) is { Success: true } before && Count(before) is { } first
+            && (count == first || (count is null && tidy.EndsWith('s') && !NameNumberPattern().IsMatch(tidy)))) (count, tidy) = (first, tidy[before.Length..]);
+        tidy = tidy.Trim(' ', ',', '-', '(');
+        if (tidy.Length == 0) tidy = name;
+        tidy = char.ToUpperInvariant(tidy[0]) + tidy[1..];
+        return count is { } many ? (tidy, many, null) : (tidy, measure?.Size, measure?.Unit);
+    }
+
+    /// <summary>6 x 60g, 360g = 6 x 60g.</summary>
+    [GeneratedRegex(@"(?:^|[=(:]\s*)(?<c>\d{1,3})\s*[x×*]\s*\d", RegexOptions.IgnoreCase)]
+    private static partial Regex TimesPattern();
+
+    /// <summary>330 ml x 24.</summary>
+    [GeneratedRegex(@"(?:kg|g|ml|cl|l)\s*[x×*]\s*(?<c>\d{1,3})\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex TimesAfterPattern();
+
+    /// <summary>12, 12 large eggs, 6 pack: a count and no weight.</summary>
+    [GeneratedRegex(@"^\s*(?<c>\d{1,3})(?:\s*[a-z][a-z ]*)?$(?<!\d\s*(?:kg|g|mg|ml|cl|dl|l|oz|lb|lbs|fl oz|pt|pints?|litres?|grams?))", RegexOptions.IgnoreCase)]
+    private static partial Regex JustCountPattern();
+
+    /// <summary>A name's own "6 ", "6 x " or "6 pack " at the start.</summary>
+    [GeneratedRegex(@"^(?<c>\d{1,3})\s*(?:(?:x|×|pack(?:\s+of)?|pk)\s+|\s)(?=\p{L})", RegexOptions.IgnoreCase)]
+    private static partial Regex CountBeforePattern();
+
+    /// <summary>Numbers that say what it is, not how many: 7 Up, 2 in 1, 3 Cheese.</summary>
+    [GeneratedRegex(@"^\d+\s+(?:up|in|cheeses?|beans?|grains?|seeds?|way|day|days|hour|minutes?|mins?|stars?|calories?|spices?|kg|g|ml|cl|l|oz|percent)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex NameNumberPattern();
+
+    /// <summary>A name's own "6 pack", "x6" or "pack of 6" at the end.</summary>
+    [GeneratedRegex(@"[\s,(-]+(?:x\s?(?<c>\d{1,3})|(?:pack|box) of (?<c>\d{1,3})|(?<c>\d{1,3})\s?-?(?:pack|pk|pcs|pieces))\s*\)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex CountAfterPattern();
+
+    /// <summary>A name's own weight at the end: 415g, 4 x 415g.</summary>
+    [GeneratedRegex(@"[\s,(-]+(?:\d{1,3}\s*[x×]\s*)?\d+(?:[.,]\d+)?\s*(?:kg|g|ml|cl|l)\s*\)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex SizeAfterPattern();
 
     [GeneratedRegex(@"^\d{8,14}$")]
     private static partial Regex BarcodePattern();

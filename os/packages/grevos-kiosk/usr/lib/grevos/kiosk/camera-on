@@ -1,0 +1,18 @@
+#!/bin/bash
+# Switches the Surface Pro 7's own cameras on as the tablet starts (grevos-camera.service). Their driver is experimental and
+# put in by hand: without it, this does nothing. If the tablet didn't get through its first minute twice running with it on,
+# it's left off, so a bad driver can't stop the tablet working.
+set -uo pipefail
+[[ $(modinfo -n intel-ipu6 2>/dev/null) == */updates/dkms/* ]] || { echo "Left as it is: there's no added camera driver for this kernel."; exit 0; }
+[ ! -d /sys/module/intel_ipu6 ] || { echo "It's already on."; exit 0; }
+tries=/var/lib/grevos-camera/tries
+mkdir -p "$(dirname "$tries")"
+n=$(cat "$tries" 2>/dev/null)
+[ "${n:-0}" -lt 2 ] || { echo "Left off: the last two starts with the camera on didn't finish well. To try again, delete $tries and restart."; exit 0; }
+echo $((${n:-0} + 1)) > "$tries"
+sync
+for m in dw9719 ov5693 ov8865 intel_ipu6 intel_ipu6_isys; do modprobe "$m" || echo "$m didn't load"; done
+for _ in $(seq 10); do [ ! -e /dev/media0 ] || break; sleep 0.5; done
+# A minute with no trouble from the kernel counts as a good start.
+systemd-run --quiet --collect --on-active=60 --unit=grevos-camera-fine /bin/bash -c "journalctl -kq -b | grep -qE 'Oops|BUG:|general protection' || rm -f $tries"
+echo "The camera is on."

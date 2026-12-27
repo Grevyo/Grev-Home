@@ -264,7 +264,7 @@ export function renderStock(root) {
 
   /**
    * @param {StockItem | null} item the one to change @param {string} [start] what to add, which can be made into the one you have
-   * @param {{ packSize: number | null, unit: string | null, barcode: string | null }} [scanned] what a barcode said
+   * @param {{ packSize: number | null, unit: string | null, barcode: string | null, pack?: string | null }} [scanned] what a barcode said
    */
   function paintForm(item, start = '', scanned) {
     const size = item ? item.packSize : null;
@@ -283,7 +283,8 @@ export function renderStock(root) {
     let data = fresh();
     if (scanned) {
       data.barcode = scanned.barcode;
-      if (scanned.packSize && scanned.unit) data = { ...data, size: scanned.packSize, unit: scanned.unit, pack: data.pack || 'packs' };
+      // A weight, or with no unit how many are in it.
+      if (scanned.packSize) data = { ...data, size: scanned.packSize, unit: scanned.unit || '', pack: scanned.pack || data.pack || 'packs' };
     }
     const members = state.status?.members || [];
     const form = h('div', { class: 'editor event-form' });
@@ -395,7 +396,7 @@ export function renderStock(root) {
           return;
         }
         if (!item || !item.name) toast('That barcode isn’t known. Type what it is.');
-        paintForm(null, item ? item.name : '', item ? { packSize: item.packSize, unit: item.unit, barcode: item.barcode } : undefined);
+        paintForm(null, item ? item.name : '', item ? { packSize: item.packSize, unit: item.unit, barcode: item.barcode, pack: item.pack } : undefined);
       } });
   }
 

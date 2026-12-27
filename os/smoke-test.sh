@@ -25,6 +25,7 @@ check "kiosk service is enabled" test -L /etc/systemd/system/graphical.target.wa
 check "cage is installed" command -v cage
 check "chromium is installed" command -v chromium
 check "video plays on the graphics chip (VA-API driver for Intel)" test -f /usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so
+check "camera start-up is enabled, and does nothing without the driver" sh -c 'test -L /etc/systemd/system/multi-user.target.wants/grevos-camera.service && /usr/lib/grevos/kiosk/camera-on | grep -q "Left as it is"'
 check "kiosk start script is executable" test -x /usr/lib/grevos/kiosk/start-kiosk
 check "built-in screen watcher is executable" test -x /usr/lib/grevos/kiosk/internal-display-only
 check "plymouth script plugin is available" sh -c 'ls /usr/lib/*/plymouth/script.so >/dev/null 2>&1'

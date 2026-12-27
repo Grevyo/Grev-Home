@@ -2,6 +2,6 @@
 set -e
 if [ "$1" = "remove" ]; then
     if [ -d /run/systemd/system ]; then systemctl stop grevos-kiosk.service || true; fi
-    systemctl disable grevos-kiosk.service >/dev/null 2>&1 || true
+    systemctl disable grevos-kiosk.service grevos-camera.service >/dev/null 2>&1 || true
 fi
 exit 0

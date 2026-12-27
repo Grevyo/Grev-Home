@@ -1572,6 +1572,16 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .barcode-view { position: relative; aspect-ratio: 4 / 3; max-height: 50vh; margin: 0 auto 10px; border-radius: 16px; overflow: hidden; background: #000; }
 .barcode-video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .barcode-aim { position: absolute; inset: 30% 14%; border: 3px solid var(--accent); border-radius: 12px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.35); }
+.camera-words { font-size: 24px; line-height: 1.35; font-weight: 600; min-height: 2.7em; margin: 0 0 10px; display: flex; align-items: center; justify-content: center; text-align: center; }
+.barcode-camera.front .barcode-video { transform: scaleX(-1); }
+/* A barcode, faint, over where to hold one up to the front camera. */
+.barcode-camera.front .barcode-aim { inset: 24% 27%; }
+.barcode-camera.front .barcode-aim::before { content: ''; position: absolute; inset: 14% 10%; opacity: 0.5; animation: barcode-here 2.4s ease-in-out infinite;
+  background: linear-gradient(90deg, #fff 0 5%, transparent 5% 9%, #fff 9% 12%, transparent 12% 19%, #fff 19% 29%, transparent 29% 33%, #fff 33% 36%, transparent 36% 44%, #fff 44% 51%, transparent 51% 55%, #fff 55% 58%, transparent 58% 64%, #fff 64% 75%, transparent 75% 80%, #fff 80% 83%, transparent 83% 91%, #fff 91% 100%); }
+@keyframes barcode-here { 50% { opacity: 0.12; } }
+.barcode-camera.got .barcode-aim { border-color: #3ecf6a; box-shadow: 0 0 0 100vmax rgba(20, 110, 50, 0.45); }
+.barcode-camera.got .barcode-aim::before { display: none; }
+@media (prefers-reduced-motion: reduce) { .barcode-camera.front .barcode-aim::before { animation: none; opacity: 0.3; } }
 .photo-code-small { display: flex; align-items: center; gap: 14px; margin: 10px 0; }
 .photo-code-small canvas { background: #fff; padding: 8px; border-radius: 10px; flex: none; }
 .photo-import .list-item.choice { width: 100%; text-align: left; justify-content: flex-start; gap: 12px; }
