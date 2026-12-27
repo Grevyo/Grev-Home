@@ -62,7 +62,7 @@ function person(x, y, size, delay, skin, hair, shirt, style) {
       </g>
       <path fill="${hair}" d="M-41 -124Q-53 -174 2 -172Q48 -172 41 -124Q26 -132 19 -151Q5 -136 -31 -136L-41 -124"/>
       ${style === 'curls' ? [-31,-13,7,28].map((cx,i) => `<circle cx="${cx}" cy="${i===0||i===3?-148:-160}" r="17" fill="${hair}"/>`).join('') : ''}
-      ${style === 'bow' ? '<path d="M22 -159q-30 -28 -19 5q-1 13 19 1q27 19 18 -6q-2 -16 -18 0" fill="#ff668c"/>' : ''}
+      ${style === 'quiff' ? `<path fill="${hair}" d="M-40 -143Q-49 -168 -24 -181L-26 -170Q-8 -187 19 -185L9 -176Q40 -176 41 -144Z"/>` : ''}
       <g fill="#37223e"><ellipse cx="-16" cy="-122" rx="4.5" ry="6"/><ellipse cx="16" cy="-122" rx="4.5" ry="6"/></g>
       <path d="M-7 -110q7 8 14 0" stroke="#682f47" fill="none" stroke-width="3.5" stroke-linecap="round"/>
       <path d="M-27 -112h6M21 -112h6" stroke="#f67778" opacity=".6" stroke-width="8" stroke-linecap="round"/>
@@ -109,10 +109,10 @@ function village() {
       <path d="M0 -43V43M-36 0H36" stroke="#fff9dd" stroke-width="8"/>
       <rect x="-49" y="46" width="98" height="13" rx="6" fill="#ce7156"/>
     </g></g>`).join('')}
-    ${person(337,524,1.17,3.08,'#cd845b','#47263a','#408adf','curls')}
-    ${person(608,523,1.08,3.34,'#ffd0a1','#77384a','#f36b79','bun')}
-    ${person(433,548,.80,3.62,'#f9b282','#512c39','#ffac29','bow')}
-    ${person(516,549,.69,3.88,'#e79a6e','#50243a','#18b5a3','curls')}
+    ${person(337,524,1.17,3.08,'#ffcfb1','#47263a','#408adf','curls')}
+    ${person(608,523,1.08,3.34,'#ffddc6','#77384a','#f36b79','bun')}
+    ${person(433,548,.80,3.62,'#ffdac1','#f5bd41','#ffac29','quiff')}
+    ${person(516,549,.69,3.88,'#ffdfc9','#ffda61','#18b5a3','curls')}
     <g transform="translate(698 534)">
       <g class="puppy">
         <ellipse rx="48" ry="8" fill="#133763" opacity=".3"/>
