@@ -304,7 +304,7 @@ export function renderDots(root) {
           h('label', null, 'Volume'), numberField({ title: 'Volume', value: s.volume, min: 0, max: 10, onChange: (n) => { s.volume = n ?? 5; paint(); } }),
           h('label', null, 'Songs it’s asked for play on'),
           h('div', { class: 'choices' }, choice('This Dot', s.musicOn !== 'screen', () => { s.musicOn = 'dot'; }),
-            choice('The screen (YouTube Music)', s.musicOn === 'screen', () => { s.musicOn = 'screen'; })),
+            choice('The screen (YouTube)', s.musicOn === 'screen', () => { s.musicOn = 'screen'; })),
           yesNo('Chime when it hears its wake word', s.chime, (on) => { s.chime = on; }),
           yesNo('Quiet hours', s.quietHours, (on) => { s.quietHours = on; }),
           s.quietHours ? h('div', { class: 'times' },

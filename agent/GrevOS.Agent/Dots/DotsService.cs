@@ -73,14 +73,10 @@ public sealed partial class DotsService
     public static readonly string[] Buttons = ["action", "up", "down", "mute"];
     /// <summary>What a Dot's program can say it does (DotState.Can).</summary>
     public static readonly string[] Abilities = ["play", "speaker"];
-    /// <summary>Where songs asked of a Dot play: on the Dot itself, or on the screen (YouTube Music).</summary>
+    /// <summary>Where songs asked of a Dot play: on the Dot itself, or on the screen (YouTube, or YouTube Music when asked for by name).</summary>
     public static readonly string[] MusicPlaces = ["dot", "screen"];
     /// <summary>Said to a Dot, these stop what it's saying or playing, and pause what's playing on the tablet.</summary>
     private static readonly HashSet<string> StopWords = ["stop", "stop it", "stop the music", "stop music", "stop playing", "pause", "pause the music", "be quiet", "quiet", "enough", "turn it off", "turn the music off"];
-    /// <summary>"Close …" with these closes whatever's playing or open, rather than an app by name.</summary>
-    private static readonly HashSet<string> CloseAnything = ["", "it", "that", "this", "everything", "all", "music", "song", "video", "player", "radio"];
-    /// <summary>"Close …" with one of these is about something playing, even when no open app has that name.</summary>
-    private static readonly string[] MediaWords = ["youtube", "music", "video", "song", "radio"];
     public static readonly string[] ActionKinds = ["default", "listen", "run", "stop", "none"];
     /// <summary>Wake words the server's openWakeWord knows: grevmind is our own model (in its custom-model folder), the rest are built in.</summary>
     public static readonly string[] WakeWords = ["grevmind", "alexa", "hey_jarvis", "hey_mycroft", "hey_rhasspy"];
@@ -505,11 +501,7 @@ public sealed partial class DotsService
             _asking.TryRemove(id, out _);
             return (Stopped(id), "Heard stop or pause", null);
         }
-        if (ClosePattern().Match(command) is { Success: true } close && Closed(id, close.Groups["what"].Value) is { } closed)
-        {
-            _asking.TryRemove(id, out _);
-            return (closed, "Heard close", null);
-        }
+        if (await ClosedAsync(id, text, ct) is { } closed) return (closed, "Heard close", null);
 
         if (_asking.TryRemove(id, out var asked) && asked.Until > now)
         {
@@ -742,7 +734,7 @@ public sealed partial class DotsService
         if (show is null) return new(Say: say);
         var ids = show.Screen is "music" or "youtube" && show.Part.StartsWith("yt", StringComparison.Ordinal)
             ? show.Part[(show.Part.IndexOf(':') + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries) : [];
-        if (show.Screen == "music" && ids.Length > 0 && dot.Settings.Sound.MusicOn == "dot" && dot.State.Can?.Contains("play") == true)
+        if ((show.Screen == "music" || show.Song) && ids.Length > 0 && dot.Settings.Sound.MusicOn == "dot" && dot.State.Can?.Contains("play") == true)
             return new(Say: $"Playing {show.Title}.", Play: new DotPlay(ids, show.Title));
         // A timer runs on the tablet whether or not it's locked.
         if (show.Screen == KitchenTimer.Screen) { ShowOnScreen(show, "", dot.Settings.Name); return new(Say: say); }
@@ -798,25 +790,95 @@ public sealed partial class DotsService
 
     /// <summary>
     /// "Close YouTube" closes that app; "close it", "close the app" or "close the music" closes the app on the screen (or
-    /// the newest one open, if it's minimised) and Grev Home's own player. A name with no app open by it ("close YouTube"
-    /// with only Netflix open) closes no app, only Grev Home's player. Null when it isn't about an app or something
-    /// playing ("close the blinds"), so the AI can answer it.
+    /// the newest one open, if it's minimised), "close everything" all of them, and each closes Grev Home's own player. It
+    /// says an app is closed only once it is. Null when it isn't about an app or something playing ("close the blinds"),
+    /// so the AI can answer it.
     /// </summary>
-    private DotReply? Closed(string id, string what)
+    private async Task<DotReply?> ClosedAsync(string id, string text, CancellationToken ct)
     {
         var (open, shown) = _apps.OpenNamed();
-        var anything = CloseAnything.Contains(what);
-        var named = anything ? null
-            : open.Where(a => Command(a.Name) == what || a.Id == what).Concat(open.Where(a => Command(a.Name).Contains(what)))
-                .Select(a => ((string Id, string Name)?)a).FirstOrDefault();
-        if (named is null && !anything && !MediaWords.Any(what.Contains)) return null;
-        var app = named ?? (anything ? open.Where(a => a.Id == shown).Concat(open.TakeLast(1)).Select(a => ((string Id, string Name)?)a).FirstOrDefault() : null);
+        if (ToClose(text, [.. open.Select(a => a.Name)]) is not { } wanted) return null;
+        List<(string Id, string Name)> closing = wanted.Names.Count > 0 ? [.. open.Where(a => wanted.Names.Contains(a.Name))]
+            : wanted.NotOpen is not null ? []
+            : wanted.All ? [.. open]
+            : [.. open.Where(a => a.Id == shown).Concat(open.TakeLast(1)).Take(1)];
+        _asking.TryRemove(id, out _);
         _started.TryRemove(id, out _);
         _talks.TryRemove(id, out _);
-        if (app is { } closing) _apps.Close(closing.Id);
         ShowOnScreen(new AiShow("close", "", ""), "", "");
-        return new(Say: app is { } closed ? $"Closed {closed.Name}." : "Closed.", Stop: true);
+        if (closing.Count == 0) return new(Say: wanted.NotOpen is { } name ? $"{name} isn't open." : "No apps are open.", Stop: true);
+        var closed = await _apps.CloseAsync(closing.Select(a => a.Id), ct);
+        var left = closing.Where(a => !closed.Contains(a.Id)).Select(a => a.Name).ToList();
+        var done = closing.Where(a => closed.Contains(a.Id)).Select(a => a.Name).ToList();
+        return new(Say: string.Join(" ", new[]
+        {
+            done.Count > 0 ? $"Closed {string.Join(" and ", done)}." : "",
+            left.Count > 0 ? $"I asked {string.Join(" and ", left)} to close, but {(left.Count == 1 ? "it's" : "they're")} still open." : "",
+        }.Where(x => x.Length > 0)), Stop: true);
     }
+
+    /// <summary>What "close …" is about. Names: the open apps meant; NotOpen: an app named that isn't open; All: everything.</summary>
+    internal sealed record Closing(IReadOnlyList<string> Names, string? NotOpen, bool All);
+
+    /// <summary>
+    /// Finds a request to close something on the screen however it's put ("I want you to close YouTube Music", "YouTube's
+    /// still open, close it", "close that down and stop the song"), or null. Only when every word after "close" is about apps
+    /// or playing, so "close the blinds" and "remind me to close the window" aren't. Next to "YouTube", one word may be misheard.
+    /// </summary>
+    internal static Closing? ToClose(string text, IReadOnlyList<string> open)
+    {
+        foreach (var sentence in SentenceEnd().Split(text).Reverse())
+        {
+            var said = Command(sentence).Replace("you tube", "youtube");
+            if (CloseVerb().Match(said) is not { Success: true } verb) continue;
+            var before = verb.Groups["before"].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var after = verb.Groups["after"].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (before.Any(NotClosing.Contains) || (before.Length > 0 && (Asking.Contains(before[0]) || after.Length == 0))) return null;
+
+            // The app: named after "close", or before it ("YouTube Music is still open, close it").
+            var names = open.Select(n => (Name: n, Words: Command(n))).OrderByDescending(n => n.Words.Length).ToList();
+            var afterText = $" {string.Join(' ', after)} ";
+            var youtube = afterText.Contains(" youtube ");
+            // "YouTube news" is how "YouTube Music" is most often misheard.
+            var music = MusicHeard().IsMatch(afterText);
+            var rest = after.Where(w => !CloseWords.Contains(w)).ToList();
+            var named = names.Where(n => afterText.Contains($" {n.Words} ")).Select(n => n.Name).Take(1).ToList();
+            var all = after.Any(w => w is "everything" or "all");
+            if (youtube)
+            {
+                if (rest.Count(w => w != "youtube" && !(music && w is "news" or "musical" or "musics")) > 1) return null;
+                var tubes = names.Where(n => n.Words.Contains("youtube")).ToList();
+                named = [.. (all ? tubes : music ? tubes.Where(n => n.Words == "youtube music") : tubes.Where(n => n.Words == "youtube").Concat(tubes).Take(1)).Select(n => n.Name).OrderBy(n => open.ToList().IndexOf(n))];
+                return named.Count > 0 ? new(named, null, false) : new([], music ? "YouTube Music" : "YouTube", false);
+            }
+            if (named.Count > 0) return rest.Except(Command(named[0]).Split(' ')).Count() > 1 ? null : new(named, null, false);
+            // Part of a name ("close Prime" for Prime Video).
+            if (rest.Count > 0)
+            {
+                var part = string.Join(' ', rest);
+                return names.FirstOrDefault(n => $" {n.Words} ".Contains($" {part} ")) is { Name: { } match } ? new([match], null, false) : null;
+            }
+            if (all) return new([], null, true);
+            var beforeText = $" {string.Join(' ', before)} ";
+            return names.FirstOrDefault(n => beforeText.Contains($" {n.Words} ")) is { Name: { } earlier } ? new([earlier], null, false) : new([], null, false);
+        }
+        return null;
+    }
+
+    /// <summary>Words after "close" that say no more about what: any other word means it's about something else.</summary>
+    private static readonly HashSet<string> CloseWords = ["the", "that", "this", "it", "my", "a", "of", "on", "for", "me", "us", "and", "down", "up", "off", "out", "please", "now", "then", "again", "just", "app", "apps",
+        "application", "program", "tab", "window", "thing", "one", "screen", "tablet", "everything", "all", "open", "stop", "pause", "playing", "music", "song", "songs", "video", "videos", "player", "radio"];
+    /// <summary>Before "close", these make it something else: a reminder, a list, or not to.</summary>
+    private static readonly HashSet<string> NotClosing = ["don't", "dont", "not", "never", "remind", "reminder", "add", "put", "play", "tell", "announce", "timer", "note", "how"];
+
+    [GeneratedRegex(@"[.?!;]+(?:\s+|$)")]
+    private static partial Regex SentenceEnd();
+
+    [GeneratedRegex(@"^(?<before>(?:.* )?)(?:close|exit|quit|shut)(?<after>(?: .*)?)$")]
+    private static partial Regex CloseVerb();
+
+    [GeneratedRegex(@" youtube(?:'s)? (?:music|news|musical|musics) ")]
+    private static partial Regex MusicHeard();
 
     /// <summary>What was said, as a command: lower case words only, without "please", "can you" and the like.</summary>
     internal static string Command(string text)
@@ -836,9 +898,6 @@ public sealed partial class DotsService
 
     [GeneratedRegex(@"^\W*(?:please\W+)?(?:announce|broadcast|tell (?:every(?:one|body)|the (?:whole )?house))(?:\s+(?:in|to|on)\s+(?<where>the [\w' ]+?|[\w']+(?:'s)? (?:room|dot)))?[\s,:]+(?:that\s+)?(?<what>\S.*)$", RegexOptions.IgnoreCase)]
     private static partial Regex AnnouncePattern();
-
-    [GeneratedRegex(@"^(?:close|exit|quit)(?: (?:the|that|this|my))?(?: (?<what>.+?))??(?: (?:app|apps))?$")]
-    private static partial Regex ClosePattern();
 
     private const int AudioPort = 10600;
 

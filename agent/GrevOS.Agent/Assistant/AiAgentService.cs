@@ -36,7 +36,8 @@ public sealed record AiReply(string Reply, string Source, IReadOnlyList<string> 
 }
 
 /// <summary>A page the assistant opens: a screen, the part of it (e.g. "yt:VIDEOID,VIDEOID" plays a YouTube video, or the next if it won't play) and what it is.</summary>
-public sealed record AiShow(string Screen, string Part, string Title);
+/// <param name="Song">It's a song, whichever app it's in: a Dot that plays songs itself can play it.</param>
+public sealed record AiShow(string Screen, string Part, string Title, bool Song = false);
 
 /// <summary>
 /// GrevMind's link to a local AI agent (on a ZimaOS box, a NAS, a PC or a Raspberry Pi). Grev Home's own household
@@ -458,7 +459,20 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:lamp|lights?|heating|heater|plug|socket|switch|fan|tv|telly|kettle|oven|alarm|door|blinds?|curtains?)\b[^.?!]{0,30}\b(?:is|are|has\s+been|have\s+been)\s+(?:now\s+)?(?:turned\s+|switched\s+)?(?:off|on|locked|unlocked|open|closed)\b|\bi(?:'ve|\s+have)\s+(?:now\s+|just\s+)?(?:turned|switched)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex Switched();
 
-    internal static bool ClaimsAChange(string text) => text.Replace('’', '\'') is var said && (Claim().IsMatch(said) || Switched().IsMatch(said));
+    internal static bool ClaimsAChange(string text) => text.Replace('’', '\'') is var said && (Claim().IsMatch(said) || Switched().IsMatch(said) || Player().IsMatch(said));
+
+    // Saying an app was closed, or something is playing, when nothing was opened or closed.
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\W*(?:(?:ok|okay|sure|great|right|done)\W+)*(?:closed|closing|paused|pausing|stopped|stopping|playing|now\s+playing|opened|opening)\b(?!\s+(?:on|at|for|until|from|hours|times?|today|tomorrow)\b)|\b(?:i've|i\s+have|i'm|i\s+am)\s+(?:now\s+|just\s+)?(?:closed|closing|paused|pausing|stopped|stopping|playing|opened|opening)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex Player();
+
+    /// <summary>Whether they asked for YouTube Music by name, now or (when this only adds to it: "the Coldplay one") just before.</summary>
+    internal static bool WantsYouTubeMusic(string said, IReadOnlyList<string> before) =>
+        YouTubeMusic().IsMatch(said) || (!YouTubeOrPlay().IsMatch(said) && before.TakeLast(2).Any(b => YouTubeMusic().IsMatch(b)));
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:you\s?tube|yt)\s+music\b(?!\s+video)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex YouTubeMusic();
+    [System.Text.RegularExpressions.GeneratedRegex(@"\byou\s?tube\b|\bplay\b|\bput\b.*\bon\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex YouTubeOrPlay();
 
     [System.Text.RegularExpressions.GeneratedRegex(@"^\W*(?:(?:ok|okay|sure|great|right|done)\W+)*(?:added|removed|moved|booked|marked|recorded|deleted|cancelled|updated|all\s+done|done)\b|\b(?:i've|i\s+have|we've)\s+(?:now\s+|just\s+|also\s+)?(?:added|removed|moved|booked|marked|recorded|deleted|cancelled|cleared|updated|scheduled|taken|put|set|noted|logged|crossed|ticked|turned|switched|started)\b|\b(?:has|have|'s)\s+(?:now\s+)?been\s+(?:added|removed|marked|recorded|booked|deleted|cleared|taken\s+off|scheduled|updated)\b|\b(?:is|are)\s+(?:now\s+)?off\s+(?:the|your)\s+(?:shopping\s+)?list\b|\bi'll\s+(?:add|remove|move|mark|record|remind|set|book|put)\b(?!.*\?)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex Claim();
@@ -692,7 +706,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         [
             Tool("get_weather", "The weather forecast for one day.", new JsonObject { ["day"] = Str("In their own words, e.g. 'tomorrow' or 'Saturday' (default today)") }),
             Tool("set_timer", "Start a kitchen timer on the tablet.", new JsonObject { ["minutes"] = Num("How many minutes, e.g. 10 or 0.5"), ["label"] = Str("What it's for, only if they said, e.g. 'Pasta'") }, "minutes"),
-            Tool("play_youtube", "Play a song (from YouTube Music) or a video (from YouTube) on the screen.", new JsonObject
+            Tool("play_youtube", "Play a song or a video on the screen.", new JsonObject
             {
                 ["search"] = Str("The song and artist, or the video, e.g. 'Mr Brightside The Killers'"),
                 ["what"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("song", "video"), ["description"] = "song for music, video for anything else" },
@@ -852,18 +866,17 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 return timer.Reply;
             case "play_youtube":
                 if (Arg("search") is not { Length: > 0 and <= 120 } song) return "Say what to play.";
-                // Songs come from YouTube Music, so it's the real song; videos, or a song it doesn't have, from YouTube.
-                var songs = Arg("what") == "video" ? [] : await videos.SearchMusicAsync(song, ct);
+                // YouTube, unless they said "YouTube Music": the AI doesn't choose, so the same words always open the same app.
+                var wantsMusic = WantsYouTubeMusic(turn.Said, turn.Before);
+                var songs = wantsMusic ? await videos.SearchMusicAsync(song, ct) : [];
                 var results = songs.Concat((await videos.SearchAsync(song, ct)).Where(v => songs.All(s => s.YoutubeId != v.YoutubeId))).Take(6).ToList();
                 if (results.FirstOrDefault() is not { } video) return "YouTube didn't find it, or can't be reached.";
                 // The rest come too: some videos (often official music videos) won't play outside YouTube, and the player tries the next.
-                // A song opens in YouTube Music on the screen (record labels mostly stop their songs playing anywhere else);
-                // "ytm:" also carries the rest, for the screen's own player if YouTube Music can't open.
-                // A song plays as one (on YouTube Music, or a Dot) even when only plain YouTube found it.
-                turn.Show = songs.Count > 0 || Arg("what") == "song"
-                    ? new AiShow("music", "ytm:" + string.Join(',', results.Select(r => r.YoutubeId)), video.Channel is { } by ? $"{video.Title} · {by}" : video.Title)
-                    : new AiShow("youtube", "yt:" + string.Join(',', results.Select(r => r.YoutubeId)), video.Title);
-                return $"Playing \"{video.Title}\"{(video.Channel is null ? "" : $" from {video.Channel}")}.";
+                var ids = string.Join(',', results.Select(r => r.YoutubeId));
+                turn.Show = songs.Count > 0
+                    ? new AiShow("music", "ytm:" + ids, video.Channel is { } by ? $"{video.Title} · {by}" : video.Title, Song: true)
+                    : new AiShow("youtube", "yt:" + ids, video.Title, Song: wantsMusic || Arg("what") == "song");
+                return $"Playing \"{video.Title}\"{(video.Channel is null ? "" : $" from {video.Channel}")} on {(songs.Count > 0 ? "YouTube Music" : wantsMusic ? "YouTube, as YouTube Music didn't have it" : "YouTube")}.";
             case "find_recipes_online":
                 if (Arg("search") is not { Length: > 0 and <= 120 } dish) return "Say what to look for.";
                 var search = await recipes.SearchAsync(dish, ct);
