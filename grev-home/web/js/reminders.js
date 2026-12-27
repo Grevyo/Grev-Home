@@ -22,6 +22,8 @@ const shown = (() => {
       keys.add(k);
       localStorage.setItem('reminders-shown', JSON.stringify([...keys].slice(-200)));
     },
+    /** So it's asked again. */
+    delete: (/** @type {string} */ k) => { keys.delete(k); },
   };
 })();
 /** @type {AudioContext | null} */
