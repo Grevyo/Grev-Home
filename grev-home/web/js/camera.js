@@ -63,6 +63,9 @@ export function tabletCamera({ hint, width, found: foundItem, ready }) {
   let starts = 0;
   let since = 0;
   let looks = 0;
+  /** What zbar has found, looking by itself while the reader carries on. @type {FoundItem | null} */
+  let other = null;
+  let asking = false;
   /** What was read last, and when. */
   let last = { code: '', at: 0 };
   /** When it last looked like a barcode. */
@@ -178,9 +181,13 @@ export function tabletCamera({ hint, width, found: foundItem, ready }) {
         } else {
           const code = await read();
           if (code) item = await api.lookUpBarcode(code);
-          // The whole picture, hardly squashed: a barcode at arm's length is only just big enough to read.
-          const frame = !item && (!reader || looks++ % 3 === 0) ? await snap(width, 0.92) : null;
-          if (frame) item = await api.scanBarcode(frame);
+          if (!item && other) item = other;
+          // The whole picture, hardly squashed: a barcode at arm's length is only just big enough to read. The reader doesn't wait for it.
+          if (!item && !asking && (!reader || looks++ % 6 === 0)) {
+            asking = true;
+            const ask = snap(width, 0.92).then((frame) => (frame ? api.scanBarcode(frame) : null)).then((got) => { other = got; }, () => {}).finally(() => { asking = false; });
+            if (!reader) { await ask; item = other; }
+          }
         }
       } catch { /* the next look */ }
     }
@@ -189,11 +196,11 @@ export function tabletCamera({ hint, width, found: foundItem, ready }) {
       stop();
       el.classList.add('got');
       words.textContent = '✅ Got it! You can put it down.';
-      window.setTimeout(() => { if (el.isConnected) foundItem(item); }, 900);
+      window.setTimeout(() => { if (el.isConnected) foundItem(item); }, 500);
       return;
     }
     guide();
-    timer = window.setTimeout(look, 100);
+    timer = window.setTimeout(look, 30);
   }
 
   start();

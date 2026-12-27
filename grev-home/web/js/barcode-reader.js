@@ -39,6 +39,15 @@ const looks = (before, digits, after, sigma) => digits.map((d) => {
 });
 const LOOKS = BLURS.map((s) => ({ a: looks('xx01', A, '0xx', s), b: looks('xx01', B, '0xx', s), c: looks('xx10', C, '1xx', s) }));
 
+/** The same, with half the samples and all in one row, to look quickly with. @param {Float64Array[]} list */
+const rough = (list) => Float64Array.from(list.flatMap((t) => {
+  const pairs = Array.from({ length: SPAN / 2 }, (_, j) => t[2 * j] + t[2 * j + 1]);
+  const size = Math.hypot(...pairs);
+  return pairs.map((v) => v / size);
+}));
+const LEFT = rough([...LOOKS[1].a, ...LOOKS[1].b]);
+const RIGHT = rough(LOOKS[1].c);
+
 /** The two sizes of shop barcode. */
 const KINDS = [
   { digits: 12, lines: 95, parities: PARITY, first: true },
@@ -104,6 +113,33 @@ function numbers(p, kind, x, w, blurAt) {
     }
     return { code: codes[0], sum: sums[0] / kind.digits };
   }).sort((m, n) => n.sum - m.sum);
+}
+
+const few = new Float64Array(SPAN / 2);
+/** Roughly how like any barcode this is: each digit's best match, whatever number that makes. Given up on early when it's nothing like one. @param {Float64Array} p @param {Kind} kind @param {number} x @param {number} w */
+function hint(p, kind, x, w) {
+  if (x - w < 0 || x + (kind.lines + 1) * w >= p.length - 2) return -1;
+  const half = kind.digits / 2;
+  const n = SPAN / 2;
+  let sum = 0;
+  for (let i = 0; i < kind.digits; i++) {
+    let t = x + (2 + 7 * i + (i >= half ? 5 : 0) + 1 / S) * w - 0.5;
+    let mean = 0;
+    for (let j = 0; j < n; j++, t += (2 / S) * w) { const k = t | 0; const v = p[k] + (t - k) * (p[k + 1] - p[k]); few[j] = v; mean += v; }
+    mean /= n;
+    let size = 1e-9;
+    for (let j = 0; j < n; j++) { const v = few[j] - mean; few[j] = v; size += v * v; }
+    const shapes = i >= half ? RIGHT : LEFT;
+    let best = 0;
+    for (let m = 0; m < shapes.length; m += n) {
+      let v = 0;
+      for (let j = 0; j < n; j++) v += shapes[m + j] * few[j];
+      if (v > best) best = v;
+    }
+    sum += best / Math.sqrt(size);
+    if (i === 3 && sum < 1.6) return -1;
+  }
+  return sum / kind.digits;
 }
 
 /** @type {Map<string, Float64Array>} */
@@ -184,24 +220,24 @@ export function readStrip(light) {
       for (const kind of KINDS) {
         const w0 = (r - l) / kind.lines;
         if (w0 < 1.8) continue;
-        /** @type {{ code: string, sum: number, x: number, w: number, f: number, o: number }[]} */
+        /** @type {{ sum: number, x: number, w: number, f: number, o: number }[]} */
         const tries = [];
         /** @param {number} f @param {number} o */
         const attempt = (f, o) => {
           const w = f * w0;
-          const best = numbers(p, kind, (l + r) / 2 - (kind.lines / 2 - o) * w, w, 1);
-          if (best.length) tries.push({ ...best[0], x: (l + r) / 2 - (kind.lines / 2 - o) * w, w, f, o });
+          const x = (l + r) / 2 - (kind.lines / 2 - o) * w;
+          const sum = hint(p, kind, x, w);
+          if (sum > 0.45) tries.push({ sum, x, w, f, o });
         };
         // Everywhere roughly, then closely around the best few.
         for (let f = 0.82; f < 1.06; f += 0.02) for (let o = -5; o <= 5; o += 1) attempt(f, o);
         tries.sort((a, b) => b.sum - a.sum);
         for (const t of tries.slice(0, 4)) {
-          if (t.sum < 0.45) continue;
           for (let df = -0.012; df < 0.013; df += 0.006) for (let d = -0.5; d <= 0.5; d += 0.25) if (df || d) attempt(t.f + df, t.o + d);
         }
         tries.sort((a, b) => b.sum - a.sum);
-        for (const t of tries.slice(0, 3)) {
-          if (t.sum < 0.6) continue;
+        for (const t of tries.slice(0, 4)) {
+          if (t.sum < 0.72) continue;
           for (let s = 0; s < BLURS.length; s++) {
             for (const dx of [-0.25, 0, 0.25]) {
               for (const dw of [-0.004, 0, 0.004]) {
@@ -245,7 +281,7 @@ export function striped(g, most) {
   for (let by = 0; by < h; by++) {
     for (let bx = 0; bx < w; bx++) {
       let xx = 0; let yy = 0; let xy = 0;
-      for (let y = Math.max(1, by * D); y < Math.min(g.h - 1, by * D + D); y++) {
+      for (let y = Math.max(1, by * D); y < Math.min(g.h - 1, by * D + D); y += 2) {
         for (let i = y * g.w + Math.max(1, bx * D), e = y * g.w + Math.min(g.w - 1, bx * D + D); i < e; i++) {
           const dx = (g.data[i + 1] - g.data[i - 1]) / 2;
           const dy = (g.data[i + g.w] - g.data[i - g.w]) / 2;
@@ -253,7 +289,7 @@ export function striped(g, most) {
         }
       }
       // Every block counts about the same, however strong its lines.
-      const k = 1 / (xx + yy + 30 * D * D);
+      const k = 1 / (xx + yy + 15 * D * D);
       across[by * w + bx] = (xx - yy) * k;
       slant[by * w + bx] = 2 * xy * k;
     }

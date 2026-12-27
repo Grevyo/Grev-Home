@@ -9,7 +9,7 @@ import { tabletCamera, hasCamera } from './camera.js';
 
 /**
  * @typedef {{ title: string, date: string, start: string | null, end: string | null, location: string | null, notes: string | null }} FoundEvent
- * @typedef {{ name: string, quantity: number, packSize: number | null, unit: string | null, barcode: string | null }} FoundItem
+ * @typedef {{ name: string, quantity: number, packSize: number | null, unit: string | null, barcode: string | null, pack?: string | null }} FoundItem
  * @typedef {{ state: string, kind: string, events: FoundEvent[], items: FoundItem[] | null, menu: { date: string, food: string }[] | null, error: string | null }} ImportState
  */
 

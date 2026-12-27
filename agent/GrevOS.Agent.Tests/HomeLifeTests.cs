@@ -336,11 +336,11 @@ public sealed class HomeLifeTests(AgentFixture agent) : IClassFixture<AgentFixtu
     {
         var import = agent.Services.GetRequiredService<PhotoImport>();
         agent.Commands.Respond = args => args.Count == 3 && args[0] == "--quiet" ? new CommandResult(0, "5000112637922\n", "") : new CommandResult(0, "", "");
-        agent.Feeds.Responses["https://world.openfoodfacts.org/api/v2/product/5000112637922.json?fields=product_name,product_name_en,generic_name,quantity"] =
-            (HttpStatusCode.OK, """{"product":{"product_name":"Cola","quantity":"1.5 L"}}""");
+        agent.Feeds.Responses["https://world.openfoodfacts.org/api/v2/product/5000112637922.json?fields=product_name,product_name_en,generic_name,quantity,packaging_tags"] =
+            (HttpStatusCode.OK, """{"product":{"product_name":"Cola","quantity":"1.5 L","packaging_tags":["en:plastic","en:pet-bottle"]}}""");
         try
         {
-            Assert.Equal(new FoundItem("Cola", 1, 1500, "ml", "5000112637922"), await import.BarcodeAsync([1, 2, 3], CancellationToken.None));
+            Assert.Equal(new FoundItem("Cola", 1, 1500, "ml", "5000112637922", "bottles"), await import.BarcodeAsync([1, 2, 3], CancellationToken.None));
             agent.Commands.Respond = _ => new CommandResult(0, "", "");
             await Assert.ThrowsAnyAsync<Exception>(() => import.BarcodeAsync([1, 2, 3], CancellationToken.None));
             // Held up to the tablet's camera: no barcode in a frame yet, then a code the browser read itself.
@@ -350,6 +350,37 @@ public sealed class HomeLifeTests(AgentFixture agent) : IClassFixture<AgentFixtu
             Assert.Equal(HttpStatusCode.BadRequest, (await Client.GetAsync("/api/barcode/not-a-code")).StatusCode);
         }
         finally { agent.Commands.Respond = _ => new CommandResult(0, "", ""); }
+    }
+
+    [Theory]
+    [InlineData("6 Deep Filled Mince Pies", "360g = 6 x 60g", "Deep Filled Mince Pies", 6, null)]
+    [InlineData("6 Deep Filled Mince Pies", null, "Deep Filled Mince Pies", 6, null)]
+    [InlineData("12 free range British eggs", "12", "Free range British eggs", 12, null)]
+    [InlineData("10 Large Eggs", "10 large eggs", "Large Eggs", 10, null)]
+    [InlineData("Free range British eggs", "12 x 55g", "Free range British eggs", 12, null)]
+    [InlineData("Baked Beans 4 Pack", "4 x 415g", "Baked Beans", 4, null)]
+    [InlineData("Baked Beans 4 x 415g", null, "Baked Beans", 4, null)]
+    [InlineData("Yoghurts (pack of 6)", "720 g", "Yoghurts", 6, null)]
+    [InlineData("Cola", "330 ml x 24", "Cola", 24, null)]
+    [InlineData("Baked Beans 415g", "415 g", "Baked Beans", 415, "g")]
+    [InlineData("Baked Beans, 415g", null, "Baked Beans", 415, "g")]
+    [InlineData("Oats", "1 x 1.5 kg", "Oats", 1500, "g")]
+    [InlineData("Milk", "4 pints", "Milk", null, null)]
+    [InlineData("7 Up", "330ml", "7 Up", 330, "ml")]
+    [InlineData("3 Cheese Crisps", "150 g", "3 Cheese Crisps", 150, "g")]
+    [InlineData("4 Cheese Pizza", "350 g", "4 Cheese Pizza", 350, "g")]
+    [InlineData("2 in 1 Tablets", null, "2 in 1 Tablets", null, null)]
+    [InlineData("Vitamin B12", null, "Vitamin B12", null, null)]
+    [InlineData("6", "6", "6", 6, null)]
+    public void How_many_are_in_a_pack_is_kept_out_of_its_name(string name, string? quantity, string tidy, int? size, string? unit) =>
+        Assert.Equal((tidy, (double?)size, unit), PhotoImport.Contents(name, quantity));
+
+    [Fact]
+    public async Task A_box_of_six_is_one_box_with_six_in_it()
+    {
+        agent.Feeds.Responses["https://world.openfoodfacts.org/api/v2/product/5000221604846.json?fields=product_name,product_name_en,generic_name,quantity,packaging_tags"] =
+            (HttpStatusCode.OK, """{"product":{"product_name":"6 Deep Filled Mince Pies","quantity":"360g = 6 x 60g","packaging_tags":["en:card-box","en:foil-tray"]}}""");
+        Assert.Equal(new FoundItem("Deep Filled Mince Pies", 1, 6, null, "5000221604846", "boxes"), await agent.Services.GetRequiredService<PhotoImport>().LookUpAsync("5000221604846", CancellationToken.None));
     }
 
     [Fact]
