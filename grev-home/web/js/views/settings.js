@@ -71,6 +71,7 @@ export const SECTIONS = [
   ['photos', '🖼️  Photos'],
   ['files', '🗂️  Files'],
   ['updates', '⬆️  Updates'],
+  ['backups', '🛟  Backups'],
   ['about', 'ℹ️  About'],
   ['power', '⏻  Power'],
 ];
@@ -84,7 +85,7 @@ export function renderSettings(root) {
   /** Headings in the list, before the part each group starts with. @type {Record<string, string>} */
   const GROUPS = { display: 'Screen and sound', wifi: 'Connections', family: 'Family and home', ai: 'Extras', updates: 'This device' };
   // In those groups: Connections and Smart home sit with Wi-Fi and Bluetooth.
-  const ORDER = ['display', 'sound', 'wifi', 'bluetooth', 'connections', 'smarthome', 'family', 'calendars', 'holiday', 'bedtime', 'presence', 'location', 'grevdad', 'ai', 'photos', 'files', 'updates', 'about', 'power'];
+  const ORDER = ['display', 'sound', 'wifi', 'bluetooth', 'connections', 'smarthome', 'family', 'calendars', 'holiday', 'bedtime', 'presence', 'location', 'grevdad', 'ai', 'photos', 'files', 'updates', 'backups', 'about', 'power'];
   sections.sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
   let current = sections.some(([id]) => id === state.part) ? state.part : 'display';
   /** @type {(() => void) | null} */
@@ -450,6 +451,8 @@ export function renderSettings(root) {
         return [card];
       }
 
+      case 'backups': return [backupsCard()];
+
       case 'about': {
         const kv = h('div', { class: 'kv' }, h('span', null, 'Loading…'));
         api.system().then((s) => kv.replaceChildren(...[
@@ -594,4 +597,49 @@ export function birthdaySheet(m, done) {
       m.birthday ? h('button', { class: 'danger', onClick: () => save(null) }, 'Remove') : '',
       h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Cancel'))));
   document.body.append(layer);
+}
+
+/** Backups: one each night, made and put back here. */
+function backupsCard() {
+  const card = h('div', { class: 'card' }, h('h2', null, 'Backups'), h('p', { class: 'muted' }, 'Loading…'));
+  /** @typedef {{ id: string, at: string, bytes: number, byHand: boolean }} Backup */
+  const when = (/** @type {Backup} */ b) => {
+    const at = new Date(b.at);
+    return `${dateText(at, { weekday: 'long', day: 'numeric', month: 'long' })}, ${formatTime(at, state.status ? state.status.timeFormat : '24h')}`;
+  };
+  /** @param {Backup} b */
+  const putBack = (b) => {
+    const layer = h('div', { class: 'assistant-layer centre' });
+    layer.append(h('div', { class: 'sheet' }, h('h2', null, 'Put this backup back?'), h('p', null, when(b)),
+      h('p', { class: 'muted' }, 'Everything goes back to how it was then: lists, calendar, chores, notes, people and settings. Anything added or connected since goes. How things are now is backed up first, so you can change your mind.'),
+      h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Cancel'), h('span', { class: 'spacer' }),
+        h('button', { class: 'danger', onClick: async () => {
+          layer.remove();
+          const approval = await adminApproval();
+          if (!approval) return;
+          try {
+            await api.restoreBackup(b.id, approval);
+            // Grev Home restarts, and the page opens again by itself (changes.js).
+            card.replaceChildren(h('h2', null, 'Backups'), h('p', { class: 'muted' }, 'Putting it back… Grev Home opens again in a moment.'));
+          } catch (e) { toast(/** @type {Error} */ (e).message); }
+        } }, 'Put it back'))));
+    document.body.append(layer);
+  };
+  const load = async () => {
+    /** @type {Backup[]} */
+    let all;
+    try { all = await api.backups(); } catch (e) { toast(/** @type {Error} */ (e).message); return; }
+    const now = h('button', { class: 'primary', onClick: async () => {
+      now.setAttribute('disabled', '');
+      try { await api.makeBackup(); toast('Backed up'); } catch (e) { toast(/** @type {Error} */ (e).message); }
+      load();
+    } }, 'Back up now');
+    card.replaceChildren(h('div', { class: 'row' }, h('h2', null, 'Backups'), h('span', { class: 'spacer' }), now),
+      h('p', { class: 'muted' }, 'Grev Home backs up the family’s things each night and keeps a week of them, for when something gets deleted by mistake. They’re kept on this screen, so they can’t help if it’s lost or broken. Photos and files aren’t in them.'),
+      all.length ? h('div', { class: 'record-list' }, ...all.map((b) => h('div', { class: 'record-row' },
+        h('div', { class: 'record-main' }, h('div', { class: 'medium' }, when(b)), h('div', { class: 'small' }, `${b.byHand ? 'Made by hand' : 'Made overnight'} · ${(b.bytes / 1e6).toFixed(1)} MB`)),
+        h('button', { onClick: () => putBack(b) }, 'Put back')))) : h('p', { class: 'muted' }, 'None yet. The first is made tonight.'));
+  };
+  load();
+  return card;
 }

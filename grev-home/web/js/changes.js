@@ -32,7 +32,9 @@ export async function startChanges() {
         for (const fn of fns) { try { fn(now, !seen); } catch (e) { console.error(e); } }
       }
       seen = now;
-    } catch {
+    } catch (e) {
+      // It has restarted, and only a page it has just given out has its new token.
+      if (/** @type {any} */ (e).status === 401) { location.reload(); return; }
       seen = null; // the agent is restarting: its counts start again
       await new Promise((r) => setTimeout(r, 3000));
     }

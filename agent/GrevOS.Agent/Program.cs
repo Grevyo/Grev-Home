@@ -603,11 +603,12 @@ public static partial class AgentHost
         // One long poll for the screen: answers (or after 25 s) when the power button, a volume button, a Dot's
         // "show this" or the family's things changed since the counts it last saw. Without them it answers straight away.
         api.MapGet("/changes", async (long? show, long? presses, long? sound, long? data, PowerButtonService button, SoundService volume,
-            GrevOS.Agent.Dots.DotsService dots, ChangeFeed changes, CancellationToken ct) =>
+            GrevOS.Agent.Dots.DotsService dots, ChangeFeed changes, IHostApplicationLifetime lifetime, CancellationToken ct) =>
         {
             if (show is { } s && presses is { } p && sound is { } v && data is { } d)
             {
-                using var first = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                // It lets go when the agent stops, which otherwise waits for it.
+                using var first = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.ApplicationStopping);
                 var wait = TimeSpan.FromSeconds(25);
                 var waits = new Task[]
                 {

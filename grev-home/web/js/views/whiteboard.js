@@ -131,7 +131,7 @@ export function renderWhiteboard(root) {
   for (const over of ['pointerup', 'pointercancel']) canvas.addEventListener(over, (e) => { if (fingers.delete(/** @type {PointerEvent} */ (e).pointerId)) changed(); });
 
   function paintTools() {
-    tools.replaceChildren(
+    tools.replaceChildren(h('span', { class: 'title' }, 'Whiteboard'),
       ...INKS.map((c) => h('button', { class: !rubbing && c === colour ? 'ink on' : 'ink', 'aria-label': 'Colour', style: { background: c }, onClick: () => { colour = c; rubbing = false; paintTools(); } })),
       ...SIZES.map((s, i) => h('button', { class: !rubbing && s === size ? 'choice nib on' : 'choice nib', 'aria-label': ['Thin', 'Medium', 'Thick'][i], onClick: () => { size = s; rubbing = false; paintTools(); } },
         h('i', { style: { width: `${6 + i * 8}px`, height: `${6 + i * 8}px` } }))),

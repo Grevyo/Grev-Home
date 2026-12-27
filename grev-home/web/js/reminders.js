@@ -46,14 +46,16 @@ export function chime() {
   } catch { /* no sound device */ }
 }
 
-/** @param {string} icon @param {string} title @param {string} detail @param {string | null} colour @param {boolean} [isPrivate] goes when the screen locks @param {() => void} [open] what tapping it opens */
-function banner(icon, title, detail, colour, isPrivate, open) {
+/** @param {string} icon @param {string} title @param {string} detail @param {string | null} colour @param {boolean} [isPrivate] goes when the screen locks @param {() => void} [open] what tapping it opens
+ * @param {{ label: string, run: () => void }} [answer] a second button, beside OK */
+function banner(icon, title, detail, colour, isPrivate, open, answer) {
   let host = document.getElementById('reminders');
   if (!host) { host = h('div', { id: 'reminders' }); document.body.append(host); }
-  const el = h('button', { class: isPrivate ? 'reminder private' : 'reminder', style: colour ? { borderLeftColor: colour } : {}, onClick: () => { el.remove(); if (open) open(); } },
+  const el = h(answer ? 'div' : 'button', { class: isPrivate ? 'reminder private' : 'reminder', style: colour ? { borderLeftColor: colour } : {}, onClick: () => { el.remove(); if (open) open(); } },
     h('span', { class: 'reminder-icon' }, icon),
     h('span', { class: 'reminder-text' }, h('b', null, title), h('span', null, detail)),
-    h('span', { class: 'reminder-ok' }, open ? 'Open' : 'OK'));
+    answer ? h('button', { onClick: () => el.remove() }, 'Not now') : null,
+    answer ? h('button', { class: 'primary', onClick: () => { answer.run(); } }, answer.label) : h('span', { class: 'reminder-ok' }, open ? 'Open' : 'OK'));
   host.append(el);
   addNotification(icon, title, detail, !!isPrivate);
   chime();
@@ -168,6 +170,23 @@ async function check() {
         const who = nameOf(record.memberId);
         banner(record.extra.emoji || '🔔', record.title, `${record.extra.time}${who ? ` · for ${who}` : ''}${record.body ? ` · ${record.body}` : ''}`, colourOf(record.memberId));
       }
+    }
+  } catch { /* agent restarting */ }
+  try {
+    /** Those due now and not taken, together for each person and time. @type {Map<string, { id: string, memberId: string | null, time: string, taken: boolean }[]>} */
+    const waiting = new Map();
+    for (const dose of await recent('doses', () => api.doses())) {
+      const late = now - at(todayKey(), dose.time).getTime();
+      if (dose.taken || late < 0 || late > 60 * 60000) continue;
+      const key = `dose:${todayKey()}:${dose.time}:${dose.memberId || ''}:${late < 30 * 60000 ? 1 : 2}`; // asked again half an hour later
+      waiting.set(key, [...(waiting.get(key) || []), dose]);
+    }
+    for (const [key, doses] of waiting) {
+      if (shown.has(key)) continue;
+      shown.add(key);
+      const who = nameOf(doses[0].memberId);
+      banner('💊', who ? `Medicine for ${who}` : 'Medicine time', `${formatTime(at(todayKey(), doses[0].time), status.timeFormat)}${doses.length > 1 ? ` · ${doses.length} medicines` : ''}`, colourOf(doses[0].memberId), false, undefined,
+        { label: '✓ Taken', run: () => { Promise.all(doses.map((d) => api.takeDose(d.id, d.time, true))).catch(() => {}); } });
     }
   } catch { /* agent restarting */ }
   try {

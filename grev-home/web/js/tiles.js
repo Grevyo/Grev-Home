@@ -11,6 +11,7 @@ import { LIVE, known, page, picked, whoChoice } from './live.js';
 import { play } from './player.js';
 import { openViewer } from './views/photos.js';
 import { drawingOf, wordsOf } from './note-media.js';
+import { birthdaysAhead } from './views/family.js';
 import { PERIODS, earns, leaderboard, nameOfChore, ownersOf, peopleFor, tickChore } from './chores.js';
 
 /** @param {string} tag @param {Record<string, any>} attrs */
@@ -644,7 +645,9 @@ export function weekTile(open) {
       const { look } = own;
       const kinds = picked(look, 'kinds');
       label.textContent = look.title || AHEAD[look.ahead] || 'Next two weeks';
-      const items = (await api.comingUp(Number(look.ahead || 14))).filter((/** @type {any} */ x) => !kinds || kinds.includes(x.record.kind));
+      const due = await api.comingUp(Number(look.ahead || 14));
+      const items = [...due, ...birthdaysAhead(Number(look.ahead || 14), due.map((/** @type {any} */ x) => x.record))].sort((a, b) => a.days - b.days)
+        .filter((/** @type {any} */ x) => !kinds || kinds.includes(x.record.kind));
       const unit = (/** @type {number} */ n) => (look.words ? (n === 1 ? 'sleep' : 'sleeps') : n === 1 ? 'day' : 'days');
       const called = (/** @type {any} */ r) => `${(r.kind !== 'plant' && r.extra.emoji) || DUE_ICONS[r.kind] || '🎉'} ${r.kind === 'plant' ? `Water the ${r.title.toLowerCase()}` : r.title}`;
       /** @param {any} x */

@@ -21,7 +21,7 @@ const ALSO = {
 };
 const SETTINGS_ALSO = /** @type {Record<string, string>} */ ({
   display: 'brightness screen clock dates font size theme', sound: 'volume', wifi: 'wifi network internet', family: 'members people pin password', calendars: 'google icloud outlook sync', bedtime: 'wind down', presence: 'who is home phone',
-  location: 'travel weather town', ai: 'grevmind assistant gm-home', smarthome: 'home assistant', updates: 'version upgrade', about: 'version', power: 'restart shut down turn off', connections: 'server',
+  location: 'travel weather town', ai: 'grevmind assistant gm-home', smarthome: 'home assistant', updates: 'version upgrade', backups: 'restore undo recover deleted save copy', about: 'version', power: 'restart shut down turn off', connections: 'server',
 });
 
 /** The last search, for coming back to it. */

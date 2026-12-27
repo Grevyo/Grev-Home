@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using GrevOS.Agent.Data;
 using GrevOS.Agent.Organiser;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Data.Sqlite;
 
 namespace GrevOS.Agent.Tests;
@@ -111,5 +113,20 @@ public sealed class BackupApiTests(AgentFixture agent) : IClassFixture<AgentFixt
         var admin = (await agent.Client.GetFromJsonAsync<JsonElement>("/api/status")).GetProperty("members")[0].GetProperty("grevId").GetString();
         Assert.Equal(HttpStatusCode.Forbidden, (await agent.Client.PostAsJsonAsync($"/api/backups/{id}/restore", new { adminGrevId = admin, adminPin = "9999" })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await agent.Client.PostAsJsonAsync("/api/backups/nonsense/restore", new { adminGrevId = admin, adminPin = "1234" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Stopping_doesnt_wait_for_an_open_page()
+    {
+        var own = new AgentFixture();
+        await own.InitializeAsync();
+        var seen = await own.Client.GetFromJsonAsync<JsonElement>("/api/changes");
+        long At(string name) => seen.GetProperty(name).GetInt64();
+        var waiting = own.Client.GetAsync($"/api/changes?show={At("show")}&presses={At("presses")}&sound={seen.GetProperty("sound").GetProperty("presses").GetInt64()}&data={At("data")}");
+        await Task.Delay(300);
+        Assert.False(waiting.IsCompleted);
+        own.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+        await waiting.WaitAsync(TimeSpan.FromSeconds(10));
+        await own.DisposeAsync();
     }
 }

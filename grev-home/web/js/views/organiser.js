@@ -1,8 +1,9 @@
 // @ts-check
-// Organiser app: shared family lists, and chores with points.
+// Lists (shopping, to-dos) and, on a page of its own, chores with points.
 import { api } from '../api.js';
 import { h, toast, openKeyboard } from '../ui.js';
 import { state, go, onBack } from '../main.js';
+import { qrCanvas } from '../qr.js';
 import { choresPart } from './chores.js';
 
 const QUICK_ITEMS = ['Milk', 'Bread', 'Eggs', 'Butter', 'Cheese', 'Fruit', 'Veg', 'Pasta', 'Rice', 'Chicken', 'Toilet roll', 'Washing-up liquid'];
@@ -34,10 +35,8 @@ export function renderOrganiser(root) {
   const status = /** @type {NonNullable<typeof state.status>} */ (state.status);
   const members = status.members;
   const me = state.member;
-  /** @type {'lists' | 'chores'} */
-  let tab = /** @type {any} */ (state.part.split(':')[0]) || 'lists';
+  const chores = state.part.split(':')[0] === 'chores';
 
-  const tabs = h('div', { class: 'segmented' });
   const body = h('div', { class: 'organiser-body' });
 
   /** @param {string | null} id */
@@ -47,14 +46,11 @@ export function renderOrganiser(root) {
   /** @param {unknown} e */
   const fail = (e) => toast(/** @type {Error} */ (e).message);
 
-  const paintChores = choresPart(body, () => tab === 'chores' && body.isConnected);
+  const paintChores = choresPart(body, () => chores && body.isConnected);
 
   function paint() {
-    tabs.replaceChildren(...[['lists', '🛒 Lists'], ['chores', '✅ Chores']].map(([id, label]) =>
-      h('button', { class: tab === id ? 'active' : '', onClick: () => { tab = /** @type {any} */ (id); state.part = id; paint(); } }, label)));
     body.replaceChildren(h('p', { class: 'muted' }, 'Loading…'));
-    if (tab === 'lists') paintLists();
-    else paintChores();
+    if (chores) paintChores(); else paintLists();
   }
 
   // ---- lists ------------------------------------------------------------------------------------
@@ -86,19 +82,32 @@ export function renderOrganiser(root) {
       h('button', { class: 'tick', 'aria-label': item.done ? 'Untick' : 'Tick', onClick: async () => {
         try { await api.toggleListItem(list.id, item.id, me ? me.grevId : null); paintLists(); } catch (e) { fail(e); }
       } }, item.done ? '✓' : ''),
-      h('span', { class: 'text' }, item.text, item.done && item.doneBy ? h('small', null, ` · ${nameOf(item.doneBy)}`) : null),
-      h('button', { class: 'ghost small', 'aria-label': 'Remove', onClick: async () => {
-        try { await api.removeListItem(list.id, item.id); paintLists(); } catch (e) { fail(e); }
+      h('button', { class: 'text', 'aria-label': `Change ${item.text}`, onClick: () => openKeyboard({ title: 'What should it say?', value: item.text, maxLength: 120, onDone: async (text) => {
+        if (!text.trim() || text.trim() === item.text) return;
+        try { await api.renameListItem(list.id, item.id, text); paintLists(); } catch (e) { fail(e); }
+      } }) }, item.text, item.done && item.doneBy ? h('small', null, ` · ${nameOf(item.doneBy)}`) : null),
+      h('button', { class: 'ghost small', 'aria-label': `Remove ${item.text}`, onClick: async () => {
+        try {
+          await api.removeListItem(list.id, item.id);
+          toast(`${item.text} removed`, { label: 'Undo', run: async () => {
+            try {
+              const back = await api.addListItem(list.id, item.text, item.addedBy);
+              if (item.done) await api.toggleListItem(list.id, back.id, item.doneBy);
+            } catch (e) { fail(e); }
+            if (body.isConnected) paintLists();
+          } });
+          paintLists();
+        } catch (e) { fail(e); }
       } }, '✕'));
-
-    /** @param {string} text */
-    const add = async (text) => {
-      if (!text.trim()) return;
-      try { await api.addListItem(list.id, text, me ? me.grevId : null); paintLists(); } catch (e) { fail(e); }
-    };
 
     const existing = new Set(open.map((/** @type {any} */ i) => i.text.toLowerCase()));
     const isShopping = list.name.toLowerCase().includes('shop');
+    /** On a shopping list, commas go between several things: "milk, eggs, bread". @param {string} text */
+    const add = async (text) => {
+      const things = (isShopping ? text.split(',') : [text]).map((t) => t.trim()).filter(Boolean);
+      try { for (const thing of things) await api.addListItem(list.id, thing, me ? me.grevId : null); } catch (e) { fail(e); }
+      if (things.length) paintLists();
+    };
     // One-tap adds: what this family usually puts on the list, topped up with everyday basics on a shopping list
     // until there's enough history.
     /** @type {string[]} */
@@ -113,14 +122,9 @@ export function renderOrganiser(root) {
     body.replaceChildren(h('div', { class: 'lists' }, side,
       h('div', { class: 'card list-card' },
         h('div', { class: 'row' }, h('h2', null, `${list.icon} ${list.name}`), h('span', { class: 'spacer' }),
-          h('button', { class: 'primary', onClick: () => openKeyboard({ title: `Add to ${list.name}`, maxLength: 120, onDone: add }) }, '+ Add'),
-          list.private ? h('button', { onClick: async () => {
-            try { await api.shareList(list.id); toast('Shared with the family'); paintLists(); } catch (e) { fail(e); }
-          } }, 'Share with family') : null,
-          h('button', { class: 'danger', onClick: async () => {
-            if (items.length && !confirmTwice(`delete-${list.id}`)) { toast('Tap Delete list again to delete it and everything on it.'); return; }
-            try { await api.removeList(list.id); currentList = null; paintLists(); } catch (e) { fail(e); }
-          } }, 'Delete list')),
+          h('button', { class: 'ghost', 'aria-label': 'More for this list', onClick: () => more(list, items.length) }, '⋯'),
+          h('button', { onClick: () => takeOut(list) }, '📱 On my phone'),
+          h('button', { class: 'primary', onClick: () => openKeyboard({ title: isShopping ? `Add to ${list.name} (commas between several)` : `Add to ${list.name}`, maxLength: 120, onDone: add }) }, '+ Add')),
         quick,
         open.length === 0 ? h('p', { class: 'muted' }, 'Nothing on this list.')
           : isShopping ? h('div', { class: 'aisles' }, ...[...AISLES.map(([a]) => a), '🛍️ Everything else'].map((a) => {
@@ -140,14 +144,39 @@ export function renderOrganiser(root) {
         done.length ? h('div', { class: 'items' }, ...done.slice(0, 30).map(row)) : null)));
   }
 
-  /** @type {Record<string, number>} */
-  const confirmations = {};
-  /** A second tap within 4 seconds confirms. @param {string} key */
-  function confirmTwice(key) {
-    const now = Date.now();
-    if (confirmations[key] && now - confirmations[key] < 4000) { delete confirmations[key]; return true; }
-    confirmations[key] = now;
-    return false;
+  /** What's done to a whole list now and then. @param {any} list @param {number} things how many are on it */
+  function more(list, things) {
+    const layer = h('div', { class: 'assistant-layer centre', onClick: (/** @type {Event} */ e) => { if (e.target === layer) layer.remove(); } });
+    const ask = () => layer.replaceChildren(h('div', { class: 'sheet' }, h('h2', null, `Delete “${list.name}”?`),
+      h('p', { class: 'muted' }, things ? `Everything on it goes too: ${things} ${things === 1 ? 'thing' : 'things'}.` : 'It’s empty.'),
+      h('div', { class: 'row actions' }, h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Keep it'), h('span', { class: 'spacer' }),
+        h('button', { class: 'danger', onClick: async () => {
+          layer.remove();
+          try { await api.removeList(list.id); currentList = null; paintLists(); } catch (e) { fail(e); }
+        } }, 'Delete list'))));
+    layer.append(h('div', { class: 'sheet' }, h('h2', null, `${list.icon} ${list.name}`),
+      list.private ? h('button', { onClick: async () => {
+        layer.remove();
+        try { await api.shareList(list.id); toast('Shared with the family'); paintLists(); } catch (e) { fail(e); }
+      } }, '👪 Share with the family') : null,
+      h('button', { class: 'danger', onClick: ask }, '🗑️ Delete list'),
+      h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { class: 'ghost', onClick: () => layer.remove() }, 'Close'))));
+    document.body.append(layer);
+  }
+
+  /** A code to scan, that opens the list on a phone to take to the shop. @param {any} list */
+  async function takeOut(list) {
+    let url;
+    try { ({ url } = await api.listOnPhone(list.id)); } catch (e) { fail(e); return; }
+    const layer = h('div', { class: 'assistant-layer centre', onClick: (/** @type {Event} */ e) => { if (e.target === layer) close(); } });
+    const close = () => { layer.remove(); if (body.isConnected) paintLists(); };
+    layer.append(h('div', { class: 'sheet' }, h('h2', null, `📱 ${list.name} on your phone`),
+      ...(url ? [h('p', { class: 'muted' }, 'Scan this with your phone on the home Wi-Fi, then keep the page open. You can tick things off at the shop, and they’re ticked here when you’re back.'),
+        h('div', { class: 'photo-code' }, qrCanvas(url, 300)),
+        h('p', { class: 'muted small-text' }, 'It works for a day, and only opens this list.')]
+        : [h('p', { class: 'muted' }, 'This screen isn’t on the home Wi-Fi, so a phone can’t reach it. Connect it in Settings → Wi-Fi.')]),
+      h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onClick: close }, 'Done'))));
+    document.body.append(layer);
   }
 
   /** @param {boolean} isPrivate */
@@ -160,7 +189,8 @@ export function renderOrganiser(root) {
   }
 
   root.append(h('div', { class: 'screen' },
-    h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'Organiser'), h('span', { class: 'spacer' }), tabs),
+    h('div', { class: 'topbar' }, h('span', { class: 'title' }, chores ? 'Chores' : 'Lists'), h('span', { class: 'spacer' }),
+      ...(chores ? [h('button', { onClick: () => go('routines') }, '🌅 Routines'), h('button', { onClick: () => go('money') }, '🐷 Pocket money')] : [])),
     body));
   onBack(() => { const open = !!body.querySelector('.editor-card'); if (open) paint(); return open; });
   paint();
