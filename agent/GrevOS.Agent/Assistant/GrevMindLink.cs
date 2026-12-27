@@ -23,7 +23,8 @@ public sealed record AiSource(string Title, string Url, string? Date);
 /// <param name="Rehearse">With ReadOnly: the AI still chooses what it would do, and none of it is done.</param>
 /// <param name="Direct">Straight to the AI, without the tablet's own answers first: for comparing models.</param>
 /// <param name="Outside">From another device through GrevMind: no Wi-Fi password or money, only everyday calls, and a yes before anything is removed.</param>
-public sealed record AskFor(bool ReadOnly = false, bool Rehearse = false, bool Outside = false, bool Research = false, string? RequestId = null, IReadOnlyList<string>? Remembered = null, bool Direct = false);
+/// <param name="Sure">They've said what they meant: names that match nothing aren't asked about again.</param>
+public sealed record AskFor(bool ReadOnly = false, bool Rehearse = false, bool Outside = false, bool Research = false, string? RequestId = null, IReadOnlyList<string>? Remembered = null, bool Direct = false, bool Sure = false);
 
 /// <summary>
 /// GrevMind on the family's server, when the connected AI is one: the same address and key, nothing more to set up. The

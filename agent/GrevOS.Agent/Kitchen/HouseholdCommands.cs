@@ -6,7 +6,11 @@ namespace GrevOS.Agent.Kitchen;
 
 /// <summary>What a household command did.</summary>
 /// <param name="Handled">False when the words weren't understood (then the AI agent, if connected, gets them).</param>
-public sealed record CommandResult(bool Handled, string Reply, IReadOnlyList<string> Changes);
+public sealed record CommandResult(bool Handled, string Reply, IReadOnlyList<string> Changes)
+{
+    /// <summary>It matched nothing, but sounds like something that is here: ask before anything is done.</summary>
+    public IReadOnlyList<GrevOS.Agent.Assistant.Misheard> Near { get; init; } = [];
+}
 
 /// <summary>
 /// Everyday household commands, understood on the device without the internet or an AI:
@@ -18,8 +22,9 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
 {
     /// <param name="viewer">Who is unlocked, for adding to their private lists.</param>
     /// <param name="look">Nothing may change: a command that would is Handled, with no reply.</param>
+    /// <param name="ask">A name that sounds like one that's here comes back in Near, with nothing done, to be asked about.</param>
     /// <param name="outside">Asked on another device, whose words may leave the house: not the Wi-Fi password or anyone's money.</param>
-    public CommandResult Run(string text, string? memberId, string? viewer = null, bool look = false, bool outside = false)
+    public CommandResult Run(string text, string? memberId, string? viewer = null, bool look = false, bool outside = false, bool ask = false)
     {
         var said = Clean(text);
         if (said.Length == 0) return new CommandResult(false, "", []);
@@ -29,6 +34,7 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         if (MealPattern().Match(said) is { Success: true } meal) return Meal(meal.Groups["meal"].Value, meal.Groups["tomorrow"].Success);
         if (CookPattern().IsMatch(said) && Cook() is { } ideas) return ideas;
         if (TurnPattern().Match(said) is { Success: true } turn) return WhoseTurn(turn.Groups["chore"].Value, DateOnly.FromDateTime(DateTime.Now));
+        if (ask && new[] { MoneyPattern(), HomeworkPattern(), BirthdayPattern() }.Select(p => p.Match(said)).FirstOrDefault(m => m.Success) is { } person && MisheardName(person.Groups["name"].Value) is { } who) return who;
         if (MoneyPattern().Match(said) is { Success: true } cash) return Money(cash.Groups["name"].Value, memberId);
         if (WifiPattern().IsMatch(said)) return GuestWifi();
         if (HomeworkPattern().Match(said) is { Success: true } hw) return Homework(hw.Groups["name"].Value, memberId);
@@ -41,24 +47,37 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         if (look && (RunOutPattern().IsMatch(said) || AddToListPattern().IsMatch(said) || NeedPattern().IsMatch(said) || UsedPattern().IsMatch(said) || BoughtPattern().IsMatch(said)))
             return new CommandResult(true, "", []);
 
-        if (RunOutPattern().Match(said) is { Success: true } runOut) return RanOut(Items(runOut.Groups["items"].Value), memberId);
+        if (RunOutPattern().Match(said) is { Success: true } runOut)
+        {
+            var gone = Items(runOut.Groups["items"].Value);
+            return (ask ? Misheard(gone, adding: true) : null) ?? RanOut(gone, memberId);
+        }
 
         if (AddToListPattern().Match(said) is { Success: true } add)
         {
             var list = add.Groups["list"].Value.Trim();
-            return AddToList(Items(add.Groups["items"].Value), list is "shopping" or "" ? null : list, memberId, viewer);
+            var shopping = list is "shopping" or "";
+            var wanted = Items(add.Groups["items"].Value);
+            return (ask && shopping ? Misheard(wanted, adding: true) : null) ?? AddToList(wanted, shopping ? null : list, memberId, viewer);
         }
         // "Remind me to buy a card on Friday" is a reminder, not something called "a card on Friday".
-        if (NeedPattern().Match(said) is { Success: true } need && !(said.StartsWith("remind", StringComparison.Ordinal) && Assistant.SpokenWhen.Parse(said, DateTime.Now) is { } at && (at.Day is not null || at.Time is not null))) return AddToList(Items(need.Groups["items"].Value), null, memberId);
+        if (NeedPattern().Match(said) is { Success: true } need && !(said.StartsWith("remind", StringComparison.Ordinal) && Assistant.SpokenWhen.Parse(said, DateTime.Now) is { } at && (at.Day is not null || at.Time is not null)))
+        {
+            var wanted = Items(need.Groups["items"].Value);
+            return (ask ? Misheard(wanted, adding: true) : null) ?? AddToList(wanted, null, memberId);
+        }
 
         if (UsedPattern().Match(said) is { Success: true } used)
         {
-            return Used(Items(used.Groups["items"].Value), Amount(used.Groups["n"].Value), memberId);
+            var items = Items(used.Groups["items"].Value);
+            // "I've taken the bins out" isn't about beans: only what's plainly food or drink, or from the fridge.
+            return (ask && EatenPattern().IsMatch(said) ? Misheard(items, adding: false) : null) ?? Used(items, Amount(used.Groups["n"].Value), memberId);
         }
         if (BoughtPattern().Match(said) is { Success: true } bought)
         {
             var place = bought.Groups["place"].Success ? bought.Groups["place"].Value : null;
-            return Bought(Items(bought.Groups["items"].Value), Amount(bought.Groups["n"].Value), place, memberId);
+            var items = Items(bought.Groups["items"].Value);
+            return (ask ? Misheard(items, adding: true) : null) ?? Bought(items, Amount(bought.Groups["n"].Value), place, memberId);
         }
         return new CommandResult(false, "", []);
     }
@@ -185,6 +204,30 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
         return new CommandResult(true, reply, []);
     }
 
+    /// <summary>Things that aren't in the home supplies but sound like ones that are, to ask about. Null when there are none.</summary>
+    /// <param name="adding">They'd be added as something new, so only when it sounds the same and isn't an everyday thing to buy.</param>
+    public CommandResult? Misheard(IReadOnlyList<string> items, bool adding)
+    {
+        List<string>? names = null, listed = null;
+        var near = new List<GrevOS.Agent.Assistant.Misheard>();
+        foreach (var item in items)
+        {
+            if (inventory.Find(item) is not null || adding && GrevOS.Agent.Assistant.NearMiss.Everyday(item)) continue;
+            names ??= inventory.List().Select(i => i.Name).ToList();
+            if (adding && (listed ??= organiser.ShoppingList().Select(InventoryService.Normalise).ToList()).Contains(InventoryService.Normalise(item))) continue;
+            if (GrevOS.Agent.Assistant.NearMiss.Closest(item, names, parts: !adding, strict: adding) is { } name) near.Add(new(item, Lower(name), Lower(name), adding));
+        }
+        return near.Count == 0 ? null : new CommandResult(true, "", []) { Near = near };
+    }
+
+    private CommandResult? MisheardName(string name)
+    {
+        if (name is "i" or "me" or "my" or "") return null;
+        var names = store.GetMembers().Select(m => m.Name).ToList();
+        if (names.Contains(name, StringComparer.OrdinalIgnoreCase) || GrevOS.Agent.Assistant.NearMiss.Closest(name, names) is not { } meant) return null;
+        return new CommandResult(true, "", []) { Near = [new(name, meant, meant)] };
+    }
+
     public CommandResult RanOut(IReadOnlyList<string> items, string? memberId)
     {
         var changes = new List<string>();
@@ -302,6 +345,9 @@ public sealed partial class HouseholdCommands(InventoryService inventory, Organi
 
     [GeneratedRegex(@"^(?:we\s+|i\s+)?(?:need|want)\s+(?:to\s+buy\s+|to\s+get\s+)?(?!to\s)(?:some\s+|more\s+)?(?<items>.+)$|^(?:remind\s+me\s+to\s+)?buy\s+(?:some\s+|more\s+)?(?<items>.+)$")]
     private static partial Regex NeedPattern();
+
+    [GeneratedRegex(@"\b(?:used|ate|eaten|drank|drunk)\b|\b(?:fridge|freezer|cupboards?|pantry)$")]
+    private static partial Regex EatenPattern();
 
     // "I've taken a Pepsi out the fridge", "we just used two eggs", "someone drank the last of the milk".
     [GeneratedRegex(@"^(?:(?:i|we|someone)(?:'ve|\s+have|\s+has)?)?\s*(?:just\s+)?(?:used|ate|eaten|drank|drunk|had|opened|took|taken|grabbed|removed)\s+(?:(?<n>\d+(?:\.\d+)?|a couple of|half a|an?|one|two|three|four|five|six|seven|eight|nine|ten|some)\s+)?(?:of\s+)?(?:the\s+)?(?<items>.+?)(?:\s+(?:out\s+of|out|from)\s+(?:the\s+|my\s+|our\s+)?(?:fridge|freezer|cupboards?|drinks(?:\s+fridge)?|pantry))?$")]
