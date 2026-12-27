@@ -1,0 +1,14 @@
+[Unit]
+Description=Switch the Surface's cameras on, where their driver has been added
+Documentation=https://github.com/Grevyo/Grev-Home
+After=local-fs.target systemd-udevd.service
+Before=grevos-kiosk.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=30
+ExecStart=/usr/lib/grevos/kiosk/camera-on
+
+[Install]
+WantedBy=multi-user.target
