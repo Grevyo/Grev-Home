@@ -415,6 +415,18 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.DoesNotContain("Remind me", Last());
     }
 
+    [Fact]
+    public async Task A_misheard_name_is_asked_about_and_the_dot_listens_for_the_answer()
+    {
+        var (_, dot) = await AddDot("Pantry Dot");
+        await Ask(dot, "add marshmallows to the shopping list");
+        await Ask(dot, "family");
+        var asked = await Ask(dot, "take the marshmellos off the shopping list");
+        Assert.Equal("Did you mean marshmallows?", asked.GetProperty("say").GetString());
+        Assert.True(asked.GetProperty("listen").GetBoolean());
+        Assert.Equal("Took marshmallows off the shopping list.", (await Ask(dot, "Yes.")).GetProperty("say").GetString());
+    }
+
     /// <summary>The AI and YouTube Music answer the next "play starry eyed" with Starry Eyed.</summary>
     private void QueueSong(string gm)
     {

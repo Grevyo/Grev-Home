@@ -56,6 +56,8 @@ Both answer `{ say, listen, stop, own, show, play }`:
 - `stop`: stop talking or playing. Grev Home also answers "stop", "stop the music", "pause" and similar with `stop`, and
   pauses whatever plays on the tablet. "Close the app", "close it" or "close YouTube", however it's put, closes it on the tablet (with
   `stop`), and it says so once it really has closed. Songs and videos open in YouTube, or in YouTube Music only when it's asked for by name.
+  A name that matches nothing at home but sounds like one thing that does is asked about ("Did you mean eggs?", with
+  `listen: true`): only a yes does it.
 - **`play: { youtube: [video ids], title }`: a song to play on this Dot.** Only sent once the Dot's state says
   `can: ["play"]`, and its settings don't say songs play on the screen; otherwise the song opens on the tablet (or,
   if the tablet's locked, its sound plays on the tablet behind the lock screen, from the audio service on the AI's

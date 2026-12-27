@@ -48,6 +48,8 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     OrganiserService organiser, CalendarService calendar, SmartHome.SmartHomeService smartHome, HomeLookups lookups, VideoService videos,
     RecipeFinder recipes, CalendarAccountService accounts, TabletControl tablet, GrevOS.Agent.Entertainment.RadioService radio, GrevOS.Agent.Store.StoreService apps, HouseholdActions actions, GrevMindLink hub, ILogger<AiAgentService> logger)
 {
+    private readonly NearMiss nearMiss = new();
+
     /// <summary>What one question's tools did: what changed, and a page to open.</summary>
     private sealed class Turn
     {
@@ -59,6 +61,8 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         public List<AiAction> Actions { get; } = [];
         public List<AiSource> Sources { get; } = [];
         public AiConfirm? Confirm { get; set; }
+        /// <summary>A name was probably misheard, so this is asked and nothing is done.</summary>
+        public string? DidYouMean { get; set; }
         public bool Doubted { get; set; }
         /// <summary>Something from the web has been read, so nothing may change from here on.</summary>
         public bool FromWeb { get; set; }
@@ -232,14 +236,32 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
 
     private async Task<AiReply> AnswerAsync(string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, bool guest, AskFor how, string? requestId, CancellationToken ct)
     {
+        // The answer to "Did you mean eggs?".
+        if (!guest && !how.ReadOnly && nearMiss.Answer(message, history) is { } answered)
+        {
+            if (answered.Request is not { } request) return new AiReply("OK, I've left it alone.", "grevos", []);
+            return await AnswerAsync(request, [.. history.Take(history.Count - 2)], memberId, viewer, guest, how with { Sure = answered.Sure }, requestId, ct);
+        }
+        var ask = !guest && !how.ReadOnly && !how.Sure;
         if (!guest && !how.Direct)
         {
-            var local = commands.Run(message, memberId, viewer, look: how.ReadOnly, outside: how.Outside);
+            var local = commands.Run(message, memberId, viewer, look: how.ReadOnly, outside: how.Outside, ask: ask);
+            if (local.Near.Count > 0)
+            {
+                if (nearMiss.Question(message, local.Near) is { } which) return new AiReply(which, "grevos", []);
+                local = commands.Run(message, memberId, viewer, outside: how.Outside);
+            }
             if (local.Handled && local.Reply.Length == 0) return new AiReply(how.Rehearse ? Rehearsed : OnlyLooking, "grevos", []);
             if (local.Handled) return new AiReply(local.Reply, "grevos", local.Changes);
             if (lookups.Run(message, memberId, viewer, DateTime.Now) is { } quick) return new AiReply(quick, "grevos", []);
             if (KitchenTimer.Asked(message) is { } timer) return how.ReadOnly ? new AiReply(how.Rehearse ? Rehearsed : OnlyLooking, "grevos", []) : new AiReply(timer.Reply, "grevos", [], timer.Show);
-            if (await actions.RunAsync(message, memberId, viewer, DateTime.Now, ct, look: how.ReadOnly) is { } did)
+            var did = await actions.RunAsync(message, memberId, viewer, DateTime.Now, ct, look: how.ReadOnly, ask: ask);
+            if (did?.Near is { } near)
+            {
+                if (nearMiss.Question(message, [near]) is { } which) return new AiReply(which, "grevos", []);
+                did = await actions.RunAsync(message, memberId, viewer, DateTime.Now, ct);
+            }
+            if (did is not null)
                 return new AiReply(did.Reply.Length > 0 ? did.Reply : how.Rehearse ? Rehearsed : OnlyLooking, "grevos", did.Changes);
         }
         if (!how.ReadOnly && !how.Direct && await smartHome.CommandAsync(message, ct) is { } device) return new AiReply(device.Reply, "grevos", device.Change.Length > 0 ? [device.Change] : []);
@@ -267,6 +289,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                     _ => await WebhookAsync(connection, message, history, memberId, viewer, turn, ct),
                 };
                 if (turn.Confirm is { } confirm) reply = confirm.Question;
+                if (turn.DidYouMean is { } which) reply = which;
                 return new AiReply(string.IsNullOrWhiteSpace(reply) ? (turn.Show is { } shown ? shown.Title : "(The agent didn't say anything.)") : reply.Trim(), "agent", turn.Changes, turn.Show)
                     { Actions = turn.Actions, Sources = turn.Sources, Confirm = turn.Confirm };
             }
@@ -403,7 +426,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = call?["id"]?.GetValue<string>() ?? name, ["content"] = result });
                 if (SaysWhatItDid.Contains(name) && turn.Changes.Count > before) done.Add(result);
             }
-            if (turn.Confirm is not null) return "";
+            if (turn.Confirm is not null || turn.DidYouMean is not null) return "";
             if (round == 0 && calls.Count > 0 && done.Count == calls.Count) return string.Join(" ", done);
         }
     }
@@ -453,7 +476,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     private static partial System.Text.RegularExpressions.Regex Wanting();
 
     private static bool Unfounded(string text, Turn turn) =>
-        turn.Changes.Count == 0 && turn.Confirm is null && !turn.How.Rehearse && (turn.Show is null ? ClaimsAChange(text) : Switched().IsMatch(text));
+        turn.Changes.Count == 0 && turn.Confirm is null && turn.DidYouMean is null && !turn.How.Rehearse && (turn.Show is null ? ClaimsAChange(text) : Switched().IsMatch(text));
 
     // Something at home is said to be on or off now. Opening a page about it isn't doing it.
     [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:lamp|lights?|heating|heater|plug|socket|switch|fan|tv|telly|kettle|oven|alarm|door|blinds?|curtains?)\b[^.?!]{0,30}\b(?:is|are|has\s+been|have\s+been)\s+(?:now\s+)?(?:turned\s+|switched\s+)?(?:off|on|locked|unlocked|open|closed)\b|\bi(?:'ve|\s+have)\s+(?:now\s+|just\s+)?(?:turned|switched)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
@@ -534,7 +557,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 messages.Add(new JsonObject { ["role"] = "tool", ["content"] = result });
                 if (SaysWhatItDid.Contains(name) && turn.Changes.Count > before) done.Add(result);
             }
-            if (turn.Confirm is not null) return "";
+            if (turn.Confirm is not null || turn.DidYouMean is not null) return "";
             if (round == 0 && calls.Count > 0 && done.Count == calls.Count) return string.Join(" ", done);
         }
     }
@@ -829,9 +852,35 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             turn.Confirm ??= new AiConfirm(name, (JsonObject)args.DeepClone(), $"Shall I take '{args["title"]}' off the calendar on {(DateOnly.TryParse(args["date"]?.ToString(), CultureInfo.InvariantCulture, out var day) ? day.ToString("dddd d MMMM", CultureInfo.InvariantCulture) : "that day")}?");
             result = "They need to say yes first. Nothing was removed.";
         }
+        else if (turn.DidYouMean is not null || Misheard(name, args, viewer, turn) is { } near && (turn.DidYouMean = nearMiss.Question(turn.Said, near)) is not null)
+            result = $"They've been asked: {turn.DidYouMean} Nothing was done.";
         else result = await RunAsync(name, args, memberId, viewer, turn, ct);
         turn.Actions.Add(new AiAction(name, (JsonObject)args.DeepClone(), result, turn.Changes.Count > before));
         return result;
+    }
+
+    /// <summary>What a tool was given that matches nothing here but sounds like something that is. Only before anything's been done: a yes does the whole request.</summary>
+    private IReadOnlyList<Misheard>? Misheard(string name, JsonObject args, string? viewer, Turn turn)
+    {
+        if (turn.Guest || turn.How.Sure || turn.How.ReadOnly || turn.Changes.Count > 0 || turn.Show is not null || !(Connection?.ShareHousehold ?? false)) return null;
+        string Arg(string key) => args[key]?.ToString()?.Trim() ?? "";
+        var item = Arg("item");
+        if (item.Length > 80) return null;
+        var now = DateTime.Now;
+        return name switch
+        {
+            "add_to_list" when item.Length > 0 && Arg("list") is "" or "shopping" or "Shopping" => commands.Misheard([item], adding: true)?.Near,
+            "ran_out_of" or "bought_stock" when item.Length > 0 => commands.Misheard([item], adding: true)?.Near,
+            "used_stock" when item.Length > 0 => commands.Misheard([item], adding: false)?.Near,
+            "check_stock" => One(actions.MisheardStock(item)),
+            "remove_from_shopping_list" when item.Length > 0 => One(actions.MisheardOnList(item)),
+            "finish_chore" => One(actions.MisheardChore(Arg("chore"), now)),
+            "find_calendar_event" or "move_calendar_event" or "remove_calendar_event" => One(actions.MisheardEvent(Arg("title"), viewer, now)),
+            "open_app" when apps.List().Where(a => a.State == "installed" || a.Kind == "web").Select(a => a.Name).ToList() is var names && Arg("app") is { Length: >= 3 } app
+                && !apps.List().Any(a => a.Name.Contains(app, StringComparison.OrdinalIgnoreCase)) && NearMiss.Closest(app, names, parts: false) is { } meant => [new(app, meant, meant)],
+            _ => null,
+        };
+        static IReadOnlyList<Misheard>? One(ActionResult? asked) => asked?.Near is { } near ? [near] : null;
     }
 
     private async Task<string> RunAsync(string name, JsonObject args, string? memberId, string? viewer, Turn turn, CancellationToken ct)

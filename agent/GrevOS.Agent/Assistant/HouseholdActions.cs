@@ -10,7 +10,11 @@ namespace GrevOS.Agent.Assistant;
 
 /// <param name="Reply">What happened, from what was really saved, ready to say.</param>
 /// <param name="Changes">What changed; empty when nothing did.</param>
-public sealed record ActionResult(string Reply, params IReadOnlyList<string> Changes);
+public sealed record ActionResult(string Reply, params IReadOnlyList<string> Changes)
+{
+    /// <summary>It matched nothing, but sounds like something that is here: ask before anything is done.</summary>
+    public Misheard? Near { get; init; }
+}
 
 /// <summary>
 /// Everyday jobs with exact answers: what's in, what's going off, the calendar, chores and the weather. Said plainly
@@ -21,13 +25,13 @@ public sealed partial class HouseholdActions(HomeStore store, OrganiserService o
     WeatherService weather, HomeLookups lookups)
 {
     /// <summary>Does it, or null when it isn't one of these (nothing has been touched). Only looking, one that would change something comes back with no reply.</summary>
-    public async Task<ActionResult?> RunAsync(string text, string? memberId, string? viewer, DateTime now, CancellationToken ct, bool look = false)
+    public async Task<ActionResult?> RunAsync(string text, string? memberId, string? viewer, DateTime now, CancellationToken ct, bool look = false, bool ask = false)
     {
         var said = SpacePattern().Replace(WakePattern().Replace(text.Trim().ToLowerInvariant().Replace('’', '\''), ""), " ").Trim().TrimEnd('.', '!', '?').Trim();
         if (said.Length is 0 or > 200) return null;
 
         if (ExpiryPattern().IsMatch(said)) return Expiring(now);
-        if (StockPattern().Match(said) is { Success: true } stock) return Known(stock.Groups["item"].Value) is { } item ? Stock(item, now) : null;
+        if (StockPattern().Match(said) is { Success: true } stock) return Known(stock.Groups["item"].Value) is { } item ? Stock(item, now) : ask ? MisheardStock(LeftPattern().Replace(stock.Groups["item"].Value, "").Trim()) : null;
         if (WeatherPattern().IsMatch(said))
         {
             var when = SpokenWhen.Parse(said, now);
@@ -35,8 +39,14 @@ public sealed partial class HouseholdActions(HomeStore store, OrganiserService o
         }
         if (look && !TwoJobsPattern().IsMatch(said) && (OffListPattern().IsMatch(said) || DonePattern().IsMatch(said) || MovePattern().IsMatch(said) || RemindPattern().IsMatch(said)
             || EventPattern().Match(said) is { Success: true } e && (e.Groups["calendar"].Success || AppointmentPattern().IsMatch(e.Groups["what"].Value)))) return new("");
-        if (OffListPattern().Match(said) is { Success: true } off) return OffList(HouseholdCommands.Items(off.Groups["items"].Value));
-        if (DonePattern().Match(said) is { Success: true } done) return FinishChore(done.Groups["chore"].Value, memberId, now, sure: false);
+        if (OffListPattern().Match(said) is { Success: true } off)
+        {
+            var items = HouseholdCommands.Items(off.Groups["items"].Value);
+            return (ask ? items.Select(MisheardOnList).FirstOrDefault(m => m is not null) : null) ?? OffList(items);
+        }
+        // "Take eggs off the shopping list" can be heard as "tea cakes off the shopping list".
+        if (ask && !look && OffPattern().Match(said) is { Success: true } bare && MisheardTake(bare.Groups["heard"].Value) is { } take) return take;
+        if (DonePattern().Match(said) is { Success: true } done) return FinishChore(done.Groups["chore"].Value, memberId, now, sure: false) ?? (ask ? MisheardChore(done.Groups["chore"].Value, now) : null);
 
         // Two jobs in one sentence are the AI's to take apart.
         if (TwoJobsPattern().IsMatch(said)) return null;
@@ -45,13 +55,13 @@ public sealed partial class HouseholdActions(HomeStore store, OrganiserService o
             var to = SpokenWhen.Parse(move.Groups["to"].Value, now);
             var from = SpokenWhen.Parse(move.Groups["what"].Value, now);
             if (to.Problem is { } wrong) return new($"{wrong} Nothing was moved.");
-            return to.Rest.Length > 0 || (to.Day is null && to.Time is null) ? null : MoveEvent(from.Rest, from.Day, to.Day, to.Time, viewer, now);
+            return to.Rest.Length > 0 || (to.Day is null && to.Time is null) ? null : (ask ? MisheardEvent(from.Rest, viewer, now) : null) ?? MoveEvent(from.Rest, from.Day, to.Day, to.Time, viewer, now);
         }
         if (RemindPattern().Match(said) is { Success: true } remind) return AddSaid(remind.Groups["what"].Value, now, needsTime: false);
         if (EventPattern().Match(said) is { Success: true } add && (add.Groups["calendar"].Success || AppointmentPattern().IsMatch(add.Groups["what"].Value)))
             return AddSaid(add.Groups["what"].Value + " " + add.Groups["after"].Value, now, needsTime: true);
         if (ChoresPattern().IsMatch(said)) return new(Chores(now));
-        if (WhenPattern().Match(said) is { Success: true } asked && FindEvent(asked.Groups["what"].Value, viewer, now, sure: false) is { } events) return events;
+        if (WhenPattern().Match(said) is { Success: true } asked && (FindEvent(asked.Groups["what"].Value, viewer, now, sure: false) ?? (ask ? MisheardEvent(asked.Groups["what"].Value, viewer, now) : null)) is { } events) return events;
         if (OnDayPattern().Match(said) is { Success: true } on)
         {
             var when = SpokenWhen.Parse(on.Groups["when"].Value, now);
@@ -61,6 +71,46 @@ public sealed partial class HouseholdActions(HomeStore store, OrganiserService o
             return new(lookups.Calendar(from, from.AddDays(1), viewer, mine, now));
         }
         return null;
+    }
+
+    // ---- misheard: matches nothing here, but sounds like one thing that is ---------------------
+
+    private static ActionResult? Ask(string heard, string? meant) => meant is null ? null : new("") { Near = new(heard, Lower(meant), Lower(meant)) };
+
+    public ActionResult? MisheardStock(string item) => item.Length == 0 || NearMiss.Everyday(item) || inventory.Find(item) is not null ? null : Ask(item, NearMiss.Closest(item, inventory.List().Select(i => i.Name)));
+
+    public ActionResult? MisheardOnList(string item)
+    {
+        var open = organiser.ShoppingList().ToList();
+        return open.Any(i => InventoryService.Normalise(i) == InventoryService.Normalise(item)) ? null : Ask(item, NearMiss.Closest(item, open, parts: true));
+    }
+
+    private ActionResult? MisheardTake(string heard)
+    {
+        var open = organiser.ShoppingList().ToList();
+        if (open.Any(i => InventoryService.Normalise(i) == InventoryService.Normalise(heard))) return null;
+        return NearMiss.Closest(heard, open.Select(i => "take " + Lower(i)), parts: false) is { } take ? new("") { Near = new(heard, take, take + " off the shopping list") } : null;
+    }
+
+    /// <summary>One word of a chore ("the beans" for "Empty the bins").</summary>
+    public ActionResult? MisheardChore(string words, DateTime now)
+    {
+        var chores = organiser.GetChoresFor(DateOnly.FromDateTime(now)).Where(c => !c.Done).ToList();
+        var said = Words(words);
+        if (chores.Count == 0 || chores.Any(c => Words(c.Title).Overlaps(said))) return null;
+        var near = WordPattern().Matches(words.ToLowerInvariant()).Select(m => m.Value).Where(w => w.Length > 3)
+            .SelectMany(w => chores.SelectMany(c => WordPattern().Matches(c.Title.ToLowerInvariant()).Select(m => m.Value).Where(t => t.Length > 3 && NearMiss.Closest(w, [t], parts: false) is not null)
+                .Select(t => (Heard: w, Meant: t, c.Title)))).DistinctBy(x => x.Title).ToList();
+        return near.Count == 1 ? new("") { Near = new(near[0].Heard, near[0].Meant, $"\u201c{near[0].Title}\u201d") } : null;
+    }
+
+    /// <summary>An event in the next year, by a name that sounds like it.</summary>
+    public ActionResult? MisheardEvent(string title, string? viewer, DateTime now)
+    {
+        var words = TitlePattern().Replace(title.Trim().ToLowerInvariant(), "").Trim();
+        if (words.Length < 4) return null;
+        var titles = calendar.GetEvents(now.Date.ToUniversalTime(), now.Date.AddDays(366).ToUniversalTime(), viewer).Where(e => !e.Missed && !e.Shift).Select(e => e.Title).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return titles.Any(t => Named(t, words)) ? null : Ask(words, NearMiss.Closest(words, titles));
     }
 
     // ---- what's in the house --------------------------------------------------------------------
@@ -285,6 +335,7 @@ public sealed partial class HouseholdActions(HomeStore store, OrganiserService o
     [GeneratedRegex(@"\s+(?:(?:have|do|did|has)\s+(?:we|i)(?:\s+still)?(?:\s+(?:got|have))?|(?:is|are)\s+(?:there|we\s+on))?(?:\s*\b(?:left|in|over|remaining|in\s+the\s+(?:house|fridge|freezer|cupboard)))*$")] private static partial Regex LeftPattern();
     [GeneratedRegex(@"\b(?:weather|forecast)\b|^(?:will|is)\s+it\s+(?:going\s+to\s+)?(?:be\s+)?(?:rain(?:ing|y)?|snow(?:ing|y)?|sunny|cold|hot|warm|dry|wet|windy)\b|^do\s+i\s+need\s+(?:a|an|my)\s+(?:coat|umbrella)\b")] private static partial Regex WeatherPattern();
     [GeneratedRegex(@"^(?:take|remove|delete|cross|get|scrub|knock)\s+(?:off\s+)?(?:the\s+)?(?<items>.+?)\s+(?:off|from|out\s+of)\s+(?:of\s+)?(?:the|my|our)\s+shopping(?:\s+list)?$")] private static partial Regex OffListPattern();
+    [GeneratedRegex(@"^(?<heard>[a-z' -]{4,40}?)\s+(?:off|from)\s+(?:of\s+)?(?:the|my|our)\s+shopping(?:\s+list)?$")] private static partial Regex OffPattern();
     [GeneratedRegex(@"^(?:what|which)\s+(?:chores|jobs)\b(?!.*\b(?:tomorrow|yesterday|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b)(?=.*\b(?:left|still|today|need|to do|doing|done|are there)\b)|^(?:have we|are there|is there)\s+(?:got\s+)?any\s+(?:chores|jobs)\s+(?:left|to do|today)\b")] private static partial Regex ChoresPattern();
     [GeneratedRegex(@"^(?:when(?:'s|\s+is|\s+are)|what\s+(?:day|time|date)(?:'s|\s+is|\s+are))\s+(?<what>.+)$")] private static partial Regex WhenPattern();
     [GeneratedRegex(@"^(?:mark|tick|set|check)\s+(?:off\s+)?(?:the\s+)?(?<chore>.+?)(?:\s+(?:off|as\s+(?:done|finished|complete)|done|complete))$|^(?:i(?:'ve|\s+have)?|we(?:'ve|\s+have)?)\s+(?:just\s+)?(?:done|finished|emptied|cleaned|hoovered|washed|taken\s+out|tidied|fed|made)\s+(?:the\s+)?(?<chore>.+)$|^(?:the\s+)?(?<chore>.+?)(?:'s|\s+is|\s+are|\s+has\s+been)\s+(?:done|finished)$|^that's\s+(?:the\s+)?(?<chore>.+?)\s+(?:done|finished|sorted|emptied|cleaned|hoovered|washed|watered|fed)$")] private static partial Regex DonePattern();
