@@ -11,6 +11,7 @@ import { emojiChoices, pictureOf, withPicture } from '../emoji.js';
 import { confirmSheet } from './files.js';
 import { timeOn, shiftMinutes, hoursOn } from './work.js';
 import { leaveText, openTimeOff } from './timeoff.js';
+import { workView } from './work-view.js';
 import {
   startOfDay, addDays, startOfWeek, dayKey, parseDay, sameDay, eventStart, eventsOnDay,
   eventColour, personColour, eventWho, eventEnd, timeLabel, loadEvents, duration, FAMILY_COLOUR, EVENT_KINDS, ABSENCES, DAY_OFF_REASONS, absence, atSchool, eventPeople, PEOPLE_GROUPS, guestColour, WEEK, shortDay, daysText, repeatDays,
@@ -66,6 +67,8 @@ export function renderCalendar(root) {
   const format = status.timeFormat;
 
   view = 'week';
+  /** Work View: only who's working, by week or month. */
+  let working = false;
   let anchor = startOfDay(/^\d{4}-\d\d-\d\d$/.test(state.part) ? new Date(`${state.part}T12:00`) : new Date()); // a day found by searching
   /** @type {CalEvent[]} */
   let events = [];
@@ -83,6 +86,14 @@ export function renderCalendar(root) {
 
   const rangeLabel = h('span', { class: 'title' });
   const viewButtons = h('div', { class: 'segmented' });
+  const workButton = h('button', { onClick: () => {
+    working = !working;
+    if (working && view !== 'week') view = 'month';
+    filtering = false;
+    paintNames();
+    refresh();
+  } }, '💼 Work View');
+  const photoButton = h('button', { onClick: fromPhoto, 'aria-label': 'Events from a photo' }, '📷 Photo');
   const before = h('button', { onClick: () => move(-1) });
   const after = h('button', { onClick: () => move(1) });
   const body = h('div', { class: 'calendar-body' });
@@ -90,9 +101,9 @@ export function renderCalendar(root) {
   const names = h('div', { class: 'calendar-people' });
   const filterButton = h('button', { onClick: () => { filtering = !filtering; paintNames(); } });
   const toolbar = h('div', { class: 'topbar calendar-bar' },
-    names,
+    h('div', { class: 'calendar-top' }, names, workButton),
     h('div', null, before, h('button', { onClick: () => { anchor = startOfDay(new Date()); refresh(); } }, 'Today'), after),
-    h('div', null, viewButtons, h('button', { onClick: fromPhoto, 'aria-label': 'Events from a photo' }, '📷 Photo'), h('button', { class: 'primary', onClick: () => openEditor(null) }, '+ Add'), filterButton));
+    h('div', null, viewButtons, photoButton, h('button', { class: 'primary', onClick: () => openEditor(null) }, '+ Add'), filterButton));
   /** Shows or leaves out something. @param {string} id */
   const toggle = (id) => {
     if (!hidden.delete(id)) hidden.add(id);
@@ -128,6 +139,7 @@ export function renderCalendar(root) {
   /** @param {CalEvent} e */
   const wanted = (e) => {
     const people = eventPeople(e, members);
+    if (working) return routineOf(e) === 'work' && (people.length ? people.some((m) => !withoutPeople.has(m.grevId)) : !withoutPeople.has('family'));
     return !hidden.has(calendarOf(e)) && (!!routineOf(e) || !hidden.has(`kind:${e.kind || ''}`)) && (people.length ? people.some((m) => !withoutPeople.has(m.grevId)) : !withoutPeople.has('family'));
   };
 
@@ -158,7 +170,7 @@ export function renderCalendar(root) {
     const { from, to } = range();
     const token = ++loadToken;
     try {
-      const close = view !== 'year'; // a whole year has no room for more than colours
+      const close = view !== 'year' && !working; // a whole year has no room for more than colours
       const [loaded, meals, weather, clashing] = await Promise.all([loadEvents(from, to),
         close && !hidden.has('daily') ? api.meals(dayKey(from), Math.round((to.getTime() - from.getTime()) / 86400000)).catch(() => []) : [],
         close && !hidden.has('daily') ? api.weather().catch(() => null) : null,
@@ -179,7 +191,10 @@ export function renderCalendar(root) {
   }
 
   function paintChrome() {
-    viewButtons.replaceChildren(...VIEWS.map(([id, label]) =>
+    workButton.className = working ? 'choice on' : 'choice';
+    workButton.setAttribute('aria-pressed', String(working));
+    photoButton.hidden = filterButton.hidden = working;
+    viewButtons.replaceChildren(...VIEWS.filter(([id]) => !working || id === 'week' || id === 'month').map(([id, label]) =>
       h('button', { class: view === id ? 'active' : '', onClick: () => {
         // From this month or year, a closer look starts at today rather than the first.
         const now = startOfDay(new Date());
@@ -399,7 +414,8 @@ export function renderCalendar(root) {
     const cells = Array.from({ length: 42 }, (_, i) => {
       const day = addDays(from, i);
       // Work and school come last: they're on most days, and would hide everything else.
-      const list = eventsOnDay(events, day).sort((a, b) => Number(!!routineOf(a)) - Number(!!routineOf(b)));
+      // A night shift is on the day it starts, not on the morning it finishes as well.
+      const list = eventsOnDay(events, day).filter((e) => !e.shift || e.allDay || eventStart(e) >= day).sort((a, b) => Number(!!routineOf(a)) - Number(!!routineOf(b)));
       const cls = ['cell', day.getMonth() !== month ? 'other' : '', sameDay(day, new Date()) ? 'today' : ''].join(' ');
       const d = daily.get(dayKey(day));
       return h('button', { class: cls, 'data-day': dayKey(day), onClick: () => { anchor = day; view = 'day'; refresh(); } },
@@ -408,6 +424,14 @@ export function renderCalendar(root) {
         list.length > 2 ? h('span', { class: 'more' }, `+${list.length - 1} more`) : null);
     });
     return h('div', { class: 'month' }, ...heads, ...cells);
+  }
+
+  function work() {
+    const { from } = range();
+    // As many weeks as the month needs, so there's more room for each.
+    const days = view === 'month' ? (new Date(anchor.getFullYear(), anchor.getMonth() + 1, 1).getTime() - from.getTime()) / 86400000 : 7;
+    return workView({ events, members: members.filter((m) => !withoutPeople.has(m.grevId)), first: from, weeks: Math.ceil(Math.round(days) / 7), month: view === 'month' ? anchor.getMonth() : null, title: rangeLabel, format,
+      open: openEvent, openDay: (day) => { working = false; anchor = day; view = 'day'; paintNames(); refresh(); } });
   }
 
   /** Sizes the day or week: to fit, or as much bigger as it's zoomed. */
@@ -548,8 +572,8 @@ export function renderCalendar(root) {
     letGo();
     const at = spot;
     if (zoomed !== view) { zoomed = view; zoom = 1; }
-    body.replaceChildren(h('div', { class: 'range' }, rangeLabel),
-      view === 'agenda' ? agendaView() : view === 'day' ? timeline([anchor]) : view === 'week' ? weekView() : view === 'year' ? yearView() : monthView());
+    body.replaceChildren(working ? '' : h('div', { class: 'range' }, rangeLabel),
+      working ? work() : view === 'agenda' ? agendaView() : view === 'day' ? timeline([anchor]) : view === 'week' ? weekView() : view === 'year' ? yearView() : monthView());
     moveNow();
     const head = /** @type {HTMLElement | null} */ (body.querySelector('.timeline-head'));
     body.style.setProperty('--head', `${head ? head.offsetHeight : 0}px`); // long events keep their names in sight below it
