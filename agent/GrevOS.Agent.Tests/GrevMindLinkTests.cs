@@ -157,6 +157,20 @@ public sealed class GrevMindLinkTests(AgentFixture agent) : IClassFixture<AgentF
         foreach (var old in Calendar.GetLocalEvents().Where(e => e.Title == "Parents' evening").ToList()) Calendar.DeleteLocalEvent(old.Id);
     }
 
+    [Theory]
+    [InlineData("move book club to half 8", "8:30pm", 20.5)] // evening, from what was said before
+    [InlineData("move it to half 8 in the morning, book club I mean", "8pm", 8.5)] // they said which
+    [InlineData("book club is half 8 now", "8pm", 20.5)]
+    public async Task Morning_or_evening_is_only_changed_when_they_said_which(string said, string to, double hour)
+    {
+        foreach (var old in Calendar.GetLocalEvents().Where(e => e.Title == "Book club").ToList()) Calendar.DeleteLocalEvent(old.Id);
+        var start = DateTime.Today.AddDays(4).AddHours(19);
+        Calendar.SaveLocalEvent(new LocalEvent("", "Book club", false, start.ToUniversalTime(), start.AddHours(1).ToUniversalTime(), null, null, null, null));
+        Model(("move_calendar_event", new { title = "book club", to }));
+        await agent.Services.GetRequiredService<AiAgentService>().AskAsync(said, [], null, null, default, how: new AskFor(Direct: true));
+        Assert.Equal(start.Date.AddHours(hour), Assert.Single(Calendar.GetLocalEvents(), e => e.Title == "Book club").Start.ToLocalTime());
+    }
+
     [Fact]
     public async Task A_day_said_before_the_time_still_adds_a_second_one()
     {

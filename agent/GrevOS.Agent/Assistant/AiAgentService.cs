@@ -1015,17 +1015,18 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         // "They can only do 11 now" says no day, so it stays on its own: the AI sometimes fills in today or tomorrow.
         if (at.Problem is null && at.Day is { } day && !SaidDay(turn, day, now)) at = at with { Day = null };
         // "Half 4" sometimes comes back as 4: when they said just one time and it's that hour, theirs is the right one.
-        if (at.Time is { } time && OnlyTime(turn.Said, now) is { } theirs && theirs != time && theirs.Hour % 12 == time.Hour % 12) at = at with { Time = theirs };
+        if (at.Time is { } time && OnlyTime(turn.Said, now) is { } theirs && theirs.Time is { } heard && heard.Hour % 12 == time.Hour % 12)
+            at = at with { Time = theirs.Guessed ? new TimeOnly(time.Hour, heard.Minute) : heard }; // morning or evening is only theirs if they said it
         if (at.Problem is { } problem) return new($"{problem} Nothing was moved.");
         if (at.Day is null && at.Time is null) return new("When should it move to? Ask them. Nothing was moved.");
         return actions.MoveEvent(title, SpokenWhen.Parse(on, now).Day, at.Day, at.Time, viewer, now);
     }
 
     /// <summary>The time they said, when they said exactly one.</summary>
-    private static TimeOnly? OnlyTime(string said, DateTime now)
+    private static SpokenWhen? OnlyTime(string said, DateTime now)
     {
         var first = SpokenWhen.Parse(said, now);
-        return first.Problem is null && first.Time is { } time && SpokenWhen.Parse(first.Rest, now).Time is null ? time : null;
+        return first.Problem is null && first.Time is not null && SpokenWhen.Parse(first.Rest, now).Time is null ? first : null;
     }
 
     [GeneratedRegex(@"\b(now|instead|rather than|any ?more|moved|moving|changed|shifted|rescheduled|pushed|brought forward|put back|(later|earlier) than)\b", RegexOptions.IgnoreCase)]
