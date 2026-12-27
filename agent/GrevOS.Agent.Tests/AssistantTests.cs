@@ -414,7 +414,7 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
     }
 
     [Fact]
-    public async Task A_song_comes_from_YouTube_Music_first()
+    public async Task A_song_comes_from_YouTube_Music_when_it_is_asked_for_by_name()
     {
         const string gm = "http://gm-home-music.test:8090/v1";
         await Connect("openai", gm, "gm-home-1");
@@ -441,7 +441,7 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
             contents = new { tabbedSearchResultsRenderer = new { tabs = new[] { new { content = new { sections = new[] { new { musicShelfRenderer = new { contents = new[] { Song("U7bcxUC18Jg", "Starry Eyed", "Ellie Goulding"), Song("t18ob5Gp_28", "Starry-Eyed", "Roller Derby") } } } } } } } } },
         }));
 
-        var reply = await Ask("play starry eyed");
+        var reply = await Ask("play starry eyed on YouTube Music");
         var show = reply.GetProperty("show");
         Assert.Equal("music", show.GetProperty("screen").GetString());
         Assert.StartsWith("ytm:U7bcxUC18Jg,t18ob5Gp_28", show.GetProperty("part").GetString());
@@ -456,7 +456,7 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         var queue = agent.Feeds.Queued.GetOrAdd(gm + "/chat/completions", _ => new());
         queue.Enqueue(JsonSerializer.Serialize(new
         {
-            choices = new[] { new { message = new { role = "assistant", content = (string?)null, tool_calls = new[] { new { id = "c1", type = "function", function = new { name = "play_youtube", arguments = "{\"search\":\"mr brightside\"}" } } } } } },
+            choices = new[] { new { message = new { role = "assistant", content = (string?)null, tool_calls = new[] { new { id = "c1", type = "function", function = new { name = "play_youtube", arguments = "{\"search\":\"mr brightside\",\"what\":\"song\"}" } } } } } },
         }));
         queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Playing Mr Brightside." } } } }));
         var search = new Uri($"https://www.youtube.com/results?search_query={Uri.EscapeDataString("mr brightside")}&sp=EgIQAQ%253D%253D").ToString();
@@ -467,6 +467,7 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         var show = reply.GetProperty("show");
         Assert.Equal("youtube", show.GetProperty("screen").GetString());
         Assert.StartsWith("yt:gGdGFtwCNBE", show.GetProperty("part").GetString());
+        Assert.True(show.GetProperty("song").GetBoolean()); // so a Dot that plays songs itself still can
         Assert.Matches("^yt:[A-Za-z0-9_-]{11}(,[A-Za-z0-9_-]{11})*$", show.GetProperty("part").GetString());
         Assert.Equal("The Killers - Mr. Brightside (Official Music Video)", show.GetProperty("title").GetString());
         var told = JsonNode.Parse(agent.Feeds.Seen.Last(s => s.Url == gm + "/chat/completions").Body)!["messages"]!.AsArray()[^1]!;
@@ -477,6 +478,27 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         <script>var ytInitialData = {"contents":[{"videoRenderer":{"videoId":"gGdGFtwCNBE","thumbnail":{"thumbnails":[{"url":"x"}]},"title":{"runs":[{"text":"The Killers - Mr. Brightside (Official Music Video)"}]},"ownerText":{"runs":[{"text":"TheKillersMusic"}]}}},
         {"videoRenderer":{"videoId":"ySj7wWx9lbk","thumbnail":{"thumbnails":[]},"title":{"runs":[{"text":"Mr. Brightside \u0026 more \"live\""}]}}}]};</script>
         """;
+
+    [Theory]
+    [InlineData("play Yellow", false)]
+    [InlineData("Play some music on YouTube", false)]
+    [InlineData("play Yellow on YouTube", false)]
+    [InlineData("play a YouTube music video", false)]
+    [InlineData("Play Yellow on YouTube Music.", true)]
+    [InlineData("put you tube music on and play Yellow", true)]
+    public void Only_YouTube_Music_by_name_plays_there(string said, bool music) =>
+        Assert.Equal(music, GrevOS.Agent.Assistant.AiAgentService.WantsYouTubeMusic(said, []));
+
+    [Fact]
+    public void An_answer_keeps_the_app_asked_for()
+    {
+        string[] before = ["Play something on YouTube Music", "What would you like?"];
+        Assert.True(GrevOS.Agent.Assistant.AiAgentService.WantsYouTubeMusic("Coldplay", before));
+        Assert.False(GrevOS.Agent.Assistant.AiAgentService.WantsYouTubeMusic("play Coldplay on YouTube", before));
+        // Nothing was closed or played, so saying so isn't passed on.
+        foreach (var claim in new[] { "Closed YouTube Music.", "OK, I've closed YouTube.", "Playing Yellow by Coldplay." }) Assert.True(GrevOS.Agent.Assistant.AiAgentService.ClaimsAChange(claim), claim);
+        foreach (var fact in new[] { "Closed on Sundays.", "The pool is closed today.", "Coldplay are playing in June." }) Assert.False(GrevOS.Agent.Assistant.AiAgentService.ClaimsAChange(fact), fact);
+    }
 
     [Fact]
     public void YouTube_results_are_read_in_order()

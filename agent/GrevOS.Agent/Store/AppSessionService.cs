@@ -101,6 +101,27 @@ public sealed class AppSessionService
     /// <summary>Asks the launcher to close an app, or the one on the screen. Returns the request id.</summary>
     public string Close(string? id = null) => Write("close", id);
 
+    /// <summary>The launcher gives an app six seconds to close before it ends it.</summary>
+    internal static TimeSpan CloseWithin { get; set; } = TimeSpan.FromSeconds(8);
+
+    /// <summary>Closes apps, one at a time (the launcher reads one request at a time), and returns those that really have closed.</summary>
+    public async Task<IReadOnlyList<string>> CloseAsync(IEnumerable<string> ids, CancellationToken ct = default)
+    {
+        var closed = new List<string>();
+        foreach (var id in ids)
+        {
+            Close(id);
+            var until = DateTimeOffset.UtcNow + CloseWithin;
+            bool open;
+            while ((open = IsOpen(id)) && DateTimeOffset.UtcNow < until) await Task.Delay(100, ct);
+            if (!open) closed.Add(id);
+            else logger.LogWarning("{App} was asked to close, and is still open", id);
+        }
+        return closed;
+        // A report that can't be read (or no launcher) doesn't say it has closed.
+        bool IsOpen(string id) => Status() is not { } now || (now.Open ?? []).Any(o => o.App == id);
+    }
+
     /// <summary>Asks the launcher to pause whatever the open apps are playing (a song in YouTube Music, a video).</summary>
     public void Pause()
     {

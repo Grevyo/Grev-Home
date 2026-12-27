@@ -154,7 +154,7 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
 
         // A Dot whose program can't play songs yet: it plays on the screen, and says so.
         Song();
-        var cant = await Ask(dot, "play starry eyed");
+        var cant = await Ask(dot, "play starry eyed on YouTube Music");
         Assert.Equal("Playing Starry Eyed · Ellie Goulding on the screen.", cant.GetProperty("say").GetString());
         Assert.Equal(JsonValueKind.Null, cant.GetProperty("play").ValueKind);
         Assert.Equal(++shows, dots.Shows);
@@ -163,7 +163,7 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         // audio service on the AI's server, and "stop" stops it.
         sessions.OnScreen(null, locked: true);
         Song();
-        var locked = await Ask(dot, "play starry eyed");
+        var locked = await Ask(dot, "play starry eyed on YouTube Music");
         Assert.Equal("Playing Starry Eyed · Ellie Goulding on the tablet.", locked.GetProperty("say").GetString());
         Assert.Equal(++shows, dots.Shows);
         var sound = (await dots.WaitShowAsync(shows - 1, TimeSpan.Zero, CancellationToken.None))!.Show;
@@ -174,7 +174,7 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.Equal("pause", (await dots.WaitShowAsync(shows - 1, TimeSpan.Zero, CancellationToken.None))!.Show.Screen);
         // The Dot's stop button stops it too.
         Song();
-        await Ask(dot, "play starry eyed");
+        await Ask(dot, "play starry eyed on YouTube Music");
         shows++;
         Assert.True((await dots.PressAsync(id, "action", true, CancellationToken.None)).Stop);
         Assert.Equal(++shows, dots.Shows);
@@ -182,7 +182,7 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
 
         (await dot.PostAsJsonAsync("/dots/me/state", new { volume = 5, can = new[] { "play", "fly" } })).EnsureSuccessStatusCode();
         Song();
-        var here = await Ask(dot, "play starry eyed");
+        var here = await Ask(dot, "play starry eyed on YouTube Music");
         Assert.Equal("Playing Starry Eyed · Ellie Goulding.", here.GetProperty("say").GetString());
         Assert.Equal("U7bcxUC18Jg", here.GetProperty("play").GetProperty("youtube")[0].GetString());
         Assert.Equal("Starry Eyed · Ellie Goulding", here.GetProperty("play").GetProperty("title").GetString());
@@ -194,7 +194,7 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         settings["sound"]!["musicOn"] = "screen";
         (await Client.PutAsJsonAsync($"/api/dots/{id}", settings)).EnsureSuccessStatusCode();
         Song();
-        var there = await Ask(dot, "play starry eyed");
+        var there = await Ask(dot, "play starry eyed on YouTube Music");
         Assert.Equal(JsonValueKind.Null, there.GetProperty("play").ValueKind);
         Assert.Equal("music", there.GetProperty("show").GetProperty("screen").GetString());
         Assert.Equal(shows + 1, dots.Shows);
@@ -220,6 +220,7 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         try
         {
             var shows = dots.Shows;
+            string? last = null;
             foreach (var said in new[] { "Pause.", "Pause the music, please.", "Can you pause YouTube?", "stop the video", "Stop." })
             {
                 Assert.True((await Ask(dot, said)).GetProperty("stop").GetBoolean());
@@ -228,9 +229,18 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
                 Assert.Equal("pause", (await dots.WaitShowAsync(shows - 1, TimeSpan.Zero, CancellationToken.None))!.Show.Screen);
             }
 
+            // The launcher: an app it's asked to close goes from its report.
+            void Opened(string state, string? app, params string[] open) => File.WriteAllText(Path.Combine(kiosk, "apps.json"),
+                JsonSerializer.Serialize(new { state, app, open = open.Select(a => new { app = a, profile = "family" }) }));
             async Task Closes(string said, string app, string say)
             {
-                var reply = await Ask(dot, said);
+                Opened("running", "youtube-music", "youtube", "youtube-music");
+                var asking = Ask(dot, said);
+                for (var i = 0; i < 100 && !(Request().GetProperty("action").GetString() == "close" && Request().GetProperty("id").GetString() != last); i++) await Task.Delay(20);
+                Assert.False(asking.IsCompleted); // it's still open, so it doesn't say it has closed
+                last = Request().GetProperty("id").GetString();
+                Opened("idle", null, app == "youtube" ? "youtube-music" : "youtube");
+                var reply = await asking;
                 Assert.Equal(say, reply.GetProperty("say").GetString());
                 Assert.True(reply.GetProperty("stop").GetBoolean());
                 Assert.Equal("close", Request().GetProperty("action").GetString());
@@ -243,25 +253,58 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
             await Closes("Close YouTube.", "youtube", "Closed YouTube.");
             await Closes("Could you close YouTube Music?", "youtube-music", "Closed YouTube Music.");
 
-            // Nothing on the screen: the newest open app closes.
-            File.WriteAllText(Path.Combine(kiosk, "apps.json"), """{"state":"idle","open":[{"app":"youtube","profile":"family"}]}""");
-            await Closes("close the music", "youtube", "Closed YouTube.");
+            await Closes("Close that down, stop the song.", "youtube-music", "Closed YouTube Music.");
+            await Closes("YouTube music is still open close it", "youtube-music", "Closed YouTube Music.");
+            await Closes("I want you to close YouTube music.", "youtube-music", "Closed YouTube Music.");
+            await Closes("Why have you done that? I've asked you to close the app YouTube news.", "youtube-music", "Closed YouTube Music.");
+
+            // It won't close: it says so.
+            GrevOS.Agent.Store.AppSessionService.CloseWithin = TimeSpan.FromMilliseconds(300);
+            Opened("running", "youtube", "youtube");
+            Assert.Equal("I asked YouTube to close, but it's still open.", (await Ask(dot, "close YouTube")).GetProperty("say").GetString());
+            shows++;
 
             // A named app that isn't open closes no other app: only Grev Home's own player.
             File.WriteAllText(Path.Combine(kiosk, "apps.json"), """{"state":"running","app":"netflix","open":[{"app":"netflix","profile":"family"}]}""");
             var unrelated = Request().GetProperty("id").GetString();
             var notOpen = await Ask(dot, "close YouTube");
-            Assert.Equal("Closed.", notOpen.GetProperty("say").GetString());
+            Assert.Equal("YouTube isn't open.", notOpen.GetProperty("say").GetString());
             Assert.Equal(unrelated, Request().GetProperty("id").GetString());
             Assert.Equal(++shows, dots.Shows);
 
             // Not about an app or anything playing: it isn't taken as closing anything.
             var before = Request().GetProperty("id").GetString();
             var blinds = await Ask(dot, "close the blinds");
-            Assert.NotEqual("Closed.", blinds.GetProperty("say").GetString());
+            Assert.DoesNotContain("losed", blinds.GetProperty("say").GetString());
             Assert.Equal(before, Request().GetProperty("id").GetString());
         }
-        finally { File.Delete(Path.Combine(kiosk, "apps.json")); }
+        finally
+        {
+            File.Delete(Path.Combine(kiosk, "apps.json"));
+            GrevOS.Agent.Store.AppSessionService.CloseWithin = TimeSpan.FromSeconds(8);
+        }
+    }
+
+    [Theory]
+    [InlineData("Close everything YouTube.", "YouTube,YouTube Music")]
+    [InlineData("Close YouTube close the app YouTube", "YouTube")]
+    [InlineData("close Prime", "Prime Video")]
+    [InlineData("can you just shut Netflix down please", "Netflix")]
+    [InlineData("close the app", "")]
+    [InlineData("close everything", "all")]
+    [InlineData("close Spotify", null)]
+    [InlineData("Close the engine.", null)]
+    [InlineData("close the blinds", null)]
+    [InlineData("don't close YouTube", null)]
+    [InlineData("remind me to close YouTube at nine", null)]
+    [InlineData("add close the shed to the list", null)]
+    [InlineData("what time does the shop close", null)]
+    [InlineData("the shops are close", null)]
+    public void What_close_is_about(string said, string? closes)
+    {
+        var found = GrevOS.Agent.Dots.DotsService.ToClose(said, ["YouTube", "YouTube Music", "Netflix", "Prime Video"]);
+        Assert.Equal(closes, found is null ? null : found.All ? "all" : string.Join(',', found.Names));
+        Assert.Null(found?.NotOpen);
     }
 
     [Fact]
@@ -292,7 +335,7 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
 
         // A song asked for on it opens on the screen, and its sound comes out of the Dot, with a key only it hears.
         QueueSong(gm);
-        Assert.Equal("music", (await Ask(dot, "play starry eyed")).GetProperty("show").GetProperty("screen").GetString());
+        Assert.Equal("music", (await Ask(dot, "play starry eyed on YouTube Music")).GetProperty("show").GetProperty("screen").GetString());
         var now = await Out();
         Assert.Equal(id, now.GetProperty("dot").GetString());
         Assert.True(now.GetProperty("auto").GetBoolean());
