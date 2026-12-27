@@ -97,7 +97,7 @@ export function renderVoice(root) {
     } catch (e) { toast(/** @type {Error} */ (e).message); }
   }
 
-  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, h('span', { class: 'title' }, '🎙️ Voice messages')), h('div', { class: 'organiser-body voice-body' }, panel, list)));
+  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'Voice messages')), h('div', { class: 'organiser-body voice-body' }, panel, list)));
   ready();
   load();
   return () => { gone = true; clearInterval(ticking); if (recorder) recorder.stop(); hush(); };

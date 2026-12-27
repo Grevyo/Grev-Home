@@ -59,7 +59,7 @@ case "${1:-}" in
         if close_panel; then exit 0; fi
         list="$(dirname "${GREVOS_APP_SIDE:-/run/grevos-apps/side.json}")/notifications.json"
         [ -s "$list" ] || list=/dev/null
-        jq -s --argjson scale "$(cat "$GREVOS_FRAME/scale")" '
+        jq -s --argjson unit "$(cat "$GREVOS_FRAME/unit")" '
             def plain($most): (if length > $most then .[:$most - 1] + "…" else . end) | @html | gsub("[{]"; "{{") | gsub("[}]"; "}}");
             "/usr/lib/grevos/kiosk/app-frame" as $run
             | [(.[0] // [])[:7] | to_entries[] | {key: "custom/note\(.key)", value: {tooltip: false, justify: "left", align: 0,
@@ -69,7 +69,7 @@ case "${1:-}" in
                 "custom/\($name)-down": {format: "−", tooltip: false, "on-click-release": "\($run) --level \($name) -10"},
                 "custom/\($name)-up": {format: "+", tooltip: false, "on-click-release": "\($run) --level \($name) 10"},
                 ($module): ({tooltip: false, "scroll-step": 0} + $shown)};
-            {layer: "overlay", position: "right", width: (760 / $scale), exclusive: false, spacing: 0,
+            {layer: "overlay", position: "right", width: (760 * $unit / 100 | floor), exclusive: false, spacing: 0,
              "modules-left": (["group/top"] + (if $notes == [] then ["custom/none"] else [$notes[].key] end)), "modules-right": ["group/sound", "group/brightness"],
              "group/top": {orientation: "horizontal", modules: ["custom/title", "custom/close"]},
              "custom/title": {format: "Notifications", tooltip: false},
@@ -102,7 +102,8 @@ helpers=() # the window manager, bar and keyboard
 keyboard="" # the keyboard's process, while the app is on the screen
 bars=""    # the top and side bars' process
 scale=1    # how big everything in the frame is
-width=0    # the screen's, in Grev Home's pixels
+unit=100   # one of Grev Home's pixels in the frame, in hundredths
+width=0    # the screen's own pixels
 height=0
 outside="${WAYLAND_DISPLAY:-}" # where Grev Home is
 framed=""  # the frame is ready
@@ -143,7 +144,7 @@ make_side() {
     : > "$frame/side.css"
     [ -n "${GREVOS_APP_NEXT:-}" ] && [ -s "${GREVOS_APP_SIDE:-}" ] || return 0
     local icons=/usr/share/grev-home/assets/apps
-    jq --argjson scale "$scale" --argjson room "$(((height - 40) / 92))" --arg pictures "$(ls -d "$icons"/*.png /var/lib/grevos-store/icons/*.png 2>/dev/null)" '
+    jq --argjson unit "$unit" --argjson room "$(((height * 100 / scale / unit - 40) / 92))" --arg pictures "$(ls -d "$icons"/*.png /var/lib/grevos-store/icons/*.png 2>/dev/null)" '
         def plain: @html | gsub("[{]"; "{{") | gsub("[}]"; "}}");
         def ends: .id == "settings" or .id == "lock";
         def open: .id | startswith("open:");
@@ -154,7 +155,7 @@ make_side() {
         | ([$all[] | select(ends)]) as $ends
         | ([$all[] | select((ends or open) | not)][:([$room - ($open | length) - ($ends | length), 1] | max)]) as $rest
         | [($rest + $open + $ends) | to_entries[] | .value + {module: "custom/side\(.key)", picture: ("/" + (.value.id | split(":")[-1]) + ".png" | . as $file | first($pictures[] | select(endswith($file))) // null)}] as $items
-        | {name: "side", layer: "top", position: "left", width: (124 / $scale), spacing: 0,
+        | {name: "side", layer: "top", position: "left", width: (124 * $unit / 100 | floor), spacing: 0,
            "modules-left": ([$items[] | select((ends or open) | not) | .module] + (if $open == [] then [] else ["custom/line"] end) + [$items[] | select(open) | .module]),
            "custom/line": {format: " ", tooltip: false}, "modules-right": [$items[] | select(ends) | .module],
            items: $items}
@@ -182,7 +183,7 @@ start_bars() {
     jq -s 'map(values)' "$frame/side.json" "$frame/bar.json" > "$frame/bars.new"
     # They're as big as the screen needs from the start, as the window is smaller until it shows.
     local across=$((width / scale))
-    [ "$(jq length "$frame/bars.new")" = 1 ] || across=$((across - 124 / scale))
+    [ "$(jq length "$frame/bars.new")" = 1 ] || across=$((across - 124 * unit / 100))
     {
         cat "$frame/bar.css" "$frame/side.css"
         echo "window#waybar.main > box { min-width: ${across}px; } window#waybar.side > box { min-height: $((height / scale))px; }"
@@ -239,15 +240,15 @@ show_frame() {
 trap restore USR2
 
 # The bar, with the names, colours and clock Grev Home has.
-make_bar() { # scale
+make_bar() {
     local home who colours text
     home="$(agent GET status)"
     jq -e . >/dev/null 2>&1 <<<"$home" || home='{}'
 
-    jq --argjson home "$home" --arg who "${GREVOS_APP_WHO:-}" --arg kind "${GREVOS_APP_KIND:-}" --argjson scale "$1" '
+    jq --argjson home "$home" --arg who "${GREVOS_APP_WHO:-}" --arg kind "${GREVOS_APP_KIND:-}" --argjson unit "$unit" '
         def plain: @html | gsub("[{]"; "{{") | gsub("[}]"; "}}");
         [$home.members[]? | select((.grevId | ascii_downcase) == $who)][0] as $me
-        | .height = 108 / $scale
+        | .height = (108 * $unit / 100 | floor)
         | if $kind == "web" then . else ."modules-left" = ["custom/home", "custom/drawn"] end
         | if $who == "" then ."modules-right" = ["group/status", "group/edit", "custom/keyboard"] else . end
         | ."custom/ask".format = "✨ " + ($home.aiButton // "" | plain)
@@ -263,7 +264,7 @@ make_bar() { # scale
     sed "s/#eef3ff/$text/" "$share/wifi.svg" > "$frame/wifi.svg"
     {
         echo "$colours @define-color text $text; @define-color who ${who:-#2fc7ff};"
-        echo "* { font-size: $((22 / $1))px; }"
+        echo "* { font-size: $((22 * unit / 100))px; }"
         cat "$share/bar.css"
     } > "$frame/bar.css"
 }
@@ -276,8 +277,11 @@ start_frame() {
     # Everything is twice the size on a very sharp screen (a Surface), or it is too small to read and tap.
     read_screen
     if [ "$width" -ge 2400 ]; then scale=2; fi
+    # Grev Home draws itself half as big again on a sharp screen (--zoom in app.css), and the bars match it.
+    unit=$((100 / scale))
+    if [ "$width" -ge 2000 ]; then unit=$((150 / scale)); fi
     { cat "$share/sway.conf"; echo "output * scale $scale"; } > "$frame/sway.conf" || return 1
-    echo "$scale" > "$frame/scale"
+    echo "$unit" > "$frame/unit"
 
     WLR_BACKENDS=wayland WLR_WL_OUTPUTS=0 sway -c "$frame/sway.conf" >"$frame/sway.log" 2>&1 &
     helpers+=("$!")
@@ -295,7 +299,7 @@ start_frame() {
     # shellcheck disable=SC1091 # written by --ready above
     . "$frame/env"
 
-    make_bar "$scale"
+    make_bar
     start_bars
     show_frame
     start_keyboard

@@ -1,6 +1,7 @@
 // @ts-check
 // The week ahead: a few lines that sum it up, then each day side by side, with events, who's working or at school, dinners, bins, birthdays
 // and anything else coming up. Sunday evening's look at the week, any day of the week.
+import { birthdaysAhead } from './family.js';
 import { api } from '../api.js';
 import { h, toast, dateText, formatTime, closeOverlay } from '../ui.js';
 import { state, go, refreshStatus } from '../main.js';
@@ -69,6 +70,7 @@ export function renderWeek(root) {
         api.comingUp(count).catch(() => []),
       ]);
       if (stopped) return;
+      coming.push(...birthdaysAhead(count, coming.map((/** @type {any} */ x) => x.record)));
       const nameOf = (/** @type {string | null} */ id) => (status.members.find((m) => m.grevId === id) || { name: '' }).name;
       const away = status.holiday || null;
       body.replaceChildren(...days.map((day) => {
@@ -103,11 +105,11 @@ export function renderWeek(root) {
 
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'Week ahead'), h('span', { class: 'spacer' }),
-      when, canSpeak ? h('button', { onClick: () => readAloud(spoken) }, '🔊 Read it out') : '',
-      h('button', { onClick: () => { load(); loadSummary(); } }, '🔄 Refresh')),
+      when, canSpeak ? h('button', { onClick: () => readAloud(spoken) }, '🔊 Read it out') : ''),
     summary, body));
   paintWhen();
   load();
   loadSummary();
-  return () => { stopped = true; if (canSpeak) speechSynthesis.cancel(); };
+  const again = setInterval(() => { load(); loadSummary(); }, 2 * 60000);
+  return () => { stopped = true; clearInterval(again); if (canSpeak) speechSynthesis.cancel(); };
 }

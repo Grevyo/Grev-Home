@@ -17,11 +17,11 @@ const ALSO = {
   lists: 'shopping to do groceries packing', stock: 'food fridge freezer cupboard pantry barcode receipt scan', dinner: 'recipes cooking tea lunch breakfast food', tomorrow: 'dinner ideas what can we make prep',
   timers: 'alarm countdown egg', week: 'birthdays christmas', calendar: 'events appointments leave holiday sick work shift', 'weather-page': 'rain forecast temperature', smarthome: 'lights heating plugs home assistant',
   dots: 'alexa echo speaker', whiteboard: 'draw scribble paint', voice: 'record message microphone', feelings: 'mood how are you check in', photos: 'pictures videos', money: 'allowance savings',
-  'lock-screen': 'idle photo frame clock background', guests: 'wifi babysitter', school: 'homework lunch menu term', browser: 'web google', hub: 'contacts bins reminders plants parcels info', store: 'apps games install',
+  'lock-screen': 'idle photo frame clock background', guests: 'wifi babysitter', school: 'homework lunch menu term', browser: 'web google', notes: 'sticky', contacts: 'phone number doctor plumber', medicines: 'medication tablets pills dose', bins: 'recycling rubbish collection', emergency: '999 111 help doctor', parcels: 'delivery post', plants: 'water garden', info: 'stopcock fuse box how to', bills: 'subscriptions council tax', bags: 'pe kit library swimming', recipes: 'cooking meals', alarms: 'wake up', store: 'apps games install',
 };
 const SETTINGS_ALSO = /** @type {Record<string, string>} */ ({
   display: 'brightness screen clock dates font size theme', sound: 'volume', wifi: 'wifi network internet', family: 'members people pin password', calendars: 'google icloud outlook sync', bedtime: 'wind down', presence: 'who is home phone',
-  location: 'travel weather town', ai: 'grevmind assistant gm-home', smarthome: 'home assistant', updates: 'version upgrade', about: 'version', power: 'restart shut down turn off', connections: 'server',
+  location: 'travel weather town', ai: 'grevmind assistant gm-home', smarthome: 'home assistant', updates: 'version upgrade', backups: 'restore undo recover deleted save copy', about: 'version', power: 'restart shut down turn off', connections: 'server',
 });
 
 /** The last search, for coming back to it. */

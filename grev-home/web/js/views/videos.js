@@ -2,7 +2,7 @@
 // YouTube Kitchen: the family's saved cooking videos, played in YouTube's official embed, with the kitchen
 // timers alongside so they can be set and watched without leaving the video.
 import { api } from '../api.js';
-import { h, toast, openKeyboard } from '../ui.js';
+import { h, toast, openKeyboard, zoomOf } from '../ui.js';
 import { state, go, onBack } from '../main.js';
 import { startMedia, stopMedia, paintMedia } from '../media-controls.js';
 import { startTimer, stopTimer, timerSummaries } from './kitchen.js';
@@ -120,8 +120,8 @@ export function renderVideos(root) {
       const page = document.querySelector('#app .videos-body');
       if (!page) player.classList.add('mini');
       if (player.classList.contains('mini') || !page) { player.style.cssText = ''; return; }
-      const r = page.getBoundingClientRect();
-      Object.assign(player.style, { inset: 'auto', top: `${r.top}px`, left: `${r.left}px`, width: `${r.width}px`, height: `${r.height}px` });
+      const [r, by] = [page.getBoundingClientRect(), zoomOf(document.body)];
+      Object.assign(player.style, { inset: 'auto', top: `${r.top / by}px`, left: `${r.left / by}px`, width: `${r.width / by}px`, height: `${r.height / by}px` });
     };
     const shrink = (/** @type {boolean} */ small) => {
       // Made big from another page: back to the video page, where it sits.

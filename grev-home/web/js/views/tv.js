@@ -155,7 +155,7 @@ export function renderTv(root) {
   }
 
   onBack(() => { const was = !!close; if (close) close(); return was; });
-  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, h('span', { class: 'title' }, '📺 TV')), filters, body));
+  root.append(h('div', { class: 'screen' }, h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'TV')), filters, body));
   paint();
   api.tv().then((tv) => { ({ channels, favourites } = tv); message = tv.error || ''; }, (e) => { message = e.message; }).then(paint);
   return () => { const layer = document.querySelector('.viewer.tv'); if (layer instanceof HTMLElement) layer.hidden = true; };

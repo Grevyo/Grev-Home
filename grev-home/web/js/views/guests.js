@@ -81,7 +81,7 @@ export function renderGuests(root) {
             ...(contacts.length ? contacts.map((c) => h('div', { class: 'guest-contact' },
               h('div', null, h('div', { class: 'medium' }, c.title), h('div', { class: 'small muted' }, c.extra.role)),
               h('div', { class: 'em-phone' }, c.extra.phone)))
-              : [h('p', { class: 'muted' }, 'Add contacts in Family hub → Contacts and mark them Emergency, Doctor or Family to show them here.')])))),
+              : [h('p', { class: 'muted' }, 'Add contacts in Family → Contacts and mark them Emergency, Doctor or Family to show them here.')])))),
     ].filter((x) => x !== null));
   }
 

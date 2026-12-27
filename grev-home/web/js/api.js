@@ -279,6 +279,10 @@ export const api = {
   toggleListItem: (id, itemId, memberId) => request('POST', `/api/lists/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}/toggle`, { memberId }),
   /** @param {string} id @param {string} itemId */
   removeListItem: (id, itemId) => request('DELETE', `/api/lists/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}`),
+  /** Changes what an item says. @param {string} id @param {string} itemId @param {string} text */
+  renameListItem: (id, itemId, text) => request('PUT', `/api/lists/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}`, { text }),
+  /** An address a phone can open the list with for a day; none when the tablet isn't on the home Wi-Fi. @param {string} id @returns {Promise<{ url: string | null }>} */
+  listOnPhone: (id) => request('POST', `/api/lists/${encodeURIComponent(id)}/phone`),
   /** @param {string} id */
   clearListDone: (id) => request('POST', `/api/lists/${encodeURIComponent(id)}/clear-done`),
   /** @param {string} day */
@@ -477,6 +481,15 @@ export const api = {
   weekSummary: () => request('GET', '/api/briefing/week'),
   /** @param {{ on: boolean, day: number, time: string, announce: boolean }} body */
   setWeekSummary: (body) => request('PUT', '/api/briefing/week', body),
+  /** Today's doses of medicines with reminders: who for and when, never what. @returns {Promise<{ id: string, memberId: string | null, time: string, taken: boolean }[]>} */
+  doses: () => request('GET', '/api/medicines/doses'),
+  /** @param {string} id @param {string} time @param {boolean} taken */
+  takeDose: (id, time, taken) => request('POST', `/api/medicines/${id}/taken`, { time, taken }),
+  /** Newest first. @returns {Promise<{ id: string, at: string, bytes: number, byHand: boolean }[]>} */
+  backups: () => request('GET', '/api/backups'),
+  makeBackup: () => request('POST', '/api/backups'),
+  /** The agent restarts with it in place. @param {string} id @param {{ adminGrevId: string, adminPin: string | null }} approval */
+  restoreBackup: (id, approval) => request('POST', `/api/backups/${encodeURIComponent(id)}/restore`, approval),
   /** @param {number} [days] */
   comingUp: (days) => request('GET', `/api/coming-up?days=${days || 7}`, undefined, unlockHeader()),
   /** Rewards still to be given. */

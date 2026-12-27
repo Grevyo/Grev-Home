@@ -2,7 +2,7 @@
 // The sky behind the clock and weather tiles. The sun (and at night the moon) crosses it from left to right, from today's
 // sunrise to sunset. Both tiles share one sky and scenery: the weather tile shows the weather in full, the clock a little of it.
 // The lock screen has it too, or just the sun and moon over its photos.
-import { h } from './ui.js';
+import { h, zoomOf } from './ui.js';
 import { SCENERY_CHOICE, SEASON_CHOICE, sceneNow, scenery, sceneTurn } from './scenery.js';
 import { cloud, dice, fog, moon, moonPhase, rain, snow, stars as starPicture } from './sky-pictures.js';
 import { moments } from './sky-moments.js';
@@ -148,7 +148,7 @@ export function sky() {
       if (drawn.land !== picture) skyline.style.backgroundImage = drawn.land = picture;
       const place = () => {
         // Carries on from one tile to the next.
-        const left = `${-Math.round(el.getBoundingClientRect().left)}px`;
+        const left = `${-Math.round(el.getBoundingClientRect().left / zoomOf(el))}px`;
         skyline.style.backgroundPositionX = left;
         stars.style.backgroundPosition = `${left} ${-(el.parentElement ? el.parentElement.offsetTop % 500 : 0)}px`;
         el.style.setProperty('--wide', `${Math.max(1100, el.clientWidth + 40)}px`);

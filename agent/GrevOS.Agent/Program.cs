@@ -24,6 +24,9 @@ public static partial class AgentHost
 
     public static WebApplication Build(string[] args, AgentOptions options, Action<IServiceCollection>? configureServices = null)
     {
+        // Before anything opens the database. If it can't be done, Grev Home still starts, as it was.
+        try { BackupService.FinishRestore(options); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Console.Error.WriteLine($"Backup: could not put it back: {ex.Message}"); }
         var builder = WebApplication.CreateSlimBuilder(args);
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
@@ -48,6 +51,8 @@ public static partial class AgentHost
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton<HomeStore>();
         builder.Services.AddSingleton<MemberSessions>();
+        builder.Services.AddSingleton<BackupService>();
+        builder.Services.AddHostedService<BackupWorker>();
         builder.Services.AddSingleton<SystemInfoService>();
         builder.Services.AddSingleton<DeviceHealthService>();
         builder.Services.AddHostedService<DeviceHealthWorker>();
@@ -122,6 +127,7 @@ public static partial class AgentHost
         builder.Services.AddSingleton<GrevOS.Agent.Assistant.WeekSummaryService>();
         builder.Services.AddSingleton<CalendarAccountService>();
         builder.Services.AddSingleton<OrganiserService>();
+        builder.Services.AddSingleton<PhoneLists>();
         builder.Services.AddSingleton<InventoryService>();
         builder.Services.AddSingleton<GrevOS.Agent.Family.RecordsService>();
         builder.Services.AddSingleton<GrevOS.Agent.Family.MoneyService>();
@@ -255,7 +261,7 @@ public static partial class AgentHost
         // Something changed (anything sent that isn't a GET, but not the screen's and Dots' "still here", or camera frames looked at for a barcode): the screen's change feed says so.
         static bool IsChange(PathString path) =>
             (path.StartsWithSegments("/api") && !path.StartsWithSegments("/api/screen") && !path.StartsWithSegments("/api/display") && !path.StartsWithSegments("/api/barcode"))
-            || path.StartsWithSegments("/dots/me/ask") || path.StartsWithSegments("/dots/me/press");
+            || path.StartsWithSegments("/dots/me/ask") || path.StartsWithSegments("/dots/me/press") || path.StartsWithSegments("/dots/list");
         var feed = app.Services.GetRequiredService<ChangeFeed>();
         app.Use(async (context, next) =>
         {
@@ -597,11 +603,12 @@ public static partial class AgentHost
         // One long poll for the screen: answers (or after 25 s) when the power button, a volume button, a Dot's
         // "show this" or the family's things changed since the counts it last saw. Without them it answers straight away.
         api.MapGet("/changes", async (long? show, long? presses, long? sound, long? data, PowerButtonService button, SoundService volume,
-            GrevOS.Agent.Dots.DotsService dots, ChangeFeed changes, CancellationToken ct) =>
+            GrevOS.Agent.Dots.DotsService dots, ChangeFeed changes, IHostApplicationLifetime lifetime, CancellationToken ct) =>
         {
             if (show is { } s && presses is { } p && sound is { } v && data is { } d)
             {
-                using var first = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                // It lets go when the agent stops, which otherwise waits for it.
+                using var first = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.ApplicationStopping);
                 var wait = TimeSpan.FromSeconds(25);
                 var waits = new Task[]
                 {
@@ -696,6 +703,7 @@ public static partial class AgentHost
         MapPollApi(api);
         MapNoteMediaApi(api);
         MapGuestApi(api);
+        MapBackupApi(api);
         MapSchoolApi(api);
         MapSmartHomeApi(api);
         MapServerApi(api);

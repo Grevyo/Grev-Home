@@ -117,7 +117,7 @@ Each one is a tile on its category's page, and can be added to Home (Edit on the
 | Calendar | Family calendar, events made on the screen, [connected accounts](CALENDARS.md) (iCloud, Google, Outlook) and iCal links. Birthdays, countdowns, reminders and days off school show on it too |
 | Internet | The default browser (Firefox at first; another from GrevStore can be made the default) |
 | GrevStore apps | Web apps (YouTube, Netflix, Facebook…) and Firefox open signed in as whoever unlocked: each member keeps their own sign-ins, "Family" has shared ones. Flathub apps share one set, except Discord, which each member has their own of. Removing a member deletes theirs |
-| Lists | Shopping by aisle with one-tap "the usual" from what the family adds most, to-dos |
+| Lists | Shopping by aisle with one-tap "the usual" from what the family adds most, to-dos. **On my phone** shows a code that opens the list on a phone for a day; ticks made at the shop are kept there and sent when it's back on the home Wi-Fi |
 | Meals | A week planner that checks each meal against Home supplies and says what needs doing, building meals, recipes from other websites, step-by-step cooking with timers, packed lunches, and a saved YouTube Kitchen video of the meal |
 | Chores | Chores with points, rewards bought with points (a grown-up approves) |
 | Home supplies | Fridge, freezer, cupboards, toiletries, baby, cleaning, medicine and more: what's low, what to use soon |
@@ -127,7 +127,8 @@ Each one is a tile on its category's page, and can be added to Home (Edit on the
 | Family votes | A question, everyone taps an answer; a tea vote offers the family's own meals, and its winner can go on tonight's dinner |
 | Guests | Guest Wi-Fi with a code phones scan to join, notes for babysitters, who to call, tonight's dinner and routines |
 | School | Each child's homework (tick it off), packed lunch or school dinner each weekday, holidays and INSET days; shows in Today, on the lock screen and in the assistant |
-| Family hub | Notes (pinned ones on the lock screen; a note for one person shows 💌 on their picture and opens when they unlock), reminders, countdowns, bin days, school bags, contacts, recipes, plants, parcels, bills and medicines (PIN) |
+| Family hub | Notes (pinned ones on the lock screen; a note for one person shows 💌 on their picture and opens when they unlock), reminders, countdowns, bin days, school bags, contacts, recipes, plants, parcels, bills and medicines (PIN), which can remind at set times: the screen says who for, not what. Each is under Plans, Kitchen, Family or House |
+| Backups | Settings → Backups: the family's things are copied on the screen every night and kept for a week, or whenever someone taps **Back up now**. An admin can put one back. Photos and files aren't in them, and they don't help if the screen itself is lost |
 | Photos | Photos and videos on the screen and Immich albums; they also play on the lock screen. "On this day" shows photos from today's date in past years, on Photos and Today |
 | Files | For admins: family files and read-only USB sticks |
 | Birthdays | Each member's birthday (Settings → Family): a countdown a fortnight before, "Happy birthday" and confetti on the day, and the assistant knows ages |

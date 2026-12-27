@@ -7,12 +7,13 @@ import { dateField, numberField, timeField } from '../pickers.js';
 import { emojiChoices } from '../emoji.js';
 import { state, go } from '../main.js';
 import { adminApproval } from '../admin.js';
+import { qrCanvas } from '../qr.js';
 import { drawingOf, voiceOf, heard, wordsOf } from '../note-media.js';
 
 /**
  * @typedef {{ id: string, kind: string, title: string, body: string | null, date: string | null, repeat: string, amount: number | null,
  *   memberId: string | null, pinned: boolean, done: boolean, extra: Record<string, string>, created: string, updated: string }} FamilyRecord
- * @typedef {{ key: string, label: string, kind?: 'text' | 'number' | 'choice' | 'emoji' | 'colour' | 'days' | 'member' | 'time', options?: string[], max?: number }} ExtraField
+ * @typedef {{ key: string, label: string, kind?: 'text' | 'number' | 'choice' | 'emoji' | 'colour' | 'days' | 'member' | 'time' | 'times', options?: string[], max?: number }} ExtraField
  * @typedef {{ name: string, icon: string, blurb: string, add: string, titleLabel: string, titleMax?: number, body?: string,
  *   date?: string, dateRequired?: boolean, repeat?: boolean, amount?: string, money?: boolean, member?: string, pin?: boolean,
  *   extra?: ExtraField[], doneLabel?: string, locked?: boolean, empty: string }} KindInfo
@@ -46,7 +47,7 @@ export const KINDS = {
     empty: 'Keep important numbers here: the doctor, school, plumber, grandparents.',
   },
   info: {
-    name: 'Household info', icon: '🏠', blurb: 'Bin day, guest Wi-Fi, how-tos', add: '+ Info', titleLabel: 'Title, e.g. Bin day', body: 'Details',
+    name: 'Household info', icon: '📋', blurb: 'Bin day, guest Wi-Fi, how-tos', add: '+ Info', titleLabel: 'Title, e.g. Bin day', body: 'Details',
     extra: [{ key: 'emoji', label: 'Picture', kind: 'emoji', options: ['🗑️', '📶', '🔥', '🚰', '🔌', '🐾', '🚗', '🔑', '📋', '🧺'] }],
     empty: 'Write down things everyone needs to know: bin days, the guest Wi-Fi, where the stopcock is.',
   },
@@ -97,7 +98,7 @@ export const KINDS = {
     doneLabel: '✅ Paid', locked: true, empty: 'Add bills and subscriptions. They are only shown after an admin enters their PIN.',
   },
   wish: {
-    name: 'Wishlists', icon: '🎁', blurb: 'Gift ideas, kept a surprise', add: '+ Wish', titleLabel: 'What, e.g. Lego Technic car', member: 'Whose wish',
+    name: 'Wishlists', icon: '💝', blurb: 'Gift ideas, kept a surprise', add: '+ Wish', titleLabel: 'What, e.g. Lego Technic car', member: 'Whose wish',
     body: 'Notes, e.g. size or colour (optional)',
     extra: [{ key: 'price', label: 'About how much (optional)', max: 20 }, { key: 'link', label: 'Where to get it (optional)', max: 600 },
       { key: 'emoji', label: 'Picture', kind: 'emoji', options: ['🎁', '🧸', '🎮', '📚', '👕', '👟', '⚽', '🎨', '🎧', '🚲', '💄', '🧩'] }],
@@ -105,7 +106,8 @@ export const KINDS = {
   },
   medication: {
     name: 'Medicines', icon: '💊', blurb: 'Doses and times', add: '+ Medicine', titleLabel: 'Medicine', member: 'For', body: 'Notes',
-    extra: [{ key: 'dose', label: 'Dose, e.g. 5ml', max: 40 }, { key: 'times', label: 'When, e.g. 8am and 8pm', max: 60 }, { key: 'stock', label: 'How many left', max: 20 }],
+    extra: [{ key: 'dose', label: 'Dose, e.g. 5ml', max: 40 }, { key: 'times', label: 'When, e.g. with food', max: 60 }, { key: 'stock', label: 'How many left, e.g. 28 tablets', max: 20 },
+      { key: 'remind', label: 'Remind us at (the screen says who for, not what)', kind: 'times' }],
     locked: true, empty: 'Add medicines and when to take them. They are only shown after an admin enters their PIN.',
   },
 };
@@ -127,6 +129,35 @@ export function inDays(d) {
 /** @param {string | null} id */
 const memberOf = (id) => (state.status && id ? state.status.members.find((m) => m.grevId === id) || null : null);
 
+/**
+ * The family's own birthdays in the next so many days, like the countdowns people add. Anyone with a birthday countdown already is left out.
+ * @param {number} days @param {FamilyRecord[]} already @returns {{ days: number, due: string, record: FamilyRecord }[]}
+ */
+export function birthdaysAhead(days, already) {
+  const [year, month, day] = todayKey().split('-').map(Number);
+  return (state.status ? state.status.members : []).flatMap((m) => {
+    if (!m.birthday || already.some((r) => r.kind === 'countdown' && /birthday|\bturns\b/i.test(r.title) && (r.memberId === m.grevId || r.title.toLowerCase().includes(m.name.toLowerCase())))) return [];
+    const [born, mm, dd] = m.birthday.split('-').map(Number);
+    const next = mm > month || (mm === month && dd >= day) ? year : year + 1;
+    const leap = mm === 2 && dd === 29 && new Date(next, 1, 29).getMonth() !== 1;
+    const due = `${next}-${leap ? '02-28' : m.birthday.slice(5)}`;
+    const left = daysFrom(due);
+    // Only a child's age is said.
+    const title = m.role === 'child' && born > 1900 ? `${m.name} turns ${next - born}` : `${m.name}’s birthday`;
+    return left > days ? [] : [{ days: left, due, record: { id: '', kind: 'countdown', title, body: null, date: due, repeat: 'yearly', amount: null, memberId: m.grevId, pinned: false, done: false, extra: { emoji: '🎂' }, created: '', updated: '' } }];
+  });
+}
+
+/** A code for a phone to scan, that rings the number: this screen can't make calls. @param {string} name @param {string} number */
+function callSheet(name, number) {
+  const layer = h('div', { class: 'assistant-layer centre', onClick: (/** @type {Event} */ e) => { if (e.target === layer) layer.remove(); } });
+  layer.append(h('div', { class: 'sheet call-sheet' }, h('h2', null, `📞 ${name}`), h('div', { class: 'em-phone' }, number),
+    h('div', { class: 'photo-code' }, qrCanvas(`tel:${number.replace(/[^\d+]/g, '')}`, 260)),
+    h('p', { class: 'muted' }, 'Point your phone’s camera at the code to ring, or type the number.'),
+    h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onClick: () => layer.remove() }, 'Done'))));
+  document.body.append(layer);
+}
+
 /** Ask an admin to unlock bills and medicines. @returns {Promise<boolean>} */
 async function unlockProtected() {
   const approval = await adminApproval();
@@ -146,6 +177,8 @@ export function renderRecords(root) {
   let owed = [];
   /** Wishes, to show beside birthdays. @type {FamilyRecord[]} */
   let wishes = [];
+  /** Today's doses. @type {{ id: string, memberId: string | null, time: string, taken: boolean }[]} */
+  let doses = [];
   const body = h('div', { class: 'organiser-body records-body' });
   const lockButton = h('span');
 
@@ -161,7 +194,11 @@ export function renderRecords(root) {
       const data = await api.records(kind);
       if (kind === 'reward') owed = await api.owedRewards();
       if (kind === 'countdown') wishes = (await api.records('wish').catch(() => ({ records: [] }))).records.map((/** @type {any} */ x) => x.record);
+      if (kind === 'medication') doses = await api.doses().catch(() => []);
       rows = data.records; extras = data;
+      if (kind === 'countdown') {
+        rows = [...rows, ...birthdaysAhead(366, rows.map((x) => x.record))].sort((a, b) => Number(b.record.pinned) - Number(a.record.pinned) || (a.due || '9').localeCompare(b.due || '9'));
+      }
     } catch (e) {
       if (/** @type {any} */ (e).status === 403) { load(); return; }
       toast(/** @type {Error} */ (e).message);
@@ -211,20 +248,25 @@ export function renderRecords(root) {
     if (kind === 'bag') bits.push(WEEKDAYS.filter(([d]) => (r.extra.days || '').split(',').includes(d)).map(([, label]) => label).join(', ') || null, who ? who.name : null);
     if (kind === 'wish') {
       const buyer = r.done ? memberOf(r.extra.boughtBy || null) : null;
-      bits.push(who ? `For ${who.name}` : 'For anyone', r.extra.price || null, r.done ? `🛍️ Bought${buyer ? ` by ${buyer.name}` : ''}` : null);
+      bits.push(who ? `For ${who.name}` : 'For anyone', r.extra.price ? (/^\d+(\.\d\d?)?$/.test(r.extra.price) ? `£${r.extra.price}` : r.extra.price) : null, r.done ? `🛍️ Bought${buyer ? ` by ${buyer.name}` : ''}` : null);
     }
     if (kind === 'countdown' && r.memberId && wishes.some((w) => w.memberId === r.memberId)) bits.push(`🎁 ${wishes.filter((w) => w.memberId === r.memberId).length} on their wishlist`);
-    if (kind === 'medication') bits.push(who ? `For ${who.name}` : null, r.extra.dose || null, r.extra.times || null, r.extra.stock ? `${r.extra.stock} left` : null);
+    if (kind === 'medication') bits.push(who ? `For ${who.name}` : null, r.extra.dose || null, r.extra.times || null, r.extra.stock ? `${/^\d+/.test(r.extra.stock) && parseInt(r.extra.stock, 10) <= 5 ? '⚠️ only ' : ''}${r.extra.stock} left` : null);
     if (kind === 'info' && r.body) bits.push(r.body.length > 90 ? `${r.body.slice(0, 90)}…` : r.body);
     const icon = r.extra.emoji || info.icon;
     const urgent = d !== null && !r.done && ((kind === 'plant' && d <= 0) || (kind === 'bill' && d <= 3) || (kind === 'countdown' && d <= 7));
     return h('div', { class: r.done ? 'record-row done' : urgent ? 'record-row urgent' : 'record-row' },
       kind === 'countdown' && d !== null ? h('div', { class: 'countdown-days' }, h('b', null, String(Math.max(0, d))), d === 1 ? 'day' : 'days') : h('span', { class: 'icon' }, icon),
-      h('button', { class: 'record-main', onClick: () => editor(r) },
+      h('button', { class: 'record-main', onClick: () => (r.id ? editor(r) : toast('That’s from their profile: change it in Settings → Family.')) },
         h('div', { class: 'medium' }, `${kind === 'countdown' ? `${icon} ` : ''}${r.title}`),
         h('div', { class: 'small' }, bits.filter(Boolean).join(' · ')),
         kind === 'contact' && r.extra.address ? h('div', { class: 'small' }, r.extra.address) : null),
       who && kind !== 'medication' ? avatar(who) : null,
+      kind === 'contact' && r.extra.phone ? h('button', { onClick: () => callSheet(r.title, r.extra.phone) }, '📞 Call') : null,
+      ...(kind === 'medication' ? doses.filter((d) => d.id === r.id).map((d) => h('button', { class: d.taken ? 'choice on' : 'choice', 'aria-pressed': String(d.taken), onClick: async () => {
+        try { await api.takeDose(d.id, d.time, !d.taken); } catch (e) { toast(/** @type {Error} */ (e).message); }
+        load();
+      } }, `${d.taken ? '✓ Taken' : 'Take'} ${d.time}`)) : []),
       kind === 'reward' ? h('button', { class: 'primary', onClick: () => spend(r) }, 'Spend') : null,
       // Only someone else, unlocked, can mark a wish bought: whoever wished for it never knows.
       kind === 'wish' && state.member && state.member.grevId !== r.memberId
@@ -338,6 +380,18 @@ export function renderRecords(root) {
         fields.push(h('label', null, f.label), timeField({ title: f.label, value: /^\d\d:\d\d$/.test(data.extra[f.key]) ? data.extra[f.key] : null, onChange: (v) => { data.extra[f.key] = v || ''; } }));
         continue;
       }
+      if (f.kind === 'times') {
+        const box = h('div', { class: 'remind-times' });
+        const times = () => (data.extra[f.key] || '').split(',').filter(Boolean);
+        const keep = (/** @type {string[]} */ all) => { data.extra[f.key] = all.join(','); };
+        const paint = () => box.replaceChildren(...times().map((t, i) => h('div', { class: 'row' },
+          timeField({ title: f.label, value: t, onChange: (v) => { const all = times(); all[i] = v || all[i]; keep(all); } }),
+          h('button', { class: 'ghost', 'aria-label': `No reminder at ${t}`, onClick: () => { keep(times().filter((_, n) => n !== i)); paint(); } }, '✕'))),
+        times().length < 8 ? h('button', { class: 'choice', onClick: () => { keep([...times(), ['08:00', '20:00', '13:00', '18:00', '10:00', '16:00', '22:00', '06:00', '12:00'].find((t) => !times().includes(t)) || '08:00']); paint(); } }, '+ Add a time') : '');
+        paint();
+        fields.push(h('label', null, f.label), box);
+        continue;
+      }
       if (f.kind === 'number') {
         fields.push(h('label', null, f.label), numberField({ title: f.label, value: Number(data.extra[f.key]) || null, min: 1, max: 10 ** (f.max || 3) - 1, none: 'Not set', onChange: (n) => { data.extra[f.key] = n === null ? '' : String(n); } }));
         continue;
@@ -412,14 +466,27 @@ export function renderRecords(root) {
       ...fields,
       h('div', { class: 'row actions' },
         h('button', { class: 'primary', onClick: save }, 'Save'),
-        record ? h('button', { class: 'danger', onClick: async () => { await api.removeRecord(record.id); close(); toast('Removed'); load(); } }, kind === 'note' ? 'Take down' : 'Delete') : null,
+        record ? h('button', { class: 'danger', onClick: async () => {
+          try { await api.removeRecord(record.id); } catch (e) { toast(/** @type {Error} */ (e).message); return; }
+          close();
+          // A bought wish can't come back without giving it away, and a note's drawing or recording goes with it.
+          if ((kind === 'wish' && record.done) || record.extra.drawing || record.extra.voice) toast('Removed');
+          else {
+            const { title, body: words, date, repeat, amount, memberId, pinned, done, extra } = record;
+            toast(`${kind === 'note' ? 'Taken down' : `${title} removed`}`, { label: 'Undo', run: async () => {
+              try { await api.addRecord(kind, { title, body: words, date, repeat, amount, memberId, pinned, done, extra }); } catch (e) { toast(/** @type {Error} */ (e).message); }
+              if (body.isConnected) load();
+            } });
+          }
+          load();
+        } }, kind === 'note' ? 'Take down' : 'Delete') : null,
         h('button', { class: 'ghost', onClick: close }, 'Cancel'))));
     document.body.append(layer);
   }
 
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('span', { class: 'title' }, `${info.icon} ${info.name}`),
+      h('span', { class: 'title' }, info.name),
       h('span', { class: 'spacer' }),
       lockButton,
       h('button', { class: 'primary', onClick: () => { if (info.locked && !unlocked()) { load(); return; } editor(null); } }, info.add)),
@@ -446,18 +513,18 @@ export function renderEmergency(root) {
           h('div', { class: 'em-small' }, h('b', null, '101'), h('span', null, 'Police: not an emergency')),
           h('div', { class: 'em-small' }, h('b', null, '105'), h('span', null, 'Power cut'))),
         h('h3', { class: 'device-group' }, 'Family contacts'),
-        people.length ? h('div', { class: 'em-contacts' }, ...people.map((c) => h('div', { class: 'em-contact' },
-          h('div', { class: 'small muted' }, c.extra.role || 'Contact'), h('div', { class: 'medium' }, c.title), h('div', { class: 'em-phone' }, c.extra.phone))))
-          : h('p', { class: 'muted' }, 'Add contacts with phone numbers in Family hub → Contacts (choose "Emergency" for the most important).'),
+        people.length ? h('div', { class: 'em-contacts' }, ...people.map((c) => h('button', { class: 'em-contact', onClick: () => callSheet(c.title, c.extra.phone) },
+          h('div', { class: 'small muted' }, c.extra.role || 'Contact'), h('div', { class: 'medium' }, c.title), h('div', { class: 'em-phone' }, `📞 ${c.extra.phone}`))))
+          : h('p', { class: 'muted' }, 'Add contacts with phone numbers in Family → Contacts (choose "Emergency" for the most important).'),
         h('h3', { class: 'device-group' }, 'Good to know'),
         notes.length ? h('div', { class: 'record-list' }, ...notes.map((n) => h('div', { class: 'record-row' }, h('span', { class: 'icon' }, n.extra.emoji || '🏠'),
           h('div', { class: 'record-main' }, h('div', { class: 'medium' }, n.title), n.body ? h('div', { class: 'small' }, n.body) : null))))
-          : h('p', { class: 'muted' }, 'Add things like where the stopcock and fuse box are in Family hub → Household info.'));
+          : h('p', { class: 'muted' }, 'Add things like where the stopcock and fuse box are in House → Household info.'));
     } catch (e) { toast(/** @type {Error} */ (e).message); }
   };
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
-      h('span', { class: 'title' }, '🚨 Emergency'),
+      h('span', { class: 'title' }, 'Emergency'),
       h('span', { class: 'spacer' })),
     body));
   load();

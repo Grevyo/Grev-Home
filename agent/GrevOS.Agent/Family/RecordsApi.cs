@@ -79,6 +79,11 @@ public static partial class AgentHost
             return Results.Ok(records.Complete(id, DateOnly.FromDateTime(DateTime.Now)));
         });
 
+        // Doses to be reminded of today, and ticking one as taken. No PIN: neither says what the medicine is.
+        api.MapGet("/medicines/doses", (RecordsService records) => Results.Ok(records.Doses(DateOnly.FromDateTime(DateTime.Now))));
+        api.MapPost("/medicines/{id}/taken", (string id, DoseTaken request, RecordsService records) =>
+            records.TakeDose(id, DateOnly.FromDateTime(DateTime.Now), request.Time ?? "", request.Taken ?? true) ? Results.Ok(new { saved = true }) : Results.NotFound());
+
         // Bills and medicines open for ten minutes after an admin's PIN.
         // The next bin day, for the lock screen ("Bins out tonight") and the assistant.
         api.MapGet("/bins/next", (RecordsService records) =>
@@ -186,6 +191,12 @@ public static partial class AgentHost
             return (null, "Choose the days it's needed.");
         if (kind == "plant" && extra.TryGetValue("everyDays", out var every) && (!int.TryParse(every, out var n) || n is < 1 or > 365))
             return (null, "Water every 1 to 365 days.");
+        if (extra.TryGetValue("remind", out var remind))
+        {
+            var times = remind.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct().Order(StringComparer.Ordinal).ToList();
+            if (times.Count > 8 || times.Any(t => !System.Text.RegularExpressions.Regex.IsMatch(t, @"^(?:[01]\d|2[0-3]):[0-5]\d$"))) return (null, "Choose up to eight times, e.g. 08:00.");
+            extra["remind"] = string.Join(',', times);
+        }
         var now = DateTimeOffset.UtcNow;
         return (new FamilyRecord(id, kind, title, body, date, repeat, r.Amount, r.MemberId, r.Pinned ?? false, r.Done ?? false, extra, now, now), null);
     }
@@ -193,6 +204,8 @@ public static partial class AgentHost
 
 public sealed record RecordRequest(string? Title, string? Body, string? Date, string? Repeat, double? Amount, string? MemberId,
     bool? Pinned, bool? Done, Dictionary<string, string>? Extra);
+
+public sealed record DoseTaken(string? Time, bool? Taken);
 
 public sealed record OwedRequest(string? MemberId, string? Reward, string? FromId);
 
