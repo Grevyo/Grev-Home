@@ -1,4 +1,7 @@
 #welcome {
+  /* The artwork already scales to the viewport. Cancel the body's tablet
+     and text zoom here so it isn't enlarged a second time. */
+  zoom: calc(1 / var(--zoom, 1));
   --scene: min(70.83vw, 88vh);
   position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
   width: 100%; height: 100%; max-width: none; max-height: none; overflow: hidden;
@@ -18,7 +21,7 @@
   width: 100%; filter: invert(1) hue-rotate(180deg) saturate(1.4);
   animation: welcome-float 4s ease-in-out infinite alternate;
 }
-#welcome .village { top: 14%; animation: welcome-away .88s 6.28s both; }
+#welcome .village { top: 12%; animation: welcome-away .88s 6.28s both; }
 #welcome svg { height: var(--scene); width: auto; }
 #welcome :is(.grow, .arrive, .roof, .glint, .wag) { transform-box: fill-box; transform-origin: center bottom; }
 #welcome .grow { animation: welcome-grow .52s cubic-bezier(.22,.84,.4,1.22) both; }
