@@ -217,6 +217,12 @@ public sealed class GrevMindLinkTests(AgentFixture agent) : IClassFixture<AgentF
         agent.Feeds.Responses[Server + "/grevmind/v1/requests"] = (HttpStatusCode.OK, """{"summary":"I'll remember that Sam likes jazz."}""");
         Assert.Equal("I'll remember that Sam likes jazz.", (await ai.AskAsync("remember that Sam likes jazz", [], null, null, default)).Reply);
         Assert.False(GrevMindLink.IsMemory("remember to put the bins out"));
+        Assert.True(GrevMindLink.IsMemory("Forget my favourite colour."));
+        Assert.False(GrevMindLink.IsMemory("forget my dentist appointment"));
+        AiMessage[] colour = [new("user", "What's my favourite colour?"), new("assistant", "Blue.")], meeting = [new("user", "What time's the dentist?"), new("assistant", "Ten past three.")];
+        Assert.True(GrevMindLink.CorrectsMemory("Actually, it's green now.", colour));
+        Assert.False(GrevMindLink.CorrectsMemory("Actually, it's at four now.", meeting));
+        Assert.False(GrevMindLink.CorrectsMemory("It's green.", colour));
     }
 
     [Fact]

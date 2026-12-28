@@ -39,9 +39,17 @@ public sealed partial class GrevMindLink(HomeStore store, IHttpClientFactory htt
     public bool Connected { get => Environment.TickCount64 < Interlocked.Read(ref _until); internal set => Interlocked.Exchange(ref _until, value ? Environment.TickCount64 + 60_000 : 0); }
 
     /// <summary>"Remember that…", "forget that…", "what do you remember?": GrevMind's own job. "Remember to…" is a reminder.</summary>
-    [GeneratedRegex(@"^\W*(?:(?:hey|ok|okay)\s+)?(?:grev(?:mind)?[,!]?\s+)?(?:(?:can|could)\s+you\s+)?(?:please\s+)?(?:remember\s+(?!to\b|when\b|the\s+time\b)|forget\s+(?:that|about)\s+|what\s+do\s+you\s+(?:remember|know)\s+about\s+(?:me|us)\b)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^\W*(?:(?:hey|ok|okay)\s+)?(?:grev(?:mind)?[,!]?\s+)?(?:(?:can|could)\s+you\s+)?(?:please\s+)?(?:remember\s+(?!to\b|when\b|the\s+time\b)|forget\s+(?:(?:that|about)\s+|(?:my|our)\s+(?:favourite|birthday|nickname|middle name|job|shoe size|bin day)\b)|what\s+do\s+you\s+(?:remember|know)\s+about\s+(?:me|us)\b)", RegexOptions.IgnoreCase)]
     private static partial Regex MemoryPattern();
     public static bool IsMemory(string text) => MemoryPattern().IsMatch(text);
+
+    /// <summary>"Actually, it's green now", straight after talking about something it may remember.</summary>
+    [GeneratedRegex(@"^\W*(?:(?:no|actually|sorry|wait)[,.]?\s+)+(?:it['’]?s|it is|make (?:that|it))\s+\S", RegexOptions.IgnoreCase)]
+    private static partial Regex CorrectionPattern();
+    [GeneratedRegex(@"\b(?:my|our|\w+['’]s)\s+(?:favourite|birthday|nickname|middle name|job|shoe size|bin day)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex RememberedThing();
+    public static bool CorrectsMemory(string text, IReadOnlyList<AiMessage> history) =>
+        CorrectionPattern().IsMatch(text) && history.LastOrDefault(m => m.Role == "user") is { } last && RememberedThing().IsMatch(last.Content);
 
     /// <summary>Where GrevMind would be: the AI's own address without its /v1. Only when the household is shared with it.</summary>
     internal string? Address()
@@ -81,9 +89,11 @@ public sealed partial class GrevMindLink(HomeStore store, IHttpClientFactory htt
             ? [.. (found["memories"] as JsonArray ?? []).Select(m => m?["text"]?.ToString()).OfType<string>()] : [];
 
     /// <summary>A memory to keep or forget, or asked about: GrevMind's own answer.</summary>
-    public async Task<AiReply> MemoryAsync(string text, string? member, CancellationToken ct)
+    public async Task<AiReply> MemoryAsync(string text, string? member, CancellationToken ct, string? before = null)
     {
-        var said = await PostAsync("requests", new JsonObject { ["text"] = text, ["member"] = member, ["id"] = Guid.NewGuid().ToString("N") }, TimeSpan.FromSeconds(10), ct) is (_, { } body) ? body["summary"]?.ToString() : null;
+        var history = new JsonArray();
+        if (before is not null) history.Add(new JsonObject { ["role"] = "user", ["content"] = before });
+        var said = await PostAsync("requests", new JsonObject { ["text"] = text, ["member"] = member, ["id"] = Guid.NewGuid().ToString("N"), ["history"] = history }, TimeSpan.FromSeconds(10), ct) is (_, { } body) ? body["summary"]?.ToString() : null;
         return said is null ? new AiReply("I can't reach GrevMind's memory just now, so nothing was changed.", "error", []) : new AiReply(said, "grevos", []);
     }
 
