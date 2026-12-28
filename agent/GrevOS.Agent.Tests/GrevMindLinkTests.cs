@@ -226,6 +226,30 @@ public sealed class GrevMindLinkTests(AgentFixture agent) : IClassFixture<AgentF
     }
 
     [Fact]
+    public async Task The_dots_voice_is_grevminds_to_list_try_and_choose()
+    {
+        agent.Feeds.Responses[Server + "/grevmind/v1/voices"] = (HttpStatusCode.OK, """{"chosen":"kokoro:26","voices":[{"id":"kokoro:26","name":"George"}]}""");
+        Assert.Equal("kokoro:26", (await agent.Client.GetFromJsonAsync<JsonElement>("/api/dots/speech")).GetProperty("chosen").GetString());
+        agent.Feeds.Responses[Server + "/grevmind/v1/voices/use"] = (HttpStatusCode.OK, """{"ok":true}""");
+        Assert.Equal(HttpStatusCode.OK, (await agent.Client.PostAsJsonAsync("/api/dots/speech/use", new { id = "kokoro:21" })).StatusCode);
+        Assert.Contains("kokoro:21", agent.Feeds.Seen.Last(s => s.Url == Server + "/grevmind/v1/voices/use").Body);
+        // What went wrong is said in GrevMind's words, and an older GrevMind or none at all is said plainly.
+        async Task<string> Wrong(string what, object body)
+        {
+            var got = await agent.Client.PostAsJsonAsync("/api/dots/speech/" + what, body);
+            Assert.Equal(HttpStatusCode.BadRequest, got.StatusCode);
+            return await got.Content.ReadAsStringAsync();
+        }
+        agent.Feeds.Responses[Server + "/grevmind/v1/voices/use"] = (HttpStatusCode.OK, """{"error":"Get that voice first."}""");
+        Assert.Contains("Get that voice first", await Wrong("use", new { id = "piper:x" }));
+        agent.Feeds.Responses[Server + "/grevmind/v1/voices/try"] = (HttpStatusCode.NotFound, "{}");
+        Assert.Contains("needs updating", await Wrong("try", new { id = "kokoro:21", text = "Hi" }));
+        agent.Feeds.Responses[Server + "/grevmind/v1/voices/get"] = ((HttpStatusCode)0, "");
+        Assert.Contains("reached", await Wrong("get", new { id = "kokoro:21" }));
+        Assert.Contains("Choose a voice", await Wrong("use", new { }));
+    }
+
+    [Fact]
     public async Task A_change_the_ai_only_says_it_made_is_never_passed_on()
     {
         // Told it hasn't, it does it properly.

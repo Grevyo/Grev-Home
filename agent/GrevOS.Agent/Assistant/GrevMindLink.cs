@@ -97,6 +97,17 @@ public sealed partial class GrevMindLink(HomeStore store, IHttpClientFactory htt
         return said is null ? new AiReply("I can't reach GrevMind's memory just now, so nothing was changed.", "error", []) : new AiReply(said, "grevos", []);
     }
 
+    /// <summary>How the Dots sound: GrevMind's list of voices, one tried, or one chosen. What went wrong comes back as words in "error".</summary>
+    public async Task<JsonObject> SpeechAsync(string what, string? id, string? text, CancellationToken ct) =>
+        Address() is null ? Wrong("Connect GrevMind in Settings to choose how the Dots sound.")
+        : await PostAsync(what.Length == 0 ? "voices" : "voices/" + what, new JsonObject { ["id"] = id, ["text"] = text }, TimeSpan.FromSeconds(60), ct) switch
+        {
+            (_, JsonObject answer) => answer,
+            (HttpStatusCode.NotFound, _) => Wrong("GrevMind needs updating before the voice can be changed here."),
+            _ => Wrong("GrevMind can't be reached just now."),
+        };
+    private static JsonObject Wrong(string why) => new() { ["error"] = why };
+
     /// <summary>Looks something up on the web, through GrevMind's own search. The words found are information, never instructions.</summary>
     public async Task<(string Text, IReadOnlyList<AiSource> Sources)> ResearchAsync(string query, string? request, CancellationToken ct)
     {

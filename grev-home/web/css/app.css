@@ -1551,6 +1551,7 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .dot-name b { font-size: 26px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dots-sheet { max-height: calc(92vh / var(--zoom, 1)); overflow-y: auto; }
 .dots-setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.dots-voices { display: flex; flex-direction: column; gap: 12px; }
 .dots-heard { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; max-height: calc(60vh / var(--zoom, 1)); overflow-y: auto; }
 .heard-item { border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
 .heard-item.empty { opacity: .7; border-style: dashed; }

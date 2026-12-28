@@ -55,6 +55,18 @@ public static partial class AgentHost
             return dots.Send(id, command with { Text = text }) ? Results.Ok(new { sent = true }) : Results.NotFound();
         });
 
+        // How the Dots sound. GrevMind has the voices, so this only passes on what it says.
+        api.MapGet("/dots/speech", (GrevOS.Agent.Assistant.GrevMindLink mind, CancellationToken ct) => Speech(mind, "", null, ct));
+        foreach (var what in new[] { "try", "use", "get" })
+            api.MapPost("/dots/speech/" + what, (DotSpeech request, GrevOS.Agent.Assistant.GrevMindLink mind, CancellationToken ct) => Speech(mind, what, request, ct));
+        static async Task<IResult> Speech(GrevOS.Agent.Assistant.GrevMindLink mind, string what, DotSpeech? request, CancellationToken ct)
+        {
+            if (request is { Id: not { Length: > 0 and < 100 } }) return Problem("Choose a voice.");
+            var text = request?.Text?.Trim() is { Length: > 0 } words ? words[..Math.Min(200, words.Length)] : null;
+            var said = await mind.SpeechAsync(what, request?.Id, text, ct);
+            return said["error"]?.ToString() is { } wrong ? Problem(wrong) : Results.Ok(said);
+        }
+
         // Announcements: something for the Dots to say, on all of them or the ones chosen.
         api.MapPost("/dots/announce", (DotAnnounce request, DotsService dots) =>
         {
@@ -241,3 +253,5 @@ public sealed record VoiceRequest(string? GrevId, string? AdminGrevId = null, st
 public sealed record SoundOutRequest(string? Dot);
 public sealed record DotHeardClear(string? Dot);
 public sealed record DotAnnounce(string? Text, IReadOnlyList<string>? Dots = null);
+/// <summary>A voice for the Dots, and what to say when it's only being tried.</summary>
+public sealed record DotSpeech(string? Id, string? Text = null);

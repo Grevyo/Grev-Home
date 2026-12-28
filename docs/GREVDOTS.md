@@ -7,7 +7,7 @@ added, every call sends its key in the `X-GrevDot-Key` header. Its speech servic
 | --- | --- | --- |
 | openWakeWord | 10400 | wake word (Wyoming): `grevmind` (ours, from `--custom-model-dir /custom`), alexa, hey_jarvis, hey_mycroft, hey_rhasspy |
 | Whisper | 10300 | speech to text (Wyoming) |
-| Piper | 10200 | text to speech (Wyoming) |
+| GrevMind’s voice service | 10200 | text to speech (Wyoming), in the voice chosen in GrevDots → Voice. It speaks as Alba (Piper) if that one fails, and ignores the voice a Dot asks for |
 | Voice ID | 10500 | who's talking: `POST /embed` with 16 kHz 16-bit mono audio (WAV, or raw PCM with `?rate=`) → `{ "embedding": [256 numbers], "seconds": n }` |
 | Audio | 10600 | a song's sound: `GET /audio/<YouTube video id>` streams MP3 (it starts after a few seconds) |
 
