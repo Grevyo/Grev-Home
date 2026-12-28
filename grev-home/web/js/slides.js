@@ -378,6 +378,8 @@ export function slides(changed) {
     now: () => [items, showingAt],
     /** @param {Record<string, string>} chosen */
     play(chosen) {
+      // Keep the chosen photos, playback and timing, but skip decorative motion.
+      if (chosen.animation === 'off') chosen = { ...chosen, swap: 'cut', pan: '' };
       el.dataset.swap = chosen.swap || '';
       el.dataset.fit = chosen.fit || '';
       const wanted = JSON.stringify([...photoKeys.map(k => chosen[k]), chosen.preload, chosen.every, chosen.order, chosen.videos, chosen.layout, chosen.motion, chosen.still, chosen.pan, chosen.fit]);

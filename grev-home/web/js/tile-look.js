@@ -2,6 +2,7 @@
 // How a tile looks: chosen by holding it, and kept with the page's layout.
 import { h, colourPicker, openKeyboard } from './ui.js';
 import { openEmojiSheet } from './emoji.js';
+import { motionAllowed, playTile } from './tile-moments.js';
 
 /** @typedef {[string, string, [string, string][] | ((now: string) => Promise<string | null>), ('many' | ((v: string) => string))?]} Choice
  *   what it changes, its name, and the values to choose from (the first is standard), or something that asks; then 'many' if several
@@ -28,6 +29,7 @@ const SIZES = [['1x1', 'Tiny'], ['2x2', 'Small'], ['4x2', 'Wide'], ['2x4', 'Tall
 
 /** @param {HTMLElement} el @param {Record<string, string>} look */
 export function dress(el, look) {
+  if (el.classList.contains('tile')) el.dataset.animation = look.animation || '';
   for (const [what] of LOOKS) el.toggleAttribute(`data-look-${what}`, false);
   for (const [what] of LOOKS) if (look[what]) el.setAttribute(`data-look-${what}`, look[what]);
   el.toggleAttribute('data-look-ink', !!look.ink);
@@ -46,13 +48,16 @@ export function dress(el, look) {
  */
 export function chooseLook(el, { name, look, size, own, only, groups, rest }, change, closed) {
   const looks = LOOKS.filter(([what]) => !only || only.includes(what));
-  const close = () => { layer.remove(); closed(); };
+  let refresh = 0;
+  const close = () => { clearTimeout(refresh); changes.disconnect(); layer.remove(); closed(); };
   const layer = h('div', { class: 'assistant-layer look-layer', onClick: (/** @type {Event} */ e) => { if (e.target === layer) close(); } });
   const preview = h('div', { class: 'look-preview' });
   /** Shows the tile as it is now, made to fit. */
   const show = () => {
+    clearTimeout(refresh);
+    refresh = 0;
     const copy = /** @type {HTMLElement} */ (el.cloneNode(true));
-    copy.querySelectorAll('.tile-edit, .tile-size, .tile-move').forEach((x) => x.remove());
+    copy.querySelectorAll('.tile-edit, .tile-size, .tile-move, .tile-moment, .passing .moment').forEach((x) => x.remove());
     copy.classList.remove('pressed', 'dragging'); // or it changes size
     Object.assign(copy.style, { width: `${el.offsetWidth}px`, height: `${el.offsetHeight}px` });
     const frame = h('div', null, copy);
@@ -61,6 +66,11 @@ export function chooseLook(el, { name, look, size, own, only, groups, rest }, ch
     frame.style.transform = `translate(-50%, -50%) scale(${Math.min(1, room.width / size.width, room.height / size.height)})`;
   };
   const options = h('div', { class: 'look-options' });
+  const isTile = el.hasAttribute('data-tile');
+  const replay = () => {
+    const sample = preview.querySelector('.tile');
+    if (sample instanceof HTMLElement) playTile(sample);
+  };
   /** @param {Record<string, string>} next @param {string} [nextSize] */
   const set = (next, nextSize = size) => {
     look = Object.fromEntries(Object.entries(next).filter(([, v]) => v));
@@ -68,6 +78,7 @@ export function chooseLook(el, { name, look, size, own, only, groups, rest }, ch
     look = change(look, size) || look;
     draw();
     show();
+    if (isTile) replay();
   };
   /** @param {string} title @param {[string, string][]} values @param {string} on @param {(v: string) => void} pick */
   const row = (title, values, on, pick) => h('div', null, h('p', { class: 'muted' }, title),
@@ -108,7 +119,11 @@ export function chooseLook(el, { name, look, size, own, only, groups, rest }, ch
       [look.back, look.behind].some((b) => b === 'colour' || b === 'fade') ? colour('paper', 'Background colour') : '',
       ['thin', 'thick', 'dashed', 'glow'].includes(look.edge) ? colour('line', 'Outline colour') : '', colour('ink', 'Text colour')];
     const loose = groups ? choices.filter(([id]) => !Object.values(groups).some((keys) => keys.includes(id))).map(choiceRow) : [];
-    options.replaceChildren(...(groups ? [
+    const animation = h('div', { class: 'tile-animation-choice' },
+      row('Animation', [['', 'Animated'], ['often', 'Often'], ['off', 'Off']], look.animation || '', (animation) => set({ ...look, animation })),
+      !motionAllowed() ? h('p', { class: 'muted' }, 'Reduced motion is on. Animations are paused.') :
+        look.animation === 'off' ? '' : h('button', { class: 'ghost', onClick: () => { show(); replay(); } }, '▶ Replay'));
+    options.replaceChildren(isTile ? animation : '', ...(groups ? [
       ...(rest && loose.length ? [section(rest, loose)] : []),
       ...Object.entries(groups).flatMap(([name, keys]) => {
         const rows = choices.filter(([id]) => keys.includes(id)).map(choiceRow);
@@ -124,7 +139,14 @@ export function chooseLook(el, { name, look, size, own, only, groups, rest }, ch
       h('button', { class: 'primary', onClick: close }, 'Done'))));
   document.body.append(layer);
   show();
+  if (isTile) replay();
   // What the tile shows can load later.
-  const changes = new MutationObserver(() => { if (layer.isConnected) show(); else changes.disconnect(); });
+  const changes = new MutationObserver(() => {
+    if (!layer.isConnected) changes.disconnect();
+    else if (preview.getAnimations({ subtree: true }).some(a => a.playState === 'running')) {
+      // A clock tick or late response mustn't interrupt a replay or get lost.
+      if (!refresh) refresh = window.setTimeout(() => { if (layer.isConnected) show(); }, 2500);
+    } else show();
+  });
   changes.observe(el, { childList: true, characterData: true, subtree: true });
 }
