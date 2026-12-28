@@ -10,6 +10,7 @@ import { adminApproval } from '../admin.js';
 import { qrCanvas } from '../qr.js';
 import { drawingOf, voiceOf, heard, wordsOf } from '../note-media.js';
 import { tileMoments } from '../tile-moments.js';
+import { setScene } from '../tile-scenes.js';
 
 /**
  * @typedef {{ id: string, kind: string, title: string, body: string | null, date: string | null, repeat: string, amount: number | null,
@@ -546,6 +547,7 @@ export function renderHub(root) {
       return h('button', { class: 'tile launch', 'data-tile': motion[k] || k, onClick: () => openRecords(k) },
         h('span', { class: 'icon' }, info.icon), h('div', { class: 'medium' }, info.name), h('div', { class: 'small' }, info.locked ? `🔒 ${info.blurb}` : info.blurb));
     }));
+  for (const el of tiles.children) if (el instanceof HTMLElement) setScene(el, el.dataset.tile || '');
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
       h('span', { class: 'title' }, 'Family hub'),

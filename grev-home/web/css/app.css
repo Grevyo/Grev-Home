@@ -330,6 +330,161 @@ html.in-app .bars-back {
 .live-bars i:nth-child(4) { animation-duration: 1.5s; }
 @keyframes bars { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
 html.theme-contrast .sky { display: none; }
+/* The moving picture that fills a tile (tile-scenes.js). Things are placed and sized by the tile, so it fits any shape.
+   Off its screen it isn't drawn at all. */
+.scene { display: none; position: absolute; inset: 0; overflow: hidden; container-type: size; content-visibility: auto; pointer-events: none; text-shadow: none; }
+.scene b { position: absolute; inset: 0; background: 0 0 / 100% 100% no-repeat; }
+.scene .scene-back { background: 0 0 / 64px 64px; }
+.scene .scene-floor { top: 60%; }
+.scene .scene-line { top: auto; }
+.scene .thing { --u: min(1cqh, 0.75cqw); position: absolute; }
+.scene i { position: absolute; inset: 0; background: 0 0 / 100% 100% no-repeat; animation: 3s ease-in-out infinite; }
+/* Darker where the words are. */
+.scene::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, rgba(6, 10, 34, 0.6), rgba(6, 10, 34, 0.42) 50%, rgba(6, 10, 34, 0.12)); }
+.launch > .scene::after { background: linear-gradient(transparent 38%, rgba(6, 10, 34, 0.5) 62%, rgba(6, 10, 34, 0.78)); }
+html:not(.theme-contrast) .tile.with-scene:not([data-look-back], [data-board='cork'], [data-board='slate'], [data-board='white'], .pictured, .showing, .with-sky) {
+  --text: #fff; --muted: rgba(255, 255, 255, 0.88); --panel: rgba(8, 16, 46, 0.5); --panel-solid: #14204a; --line: rgba(255, 255, 255, 0.28);
+  color: #fff; text-shadow: 0 1px 5px rgba(0, 6, 30, 0.7);
+  > .scene { display: block; }
+  > :not(.scene, .tile-edit, .tile-size, .tile-move, .tile-moment, .tile-photo, .sky, .photo-words) { position: relative; }
+  &.launch { justify-content: flex-end; }
+  &.launch > :is(.icon, .app-icon) { margin-bottom: auto; }
+  &.launch.short { justify-content: flex-start; }
+  &.launch.short > :is(.icon, .app-icon) { margin-bottom: 0; }
+  &.launch.short:not(.tiny) > .scene::after { background: linear-gradient(90deg, rgba(6, 10, 34, 0.7), transparent 70%); }
+  &.launch > .icon:has(.tear-off) { font-size: 42px; }
+  &:not(.own-symbol) > .icon:not(:has(.app-icon, .live-time, .live-bars, .tear-off)) { display: none; }
+  /* On the smallest ones, just the picture. */
+  &:is(.tiny, [data-show='icon']) .hero { left: 50%; bottom: 16%; scale: 1.2; }
+  &:is(.tiny.short, [data-show='icon']) > .scene::after { display: none; }
+  &.tiny.short > .medium { display: none; }
+}
+.calm .scene i, .tiles.editing .scene i, [data-animation="off"] .scene i { animation-play-state: paused; }
+.calm.stir-often [data-animation="often"] .scene i { animation-play-state: running; }
+.scene .m-bob { animation-name: scene-bob; animation-direction: alternate; }
+@keyframes scene-bob { from { transform: translateY(3%); } to { transform: translateY(-6%); } }
+.scene .m-sway { animation-name: scene-sway; animation-direction: alternate; transform-origin: 50% 100%; }
+@keyframes scene-sway { from { transform: rotate(-5deg); } to { transform: rotate(5deg); } }
+.scene .m-swayglow { animation-name: scene-swayglow; animation-direction: alternate; transform-origin: 50% 100%; }
+@keyframes scene-swayglow { from { transform: rotate(-5deg); opacity: .35; } to { transform: rotate(5deg); opacity: 1; } }
+.scene .m-swing { animation-name: scene-swing; animation-direction: alternate; transform-origin: 50% 0; }
+@keyframes scene-swing { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
+.scene .m-tilt { animation-name: scene-tilt; animation-direction: alternate; }
+@keyframes scene-tilt { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
+.scene .m-spin { animation-name: scene-spin; animation-timing-function: linear; }
+@keyframes scene-spin { to { transform: rotate(360deg); } }
+.scene .m-back { animation-name: scene-back; animation-timing-function: linear; }
+@keyframes scene-back { to { transform: rotate(-360deg); } }
+.scene .m-pulse { animation-name: scene-pulse; animation-direction: alternate; }
+@keyframes scene-pulse { from { transform: scale(.95); } to { transform: scale(1.08); } }
+.scene .m-glow { animation-name: scene-glow; animation-direction: alternate; }
+@keyframes scene-glow { from { opacity: .25; } to { opacity: 1; } }
+.scene .m-blink { animation-name: scene-blink; }
+@keyframes scene-blink { 0%,90%,100% { transform: none; } 95% { transform: scaleY(.1); } }
+.scene .m-blinkbob { animation-name: scene-blinkbob; animation-direction: alternate; }
+@keyframes scene-blinkbob { from { transform: translateY(3%); } 44% { transform: translateY(-1%); } 48% { transform: translateY(-1.4%) scaleY(.1); } 52% { transform: translateY(-1.8%); } to { transform: translateY(-6%); } }
+.scene .m-ring { animation-name: scene-ring; }
+@keyframes scene-ring { 0%,50%,100% { transform: none; } 55%,67%,79% { transform: rotate(13deg); } 61%,73%,85% { transform: rotate(-13deg); } 91% { transform: rotate(5deg); } }
+.scene .m-hop { animation-name: scene-hop; transform-origin: 50% 100%; }
+@keyframes scene-hop { 0%,50%,100% { transform: none; } 56% { transform: scale(1.06,.9); } 66% { transform: translateY(-11%) scale(.98,1.02); } 76% { transform: scale(1.05,.93); } 84% { transform: translateY(-4%); } 90% { transform: none; } }
+.scene .m-rise { animation-name: scene-rise; animation-timing-function: linear; }
+@keyframes scene-rise { from { transform: translateY(0) rotate(-6deg); opacity: 0; } 12% { opacity: 1; } 50% { transform: translateY(-45cqh) rotate(7deg); } 80% { opacity: .9; } to { transform: translateY(-95cqh) rotate(-6deg); opacity: 0; } }
+.scene .m-fall { animation-name: scene-fall; animation-timing-function: linear; }
+@keyframes scene-fall { from { transform: translateY(-105cqh) rotate(-20deg); opacity: 1; } 85% { opacity: 1; } to { transform: translateY(0) rotate(40deg); opacity: 0; } }
+.scene .m-leaf { animation-name: scene-leaf; animation-timing-function: linear; }
+@keyframes scene-leaf { from { transform: translate(0,-105cqh) rotate(-30deg); } 25% { transform: translate(60%,-78cqh) rotate(25deg); } 50% { transform: translate(-30%,-52cqh) rotate(-25deg); } 75% { transform: translate(60%,-26cqh) rotate(25deg); opacity: 1; } to { transform: none; opacity: 0; } }
+.scene .m-cross { animation-name: scene-cross; animation-timing-function: linear; transform: translateX(30cqw); }
+@keyframes scene-cross { from { transform: translateX(-60%); } to { transform: translateX(calc(100cqw + 60%)); } }
+.scene .m-visit { animation-name: scene-visit; animation-timing-function: linear; transform: translateX(-120%); }
+@keyframes scene-visit { from { transform: translateX(-60%); } 45%,to { transform: translateX(calc(100cqw + 60%)); } }
+.scene .m-whoosh { animation-name: scene-whoosh; animation-timing-function: linear; transform: translateX(-120%); }
+@keyframes scene-whoosh { from { transform: translateX(calc(100cqw + 60%)); } to { transform: translateX(-120%); } }
+.scene .m-shoot { animation-name: scene-shoot; animation-timing-function: linear; opacity: 0; }
+@keyframes scene-shoot { 0%,80% { transform: translate(-100%,-70%); opacity: 0; } 84% { opacity: 1; } 96%,to { transform: translate(250%,175%); opacity: 0; } }
+.scene .m-pop { animation-name: scene-pop; }
+@keyframes scene-pop { 0%,30% { transform: scale(0); } 36% { transform: scale(1.2); } 40%,86% { transform: none; opacity: 1; } 94%,to { transform: scale(1); opacity: 0; } }
+.scene .m-splat { animation-name: scene-splat; }
+@keyframes scene-splat { 0% { transform: scale(0); opacity: .85; } 8% { transform: scale(1.15); } 12% { transform: none; } 80% { transform: none; opacity: .85; } to { transform: scale(1.05); opacity: 0; } }
+.scene .m-burst { animation-name: scene-burst; opacity: 0; }
+@keyframes scene-burst { 0%,45% { transform: scale(.1); opacity: 0; } 50% { opacity: 1; } 72% { transform: scale(.95); opacity: 1; } 90%,to { transform: scale(1.08); opacity: 0; } }
+.scene .m-ripple { animation-name: scene-ripple; animation-timing-function: linear; opacity: 0; }
+@keyframes scene-ripple { from { transform: scale(.25); opacity: .8; } to { transform: scale(1); opacity: 0; } }
+.scene .m-wave { animation-name: scene-wave; animation-direction: alternate; transform-origin: 50% 100%; }
+@keyframes scene-wave { from { transform: rotate(-9deg); } to { transform: rotate(10deg); } }
+.scene .m-nod { animation-name: scene-nod; animation-direction: alternate; transform-origin: 50% 100%; }
+@keyframes scene-nod { from { transform: none; } to { transform: rotate(3deg) scale(1.02,.97); } }
+.scene .m-nudge { animation-name: scene-nudge; animation-direction: alternate; }
+@keyframes scene-nudge { from { transform: translate(-2%,1%); } to { transform: translate(2%,-1%); } }
+.scene .m-slide { animation-name: scene-slide; animation-direction: alternate; }
+@keyframes scene-slide { from { transform: translateX(-7%); } to { transform: translateX(7%); } }
+.scene .m-rattle { animation-name: scene-rattle; transform-origin: 50% 100%; }
+@keyframes scene-rattle { 0%,55%,100% { transform: none; } 62%,78% { transform: translateY(-2%) rotate(3deg); } 70%,86% { transform: translateY(-3%) rotate(-3deg); } }
+.scene .m-flicker { animation-name: scene-flicker; animation-direction: alternate; transform-origin: 50% 100%; }
+@keyframes scene-flicker { from { transform: scale(1,.88); opacity: .85; } to { transform: scale(.92,1.12); } }
+.scene .m-lift { animation-name: scene-lift; }
+@keyframes scene-lift { 0%,30%,100% { transform: none; } 42%,80% { transform: rotate(24deg) translateY(-6%); } }
+.scene .m-lid { animation-name: scene-lid; }
+@keyframes scene-lid { 0%,50%,100% { transform: none; } 60% { transform: translateY(-14%) rotate(-6deg); } 70% { transform: translateY(-3%) rotate(3deg); } 80% { transform: translateY(-9%) rotate(-3deg); } }
+.scene .m-flap { animation-name: scene-flap; }
+@keyframes scene-flap { 0%,45%,100% { transform: none; } 55%,80% { transform: rotate(-32deg); } 88% { transform: rotate(3deg); } }
+.scene .m-dropin { animation-name: scene-dropin; animation-timing-function: ease-in; }
+@keyframes scene-dropin { 0% { transform: translateY(-45cqh); opacity: 0; } 15% { opacity: 1; } 60% { transform: none; opacity: 1; } 72%,to { transform: translateY(28%); opacity: 0; } }
+.scene .m-write { animation-name: scene-write; }
+@keyframes scene-write { 0%,100% { transform: none; } 20% { transform: translate(-22%,7%); } 40% { transform: translate(-4%,12%); } 60% { transform: translate(-26%,20%); } 80% { transform: translate(-6%,24%); } }
+.scene .m-scribble { animation-name: scene-scribble; }
+@keyframes scene-scribble { 0%,100% { transform: none; } 15% { transform: translate(-30%,-6%) rotate(-6deg); } 30% { transform: translate(-12%,6%); } 50% { transform: translate(-52%,2%) rotate(-8deg); } 70% { transform: translate(-30%,12%); } 85% { transform: translate(-10%,4%) rotate(4deg); } }
+.scene .m-page { animation-name: scene-page; animation-timing-function: linear; }
+@keyframes scene-page { 0%,30% { transform: none; } 58% { transform: scaleX(.02) skewY(-8deg); } 86%,to { transform: scaleX(-1); } }
+.scene .m-turn { animation-name: scene-turn; }
+@keyframes scene-turn { 0%,86% { transform: none; } to { transform: rotate(180deg); } }
+.scene .m-toss { animation-name: scene-toss; }
+@keyframes scene-toss { 0%,100% { transform: none; } 15% { transform: translateY(4%); } 50% { transform: translateY(-52%) rotate(180deg); } 85% { transform: rotate(360deg); } }
+.scene .m-raise { animation-name: scene-raise; }
+@keyframes scene-raise { 0%,100% { transform: translateY(45%); } 35%,65% { transform: none; } 50% { transform: rotate(5deg); } }
+.scene .m-sweep { animation-name: scene-sweep; animation-direction: alternate; }
+@keyframes scene-sweep { from { transform: rotate(-13deg); } to { transform: rotate(14deg); } }
+.scene .m-bars { animation-name: scene-bars; animation-direction: alternate; transform-origin: 50% 100%; }
+@keyframes scene-bars { from { transform: scaleY(.2); } to { transform: scaleY(1); } }
+.scene .m-drip { animation-name: scene-drip; animation-timing-function: ease-in; }
+@keyframes scene-drip { from { transform: none; opacity: 0; } 20% { opacity: 1; } to { transform: translateY(400%); opacity: .3; } }
+.scene .m-plop { animation-name: scene-plop; animation-timing-function: ease-in; }
+@keyframes scene-plop { 0% { transform: scale(1); opacity: 0; } 30% { transform: none; opacity: 1; } to { transform: translateY(70%); opacity: 0; } }
+.scene .m-pour { animation-name: scene-pour; }
+@keyframes scene-pour { 0%,100% { transform: none; } 30%,75% { transform: rotate(-16deg); } }
+.scene .m-flutter { animation-name: scene-flutter; }
+@keyframes scene-flutter { 0%,100% { transform: none; } 20% { transform: translate(80%,-60%) scaleX(.6); } 40% { transform: translate(180%,10%) rotate(14deg); } 60% { transform: translate(260%,-70%) scaleX(.6); } 80% { transform: translate(120%,-110%) rotate(-14deg); } }
+.scene .m-peek { animation-name: scene-peek; }
+@keyframes scene-peek { 0%,40%,100% { transform: translateY(16%); } 55%,80% { transform: translateY(-12%) rotate(4deg); } }
+.scene .m-door { animation-name: scene-door; }
+@keyframes scene-door { 0%,18%,100% { transform: none; } 34%,82% { transform: scaleX(.16) skewY(-6deg); } }
+.scene .m-unlock { animation-name: scene-unlock; }
+@keyframes scene-unlock { 0%,42%,100% { transform: none; } 52%,84% { transform: translateY(-11%) rotate(14deg); } }
+.scene .m-drawer { animation-name: scene-drawer; }
+@keyframes scene-drawer { 0%,45%,100% { transform: none; } 58%,86% { transform: translateY(7%) scale(1.14); } }
+.scene .m-print { animation-name: scene-print; animation-timing-function: linear; }
+@keyframes scene-print { 0% { transform: translateY(66%); } 60%,88% { transform: none; opacity: 1; } to { transform: translateY(-30%); opacity: 0; } }
+.scene .m-float { animation-name: scene-float; animation-timing-function: linear; }
+@keyframes scene-float { 0% { transform: translate(-20%,-90cqh) rotate(-7deg); } 25% { transform: translate(20%,-62cqh) rotate(7deg); } 50% { transform: translate(-20%,-36cqh) rotate(-7deg); } 75%,96% { transform: none; opacity: 1; } to { transform: none; opacity: 0; } }
+.scene .m-drive { animation-name: scene-drive; animation-direction: alternate; }
+@keyframes scene-drive { from { transform: translateY(.6%); } to { transform: translateY(-1%); } }
+.scene .m-march { animation-name: scene-march; animation-direction: alternate; animation-timing-function: steps(6); }
+@keyframes scene-march { from { transform: translate(-90%,0); } to { transform: translate(90%,20%); } }
+.scene .m-channel { animation-name: scene-channel; animation-timing-function: steps(1); }
+@keyframes scene-channel { 0% { opacity: 1; } 30% { opacity: 0; } }
+.scene .m-channel2 { animation-name: scene-channel2; animation-timing-function: steps(1); opacity: 1; }
+@keyframes scene-channel2 { 0% { opacity: 0; } 30% { opacity: 1; } }
+.scene .m-tune { animation-name: scene-tune; animation-direction: alternate; }
+@keyframes scene-tune { from { transform: translateX(-4%); } to { transform: translateX(18%); } }
+.scene .m-awning { animation-name: scene-awning; animation-direction: alternate; }
+@keyframes scene-awning { from { transform: scaleY(.94); } to { transform: scaleY(1.05); } }
+.scene .m-hunt { animation-name: scene-hunt; }
+@keyframes scene-hunt { 0%,100% { transform: none; } 25% { transform: translate(-55%,-12%) rotate(-8deg); } 50% { transform: translate(-20%,-24%); } 75% { transform: translate(28%,-8%) rotate(8deg); } }
+.scene .m-flash { animation-name: scene-flash; opacity: 0; }
+@keyframes scene-flash { 0%,90%,to { transform: scale(.4); opacity: 0; } 93% { transform: scale(1.1); opacity: 1; } }
+.scene .m-clap { animation-name: scene-clap; }
+@keyframes scene-clap { 0%,60%,100% { transform: none; } 80% { transform: rotate(-26deg); } 88% { transform: none; } 92% { transform: rotate(-6deg); } }
+.scene .m-leap { animation-name: scene-leap; }
+@keyframes scene-leap { 0%,100% { transform: rotate(-38deg); } 50% { transform: rotate(30deg); } }
 /* How a tile was made to look (tile-look.js). */
 :is(.tile, .lock-clock, .moved-clock-part)[data-look-text='small'] { zoom: 0.8; }
 :is(.tile, .lock-clock, .moved-clock-part)[data-look-text='large'] { zoom: 1.3; }
@@ -1111,7 +1266,7 @@ html.theme-contrast .device-card.on, html.theme-contrast .points-card { backgrou
 /* Nothing behind a tile's choices moves, or is drawn. */
 body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .look-options { overscroll-behavior: contain; }
-.look-preview * { animation-play-state: paused !important; }
+.look-preview :not(.scene i) { animation-play-state: paused !important; }
 
 /* ---- Radio ---- */
 .filters { flex: none; }
@@ -1296,6 +1451,9 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .reminder-ok { font-size: 22px; padding: 10px 20px; border-radius: 14px; background: var(--accent); color: #001; font-weight: 600; }
 @keyframes reminder-in { from { transform: translateY(-30px); opacity: 0; } to { transform: none; opacity: 1; } }
 .hub-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: minmax(190px, auto); }
+.hub-tiles .tile { padding: 14px 16px; gap: 4px; }
+.hub-tiles .medium { font-size: 23px; line-height: 1.2; }
+.hub-tiles .small { font-size: 16px; }
 .tile.launch .icon { line-height: 1.1; }
 .tile.launch .icon .app-icon { width: 64px; height: 64px; display: flex; }
 .idea { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }

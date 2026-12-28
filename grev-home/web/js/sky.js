@@ -40,6 +40,12 @@ function stir(seconds) {
 stir(30);
 addEventListener('pointerdown', () => stir(30), { capture: true, passive: true });
 setInterval(() => { if (!document.hidden) stir(5); }, 60 * 1000);
+// A tile set to "Often" has another turn in between.
+setInterval(() => {
+  if (document.hidden) return;
+  document.documentElement.classList.add('stir-often');
+  setTimeout(() => document.documentElement.classList.remove('stir-often'), 6000);
+}, 20 * 1000);
 
 const DAY = 24 * 60;
 /** @param {Rgb} a @param {Rgb} b @param {number} t */

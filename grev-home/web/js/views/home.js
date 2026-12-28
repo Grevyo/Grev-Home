@@ -14,6 +14,7 @@ import { organiserScreen } from './organiser.js';
 import { editLockScreen } from '../lock-scene.js';
 import { appIcon, homeApps, openApp, defaultBrowser } from '../apps.js';
 import { chooseLook, dress, emojiOf } from '../tile-look.js';
+import { SCENE_CHOICES, hasScene, setScene } from '../tile-scenes.js';
 
 /**
  * @typedef {{ el: HTMLElement, stop?: () => void, choices?: import('../tile-look.js').Choice[] | ((look: Record<string, string>) => import('../tile-look.js').Choice[]), restyle?: (look: Record<string, string>) => void }} Tile
@@ -223,6 +224,7 @@ function tilePage(root, page, title, standard) {
       fit(id, el);
       dress(el, looks[id] || {});
       tell(tile, looks[id] || {});
+      setScene(el, id, looks[id], tiles.store[id]);
       el.querySelectorAll('.tile-edit, .tile-size, .tile-move').forEach((x) => x.remove());
       if (editing) {
         el.append(h('span', { class: 'tile-edit', onPointerdown: (/** @type {Event} */ e) => e.stopPropagation(), onClick: (/** @type {Event} */ e) => {
@@ -277,15 +279,18 @@ function tilePage(root, page, title, standard) {
     const tile = tiles.get(id);
     const { el } = tile;
     const name = el.querySelector('.label, .medium');
+    /** @param {NonNullable<Tile['choices']>} own @returns {(look: Record<string, string>) => import('../tile-look.js').Choice[]} */
+    const withScene = (own) => (look) => [...(id !== 'weather' && hasScene(id, tiles.store[id]?.colour) ? SCENE_CHOICES : []), ...(typeof own === 'function' ? own(look) : own)];
     let changed = false;
-    chooseLook(el, { name: id === 'clock' ? 'Clock' : (name && name.textContent) || 'Tile', look: looks[id] || {}, size: sizeOf(id, el).join('x'), groups: { Icon: ICON_GROUP, Sky: SKY_GROUP }, rest: 'What it shows', own: tile.choices || [...OPENER_SHOWN, ...ICON_SHOWN,
-      ['brand', id === 'browser' ? 'Browser badge' : (tiles.store[id]?.name || 'App') + ' badge', [['', 'Logo'], ['round', 'Round logo'], ['large', 'Large logo']]]] }, (look, size) => {
+    chooseLook(el, { name: id === 'clock' ? 'Clock' : (name && name.textContent) || 'Tile', look: looks[id] || {}, size: sizeOf(id, el).join('x'), groups: { 'Moving picture': SCENE_CHOICES.map(([what]) => what), Icon: ICON_GROUP, Sky: SKY_GROUP }, rest: 'What it shows', own: withScene(tile.choices || [...OPENER_SHOWN, ...ICON_SHOWN,
+      ['brand', id === 'browser' ? 'Browser badge' : (tiles.store[id]?.name || 'App') + ' badge', [['', 'Logo'], ['round', 'Round logo'], ['large', 'Large logo']]]]) }, (look, size) => {
       changed = true;
       looks[id] = look;
       if (size !== sizeOf(id, el).join('x')) sizes[id] = size;
       fit(id, el);
       dress(el, look);
       tell(tile, look);
+      setScene(el, id, look, tiles.store[id]);
     }, () => { if (changed && !editing) save(); });
   }
 
