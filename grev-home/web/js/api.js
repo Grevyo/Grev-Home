@@ -601,11 +601,12 @@ export const api = {
   setGuest: (guest) => request('PUT', '/api/guest', guest),
   /** @param {string} query */
   briefing: (query) => request('GET', `/api/briefing${query ? `?${query}` : ''}`),
-  /** Your own daily news: the latest, or an earlier one. @param {string} [id] */
-  news: (id) => request('GET', `/api/news${id ? `?id=${encodeURIComponent(id)}` : ''}`),
+  /** Your own news: the latest day's, week's or month's, or an earlier one. @param {string} [id] @param {string} [kind] */
+  news: (id, kind = 'day') => request('GET', `/api/news?${id ? `id=${encodeURIComponent(id)}` : `kind=${kind}`}`),
   /** @param {any} settings */
   saveNews: (settings) => request('PUT', '/api/news/settings', settings),
-  runNews: () => request('POST', '/api/news/run', {}),
+  /** @param {string} [kind] day, week or month */
+  runNews: (kind = 'day') => request('POST', '/api/news/run', { kind }),
   /** @param {{ edition: string, page: number, story: number | null, part: number }} what */
   speakNews: (what) => request('POST', '/api/news/speak', what),
   mediaLibrary: () => request('GET', '/api/media/library'),

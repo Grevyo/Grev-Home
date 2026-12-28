@@ -11,9 +11,11 @@ import { qrCanvas } from '../qr.js';
 /** @typedef {{ title: string, summary: string, sources: Source[] }} Story */
 /** @typedef {{ number: number, title: string, topic: string | null, headline: string, stories: Story[], first: number }} Page */
 /** @typedef {{ topic: string, headline: string, stories: Story[], trouble: boolean }} Topic */
-/** @typedef {{ on: boolean, time: string, topics: string[] | null }} Settings */
-/** @typedef {{ settings: Settings, connected: boolean, trouble: string | null, working: { done: number, of: number } | null, editions: { id: string, at: string }[],
- *   edition: { id: string, at: string, topics: Topic[] } | null, pages: Page[] | null }} News */
+/** @typedef {{ on: boolean, time: string, topics: string[] | null, daily: boolean, weekly: boolean, weekDay: number, monthly: boolean }} Settings */
+/** @typedef {'day' | 'week' | 'month'} Kind */
+/** @typedef {{ id: string, at: string, kind: Kind, about: string | null, headline: string | null }} Listed */
+/** @typedef {{ settings: Settings, connected: boolean, trouble: string | null, working: { done: number, of: number, kind: Kind } | null, editions: Listed[], canLookBack: { week: boolean, month: boolean },
+ *   edition: { id: string, at: string, kind: Kind, about: string | null, topics: Topic[] } | null, pages: Page[] | null }} News */
 
 /** The colours a topic's page can have. */
 const COLOURS = [['#1d4ed8', '#38bdf8'], ['#9d174d', '#f472b6'], ['#0f766e', '#34d399'], ['#b45309', '#fbbf24'], ['#5b21b6', '#a78bfa'], ['#b91c1c', '#fb923c'], ['#155e75', '#67e8f9'], ['#3f6212', '#a3e635']];
@@ -43,6 +45,11 @@ function coloursFor(topics) {
     return [topic, `linear-gradient(135deg, ${from}, color-mix(in srgb, ${to} 62%, ${from}))`];
   }));
 }
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/** What each kind is called. @type {[Kind, string][]} */
+const KINDS = [['day', 'Today'], ['week', 'Week'], ['month', 'Month']];
+/** What an edition is about, by its day or what it covers. @param {{ at: string, kind: Kind, about: string | null }} e */
+const nameOf = (e) => (e.kind === 'day' ? `${dateText(new Date(e.at), { weekday: 'long', day: 'numeric', month: 'long' })}, ${timeOf(e.at)}` : e.about || '');
 /** @param {number} n @param {string} one @param {string} [many] */
 const some = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
 /** @param {string} at */
@@ -63,14 +70,16 @@ export function renderNews(root) {
   const body = h('div', { class: 'news-body' }, h('p', { class: 'muted' }, 'Loading…'));
   const bar = h('div', { class: 'topbar' });
   root.append(h('div', { class: 'screen' }, bar, body));
-  bar.append(h('span', { class: 'title' }, 'Daily news'));
+  bar.append(h('span', { class: 'title' }, 'Your news'));
   if (!me) {
     body.replaceChildren(empty('🔒', 'Everyone’s news is their own', 'Lock the screen and tap your picture to see yours.'));
     return undefined;
   }
 
-  const [asked, reading] = state.part.split(':');
-  let at = Math.max(0, (Number(asked) || 1) - 1);
+  const [asked, reading, which] = state.part.split(':');
+  /** @type {Kind} */
+  let kind = asked === 'week' || asked === 'month' ? asked : 'day';
+  let at = Math.max(0, (Number(asked) || 1) - 1); // NaN for week or month: the front page
   let stopped = false;
   /** @type {News | null} */
   let news = null;
@@ -157,7 +166,7 @@ export function renderNews(root) {
       h('div', { class: `news-cards${found.length < 3 ? ' few' : ''}` }, ...found.map((t, i) => h('button', { class: i === 0 && found.length > 2 ? 'news-card lead' : 'news-card', style: { background: colours.get(t.topic) || '' }, onClick: () => turnTo(pages.findIndex((p) => p.topic === t.topic)) },
         h('span', { class: 'news-picture', 'aria-hidden': 'true' }, pictureOf(t.topic)),
         h('span', { class: 'news-topic' }, t.topic), h('b', null, t.headline), h('small', null, some(t.stories.length, 'story', 'stories'))))),
-      found.length ? null : empty('☕', 'Nothing new today', 'There was nothing new about the things you follow.'),
+      found.length ? null : empty('☕', now.edition?.kind === 'day' ? 'Nothing new today' : 'Nothing much happened', now.edition?.kind === 'day' ? 'There was nothing new about the things you follow.' : 'There was nothing to look back on.'),
       nothing.length && found.length ? h('p', { class: 'muted' }, `Nothing new: ${nothing.join(', ')}`) : null,
       missed.length ? h('p', { class: 'muted' }, `Couldn’t be checked: ${missed.join(', ')}`) : null);
   }
@@ -183,17 +192,24 @@ export function renderNews(root) {
     const pages = now.pages || [];
     at = Math.min(at, Math.max(0, pages.length - 1));
     const working = now.working;
-    const setUp = h('button', { onClick: () => go('account', 'news') }, '⚙️ What you follow');
-    const day = now.edition ? new Date(now.edition.at) : null;
+    const setUp = h('button', { 'aria-label': 'What you follow', onClick: () => go('account', 'news') }, '⚙️');
     bar.replaceChildren(...[
-      h('span', { class: 'title' }, 'Daily news'),
-      day ? h('span', { class: 'muted news-day' }, `${dateText(day, { weekday: 'long', day: 'numeric', month: 'long' })}, ${timeOf(/** @type {any} */ (now.edition).at)}`) : null,
+      h('span', { class: 'title' }, 'Your news'),
+      h('div', { class: 'choices news-kinds' }, ...KINDS.map(([id, label]) => h('button', { class: id === kind ? 'choice on' : 'choice', onClick: () => { if (id === kind && !which) return; quiet(); kind = id; at = 0; news = null; load(); } }, label))),
+      now.edition ? h('span', { class: 'muted news-day' }, nameOf(now.edition)) : null,
       h('span', { class: 'spacer' }),
       working ? h('span', { class: 'muted' }, `Looking… ${working.done} of ${working.of}`) : null,
-      now.editions.length > 1 ? h('button', { onClick: earlier }, '🗂️ Earlier') : null,
+      now.edition && kind !== 'day' && now.canLookBack[kind] && !working ? h('button', { onClick: start }, '↻ Update') : null,
+      now.editions.filter((e) => e.kind === kind).length > 1 ? h('button', { onClick: earlier }, '🗂️ Earlier') : null,
       setUp].filter((x) => x !== null));
+    if (!now.edition && kind !== 'day' && !working && !now.trouble) {
+      const ready = now.canLookBack[kind];
+      body.replaceChildren(empty('🗓️', ready ? `Your ${kind} so far` : `Your ${kind} isn’t ready yet`,
+        ready ? 'GrevMind can sum it up now from the news you’ve had each day.' : 'It’s made from each day’s news, so it needs two days or more.', [ready ? h('button', { class: 'primary', onClick: start }, 'Sum it up now') : null]));
+      return;
+    }
     if (!now.edition) {
-      body.replaceChildren(working ? empty('🔎', 'Putting your news together', `${working.done} of ${working.of} looked up. This can take a few minutes.`)
+      body.replaceChildren(working ? empty('🔎', working.kind === 'day' ? 'Putting your news together' : `Summing up your ${working.kind}`, `${working.done} of ${working.of} done. This can take a few minutes.`)
         : now.trouble ? empty('😕', 'Your news isn’t ready', now.trouble, [now.settings.topics?.length ? h('button', { class: 'primary', onClick: start }, 'Try again') : null])
           : now.settings.topics?.length ? empty('📰', now.settings.on ? `Your first news is due at ${timeText(now.settings.time)}` : 'Daily news is off', now.settings.on ? 'Or get it now: it takes a few minutes.' : 'Turn it on in your account settings, or get it just this once.', [h('button', { class: 'primary', onClick: start }, 'Get it now')])
             : empty('📰', 'Your own news, every day', 'Say what you want to follow, like a team, a hobby or a place. GrevMind looks it up and sums it up for you.', [h('button', { class: 'primary', onClick: () => go('account', 'news') }, 'Choose what to follow')]));
@@ -222,16 +238,16 @@ export function renderNews(root) {
     if (Math.abs(x) > 90 && Math.abs(x) > Math.abs(y) * 2) turnTo(at + (x < 0 ? 1 : -1));
   }, { passive: true });
 
-  /** The last week's. */
+  /** The others of this kind that are kept. */
   function earlier() {
     const overlay = /** @type {HTMLElement} */ (document.getElementById('overlay'));
-    overlay.replaceChildren(h('div', { class: 'sheet' }, h('h2', null, 'Earlier news'), h('div', { class: 'news-earlier' }, ...(news?.editions || []).map((e) =>
-      h('button', { class: e.id === news?.edition?.id ? 'choice on' : 'choice', onClick: () => { closeOverlay(); quiet(); at = 0; load(e.id); } }, `${dateText(new Date(e.at), { weekday: 'long', day: 'numeric', month: 'long' })}, ${timeOf(e.at)}`))),
+    overlay.replaceChildren(h('div', { class: 'sheet' }, h('h2', null, 'Earlier news'), h('div', { class: 'news-earlier' }, ...(news?.editions || []).filter((e) => e.kind === kind).map((e) =>
+      h('button', { class: e.id === news?.edition?.id ? 'choice on' : 'choice', onClick: () => { closeOverlay(); quiet(); at = 0; load(e.id); } }, nameOf(e)))),
       h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { onClick: closeOverlay }, 'Close'))));
   }
 
   async function start() {
-    try { await api.runNews(); } catch (e) { toast(/** @type {Error} */ (e).message); }
+    try { await api.runNews(kind); } catch (e) { toast(/** @type {Error} */ (e).message); }
     load();
   }
 
@@ -240,8 +256,10 @@ export function renderNews(root) {
     clearTimeout(again);
     try {
       const was = news;
-      const now = /** @type {News} */ (await api.news(id));
-      if (stopped) return;
+      const wanted = kind;
+      const now = /** @type {News} */ (await api.news(id, kind));
+      if (stopped || wanted !== kind) return;
+      if (id && now.edition) kind = now.edition.kind;
       // A new one came while an older one was being looked at: it waits under Earlier.
       const same = !!was && was.edition?.id === now.edition?.id;
       news = now;
@@ -252,7 +270,7 @@ export function renderNews(root) {
     if (!stopped && news?.working) again = window.setTimeout(() => load(id), 4000);
   }
 
-  load().then(() => {
+  load(which).then(() => {
     if (stopped || reading !== 'read' || !news?.pages) return;
     state.part = asked; // coming back to it later doesn't read it out again
     read([{ page: at, story: null }]);
@@ -265,7 +283,7 @@ const timeText = (time) => formatTime(new Date(`2000-01-01T${time}`), state.stat
 
 /** Account settings: whether you want it, when, and what about. Saved as it's changed. */
 export function newsCard() {
-  const card = h('div', { class: 'card' }, h('h2', null, 'Daily news'), h('p', { class: 'muted' }, 'Loading…'));
+  const card = h('div', { class: 'card' }, h('h2', null, 'Your news'), h('p', { class: 'muted' }, 'Loading…'));
   /** @type {News} */
   let news;
   /** @param {Partial<Settings>} change */
@@ -277,7 +295,7 @@ export function newsCard() {
     try { await api.runNews(); go('news'); } catch (e) { toast(/** @type {Error} */ (e).message); }
   };
   const paint = () => {
-    const { on, time, topics } = news.settings;
+    const { on, time, topics, daily, weekly, weekDay, monthly } = news.settings;
     const mine = topics || [];
     const word = textField({ value: '', placeholder: 'Add something, like Arsenal or space', maxLength: 60, onChange: (v) => {
       // Several at once, with commas between.
@@ -285,7 +303,7 @@ export function newsCard() {
       if (more.length) save({ topics: [...mine, ...more] });
     } });
     card.replaceChildren(...[
-      h('h2', null, 'Daily news'),
+      h('h2', null, 'Your news'),
       h('p', { class: 'muted' }, 'GrevMind looks up the things you follow each day and sums up what’s new. Only you see it, once you’ve unlocked.'),
       news.connected ? null : h('p', { class: 'muted' }, '⚠️ GrevMind isn’t connected, so it can’t be put together yet. An admin can connect it in Settings.'),
       h('div', { class: 'choices' }, ...[true, false].map((is) => h('button', { class: is === on ? 'choice on' : 'choice', onClick: () => save({ on: is }) }, is ? 'On' : 'Off'))),
@@ -293,12 +311,18 @@ export function newsCard() {
       mine.length ? h('div', { class: 'news-words' }, ...mine.map((t) => h('button', { class: 'choice', 'aria-label': `Stop following ${t}`, onClick: () => save({ topics: mine.filter((x) => x !== t) }) }, `${pictureOf(t)} ${t}  ✕`))) : null,
       word.el,
       h('p', { class: 'muted small-text' }, 'A name or a few words works best. What you type here is searched for on the web, so leave out anything private.'),
+      on ? h('h3', null, 'What you’d like') : null,
+      on ? h('div', { class: 'choices' }, ...(/** @type {[string, boolean, Partial<Settings>][]} */ ([['Every day', daily, { daily: !daily }], ['Every week', weekly, { weekly: !weekly }], ['Every month', monthly, { monthly: !monthly }]]))
+        .map(([label, is, change]) => h('button', { class: is ? 'choice on' : 'choice', onClick: () => save(change) }, `${is ? '✓ ' : ''}${label}`))) : null,
+      on && (weekly || monthly) ? h('p', { class: 'muted small-text' }, `The week’s and month’s are made from each day’s news${daily ? '' : ', so it’s still looked up daily, without telling you'}.${monthly ? ' The month’s is ready on the 1st.' : ''}`) : null,
+      on && weekly ? h('h3', null, 'The week’s is ready on') : null,
+      on && weekly ? h('div', { class: 'choices' }, ...[1, 2, 3, 4, 5, 6, 0].map((d) => h('button', { class: d === weekDay ? 'choice on' : 'choice', onClick: () => save({ weekDay: d }) }, DAYS[d]))) : null,
       on ? h('h3', null, 'Ready at about') : null,
       on ? timeField({ title: 'Ready at about', value: time, onChange: (v) => { if (v) { clearTimeout(waiting); news.settings.time = v; waiting = window.setTimeout(() => save({ time: v }), 600); } } }) : null,
       on ? h('p', { class: 'muted small-text' }, `It starts then, and takes about half a minute for each thing you follow.${mine.length ? '' : ' Add something first.'}`) : null,
       h('div', { class: 'row' }, h('button', { class: 'primary', disabled: !mine.length || !news.connected, onClick: run }, '🔎 Get it now'), h('button', { onClick: () => go('news') }, '📰 Open my news'))].filter((x) => x !== null));
   };
   let waiting = 0;
-  api.news().then((/** @type {News} */ now) => { news = now; paint(); }).catch((e) => { card.replaceChildren(h('h2', null, 'Daily news'), h('p', { class: 'muted' }, e.message)); });
+  api.news().then((/** @type {News} */ now) => { news = now; paint(); }).catch((e) => { card.replaceChildren(h('h2', null, 'Your news'), h('p', { class: 'muted' }, e.message)); });
   return card;
 }

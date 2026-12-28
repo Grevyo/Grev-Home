@@ -119,6 +119,57 @@ public sealed class DailyNewsTests(AgentFixture agent) : IClassFixture<AgentFixt
     }
 
     [Fact]
+    public async Task Each_week_and_month_is_looked_back_on_from_the_days()
+    {
+        var news = Make();
+        // Friday 1 January 2027, with a fortnight of days behind it.
+        _clock.Now = new(2027, 1, 1, 8, 0, 0, TimeSpan.Zero);
+        NewsEdition Day(int d) => new($"{_sam}-{d}", new(2026, 12, d, 7, 0, 0, TimeSpan.Zero), "m", [new("Arsenal", "h", [new("Day " + d, "It was day " + d + ".", [new("t", "https://a.example/" + d, "BBC")])])]);
+        foreach (var d in new[] { 20, 26, 27, 30 }) news.Keep(_sam, Day(d));
+        news.Save(_sam, new(true, "07:00", ["Arsenal"], WeekDay: 5));
+        Answers("news/start", new { id = "d" });
+        Answers("news/state", Done());
+        Answers("news/roundup", new { id = "w" });
+        Answers("news/state", new { state = "done", topics = new[] { new { topic = "Arsenal", headline = "A good week", stories = new[] { new { title = "Up and down", summary = "It went well.", of = new[] { 0, 2, 9 } } } } } });
+        Answers("news/roundup", new { id = "m" });
+        Answers("news/state", new { state = "done", topics = new[] { new { topic = "Arsenal", headline = "A good month", stories = new[] { new { title = "All of it", summary = "It went well.", of = new[] { 0 } } } } } });
+        for (var i = 0; i < 8; i++) await news.TickAsync(default);
+
+        Assert.Single(Sent("news/start"));
+        var (week, month) = (Sent("news/roundup")[0], Sent("news/roundup")[1]);
+        Assert.Equal(2, Sent("news/roundup").Count);
+        Assert.Equal("week", week["period"]!.ToString());
+        Assert.Equal(["Saturday 26 December", "Sunday 27 December", "Wednesday 30 December", "Friday 1 January"], week["topics"]![0]!["stories"]!.AsArray().Select(s => s!["day"]!.ToString()));
+        Assert.Equal(["Day 20", "Day 26", "Day 27", "Day 30"], month["topics"]![0]!["stories"]!.AsArray().Select(s => s!["title"]!.ToString())); // December, not the 1st itself
+        var made = news.Latest(_sam, "week")!;
+        Assert.Equal("26 December to 1 January", made.About);
+        Assert.Equal(["https://a.example/26", "https://a.example/30"], made.Topics[0].Stories[0].Sources.Select(s => s.Url));
+        Assert.Equal("December", news.Latest(_sam, "month")!.About);
+
+        // Asked for by voice, and "next" stays with it; plain "my news" is still today's.
+        var reader = new NewsReader(news, _clock);
+        Assert.StartsWith("Here's your news for December. Arsenal: A good month.", reader.Answer("read my monthly news", _sam)!.Say);
+        Assert.StartsWith("Here's your news for 26 December to 1 January.", reader.Answer("read me this week's news", _sam)!.Say);
+        Assert.Contains("Up and down", reader.Answer("next", _sam)!.Say);
+        Assert.Equal(made.Id, reader.Answer("read me the weekly round-up", _sam)!.Edition);
+        Assert.Contains("All of it", reader.Answer("read the Arsenal section of this month's news", _sam)!.Say);
+        Assert.Contains("Arsenal win", reader.Answer("read me my news", _sam)!.Say);
+        Assert.Null(reader.Answer("what does our week look like", _sam));
+    }
+
+    [Theory]
+    [InlineData("week", "2026-12-27 06:00", null)] // Sunday, before the time
+    [InlineData("week", "2026-12-27 07:00", "2026-12-27")]
+    [InlineData("week", "2026-12-29 06:00", "2026-12-27")] // the tablet was off
+    [InlineData("week", "2026-12-30 09:00", null)]
+    [InlineData("month", "2027-01-01 07:00", "2027-01-01")]
+    [InlineData("month", "2027-01-05 09:00", "2027-01-01")]
+    [InlineData("month", "2027-01-06 09:00", null)]
+    [InlineData("day", "2026-12-29 06:59", null)]
+    public void A_look_back_is_due_on_its_day_or_soon_after(string kind, string now, string? due) =>
+        Assert.Equal(due, DailyNews.Due(new(true), kind, new DateTimeOffset(DateTime.Parse(now, System.Globalization.CultureInfo.InvariantCulture), TimeSpan.Zero)));
+
+    [Fact]
     public async Task One_that_was_lost_is_started_again_and_off_means_off()
     {
         var news = Make();
@@ -141,12 +192,14 @@ public sealed class DailyNewsTests(AgentFixture agent) : IClassFixture<AgentFixt
     }
 
     [Fact]
-    public void Only_a_weeks_worth_is_kept_and_none_once_they_have_gone()
+    public void Two_months_are_kept_and_none_once_they_have_gone()
     {
         var news = Make();
-        for (var i = 0; i < 10; i++) news.Keep(_sam, Edition with { Id = _sam + i, At = _clock.Now.AddDays(i) });
-        Assert.Equal(7, news.Editions(_sam).Count);
-        Assert.Equal(_sam + 9, news.Latest(_sam)!.Id);
+        for (var i = 0; i < 70; i++) news.Keep(_sam, Edition with { Id = _sam + i, At = _clock.Now.AddDays(i) });
+        for (var i = 0; i < 10; i++) news.Keep(_sam, Edition with { Id = _sam + "w" + i, At = _clock.Now.AddDays(i * 7), Kind = "week" });
+        Assert.Equal((62, 8), (news.Editions(_sam).Count(e => e.Kind == "day"), news.Editions(_sam).Count(e => e.Kind == "week")));
+        Assert.Equal(_sam + 69, news.Latest(_sam)!.Id);
+        Assert.Equal(_sam + "w9", news.Latest(_sam, "week")!.Id);
         Assert.Empty(news.Editions(_admin));
         news.Save(_sam, new(true, "07:00", ["space"]));
         news.ForgetMember(_sam);
@@ -182,7 +235,7 @@ public sealed class DailyNewsTests(AgentFixture agent) : IClassFixture<AgentFixt
         Assert.Equal("Two. Two in full.", Sent("voices/try").Single()["text"]!.ToString());
         // Asked for on their own screen, it opens and reads itself out; to the Family account it's only a question for the AI.
         var reply = JsonDocument.Parse((await Send(HttpMethod.Post, "/api/ai/ask", sam, new { message = "read the Arsenal section", history = Array.Empty<object>() })).Body).RootElement;
-        Assert.Equal(("news", "3:read"), (reply.GetProperty("show").GetProperty("screen").GetString(), reply.GetProperty("show").GetProperty("part").GetString()));
+        Assert.Equal(("news", "3:read:sam-" + _sam), (reply.GetProperty("show").GetProperty("screen").GetString(), reply.GetProperty("show").GetProperty("part").GetString()));
     }
 
     [Fact]

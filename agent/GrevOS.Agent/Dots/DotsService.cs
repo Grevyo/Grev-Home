@@ -622,7 +622,7 @@ public sealed partial class DotsService
         // Their own daily news, with its page beside it when it's their screen that's unlocked.
         if (_services?.GetService(typeof(Assistant.NewsReader)) is Assistant.NewsReader news && news.Answer(said, who) is { } read)
         {
-            if (read.Page is { } page && who is not null && _sessions.OnScreenNow == who && !_sessions.LockedNow) ShowOnScreen(new AiShow("news", $"{page}", "Daily news"), "", dot.Settings.Name);
+            if (read.Page is { } page && who is not null && _sessions.OnScreenNow == who && !_sessions.LockedNow) ShowOnScreen(new AiShow("news", $"{page}::{read.Edition}", "Daily news"), "", dot.Settings.Name);
             return new(Say: read.Say);
         }
         if (_services?.GetService(typeof(Assistant.BriefingService)) is not Assistant.BriefingService briefing) return null;

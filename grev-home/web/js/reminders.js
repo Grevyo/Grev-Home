@@ -71,14 +71,17 @@ async function dailyNews() {
   const me = state.member;
   if (!me) return;
   try {
-    const { settings, edition } = await recent(`news:${me.grevId}`, () => api.news());
-    if (!settings.on || !edition || state.member?.grevId !== me.grevId || Date.now() - new Date(edition.at).getTime() > 12 * 60 * 60 * 1000) return;
-    const key = `news:${edition.id}`;
-    if (shown.has(key)) return;
-    shown.add(key);
-    const found = edition.topics.filter((/** @type {any} */ t) => t.stories.length);
-    if (state.screen === 'news' || !found.length) return;
-    banner('📰', 'Your news is ready', found[0].headline, me.colour, true, () => go('news'));
+    const { settings, editions } = await recent(`news:${me.grevId}`, () => api.news());
+    if (!settings.on || state.member?.grevId !== me.grevId) return;
+    for (const [kind, title] of [['day', 'Your news is ready'], ['week', 'Your week in the news is ready'], ['month', 'Your month in the news is ready']]) {
+      const newest = editions.find((/** @type {any} */ e) => e.kind === kind);
+      if (!newest || (kind === 'day' && !settings.daily) || Date.now() - new Date(newest.at).getTime() > 12 * 60 * 60 * 1000) continue;
+      const key = `news:${newest.id}`;
+      if (shown.has(key)) continue;
+      shown.add(key);
+      if (state.screen === 'news' || !newest.headline) continue;
+      banner('📰', title, newest.headline, me.colour, true, () => go('news', kind));
+    }
   } catch { /* the agent's restarting */ }
 }
 

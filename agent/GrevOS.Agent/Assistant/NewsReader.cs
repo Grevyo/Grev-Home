@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace GrevOS.Agent.Assistant;
 
 /// <summary>What to read out, and the page it's on.</summary>
-public sealed record NewsReading(string Say, int? Page);
+public sealed record NewsReading(string Say, int? Page, string? Edition = null);
 
 /// <summary>"Read me my news", "read the Arsenal section", "read page two", "the second story", "next": reads someone's own daily news to them.</summary>
 public sealed partial class NewsReader(DailyNews news, TimeProvider? time = null)
@@ -24,19 +24,28 @@ public sealed partial class NewsReader(DailyNews news, TimeProvider? time = null
         if (who is null || text.Length > 200) return null;
         var settings = news.Settings(who);
         var said = Tidy(text);
-        var edition = news.Latest(who);
+        var now = _time.GetLocalNow();
+        // "This week's news", "my monthly round-up"; otherwise what they're in the middle of, or today's.
+        var kind = About().IsMatch(said) && Period().Match(said) is { Success: true } p ? p.Groups["month"].Success ? "month" : "week" : null;
+        if (kind is not null)
+        {
+            said = Gaps().Replace(RoundUp().Replace(Period().Replace(said, " "), "news"), " ").Trim();
+            if (news.Latest(who, kind) is null) return Whole().IsMatch(said) && news.Latest(who) is not null ? new($"There isn't one for the {kind} yet. It's made from each day's news.", null) : null;
+        }
+        else said = RoundUp().Replace(said, "news");
+        var reading = kind is null && !Whole().IsMatch(said) && !Everything().IsMatch(said) && _last.TryGetValue(who, out var was) && now - was.At < Remember ? news.Editions(who).FirstOrDefault(e => e.Id == was.Edition) : null;
+        var edition = reading ?? news.Latest(who, kind ?? "day");
         if (edition is null)
         {
             if (!settings.On || !Whole().IsMatch(said)) return null;
             return new(news.Working(who) is not null ? "I'm still putting your news together. Ask me again in a few minutes."
                 : news.Trouble(who) is { } why ? $"Your news isn't ready. {why}" : $"Your first news is due at {settings.Time}.", null);
         }
-        var now = _time.GetLocalNow();
         var pages = DailyNews.Pages(edition, now.DateTime);
         var last = _last.TryGetValue(who, out var l) && l.Edition == edition.Id && now - l.At < Remember ? l.Page : (int?)null;
-        var reading = Choose(said, pages, last);
-        if (reading?.Page is { } page) _last[who] = (edition.Id, page, now);
-        return reading;
+        var read = Choose(said, pages, last);
+        if (read?.Page is { } page) _last[who] = (edition.Id, page, now);
+        return read is null ? null : read with { Edition = edition.Id };
     }
 
     /// <summary>Remembers the page someone has read out on the screen, so they can carry on by voice.</summary>
@@ -123,6 +132,8 @@ public sealed partial class NewsReader(DailyNews news, TimeProvider? time = null
     private static readonly string[] Numbers = ["one first 1st", "two second 2nd to too", "three third 3rd", "four fourth 4th for", "five fifth 5th", "six sixth 6th", "seven seventh 7th", "eight eighth 8th", "nine ninth 9th", "ten tenth 10th", "eleven eleventh 11th", "twelve twelfth 12th"];
 
     [GeneratedRegex(@"['’]")] private static partial Regex Marks();
+    [GeneratedRegex(@"\b(?:(?:for|from|of|in|over|about)\s+)?(?:(?:the|this|last|past|my)\s+)*(?:(?<month>monthly|months?)|(?<week>weekly|weeks?))\b")] private static partial Regex Period();
+    [GeneratedRegex(@"\b(?:news\s+)?round\s?up\b")] private static partial Regex RoundUp();
     [GeneratedRegex(@"[^\p{L}\p{N}]+")] private static partial Regex Gaps();
     [GeneratedRegex(@"^(?:(?:hey|ok|okay|hi)\s+)?(?:grev(?:\s?mind)?\s+)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?|\s+(?:please|thanks|thank you)$")] private static partial Regex Politely();
     [GeneratedRegex(@"^(?:(?:read|tell|give|show|open|play)(?:\s+(?:me|us|out|through))*\s+|whats\s+(?:in|on)\s+|what\s+is\s+in\s+|whats\s+|have\s+you\s+got\s+)?(?:(?:my|the|todays|this\s+mornings)\s+)?(?:(?:daily|morning)\s+)?news(?:\s+(?:summary|update|headlines|briefing|front\s+page))?(?:\s+(?:out|to\s+me|for\s+me|out\s+loud|today|out\s+to\s+me))?$|^(?:read|tell|give)(?:\s+(?:me|out))*\s+(?:my|the)\s+headlines$")] private static partial Regex Whole();
@@ -131,7 +142,7 @@ public sealed partial class NewsReader(DailyNews news, TimeProvider? time = null
     [GeneratedRegex(@"^(?:go\s+)?(?:back|previous)(?:\s+(?:page|section|one|a\s+page))?$|^read\s+(?:me\s+)?the\s+(?:previous|last)\s+(?:page|section)\s+again$")] private static partial Regex Back();
     [GeneratedRegex(@"^(?:read|say)\s+(?:that|it)(?:\s+\w+)?\s+again$|^(?:repeat\s+that|again|repeat\s+it)$")] private static partial Regex Repeat();
     [GeneratedRegex(@"^(?:read|tell\s+me|give\s+me|say|hear|i\s+want\s+to\s+hear|lets\s+hear|open|show\s+me|whats|what\s+is|what\s+does|any|is\s+there)\b")] private static partial Regex Asks();
-    [GeneratedRegex(@"\b(?:news|section|page|story|stories|article|articles|headline|headlines)\b")] private static partial Regex About();
+    [GeneratedRegex(@"\b(?:news|section|page|story|stories|article|articles|headline|headlines|round ?up)\b")] private static partial Regex About();
     [GeneratedRegex(@"\b(?:section|page|story|stories|article|bit|part)\b")] private static partial Regex Section();
     [GeneratedRegex(@"\bpage\s+(?:number\s+)?(?<n>\w+)\b|\b(?<n>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|front|\d+(?:st|nd|rd|th))\s+page\b")] private static partial Regex PageNumber();
     [GeneratedRegex(@"\b(?:story|article)\s+(?:number\s+)?(?<n>one|two|three|four|five|six|\d+)\b|\b(?<n>first|second|third|fourth|fifth|sixth|last|top|main|\d+(?:st|nd|rd|th))\s+(?:\w+\s+)?(?:story|article|one)\b")] private static partial Regex StoryNumber();
