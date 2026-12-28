@@ -218,7 +218,8 @@ html.in-app .bars-back {
 .sky.behind .orb { opacity: 0.28 !important; box-shadow: none; }
 .sky .passing { position: absolute; inset: 0; }
 .sky .moment { left: 0; top: 0; opacity: 0; }
-.sky .moment svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.sky .moment .wings { position: absolute; inset: 0; animation: none; }
+.sky .moment svg { position: relative; display: block; width: 100%; height: 100%; overflow: visible; }
 .sky .flash { inset: 0; background: #eef4ff; }
 .sky .cloud { left: 0; background: 0 0 / 100% 100% no-repeat; animation: drift 120s linear infinite; }
 .calm .sky i { animation-play-state: paused; } /* sky.js stir */

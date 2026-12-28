@@ -46,15 +46,17 @@ function blown(layer, w, high, colours, draw) {
 // A winding path in the upper sky. Keep it relative to the layer, including
 // in small tiles and on tablets with the interface zoomed in.
 /** @param {HTMLElement} layer @param {number} w @param {number} high
- * @param {string} art @param {number} duration @param {number} [slope] */
-function glide(layer, w, high, art, duration, slope = 0) {
+ * @param {string} art @param {number} duration @param {number} [slope]
+ * @param {{ art: string, origin: string, fold: (size: number) => string, by: number, beat: number }} [wings] drawn behind the rest. They're a
+ *   picture of their own: moving part of a drawing has the whole page laid out again for every frame. */
+function glide(layer, w, high, art, duration, slope = 0, wings) {
   const el = drawing(layer, 80, 64, art);
-  const wings = el.querySelector('.wings');
   if (wings) {
-    const fold = wings.matches('.butterfly') ? 'scaleX(.28)' : 'scaleY(.32)';
-    const beat = wings.matches('.bee') ? 130 : wings.matches('.butterfly') ? 330 : 750;
-    wings.animate([{ transform: 'none' }, { transform: fold }, { transform: 'none' }],
-      { duration: beat, iterations: duration * 1000 / beat, easing: 'ease-in-out' });
+    const pair = h('i', { class: 'wings', style: { transformOrigin: wings.origin } });
+    pair.innerHTML = `<svg viewBox="0 0 80 64">${wings.art}</svg>`;
+    el.prepend(pair);
+    pair.animate([1, wings.by, 1].map((size) => ({ transform: wings.fold(size) })),
+      { duration: wings.beat, iterations: duration * 1000 / wings.beat, easing: 'ease-in-out' });
   }
   const right = Math.random() > .5;
   const size = Math.min(1.45, high / 180, w / 300);
@@ -102,26 +104,26 @@ const MOMENTS = {
   glider: (layer, w, high) => glide(layer, w, high, `
     <path fill="#fff7dc" d="M2 7L78 26 15 48 23 30Z"/><path fill="#9dbddc" d="M23 30L78 26 33 36 30 55Z"/>
     <path fill="#dfebff" d="M78 26L30 55 33 36Z"/>`, 8, .18),
-  butterfly: (layer, w, high) => glide(layer, w, high, `
+  butterfly: (layer, w, high) => glide(layer, w, high, '', 7, 0, { origin: '39px 33px', fold: (size) => `rotate(-35deg) scaleX(${size}) rotate(35deg)`, by: 0.28, beat: 330, art: `
     <g transform="translate(39 33) rotate(-35) scale(.7)" stroke="#4b365a" stroke-width="3">
-      <g class="wings butterfly" style="transform-origin:0 0"><path fill="#ff9d35" d="M0 0C-47 -65 -41 2 -16 1C-44 17 -12 42 0 6C12 42 44 17 16 1C41 2 47 -65 0 0Z"/>
+      <path fill="#ff9d35" d="M0 0C-47 -65 -41 2 -16 1C-44 17 -12 42 0 6C12 42 44 17 16 1C41 2 47 -65 0 0Z"/>
       <path fill="none" d="M-8 -16Q0 -14 0 10V0Q0 -14 8 -16"/>
-      <g fill="#fff5c2" stroke="none"><circle cx="-20" cy="-12" r="5"/><circle cx="20" cy="-12" r="5"/></g></g>
-    </g>`, 7),
+      <g fill="#fff5c2" stroke="none"><circle cx="-20" cy="-12" r="5"/><circle cx="20" cy="-12" r="5"/></g>
+    </g>` }),
   bee: (layer, w, high) => glide(layer, w, high, `
-    <g class="wings bee" style="transform-origin:38px 32px" fill="#efffff" opacity=".85"><ellipse cx="29" cy="23" rx="10" ry="13"/><ellipse cx="42" cy="22" rx="8" ry="11"/></g>
     <ellipse cx="42" cy="36" rx="20" ry="12" fill="#ffca34"/>
     <path d="M34 25Q28 36 34 47M45 25Q39 36 45 47" fill="none" stroke="#433352" stroke-width="5"/>
-    <circle cx="55" cy="34" r="2.5" fill="#433352"/>`, 6),
+    <circle cx="55" cy="34" r="2.5" fill="#433352"/>`, 6, 0, { origin: '38px 32px', fold: (size) => `scaleY(${size})`, by: 0.32, beat: 130,
+    art: '<g fill="#efffff" opacity=".85"><ellipse cx="29" cy="23" rx="10" ry="13"/><ellipse cx="42" cy="22" rx="8" ry="11"/></g>' }),
   rocket: (layer, w, high) => glide(layer, w, high, `
     <g transform="rotate(-23 40 32)"><path d="M27 25L0 32 27 39" fill="#ff9238"/><path d="M29 29L12 32 29 35" fill="#ffe989"/>
     <path d="M50 32L22 12 27 32 22 52Z" fill="#ff5879"/><path fill="#edf5ff" d="M28 25Q58 12 78 32Q58 52 28 39Z"/>
     <circle cx="54" cy="32" r="7" stroke="#566895" stroke-width="3" fill="#66dafa"/></g>`, 6, -.36),
   owl: (layer, w, high) => glide(layer, w, high, `
-    <path class="wings" style="transform-origin:41px 37px" fill="#6b5163" d="M41 31Q18 8 1 18Q16 49 42 40Q67 53 79 18Q61 10 41 31"/>
     <path fill="#9f7470" d="M25 14L35 21H48L58 14Q64 53 42 53T25 14"/>
     <g fill="#ffe5a1"><circle cx="35" cy="31" r="8"/><circle cx="49" cy="31" r="8"/></g>
-    <g fill="#24213e"><circle cx="37" cy="31" r="4"/><circle cx="51" cy="31" r="4"/></g><path fill="#ffab50" d="M38 37h8l-4 6z"/>`, 10),
+    <g fill="#24213e"><circle cx="37" cy="31" r="4"/><circle cx="51" cy="31" r="4"/></g><path fill="#ffab50" d="M38 37h8l-4 6z"/>`, 10, 0, { origin: '41px 37px', fold: (size) => `scaleY(${size})`, by: 0.32, beat: 750,
+    art: '<path fill="#6b5163" d="M41 31Q18 8 1 18Q16 49 42 40Q67 53 79 18Q61 10 41 31"/>' }),
   lantern(layer, w, high) {
     const el = drawing(layer, 40, 56, '<path fill="#ff8760" d="M7 47Q-9 1 20 1T33 47Z"/><path fill="#ffce61" d="M15 47Q5 1 20 1T25 47Z"/><ellipse cx="20" cy="47" rx="13" ry="4" fill="#fff7bb"/>');
     const x = any(.16, .77) * w;
