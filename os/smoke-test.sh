@@ -83,7 +83,8 @@ check "the catalogue is installed and lists apps" jq -e '.apps | length > 5' /us
 check "the processor is quick to speed up" grep -q 'balance_performance' /usr/lib/tmpfiles.d/grevos-power.conf
 check "the app installer is executable" test -x /usr/lib/grevos/store/grevos-store
 check "the app launcher is executable" test -x /usr/lib/grevos/kiosk/app-launcher
-check "apps get a frame with a Home button and a keyboard" sh -c 'test -x /usr/lib/grevos/kiosk/app-frame && command -v sway && command -v waybar && command -v wtype && command -v squeekboard && command -v gsettings'
+check "apps get a frame with a Home button and a keyboard" sh -c 'test -x /usr/lib/grevos/kiosk/app-frame && test -x /usr/lib/grevos/kiosk/app-bars && command -v sway && command -v waybar && command -v wtype && command -v squeekboard && command -v gsettings'
+check "Grev Home's bars around apps have what they need" python3 -c "import gi; [gi.require_version(*v) for v in (('Gtk', '3.0'), ('GtkLayerShell', '0.1'), ('WebKit2', '4.1'))]; from gi.repository import GtkLayerShell, WebKit2"
 check "the frame's settings are valid" sh -c 'jq -e . /usr/share/grevos/app-frame/bar.json >/dev/null && test -s /usr/share/grevos/app-frame/sway.conf && test -s /usr/share/grevos/app-frame/panel.css'
 check "install and remove units are installed" sh -c 'test -f /lib/systemd/system/grevos-store-install@.service && test -f /lib/systemd/system/grevos-store-remove@.service'
 check "polkit lets the agent start only the GrevStore units" grep -q 'grevos-store-(install|remove)@' /usr/share/polkit-1/rules.d/50-grevos-agent.rules
