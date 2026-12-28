@@ -24,7 +24,7 @@ const placements = {
   peoplepos: ['People and sign-in position', '.lock-people'],
 };
 const groups = {
-  Timing: ['part', 'after', 'rest'],
+  Timing: ['part', 'after', 'rest', 'animation'],
   Background: ['board', 'behind', ...SKY_CHOICES.map(([id]) => id), 'dim', 'sun'],
   Photos: ['photos', 'photos2', 'photos3', 'photos4', 'layout', 'every', 'swap', 'order', 'pan'],
   Motion: ['videos', 'preload', 'motion', 'still'],
@@ -37,6 +37,7 @@ const POSITIONS = [['', 'Default'], ['top', 'Top'], ['left', 'Left'], ['right', 
 /** @param {Record<string, string>} look @returns {Choice[]} */
 const choicesFor = (look) => [
   ['part', 'Changing', [['1', 'When it locks'], [LATER, 'After a while']]],
+  ['animation', 'Animation', [['', 'Animated'], ['often', 'Often'], ['off', 'Off']]],
   .../** @type {Choice[]} */ (look.part === LATER ? [['after', 'Change to this after', [['', 'Never'], ['30', '30 seconds'], ['60', '1 minute'], ['120', '2 minutes'], ['300', '5 minutes'], ['600', '10 minutes'], ['1800', '30 minutes']]],
     // A photo frame that's been left a long time keeps changing photos, without the things that work the tablet hard.
     ['rest', 'Then rest, with just photos, after', [['', 'Never'], ['900', '15 minutes'], ['1800', '30 minutes'], ['3600', '1 hour'], ['7200', '2 hours']]]] : []),
@@ -104,6 +105,7 @@ export function lockScene(screen, weather) {
     if (behind === 'photos') photos.play({ ...(night ? rested(look) : look), fit: '' });
     else { photos.pause(); screen.classList.remove('photos'); }
     screen.dataset.dim = look.dim || '';
+    screen.dataset.animation = look.animation || '';
     screen.classList.toggle('with-scene', behind === 'scene');
     screen.classList.toggle('with-sun', behind === 'scene' || (!look.sun && !look.board));
     screen.classList.toggle('no-sun', !!look.sun || !!look.board);

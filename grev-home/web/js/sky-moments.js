@@ -273,6 +273,10 @@ export function moments(layer) {
   return (now) => {
     sky = now;
     until = Date.now() + 90000;
-    if (now && !timer) wait();
+    if (!now) {
+      clearTimeout(timer);
+      timer = 0;
+      layer.replaceChildren();
+    } else if (!timer) wait();
   };
 }

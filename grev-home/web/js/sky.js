@@ -156,7 +156,8 @@ export function sky() {
         el.classList.toggle('behind', words.some((w) => covers(shines, w)));
       };
       if (el.isConnected) place(); else requestAnimationFrame(place); // it's about to be put on the page
-      pass(look.passing === 'off' && kind !== 'storm' ? null : { day, kind, dull, often: look.passing === 'often', arctic: sceneNow(scene) === 'arctic' });
+      pass(look.animation === 'off' || (look.passing === 'off' && kind !== 'storm') ? null :
+        { day, kind, dull, often: look.passing === 'often' || look.animation === 'often', arctic: sceneNow(scene) === 'arctic' });
       const code = report ? report.now.code : 0;
       const looks = `${kind} ${code} ${day} ${Math.floor(Date.now() / 3600000)}`;
       if (shown === looks) return; // the clouds carry on from where they are
