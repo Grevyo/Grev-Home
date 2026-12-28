@@ -1,8 +1,8 @@
 // @ts-check
-// Calendar → Work View: only who's working, a week or a month at a time. A shift is one bar, so a night runs over from the
+// Calendar → Work View: only who's working (and at school, if that's on), a week or a month at a time. A shift is one bar, so a night runs over from the
 // day it starts into the morning it finishes, with the start at one end and the finish at the other.
 import { h, avatar, formatTime, dateText } from '../ui.js';
-import { startOfDay, addDays, dayKey, sameDay, eventStart, eventEnd, eventPeople, FAMILY_COLOUR } from '../cal.js';
+import { startOfDay, addDays, dayKey, sameDay, eventStart, eventEnd, eventPeople, atSchool, FAMILY_COLOUR } from '../cal.js';
 
 /** @typedef {import('../cal.js').CalEvent} CalEvent @typedef {import('../cal.js').CalMember} CalMember */
 /** @typedef {{ e: CalEvent, who: CalMember, from: number, to: number, off: boolean, night: boolean }} Bar from and to: days from the first one shown, with how far across that day */
@@ -16,7 +16,7 @@ const HOUSE = { grevId: 'family', name: 'Family', colour: FAMILY_COLOUR };
 const workers = (e, members) => { const people = eventPeople(e, members); return people.length ? people : [HOUSE]; };
 const daysBetween = (/** @type {Date} */ a, /** @type {Date} */ b) => Math.round((startOfDay(b).getTime() - startOfDay(a).getTime()) / 86400000);
 
-/** Where each shift goes. @param {CalEvent[]} events only work @param {CalMember[]} members @param {Date} first the first day shown @returns {Bar[]} */
+/** Where each shift goes. @param {CalEvent[]} events only work and school @param {CalMember[]} members @param {Date} first the first day shown @returns {Bar[]} */
 export function workBars(events, members, first) {
   /** @type {Bar[]} */
   const bars = events.flatMap((e) => workers(e, members).map((who) => {
@@ -51,9 +51,9 @@ const minutesOf = (/** @type {CalEvent} */ e) => Math.round((eventEnd(e).getTime
 
 /**
  * @param {{ events: CalEvent[], members: CalMember[], first: Date, weeks: number, month: number | null, title: HTMLElement, format: string,
- *   open: (e: CalEvent) => void, openDay: (day: Date) => void }} o events: only work; month: the one shown, when it's a month
+ *   school: boolean, open: (e: CalEvent) => void, openDay: (day: Date) => void }} o events: only work, and school if it's on; month: the one shown, when it's a month
  */
-export function workView({ events, members, first, weeks, month, title, format, open, openDay }) {
+export function workView({ events, members, first, weeks, month, title, format, school, open, openDay }) {
   const bars = workBars(events, members, first);
   const people = [...members, HOUSE].filter((m) => bars.some((b) => b.who.grevId === m.grevId));
   const shown = (/** @type {Date} */ day) => month === null || day.getMonth() === month;
@@ -66,26 +66,32 @@ export function workView({ events, members, first, weeks, month, title, format, 
     const place = { left: `calc(${((from - start) * 100) / 7}% + 2px)`, width: `calc(${((to - from) * 100) / 7}% - 4px)` };
     const e = b.e;
     const [starts, ends] = [formatTime(eventStart(e), format), formatTime(eventEnd(e), format)];
-    const label = b.off ? e.title : `${b.who.name}, ${dateText(eventStart(e), { weekday: 'long', day: 'numeric', month: 'long' })}, ${starts} to ${ends}${b.night ? ' the next day' : ''}`;
+    const icon = `${b.night ? '🌙 ' : ''}${atSchool(e) ? '🎒 ' : ''}`;
+    const label = b.off ? e.title : `${b.who.name}${atSchool(e) ? ' at school' : ''}, ${dateText(eventStart(e), { weekday: 'long', day: 'numeric', month: 'long' })}, ${starts} to ${ends}${b.night ? ' the next day' : ''}`;
     return sized(h('button', { class: `work-bar${b.off ? ' off' : ''}${b.night ? ' night' : ''}${before ? ' before' : ''}${after ? ' after' : ''}`,
       style: place, 'aria-label': label, onClick: () => open(e) },
-    ...(b.off ? [h('span', null, e.title)] : [
+    h('div', { class: 'work-in' }, ...(b.off ? [h('span', null, e.title)] : [
       before ? '' : h('b', null, starts),
-      before || after ? '' : h('span', null, month === null ? `${b.night ? '🌙 ' : ''}${b.who.name} · ${hoursText(minutesOf(e))}` : b.night ? '🌙' : b.who.name),
+      before || after ? '' : h('span', null, month === null ? `${icon}${b.who.name} · ${hoursText(minutesOf(e))}` : icon, month === null ? '' : h('i', { class: b.night ? 'if-tall' : '' }, b.who.name)),
       h('b', null, after ? '→' : ends),
-    ])), { '--who': b.who.colour, '--row': String(people.findIndex((p) => p.grevId === b.who.grevId)) });
+    ]))), { '--who': b.who.colour, '--row': String(people.findIndex((p) => p.grevId === b.who.grevId)) });
   };
 
   /** Shifts that start in this week or month, and how long they are. @param {CalMember} who */
   const total = (who) => {
     const mine = bars.filter((b) => b.who.grevId === who.grevId && !b.off && b.from >= 0 && b.from < weeks * 7 && shown(addDays(first, Math.floor(b.from))));
-    const nights = mine.filter((b) => b.night).length;
-    return h('span', { class: 'work-total' }, avatar(who), h('b', null, who.name),
-      `${mine.length} ${mine.length === 1 ? 'shift' : 'shifts'} · ${hoursText(mine.reduce((sum, b) => sum + minutesOf(b.e), 0))}${nights ? ` · ${nights === mine.length ? 'all nights' : `${nights} ${nights === 1 ? 'night' : 'nights'}`}` : ''}`);
+    const shifts = mine.filter((b) => !atSchool(b.e));
+    const nights = shifts.filter((b) => b.night).length;
+    const days = mine.length - shifts.length;
+    return h('span', { class: 'work-total' }, avatar(who), h('b', null, who.name), [
+      shifts.length || !days ? `${shifts.length} ${shifts.length === 1 ? 'shift' : 'shifts'} · ${hoursText(shifts.reduce((sum, b) => sum + minutesOf(b.e), 0))}` : '',
+      nights ? (nights === shifts.length ? 'all nights' : `${nights} ${nights === 1 ? 'night' : 'nights'}`) : '',
+      days ? `🎒 ${days} school ${days === 1 ? 'day' : 'days'}` : '',
+    ].filter(Boolean).join(' · '));
   };
 
   return sized(h('div', { class: month === null ? 'work-view week' : 'work-view' },
-    h('div', { class: 'work-totals' }, h('span', { class: 'range' }, title), ...(people.length ? people.map(total) : [h('span', { class: 'muted' }, `Nobody’s working this ${month === null ? 'week' : 'month'}. Work times are in someone’s account settings → Work and school.`)])),
+    h('div', { class: 'work-totals' }, h('span', { class: 'range' }, title), ...(people.length ? people.map(total) : [h('span', { class: 'muted' }, `Nobody’s working${school ? ' or at school' : ''} this ${month === null ? 'week' : 'month'}. ${school ? 'These' : 'Work'} times are in someone’s account settings → Work and school.`)])),
     h('div', { class: 'work-heads' }, ...['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => h('div', { class: 'month-head' }, d))),
     ...Array.from({ length: weeks }, (_, w) => h('div', { class: 'work-week' },
       ...Array.from({ length: 7 }, (_x, i) => {
