@@ -8,9 +8,10 @@ import { renderSetup } from './views/setup.js';
 import { welcomeTablet } from './welcome.js';
 import { renderLock } from './views/lock.js';
 import { renderHome, renderCategory } from './views/home.js';
-import { sidePanel, sideOf } from './side-panel.js';
+import { sidePanel, sideOf, reloadSide } from './side-panel.js';
 import { statusBar, startStatusBar } from './status-bar.js';
-import { forgetPrivateNotifications } from './notifications.js';
+import { copyNotifications, forgetPrivateNotifications } from './notifications.js';
+import { around, inApp, tell } from './in-app.js';
 import { renderSettings } from './views/settings.js';
 import { renderAdmin } from './views/admin.js';
 import { renderCalendar } from './views/calendar.js';
@@ -52,7 +53,7 @@ import { offerUpdate } from './update-prompt.js';
 // Everything it needs has loaded: the page only falls back to the separate files if the bundled copy never gets here.
 document.documentElement.dataset.started = '';
 
-startMinimise();
+if (!inApp) startMinimise();
 
 /**
  * Shared app state.
@@ -226,7 +227,7 @@ async function lockIdle() {
   }
   if (state.screen !== 'lock' && state.screen !== 'setup' && state.screen !== 'installer' && state.screen !== 'loading') lock();
 }
-['pointerdown', 'keydown'].forEach((type) => window.addEventListener(type, resetIdle, { passive: true }));
+if (!inApp) ['pointerdown', 'keydown'].forEach((type) => window.addEventListener(type, resetIdle, { passive: true }));
 
 // Power button: a tap locks and turns the screen off; touching the screen or another tap wakes it.
 // (Holding the button for a few seconds turns the device off; systemd-logind does that.)
@@ -304,5 +305,45 @@ async function start() {
   }
 }
 
+/** Only the bars, around an open app. app-bars calls this again when the app comes back or there's a notification. */
+let stageSize = '';
+async function showBars() {
+  const { who, app, notifications } = around();
+  const first = state.screen !== 'app';
+  await refreshStatus();
+  state.member = state.status?.members.find((m) => m.grevId.toLowerCase() === who) || null;
+  state.screen = 'app';
+  state.side = `open:${app}`;
+  copyNotifications(notifications, first);
+  document.querySelectorAll('body > .assistant-layer').forEach((el) => el.remove());
+  const root = /** @type {HTMLElement} */ (document.getElementById('app'));
+  const stage = h('main', { class: 'stage' });
+  root.classList.add('with-panel');
+  root.replaceChildren(...(who ? [sidePanel()] : []), h('div', { class: 'page' }, statusBar(), stage));
+  if (who && !first) reloadSide();
+  const measure = () => {
+    const { left, top } = stage.getBoundingClientRect();
+    const now = `${left},${top}`;
+    if (now === stageSize) return;
+    stageSize = now;
+    document.documentElement.style.setProperty('--stage-left', `${left}px`);
+    document.documentElement.style.setProperty('--stage-top', `${top}px`);
+    tell('stage', { left, top });
+  };
+  measure();
+  new ResizeObserver(measure).observe(stage);
+}
+
+async function startBars() {
+  document.documentElement.classList.add('in-app');
+  document.body.prepend(h('div', { class: 'bars-back' }));
+  while (!(await showBars().then(() => true, () => false))) await new Promise((r) => setTimeout(r, 500));
+  startStatusBar();
+  startChanges();
+  Object.assign(window, { grevosShow: () => showBars().catch(() => {}).then(() => tell('shown')), grevosNotify: () => copyNotifications(around().notifications, false) });
+  await document.fonts.ready;
+  tell('ready');
+}
+
 setRadioOpener(() => go('radio'));
-start();
+if (inApp) startBars(); else start();

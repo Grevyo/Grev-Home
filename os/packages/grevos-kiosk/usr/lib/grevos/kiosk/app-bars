@@ -1,0 +1,161 @@
+#!/usr/bin/python3
+"""Grev Home's own top and side bars around an open app (run by app-frame, inside its window manager).
+
+One page, Grev Home's own at /?bars, fills the screen behind the app. The page says where its bars end, and the app
+gets the rest. For something over the app (the notifications) the page comes to the front until it's closed; the
+middle of it is see-through.
+
+What it needs is in the environment, as app-frame has it. It makes $GREVOS_FRAME/drawn once the bars are there, and
+app-frame uses its plainer bars if that doesn't happen.
+"""
+import json
+import os
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+gi.require_version("WebKit2", "4.1")
+from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell, WebKit2  # noqa: E402
+
+HOME = os.environ.get("GREVOS_HOME_URL", "http://127.0.0.1:8470/")
+FRAME = os.environ["GREVOS_FRAME"]
+RUN = os.path.join(os.path.dirname(os.path.realpath(__file__)), "app-frame")
+SCALE = int(sys.argv[1]) if len(sys.argv) > 1 else 1  # sway's, which Grev Home's page doesn't have
+KEYS = {"back": ["-M", "alt", "-k", "Left", "-m", "alt"], "forward": ["-M", "alt", "-k", "Right", "-m", "alt"],
+        "selectall": ["-M", "ctrl", "a", "-m", "ctrl"], "copy": ["-M", "ctrl", "c", "-m", "ctrl"],
+        "cut": ["-M", "ctrl", "x", "-m", "ctrl"], "paste": ["-M", "ctrl", "v", "-m", "ctrl"]}
+NOTES = os.path.join(os.path.dirname(os.environ.get("GREVOS_APP_SIDE") or "/run/grevos-apps/side.json"), "notifications.json")
+
+
+def around():
+    """What the page needs to know about the app."""
+    try:
+        with open(NOTES, encoding="utf-8") as file:
+            notes = json.load(file)
+    except (OSError, ValueError):
+        notes = []
+    who = (os.environ.get("GREVOS_APP_WHO") or "") if os.environ.get("GREVOS_APP_NEXT") else ""
+    return json.dumps({"who": who, "kind": os.environ.get("GREVOS_APP_KIND", ""),
+                       "app": os.path.basename(os.environ.get("GREVOS_APP_HIDDEN", "")), "notifications": notes})
+
+
+class Bars:
+    def __init__(self):
+        self.ready = False
+        self.stage = None
+        # Nothing is kept on the disk, and as little as possible in memory: there's one of these for each open app.
+        context = WebKit2.WebContext.new_ephemeral()
+        context.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
+        self.content = WebKit2.UserContentManager()
+        self.view = WebKit2.WebView(web_context=context, user_content_manager=self.content)
+        self.content.register_script_message_handler("grevos")
+        self.content.connect("script-message-received::grevos", lambda _, result: self.told(json.loads(result.get_js_value().to_string())))
+        self.remember()
+        # As many pixels across as Grev Home's own page has, so everything on it comes out the same.
+        self.view.set_zoom_level(1 / SCALE)
+        self.view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
+        self.view.connect("context-menu", lambda *_: True)
+        self.view.connect("decide-policy", self.decide)
+        self.view.connect("load-failed", lambda *_: GLib.timeout_add(500, self.load))
+        self.view.connect("web-process-terminated", lambda *_: Gtk.main_quit())
+
+        self.window = self.layer(GtkLayerShell.Layer.BOTTOM, "left", "right", "top", "bottom")
+        GtkLayerShell.set_exclusive_zone(self.window, -1)  # all of the screen, whatever else is on it
+        self.window.add(self.view)
+        # Two empty windows keep the app out of the bars' way.
+        self.left = self.layer(GtkLayerShell.Layer.BACKGROUND, "left", "top", "bottom")
+        self.top = self.layer(GtkLayerShell.Layer.BACKGROUND, "top", "left", "right")
+
+        self.notes = Gio.File.new_for_path(NOTES).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        self.notes.connect("changed", lambda *_: self.tell_page("grevosNotify"))
+        # The screen goes when the app is minimised, and there's a new one when it comes back.
+        display = Gdk.Display.get_default()
+        display.connect("monitor-added", lambda *_: GLib.idle_add(self.show))
+        self.load()
+        if display.get_n_monitors():
+            self.show()
+
+    def layer(self, layer, *edges):
+        window = Gtk.Window()
+        window.set_app_paintable(True)
+        window.set_visual(window.get_screen().get_rgba_visual())
+        GtkLayerShell.init_for_window(window)
+        GtkLayerShell.set_layer(window, layer)
+        for edge in edges:
+            GtkLayerShell.set_anchor(window, getattr(GtkLayerShell.Edge, edge.upper()), True)
+        window.connect("delete-event", lambda w, _: w.hide() or True)
+        return window
+
+    def load(self):
+        self.view.load_uri(HOME + "?bars")
+        return False
+
+    def decide(self, _view, decision, kind):
+        """Only Grev Home's own page opens here."""
+        if kind == WebKit2.PolicyDecisionType.RESPONSE:
+            return False
+        if decision.get_navigation_action().get_request().get_uri().startswith(HOME):
+            return False
+        decision.ignore()
+        return True
+
+    def remember(self):
+        self.content.remove_all_scripts()
+        self.content.add_script(WebKit2.UserScript(f"window.grevosApp = {around()};", WebKit2.UserContentInjectedFrames.TOP_FRAME,
+                                                   WebKit2.UserScriptInjectionTime.START, None, None))
+
+    def tell_page(self, what):
+        self.remember()  # should the page load again
+        if self.ready:
+            self.view.evaluate_javascript(f"window.grevosApp = {around()}; window.{what}();", -1, None, None, None, None)
+
+    def show(self):
+        for window in (self.left, self.top, self.window):
+            window.hide()
+        GtkLayerShell.set_layer(self.window, GtkLayerShell.Layer.BOTTOM)
+        self.reserve()
+        self.window.show_all()
+        self.tell_page("grevosShow")
+        return False
+
+    def reserve(self):
+        if not self.stage:
+            return
+        for window, size, across in ((self.left, self.stage["left"], True), (self.top, self.stage["top"], False)):
+            size = round(size / SCALE)
+            if size <= 0:
+                window.hide()
+                continue
+            window.set_size_request(size if across else 1, 1 if across else size)
+            window.resize(size if across else 1, 1 if across else size)
+            GtkLayerShell.set_exclusive_zone(window, size)
+            window.show()
+
+    def told(self, message):
+        what = message["what"]
+        if what == "stage":
+            self.stage = message
+            self.reserve()
+        elif what in ("ready", "shown"):
+            self.ready = True
+            # A moment for the app to get its place
+            GLib.timeout_add(60, lambda: open(os.path.join(FRAME, "drawn"), "w", encoding="utf-8").close())
+        elif what in ("raise", "lower"):
+            GtkLayerShell.set_layer(self.window, GtkLayerShell.Layer.OVERLAY if what == "raise" else GtkLayerShell.Layer.BOTTOM)
+        elif what == "home":
+            os.kill(int(os.environ["GREVOS_FRAME_PID"]), 10)  # USR1
+        elif what in KEYS:
+            subprocess.Popen(["wtype", *KEYS[what]])
+        elif what == "keyboard":
+            subprocess.Popen([RUN, "--keyboard"])
+        else:
+            subprocess.Popen([RUN, "--go", what])
+
+
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, Gtk.main_quit)
+bars = Bars()
+Gtk.main()

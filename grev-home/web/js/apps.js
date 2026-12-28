@@ -100,6 +100,7 @@ async function watchApp() {
   if (!next || state.screen === 'lock') return;
   if (next === 'ask') openAssistant();
   if (next === 'account') go('account');
+  if (next === 'search') go('search', 'new');
   if (next.startsWith('side:')) openSide(next.slice(5));
 }
 

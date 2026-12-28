@@ -3,8 +3,9 @@
 import { api } from './api.js';
 import { dateText, formatTime } from './ui.js';
 import { state } from './main.js';
+import { inApp } from './in-app.js';
 
-/** @typedef {{ at: number, icon: string, title: string, detail: string, isPrivate: boolean, seen: boolean }} Notification */
+/** @typedef {{ at: number, icon: string, title: string, detail: string, isPrivate: boolean, seen: boolean, when?: string }} Notification */
 const KEY = 'notifications';
 /** Newest first. @type {Notification[]} */
 let list = [];
@@ -12,6 +13,7 @@ try { list = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { /* start a
 let changed = () => {};
 
 function save() {
+  if (inApp) { changed(); return; } // these are only a copy
   list = list.slice(0, 30);
   localStorage.setItem(KEY, JSON.stringify(list.filter((n) => !n.isPrivate))); // private ones are never kept
   changed();
@@ -20,8 +22,16 @@ function save() {
 
 /** When it was shown: the time today, or the day. @param {Notification} n */
 export function shownAt(n) {
+  if (n.when) return n.when;
   const at = new Date(n.at);
   return at.toDateString() === new Date().toDateString() ? formatTime(at, state.status ? state.status.timeFormat : '24h') : dateText(at, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/** Around an app: the ones Grev Home shared. New ones ring the bell. @param {import('./in-app.js').AroundApp['notifications']} shared @param {boolean} first */
+export function copyNotifications(shared, first) {
+  const old = new Set(list.filter((n) => n.seen).map((n) => n.title + n.when));
+  list = shared.map((n) => ({ at: 0, icon: n.icon, title: n.title, detail: n.detail || '', when: n.when, isPrivate: false, seen: first || old.has(n.title + n.when) }));
+  changed();
 }
 
 /** For the panel over an app, which can't see this page's. */

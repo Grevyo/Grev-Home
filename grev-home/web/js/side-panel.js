@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { h, toast } from './ui.js';
 import { state, go, lock } from './main.js';
 import { FEATURES, arrange } from './features.js';
+import { inApp, tell } from './in-app.js';
 import { appIcon, closeApp, homeApps, onOpenApps, openApp, openApps } from './apps.js';
 
 /**
@@ -82,7 +83,9 @@ export async function openSide(id) {
 /** An open app: tap to go back to it, or hold to close it. @param {import('./apps.js').StoreApp} app */
 function openAppButton(app) {
   let timer = 0;
-  const button = h('button', { 'aria-label': `${app.name}. Hold to close.`, onClick: () => openApp(app) }, appIcon(app));
+  const button = h('button', { 'aria-label': `${app.name}. Hold to close.`, class: state.side === `open:${app.id}` ? 'active' : '', onClick: () => {
+    if (!inApp) openApp(app); else if (state.side !== `open:${app.id}`) tell(`side:open:${app.id}`);
+  } }, appIcon(app));
   const stop = () => { clearTimeout(timer); button.classList.remove('holding'); };
   button.addEventListener('pointerdown', () => {
     button.classList.add('holding');
@@ -98,6 +101,7 @@ function openAppButton(app) {
 function paint() {
   /** @param {string} id @param {Item} item */
   const button = (id, item) => h('button', { class: id === state.side ? 'active' : '', 'aria-current': id === state.side ? 'page' : null, onClick: () => {
+    if (inApp) { tell(`side:${id}`); return; }
     item.open();
     if (id !== 'browser' && !id.startsWith('app:')) { state.side = id; paint(); } // apps open over the screen that's there
   } }, h('span', { class: 'icon' }, iconOf(item)), h('span', { class: 'name' }, item.name));

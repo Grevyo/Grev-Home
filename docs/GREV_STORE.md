@@ -89,11 +89,15 @@ an admin's PIN; opening an added app does not. Apps update at night with Grevbia
 covers Grev Home, and Grev Home shows again when it closes or is minimised.
 
 **The frame.** cage can't draw anything over an app, so apps open inside a small window manager (`app-frame`: sway in
-a cage window, one for each open app) with a bar along the top like Grev Home's own: the **Grev Home logo** minimises the
-app, web apps have **Back** and **Forward**, and **Keyboard** shows or hides the on-screen keyboard (squeekboard), which
-also opens when a text box is tapped. Tapping the time shows the notifications, volume and brightness over the app. The
-other buttons minimise the app and open what they're for in Grev Home. The frame's window only opens once its bars are ready. If the frame can't start, the
-app opens without it.
+a cage window, one for each open app). The top bar and side bar around the app are Grev Home's own: `app-bars` shows the
+same page (`/?bars`, see `in-app.js`) behind the app, so its size, theme and buttons can't differ from the rest of Grev
+Home. The page says where its bars end, and the app gets the rest. The **Grev Home logo** minimises the app, **Back** and
+**Forward** are the app's (in web apps), and two more buttons are for copy and paste and the on-screen keyboard
+(squeekboard), which also opens when a text box is tapped. Tapping the time shows the notifications, volume and brightness
+over the app. The other buttons minimise the app and open what they're for in Grev Home. Only the app on the screen has
+bars running, as the page takes memory. The frame's window only opens once its bars are ready. If they don't start in
+eight seconds, plainer ones like them (waybar) are used, and `journalctl -t grevos-apps` says why. If the frame can't start,
+the app opens without it.
 
 **Coming back.** Tap the **Grev Home logo** in the bar, or **swipe up from the bottom edge** (the agent watches
 the touchscreen), or **tap the power button** (which also locks and turns the screen off). The app is minimised:

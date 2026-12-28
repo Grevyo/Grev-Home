@@ -13,6 +13,10 @@
   --ok: #3ee08f;
   --radius: 22px;
   --gap: 18px;
+  --page:
+    radial-gradient(1200px 700px at 85% -10%, rgba(139, 92, 246, 0.22), transparent 60%),
+    radial-gradient(1000px 600px at -10% 110%, rgba(47, 199, 255, 0.16), transparent 60%),
+    var(--bg);
   --touch: 64px;
   font-family: "Segoe UI", "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
   color-scheme: dark;
@@ -21,10 +25,7 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); }
 body {
-  background:
-    radial-gradient(1200px 700px at 85% -10%, rgba(139, 92, 246, 0.22), transparent 60%),
-    radial-gradient(1000px 600px at -10% 110%, rgba(47, 199, 255, 0.16), transparent 60%),
-    var(--bg);
+  background: var(--page);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -105,6 +106,17 @@ img { -webkit-user-drag: none; }
 .side-panel .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 1.1; }
 .side-panel .icon { font-size: 32px; line-height: 1.1; }
 .side-panel button.active { color: var(--text); border-color: var(--accent); background: rgba(47, 199, 255, 0.14); }
+
+/* Around an open app, this page is only the bars (in-app.js): the app shows through where a screen would be. */
+html.in-app, html.in-app body { background: transparent; }
+.bars-back { display: none; }
+html.in-app .bars-back {
+  display: block; position: fixed; inset: 0; z-index: -1; background: var(--page); zoom: calc(1 / var(--zoom, 1));
+  clip-path: polygon(0 0, 100% 0, 100% var(--stage-top, 100%), var(--stage-left, 100%) var(--stage-top, 100%), var(--stage-left, 100%) 100%, 0 100%);
+}
+.status-bar [hidden] { display: none; }
+.assistant-layer.clear { background: transparent; }
+.edit-menu { align-self: flex-start; margin: 116px 20px 0 0; display: flex; flex-direction: row; gap: 10px; background: var(--bg-2); }
 
 /* ---- the top bar, its notifications, and the volume ---- */
 .status-bar { display: flex; align-items: center; gap: 10px; height: 108px; flex: none; padding: 0 20px 0 24px; background: rgba(0, 0, 0, 0.22); border-bottom: 1px solid var(--line); }
@@ -947,7 +959,7 @@ html.theme-light {
   --bg: #eef2fb; --bg-2: #ffffff; --panel: rgba(255, 255, 255, 0.86); --panel-solid: #ffffff; --line: rgba(30, 50, 110, 0.16);
   --text: #0e1633; --muted: #4d5b82; color-scheme: light;
 }
-html.theme-light body { background: radial-gradient(1200px 700px at 85% -10%, rgba(139, 92, 246, 0.14), transparent 60%), radial-gradient(1000px 600px at -10% 110%, rgba(47, 199, 255, 0.14), transparent 60%), var(--bg); }
+html.theme-light { --page: radial-gradient(1200px 700px at 85% -10%, rgba(139, 92, 246, 0.14), transparent 60%), radial-gradient(1000px 600px at -10% 110%, rgba(47, 199, 255, 0.14), transparent 60%), var(--bg); }
 html.theme-light .field { background: rgba(255, 255, 255, 0.9); }
 html.theme-light button.primary { color: #fff; }
 html.theme-light .tile, html.theme-light .record-row, html.theme-light .device-card { box-shadow: 0 6px 18px rgba(20, 40, 100, 0.08); }
@@ -956,7 +968,7 @@ html.theme-contrast {
   --bg: #000000; --bg-2: #000000; --panel: #000000; --panel-solid: #000000; --line: #ffffff;
   --text: #ffffff; --muted: #ffe14d; --accent: #ffe14d; --accent-2: #ffe14d;
 }
-html.theme-contrast body { background: #000; }
+html.theme-contrast { --page: #000; }
 html.theme-contrast button, html.theme-contrast .tile, html.theme-contrast .card, html.theme-contrast .record-row, html.theme-contrast .device-card { border-width: 2px; }
 html.theme-contrast button.primary { background: #ffe14d; color: #000; }
 html.theme-contrast .device-card.on, html.theme-contrast .points-card { background: #000; }
