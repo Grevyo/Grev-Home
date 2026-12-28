@@ -499,23 +499,34 @@ input[type=range] { width: 100%; height: 60px; accent-color: var(--accent); }
 .work-week .cell.today { box-shadow: inset 0 0 0 2px var(--accent); }
 .work-week .num { line-height: 24px; }
 .work-bars { position: absolute; inset: 28px 0 3px; pointer-events: none; }
-.work-bar { --high: min(100% / var(--rows), 44px); position: absolute; top: calc(var(--row) * var(--high)); height: calc(var(--high) - 3px); min-height: 0; padding: 0 9px; pointer-events: auto;
-  display: flex; align-items: center; justify-content: space-between; gap: 6px; border: none; border-radius: 9px; background: var(--who); color: #fff; font-size: 16px; line-height: 1; white-space: nowrap; overflow: hidden;
+.work-bar { --high: calc(100% / var(--rows)); container-type: size; position: absolute; top: calc(var(--row) * var(--high)); height: calc(var(--high) - 3px); min-height: 0; padding: 0 9px; pointer-events: auto;
+  border: none; border-radius: 9px; background: var(--who); color: #fff; font-size: 16px; line-height: 1; white-space: nowrap; overflow: hidden;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75); }
+.work-in { height: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .work-bar span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .work-bar b { flex: none; }
+.work-bar i { font-style: normal; }
+.work-bar .if-tall { display: none; }
+/* In a month, the name goes above the times when there's room. */
+@container (min-height: 46px) {
+  .work-bar:not(.after):not(.before) .work-in { flex-wrap: wrap; align-content: center; gap: 6px; }
+  .work-bar:not(.after):not(.before) span { flex: 1 0 100%; order: -1; text-align: center; line-height: 1.2; }
+  .work-bar .if-tall { display: inline; }
+}
 /* Darker through the middle, for the night. */
 .work-bar.night { background: linear-gradient(90deg, var(--who), color-mix(in oklab, var(--who), #0a1030 45%) 45% 65%, var(--who)); }
-.work-bar.night.before { background: linear-gradient(90deg, color-mix(in oklab, var(--who), #0a1030 45%), var(--who)); justify-content: flex-end; }
+.work-bar.night.before { background: linear-gradient(90deg, color-mix(in oklab, var(--who), #0a1030 45%), var(--who)); }
+.work-bar.night.before .work-in { justify-content: flex-end; }
 .work-bar.night.after { background: linear-gradient(90deg, var(--who), color-mix(in oklab, var(--who), #0a1030 45%)); }
 .work-bar.before { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .work-bar.after { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.work-bar.off { background: transparent; border: 2px dashed var(--who); color: var(--text); text-shadow: none; justify-content: center; }
+.work-bar.off { background: transparent; border: 2px dashed var(--who); color: var(--text); text-shadow: none; }
+.work-bar.off .work-in { justify-content: center; }
 .work-view.week .work-bar { --high: min(100% / var(--rows), 120px); font-size: 20px; border-radius: 14px; }
 .work-view.week .work-bar:is(.before) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .work-view.week .work-bar:is(.after) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 /* The name goes above the times. */
-.work-view.week .work-bar:not(.after) { flex-wrap: wrap; align-content: center; gap: 10px 6px; }
+.work-view.week .work-bar:not(.after) .work-in { flex-wrap: wrap; align-content: center; gap: 10px 6px; }
 .work-view.week .work-bar.off { white-space: normal; }
 .work-view.week .work-bar span { flex: 1 0 100%; order: -1; text-align: center; font-size: 18px; line-height: 1.2; }
 .work-view.week .work-week { flex: 0 1 calc(var(--rows) * 120px + 40px); }
@@ -526,7 +537,7 @@ input[type=range] { width: 100%; height: 60px; accent-color: var(--accent); }
 .calendar-bar button[hidden] { display: none; }
 /* The arrows stay in the middle. */
 .calendar-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); }
-.calendar-bar > div { display: flex; gap: 12px; }
+.calendar-bar > div, .work-buttons { display: flex; gap: 12px; }
 .calendar-bar > :last-child { justify-content: flex-end; }
 .calendar-people { display: flex; gap: 12px; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 @media (max-width: 1800px), (min-width: 2000px) {
