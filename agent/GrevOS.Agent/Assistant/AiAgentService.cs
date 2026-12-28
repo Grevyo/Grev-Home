@@ -214,6 +214,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         // Asked through GrevMind: it has the request already, and has looked at what it remembers.
         if (how is not null) return await AnswerAsync(message, history, memberId, viewer, guest, how, how.RequestId, ct);
         if (!guest && hub.Address() is not null && GrevMindLink.IsMemory(message)) return await hub.MemoryAsync(message, viewer, ct);
+        if (!guest && hub.Address() is not null && GrevMindLink.CorrectsMemory(message, history)) return await hub.MemoryAsync(message, viewer, ct, history.Last(m => m.Role == "user").Content);
         var id = Guid.NewGuid().ToString("N");
         var began = System.Diagnostics.Stopwatch.StartNew();
         var reply = await AnswerAsync(message, history, memberId, viewer, guest, new AskFor(Research: !guest && hub.Connected), id, ct);
