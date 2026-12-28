@@ -9,6 +9,7 @@ import { state, go } from '../main.js';
 import { adminApproval } from '../admin.js';
 import { qrCanvas } from '../qr.js';
 import { drawingOf, voiceOf, heard, wordsOf } from '../note-media.js';
+import { tileMoments } from '../tile-moments.js';
 
 /**
  * @typedef {{ id: string, kind: string, title: string, body: string | null, date: string | null, repeat: string, amount: number | null,
@@ -532,19 +533,23 @@ export function renderEmergency(root) {
 
 /** The family hub: every household tool in one place. @param {HTMLElement} root */
 export function renderHub(root) {
+  /** Each tile's animation is the one its own tile has on the other pages. @type {Record<string, string>} */
+  const motion = { note: 'notes', reminder: 'reminders', alarm: 'alarms', countdown: 'week', wish: 'wishes', bin: 'bins', bag: 'bags', contact: 'contacts', reward: 'rewards', plant: 'plants', parcel: 'parcels', bill: 'bills', medication: 'medicines' };
   const order = ['note', 'reminder', 'alarm', 'countdown', 'wish', 'bin', 'bag', 'contact', 'info', 'reward', 'plant', 'parcel', 'bill', 'medication'];
+  const tiles = h('div', { class: 'tiles hub-tiles' },
+      h('button', { class: 'tile launch emergency-tile', 'data-tile': 'emergency', onClick: () => go('emergency') },
+        h('span', { class: 'icon' }, '🚨'), h('div', { class: 'medium' }, 'Emergency'), h('div', { class: 'small' }, 'Who to call, what to know')),
+      h('button', { class: 'tile launch', 'data-tile': 'recipes', onClick: () => go('meals', 'ours') },
+        h('span', { class: 'icon' }, '📖'), h('div', { class: 'medium' }, 'Recipes'), h('div', { class: 'small' }, 'Your family’s meals')),
+      ...order.map((k) => {
+      const info = KINDS[k];
+      return h('button', { class: 'tile launch', 'data-tile': motion[k] || k, onClick: () => openRecords(k) },
+        h('span', { class: 'icon' }, info.icon), h('div', { class: 'medium' }, info.name), h('div', { class: 'small' }, info.locked ? `🔒 ${info.blurb}` : info.blurb));
+    }));
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' },
       h('span', { class: 'title' }, 'Family hub'),
       h('span', { class: 'spacer' })),
-    h('div', { class: 'tiles hub-tiles' },
-      h('button', { class: 'tile launch emergency-tile', onClick: () => go('emergency') },
-        h('span', { class: 'icon' }, '🚨'), h('div', { class: 'medium' }, 'Emergency'), h('div', { class: 'small' }, 'Who to call, what to know')),
-      h('button', { class: 'tile launch', onClick: () => go('meals', 'ours') },
-        h('span', { class: 'icon' }, '📖'), h('div', { class: 'medium' }, 'Recipes'), h('div', { class: 'small' }, 'Your family’s meals')),
-      ...order.map((k) => {
-      const info = KINDS[k];
-      return h('button', { class: 'tile launch', onClick: () => openRecords(k) },
-        h('span', { class: 'icon' }, info.icon), h('div', { class: 'medium' }, info.name), h('div', { class: 'small' }, info.locked ? `🔒 ${info.blurb}` : info.blurb));
-    }))));
+    tiles));
+  return tileMoments(tiles);
 }
