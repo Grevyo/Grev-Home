@@ -33,6 +33,9 @@ calls out, so nothing on it is opened to the network.
   each one and sums up what's new, with where it came from. It opens as pages on the tablet and can be read out: "read me my news", "read the
   Arsenal section", "read page two", "next". Only that person sees or hears it, and GrevMind isn't told whose it is. The words they follow are
   sent to web search engines. Two months of them are kept.
+- **Groups.** Things can be followed together, like "Gaming" or "AI": one section with only its best six stories or fewer, chosen from what's found
+  for all of them. The group's name says what's meant, so Claude under "AI" isn't Claude Monet. A whole list can be typed or pasted in one go, and
+  a line like "Gaming: CS2, Palworld" makes a group. Groups need GrevMind from the same release or newer.
 - **The week's and month's news** are made from the stories in each day's news, so nothing is searched for again: what mattered most, with
   stories that carried on over several days told as one. The week's is ready on the day they choose, the month's on the 1st, and either can be
   made at any time: "read me this week's news". They need two days of news or more, and GrevMind from the same release or newer.

@@ -170,6 +170,26 @@ public sealed class DailyNewsTests(AgentFixture agent) : IClassFixture<AgentFixt
         Assert.Equal(due, DailyNews.Due(new(true), kind, new DateTimeOffset(DateTime.Parse(now, System.Globalization.CultureInfo.InvariantCulture), TimeSpan.Zero)));
 
     [Fact]
+    public async Task A_group_is_sent_as_one_and_nothing_is_followed_twice()
+    {
+        var news = Make();
+        Assert.Null(news.Save(_sam, new(false, "07:00", ["Norfolk", "cs2"], Groups: [new(" Gaming ", ["CS2", "Palworld", "cs2"]), new("AI", ["Qwen", "palworld"]), new("Empty", [])])));
+        var kept = news.Settings(_sam);
+        Assert.Equal(["Norfolk"], kept.Topics!);
+        Assert.Equal(["Gaming: CS2, Palworld", "AI: Qwen"], kept.Groups!.Select(g => $"{g.Name}: {string.Join(", ", g.Topics!)}"));
+        Answers("news/start", new { id = "g" });
+        Assert.Null(await news.StartAsync(_sam, default));
+        var sent = Sent("news/start")[0];
+        Assert.Equal("""["Norfolk"]""", sent["topics"]!.ToJsonString());
+        Assert.Equal("""[{"name":"Gaming","words":["CS2","Palworld"]},{"name":"AI","words":["Qwen"]}]""", sent["groups"]!.ToJsonString());
+        Assert.Equal((0, 3), news.Working(_sam));
+
+        Assert.Contains("already something called AI", news.Save(_sam, new(Topics: ["ai"], Groups: [new("AI", ["Qwen"])])));
+        Assert.Contains("2 to 40", news.Save(_sam, new(Groups: [new("", ["Qwen"])])));
+        Assert.Contains("most in one group", news.Save(_sam, new(Groups: [new("Big", [.. Enumerable.Range(0, 41).Select(i => $"thing {i}")])])));
+    }
+
+    [Fact]
     public async Task One_that_was_lost_is_started_again_and_off_means_off()
     {
         var news = Make();

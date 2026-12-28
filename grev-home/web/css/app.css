@@ -1909,6 +1909,9 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .search-text small { color: var(--muted); font-size: 16px; }
 
 /* ---- daily news ---- */
+.news-group { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); }
+.news-group b { font-size: 22px; }
+.news-pick { max-height: 240px; overflow-y: auto; }
 .news-day { font-size: 18px; }
 .news-kinds { flex-wrap: nowrap; gap: 6px; }
 :has(> .news-kinds) > :is(.title, .news-day, button) { white-space: nowrap; }

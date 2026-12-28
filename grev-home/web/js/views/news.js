@@ -2,7 +2,7 @@
 // Your daily news: what GrevMind found about the words you follow, summed up. A front page, then a page or more for each
 // of them, turned with a swipe, the arrows or your voice, and read out in the voice the Dots use. Only ever your own.
 import { api } from '../api.js';
-import { h, toast, textField, formatTime, dateText, closeOverlay } from '../ui.js';
+import { h, toast, textField, openKeyboard, formatTime, dateText, closeOverlay } from '../ui.js';
 import { state, go, resetIdle } from '../main.js';
 import { timeField } from '../pickers.js';
 import { qrCanvas } from '../qr.js';
@@ -11,7 +11,8 @@ import { qrCanvas } from '../qr.js';
 /** @typedef {{ title: string, summary: string, sources: Source[] }} Story */
 /** @typedef {{ number: number, title: string, topic: string | null, headline: string, stories: Story[], first: number }} Page */
 /** @typedef {{ topic: string, headline: string, stories: Story[], trouble: boolean }} Topic */
-/** @typedef {{ on: boolean, time: string, topics: string[] | null, daily: boolean, weekly: boolean, weekDay: number, monthly: boolean }} Settings */
+/** @typedef {{ name: string, topics: string[] }} Group */
+/** @typedef {{ on: boolean, time: string, topics: string[] | null, groups: Group[] | null, daily: boolean, weekly: boolean, weekDay: number, monthly: boolean }} Settings */
 /** @typedef {'day' | 'week' | 'month'} Kind */
 /** @typedef {{ id: string, at: string, kind: Kind, about: string | null, headline: string | null }} Listed */
 /** @typedef {{ settings: Settings, connected: boolean, trouble: string | null, working: { done: number, of: number, kind: Kind } | null, editions: Listed[], canLookBack: { week: boolean, month: boolean },
@@ -26,7 +27,7 @@ const PICTURES = [
   [/\b(nhs|health|medicine|hospitals?)\b/, '🩺'], [/\b(cars?|ev|evs|tesla|bmw|ford)\b/, '🚗'], [/\b(space|nasa|spacex|astronomy|moon|mars)\b/, '🚀'], [/\b(ai|robots?|openai|claude|chatgpt)\b/, '🤖'],
   [/\b(nvidia|amd|intel|computers?|tech|technology|linux|windows|apple|iphone|android|home assistant)\b/, '💻'], [/\b(films?|movies?|cinema|marvel|star wars|disney)\b/, '🎬'], [/\b(tv|television|doctor who|eastenders|netflix)\b/, '📺'],
   [/\b(music|bands?|concerts?|glastonbury)\b/, '🎵'], [/\b(food|recipes?|cooking|restaurants?)\b/, '🍽️'], [/\b(gardens?|gardening|plants?)\b/, '🌱'], [/\b(books?|authors?)\b/, '📚'], [/\b(money|economy|shares|stocks|bitcoin|crypto|mortgages?|interest rates?|inflation)\b/, '💷'],
-  [/\b(politics|election|parliament|government)\b/, '🏛️'], [/\b(travel|holidays?|flights?|airports?)\b/, '✈️'], [/\b(trains?|railways?|trams?)\b/, '🚆'], [/\b(dogs?|cats?|animals?|wildlife|bees|birds?)\b/, '🐾'], [/\b(schools?|education)\b/, '🎒'], [/\b(climate|environment|energy|solar)\b/, '🌍'], [/\bscience\b/, '🔬'],
+  [/\b(politics|election|parliament|government)\b/, '🏛️'], [/\b(travel|holidays?|flights?|airports?)\b/, '✈️'], [/\b(trains?|railways?|trams?)\b/, '🚆'], [/\b(dogs?|cats?|animals?|wildlife|bees|birds?)\b/, '🐾'], [/\b(local|village|town|norfolk|uk|britain)\b/, '🏘️'], [/\b(schools?|education)\b/, '🎒'], [/\b(climate|environment|energy|solar)\b/, '🌍'], [/\bscience\b/, '🔬'],
 ];
 /** @param {string} s */
 const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -210,8 +211,8 @@ export function renderNews(root) {
     }
     if (!now.edition) {
       body.replaceChildren(working ? empty('🔎', working.kind === 'day' ? 'Putting your news together' : `Summing up your ${working.kind}`, `${working.done} of ${working.of} done. This can take a few minutes.`)
-        : now.trouble ? empty('😕', 'Your news isn’t ready', now.trouble, [now.settings.topics?.length ? h('button', { class: 'primary', onClick: start }, 'Try again') : null])
-          : now.settings.topics?.length ? empty('📰', now.settings.on ? `Your first news is due at ${timeText(now.settings.time)}` : 'Daily news is off', now.settings.on ? 'Or get it now: it takes a few minutes.' : 'Turn it on in your account settings, or get it just this once.', [h('button', { class: 'primary', onClick: start }, 'Get it now')])
+        : now.trouble ? empty('😕', 'Your news isn’t ready', now.trouble, [follows(now.settings) ? h('button', { class: 'primary', onClick: start }, 'Try again') : null])
+          : follows(now.settings) ? empty('📰', now.settings.on ? `Your first news is due at ${timeText(now.settings.time)}` : 'Daily news is off', now.settings.on ? 'Or get it now: it takes a few minutes.' : 'Turn it on in your account settings, or get it just this once.', [h('button', { class: 'primary', onClick: start }, 'Get it now')])
             : empty('📰', 'Your own news, every day', 'Say what you want to follow, like a team, a hobby or a place. GrevMind looks it up and sums it up for you.', [h('button', { class: 'primary', onClick: () => go('account', 'news') }, 'Choose what to follow')]));
       return;
     }
@@ -281,6 +282,26 @@ export function renderNews(root) {
 /** @param {string} time HH:mm */
 const timeText = (time) => formatTime(new Date(`2000-01-01T${time}`), state.status?.timeFormat || '24h');
 
+/** Whether they follow anything. @param {Settings} s */
+const follows = (s) => !!(s.topics?.length || s.groups?.length);
+
+/**
+ * What was typed, one or a whole list: commas, new lines or full stops between, and "Gaming: CS2, Palworld" for a group.
+ * @param {string} text @returns {{ words: string[], groups: Group[] }}
+ */
+export function readList(text) {
+  // A full stop ends one, but not in "St. Ives" or "J. Cole".
+  /** @param {string} s */
+  const split = (s) => s.split(/[,;]|(?<!(?:^|[\s.])(?:\p{L}|St|Dr|Mr|Mrs|Ms|vs))\.(?=\s|$)/u).map((x) => x.trim()).filter(Boolean);
+  /** @type {{ words: string[], groups: Group[] }} */
+  const found = { words: [], groups: [] };
+  for (const line of text.split('\n')) {
+    const named = line.match(/^\s*([^:,;]{2,40}):\s*(.*)$/);
+    if (named) found.groups.push({ name: named[1].trim(), topics: split(named[2]) }); else found.words.push(...split(line));
+  }
+  return found;
+}
+
 /** Account settings: whether you want it, when, and what about. Saved as it's changed. */
 export function newsCard() {
   const card = h('div', { class: 'card' }, h('h2', null, 'Your news'), h('p', { class: 'muted' }, 'Loading…'));
@@ -297,20 +318,64 @@ export function newsCard() {
   const paint = () => {
     const { on, time, topics, daily, weekly, weekDay, monthly } = news.settings;
     const mine = topics || [];
-    const word = textField({ value: '', placeholder: 'Add something, like Arsenal or space', maxLength: 60, onChange: (v) => {
-      // Several at once, with commas between.
-      const more = v.split(',').map((x) => x.trim()).filter(Boolean);
-      if (more.length) save({ topics: [...mine, ...more] });
-    } });
+    const groups = news.settings.groups || [];
+    /** Puts more in: into a group, or by themselves, and any groups named in the list. @param {string} text @param {Group} [into] */
+    const add = (text, into) => {
+      const more = readList(text);
+      const next = groups.map((g) => ({ ...g, topics: [...g.topics, ...(g === into ? more.words : [])] }));
+      for (const g of more.groups) {
+        const same = next.find((n) => plain(n.name) === plain(g.name));
+        if (same) same.topics.push(...g.topics); else next.push(g);
+      }
+      if (more.words.length || more.groups.length) save({ topics: into ? mine : [...mine, ...more.words], groups: next });
+    };
+    const word = textField({ value: '', placeholder: 'Add one, or a whole list with commas', multiline: true, maxLength: 4000, onChange: (v) => add(v) });
+    /** @param {string} t @param {() => void} remove */
+    const chip = (t, remove) => h('button', { class: 'choice', 'aria-label': `Stop following ${t}`, onClick: remove }, `${pictureOf(t)} ${t}  ✕`);
+    /** @param {Group} g */
+    const groupBox = (g) => h('div', { class: 'news-group' },
+      h('div', { class: 'row' }, h('b', null, `${pictureOf(g.name)} ${g.name}`), h('span', { class: 'spacer' }),
+        h('button', { 'aria-label': `Rename ${g.name}`, onClick: () => openKeyboard({ value: g.name, title: 'What should it be called?', maxLength: 40, onDone: (v) => { if (v.trim()) save({ groups: groups.map((x) => (x === g ? { ...g, name: v.trim() } : x)) }); } }) }, '✏️'),
+        // Nothing is lost: they go back to being followed by themselves.
+        h('button', { 'aria-label': `Ungroup ${g.name}`, onClick: () => save({ groups: groups.filter((x) => x !== g), topics: [...mine, ...g.topics] }) }, 'Ungroup')),
+      h('div', { class: 'news-words' }, ...g.topics.map((t) => chip(t, () => save({ groups: groups.map((x) => (x === g ? { ...g, topics: g.topics.filter((y) => y !== t) } : x)) }))),
+        h('button', { class: 'choice', onClick: () => openKeyboard({ title: `Add to ${g.name}, with commas between`, multiline: true, maxLength: 4000, onDone: (v) => add(v, g) }) }, '＋ Add')));
+    /** A new group, from the ones followed already, typed ones, or both. */
+    const newGroup = () => {
+      const overlay = /** @type {HTMLElement} */ (document.getElementById('overlay'));
+      /** @type {Set<string>} */
+      const chosen = new Set();
+      let name = '';
+      let typed = '';
+      const show = () => overlay.replaceChildren(h('div', { class: 'sheet' }, h('h2', null, 'New group'),
+        h('p', { class: 'muted' }, 'A group is one section of your news, with only the best stories about anything in it.'),
+        field(name, 'Its name, like Gaming', 40, (v) => { name = v.trim(); }),
+        mine.length ? h('div', { class: 'news-words news-pick' }, ...mine.map((t) => h('button', { class: chosen.has(t) ? 'choice on' : 'choice', onClick: (/** @type {Event} */ e) => { if (!chosen.delete(t)) chosen.add(t); /** @type {HTMLElement} */ (e.currentTarget).classList.toggle('on', chosen.has(t)); } }, t))) : null,
+        field(typed, mine.length ? 'Add more, with commas between' : 'What’s in it, with commas between', 4000, (v) => { typed = v; }),
+        h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { onClick: closeOverlay }, 'Cancel'), h('button', { class: 'primary', onClick: () => {
+          const topics = [...chosen, ...readList(typed).words];
+          if (!name || !topics.length) { toast(name ? 'Put something in it first.' : 'Give it a name first.'); return; }
+          if (groups.some((g) => plain(g.name) === plain(name))) { toast(`There’s already a group called ${name}.`); return; }
+          closeOverlay();
+          save({ groups: [...groups, { name, topics }], topics: mine.filter((t) => !chosen.has(t)) });
+        } }, 'Make it'))));
+      // The keyboard takes the sheet's place, so the sheet comes back when it's done.
+      /** @param {string} value @param {string} title @param {number} maxLength @param {(v: string) => void} done */
+      const field = (value, title, maxLength, done) => h('button', { class: value ? 'field' : 'field placeholder', onClick: () => openKeyboard({ value, title, maxLength, multiline: maxLength > 100, onDone: (v) => { done(v); show(); }, onCancel: show }) }, value || title);
+      show();
+    };
     card.replaceChildren(...[
       h('h2', null, 'Your news'),
       h('p', { class: 'muted' }, 'GrevMind looks up the things you follow each day and sums up what’s new. Only you see it, once you’ve unlocked.'),
       news.connected ? null : h('p', { class: 'muted' }, '⚠️ GrevMind isn’t connected, so it can’t be put together yet. An admin can connect it in Settings.'),
       h('div', { class: 'choices' }, ...[true, false].map((is) => h('button', { class: is === on ? 'choice on' : 'choice', onClick: () => save({ on: is }) }, is ? 'On' : 'Off'))),
       h('h3', null, 'What you follow'),
-      mine.length ? h('div', { class: 'news-words' }, ...mine.map((t) => h('button', { class: 'choice', 'aria-label': `Stop following ${t}`, onClick: () => save({ topics: mine.filter((x) => x !== t) }) }, `${pictureOf(t)} ${t}  ✕`))) : null,
+      ...groups.map(groupBox),
+      mine.length && groups.length ? h('p', { class: 'muted' }, 'By themselves, each with its own section') : null,
+      mine.length ? h('div', { class: 'news-words' }, ...mine.map((t) => chip(t, () => save({ topics: mine.filter((x) => x !== t) })))) : null,
       word.el,
-      h('p', { class: 'muted small-text' }, 'A name or a few words works best. What you type here is searched for on the web, so leave out anything private.'),
+      h('div', { class: 'row' }, h('button', { onClick: newGroup }, '🗂️ New group'), mine.length > 8 ? h('span', { class: 'muted small-text' }, 'With this many, groups are quicker and repeat less.') : null),
+      h('p', { class: 'muted small-text' }, 'A name or a few words works best. For a group, start a line with its name, like “Gaming: CS2, Palworld”. What you type here is searched for on the web, so leave out anything private.'),
       on ? h('h3', null, 'What you’d like') : null,
       on ? h('div', { class: 'choices' }, ...(/** @type {[string, boolean, Partial<Settings>][]} */ ([['Every day', daily, { daily: !daily }], ['Every week', weekly, { weekly: !weekly }], ['Every month', monthly, { monthly: !monthly }]]))
         .map(([label, is, change]) => h('button', { class: is ? 'choice on' : 'choice', onClick: () => save(change) }, `${is ? '✓ ' : ''}${label}`))) : null,
@@ -319,8 +384,8 @@ export function newsCard() {
       on && weekly ? h('div', { class: 'choices' }, ...[1, 2, 3, 4, 5, 6, 0].map((d) => h('button', { class: d === weekDay ? 'choice on' : 'choice', onClick: () => save({ weekDay: d }) }, DAYS[d]))) : null,
       on ? h('h3', null, 'Ready at about') : null,
       on ? timeField({ title: 'Ready at about', value: time, onChange: (v) => { if (v) { clearTimeout(waiting); news.settings.time = v; waiting = window.setTimeout(() => save({ time: v }), 600); } } }) : null,
-      on ? h('p', { class: 'muted small-text' }, `It starts then, and takes about half a minute for each thing you follow.${mine.length ? '' : ' Add something first.'}`) : null,
-      h('div', { class: 'row' }, h('button', { class: 'primary', disabled: !mine.length || !news.connected, onClick: run }, '🔎 Get it now'), h('button', { onClick: () => go('news') }, '📰 Open my news'))].filter((x) => x !== null));
+      on ? h('p', { class: 'muted small-text' }, `It starts then, and takes about a minute for each group, and for each thing by itself.${follows(news.settings) ? '' : ' Add something first.'}`) : null,
+      h('div', { class: 'row' }, h('button', { class: 'primary', disabled: !follows(news.settings) || !news.connected, onClick: run }, '🔎 Get it now'), h('button', { onClick: () => go('news') }, '📰 Open my news'))].filter((x) => x !== null));
   };
   let waiting = 0;
   api.news().then((/** @type {News} */ now) => { news = now; paint(); }).catch((e) => { card.replaceChildren(h('h2', null, 'Your news'), h('p', { class: 'muted' }, e.message)); });
