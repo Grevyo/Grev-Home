@@ -12,7 +12,14 @@ namespace GrevOS.Agent.Assistant;
 /// <summary>Someone's news: whether they want it, when it's put together, and the words they follow.</summary>
 /// <param name="Daily">They're told about each day's. It's still put together without this, as the week's and month's are made from it.</param>
 /// <param name="WeekDay">The day the week's is ready: 0 is Sunday. The month's is ready on the 1st.</param>
-public sealed record NewsSettings(bool On = false, string Time = "07:00", IReadOnlyList<string>? Topics = null, bool Daily = true, bool Weekly = true, int WeekDay = 0, bool Monthly = true);
+public sealed record NewsSettings(bool On = false, string Time = "07:00", IReadOnlyList<string>? Topics = null, bool Daily = true, bool Weekly = true, int WeekDay = 0, bool Monthly = true, IReadOnlyList<NewsGroup>? Groups = null)
+{
+    /// <summary>How many sections their news has: each group is one, and so is each thing followed by itself.</summary>
+    internal int Sections => (Groups?.Count ?? 0) + (Topics?.Count ?? 0);
+}
+
+/// <summary>Things followed together, like Gaming: one section, with only the best of what's found for any of them.</summary>
+public sealed record NewsGroup(string Name, IReadOnlyList<string>? Topics);
 
 public sealed record NewsSource(string Title, string Url, string From);
 public sealed record NewsStory(string Title, string Summary, IReadOnlyList<NewsSource> Sources);
@@ -32,7 +39,7 @@ public sealed record NewsPage(int Number, string Title, string? Topic, string He
 /// </summary>
 public sealed class DailyNews
 {
-    public const int MostTopics = 100, OnAPage = 2;
+    public const int MostTopics = 100, MostInGroup = 40, OnAPage = 2;
     public static readonly IReadOnlyList<string> Kinds = ["day", "week", "month"];
     /// <summary>How many of each kind are kept: enough days for a whole month's look back.</summary>
     private static int KeptOf(string kind) => kind switch { "week" => 8, "month" => 12, _ => 62 };
@@ -65,14 +72,23 @@ public sealed class DailyNews
     public string? Save(string member, NewsSettings settings)
     {
         if (!Bedtime.IsTime(settings.Time)) return "Choose a time, like 07:00.";
-        var topics = (settings.Topics ?? []).Select(t => string.Join(' ', (t ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).Where(t => t.Length > 0).DistinctBy(t => t.ToLowerInvariant()).ToList();
-        if (topics.Any(t => t.Length is < 2 or > 60)) return "Each one needs 2 to 60 letters.";
+        var had = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        List<string> Words(IReadOnlyList<string>? from) => [.. (from ?? []).Select(Neat).Where(t => t.Length > 0 && had.Add(t))];
+        // Groups first: something in a group isn't followed by itself as well, nor in two of them.
+        var groups = (settings.Groups ?? []).Select(g => new NewsGroup(Neat(g?.Name), Words(g?.Topics))).Where(g => g.Topics!.Count > 0).ToList();
+        var topics = Words(settings.Topics);
+        if (groups.Any(g => g.Name.Length is < 2 or > 40)) return "A group's name needs 2 to 40 letters.";
+        if (groups.Select(g => g.Name).Concat(topics).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(n => n.Count() > 1) is { } twice) return $"There's already something called {twice.Key}.";
+        if (groups.FirstOrDefault(g => g.Topics!.Count > MostInGroup) is { } big) return $"{MostInGroup} is the most in one group. {big.Name} has {big.Topics!.Count}.";
+        if (had.Any(t => t.Length is < 2 or > 60)) return "Each one needs 2 to 60 letters.";
         if (settings.WeekDay is < 0 or > 6) return "Choose a day.";
-        if (topics.Count > MostTopics) return $"{MostTopics} is the most.";
-        _store.SetSetting($"news.{member}", JsonSerializer.Serialize(settings with { Topics = topics }, JsonOptions.Default));
+        if (had.Count > MostTopics) return $"{MostTopics} is the most.";
+        _store.SetSetting($"news.{member}", JsonSerializer.Serialize(settings with { Topics = topics, Groups = groups }, JsonOptions.Default));
         _trouble.TryRemove(member, out _);
         return null;
     }
+
+    private static string Neat(string? s) => string.Join(' ', (s ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     public void ForgetMember(string member)
     {
@@ -150,12 +166,13 @@ public sealed class DailyNews
         if (_jobs.ContainsKey(member)) return null;
         if (kind != "day") return await LookBackAsync(member, kind, due, ct);
         var settings = Settings(member);
-        if (settings.Topics is not { Count: > 0 } topics) return "Add something to follow first.";
+        if (settings.Sections == 0) return "Add something to follow first.";
         if (_store.GetMember(member) is not { } who) return "That person has gone.";
         // What they've had already isn't news again.
         var skip = Editions(member).Where(e => e.Kind == "day").Take(7).SelectMany(e => e.Topics).SelectMany(t => t.Stories).SelectMany(s => s.Sources).Select(s => s.Url).Distinct().Take(400);
-        var body = new JsonObject { ["topics"] = GrevMindLink.Texts(topics), ["careful"] = who.Role == "child", ["skip"] = GrevMindLink.Texts(skip) };
-        return await BeginAsync(member, "news/start", body, id => new Job(id, _time.GetUtcNow(), kind, due, null, null, 0, topics.Count), ct);
+        var body = new JsonObject { ["topics"] = GrevMindLink.Texts(settings.Topics ?? []), ["careful"] = who.Role == "child", ["skip"] = GrevMindLink.Texts(skip) };
+        if (settings.Groups is { Count: > 0 } groups) body["groups"] = new JsonArray([.. groups.Select(g => (JsonNode)new JsonObject { ["name"] = g.Name, ["words"] = GrevMindLink.Texts(g.Topics ?? []) })]);
+        return await BeginAsync(member, "news/start", body, id => new Job(id, _time.GetUtcNow(), kind, due, null, null, 0, settings.Sections), ct);
     }
 
     /// <summary>The days a look back covers, and what to call them. One that's due on the 1st is about the month before; asked for by hand, it's the last 30 days.</summary>
@@ -216,7 +233,7 @@ public sealed class DailyNews
         foreach (var m in _store.GetMembers())
         {
             var settings = Settings(m.GrevId);
-            if (!settings.On || settings.Topics is not { Count: > 0 } || _jobs.ContainsKey(m.GrevId)) continue;
+            if (!settings.On || settings.Sections == 0 || _jobs.ContainsKey(m.GrevId)) continue;
             // The day's comes first, as the week's and month's are made from it.
             foreach (var kind in Kinds)
             {
