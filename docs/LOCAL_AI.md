@@ -29,6 +29,10 @@ calls out, so nothing on it is opened to the network.
 - **Other devices** GrevMind lets in can ask the tablet things. They get everyday jobs only: never the Wi-Fi password or money, and nothing
   comes off the calendar without a yes. A device that may only look changes nothing.
 - "Remember that…" and "forget that…" go to GrevMind's memory. "Remember to…" is still a reminder.
+- **Daily news.** Each person can turn it on in their account settings, choose what to follow and when it's ready. GrevMind searches the web for
+  each one and sums up what's new, with where it came from. It opens as pages on the tablet and can be read out: "read me my news", "read the
+  Arsenal section", "read page two", "next". Only that person sees or hears it, and GrevMind isn't told whose it is. The words they follow are
+  sent to web search engines. The last seven are kept.
 - What was asked and done goes to GrevMind's history, which the family can see and clear in its Control Centre.
 
 Without GrevMind, all of this is simply off and everything else works as before.

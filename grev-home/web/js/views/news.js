@@ -1,0 +1,304 @@
+// @ts-check
+// Your daily news: what GrevMind found about the words you follow, summed up. A front page, then a page or more for each
+// of them, turned with a swipe, the arrows or your voice, and read out in the voice the Dots use. Only ever your own.
+import { api } from '../api.js';
+import { h, toast, textField, formatTime, dateText, closeOverlay } from '../ui.js';
+import { state, go, resetIdle } from '../main.js';
+import { timeField } from '../pickers.js';
+import { qrCanvas } from '../qr.js';
+
+/** @typedef {{ title: string, url: string, from: string }} Source */
+/** @typedef {{ title: string, summary: string, sources: Source[] }} Story */
+/** @typedef {{ number: number, title: string, topic: string | null, headline: string, stories: Story[], first: number }} Page */
+/** @typedef {{ topic: string, headline: string, stories: Story[], trouble: boolean }} Topic */
+/** @typedef {{ on: boolean, time: string, topics: string[] | null }} Settings */
+/** @typedef {{ settings: Settings, connected: boolean, trouble: string | null, working: { done: number, of: number } | null, editions: { id: string, at: string }[],
+ *   edition: { id: string, at: string, topics: Topic[] } | null, pages: Page[] | null }} News */
+
+/** The colours a topic's page can have. */
+const COLOURS = [['#1d4ed8', '#38bdf8'], ['#9d174d', '#f472b6'], ['#0f766e', '#34d399'], ['#b45309', '#fbbf24'], ['#5b21b6', '#a78bfa'], ['#b91c1c', '#fb923c'], ['#155e75', '#67e8f9'], ['#3f6212', '#a3e635']];
+/** A picture for a topic, by what's in its name. @type {[RegExp, string][]} */
+const PICTURES = [
+  [/\b(arsenal|chelsea|liverpool|everton|spurs|tottenham|football|fc|united|city fc|premier league|world cup)\b/, '⚽'], [/\b(formula|f1|motogp|nascar|racing)\b/, '🏎️'], [/\b(cricket|ashes)\b/, '🏏'], [/\brugby\b/, '🏉'],
+  [/\b(tennis|wimbledon)\b/, '🎾'], [/\b(boxing|ufc|wrestling|wwe)\b/, '🥊'], [/\bgolf\b/, '⛳'], [/\b(weather|rain|snow|storms?)\b/, '🌦️'], [/\b(pokemon|games?|gaming|xbox|playstation|nintendo|steam|minecraft|fortnite|roblox)\b/, '🎮'],
+  [/\b(nhs|health|medicine|hospitals?)\b/, '🩺'], [/\b(cars?|ev|evs|tesla|bmw|ford)\b/, '🚗'], [/\b(space|nasa|spacex|astronomy|moon|mars)\b/, '🚀'], [/\b(ai|robots?|openai|claude|chatgpt)\b/, '🤖'],
+  [/\b(nvidia|amd|intel|computers?|tech|technology|linux|windows|apple|iphone|android|home assistant)\b/, '💻'], [/\b(films?|movies?|cinema|marvel|star wars|disney)\b/, '🎬'], [/\b(tv|television|doctor who|eastenders|netflix)\b/, '📺'],
+  [/\b(music|bands?|concerts?|glastonbury)\b/, '🎵'], [/\b(food|recipes?|cooking|restaurants?)\b/, '🍽️'], [/\b(gardens?|gardening|plants?)\b/, '🌱'], [/\b(books?|authors?)\b/, '📚'], [/\b(money|economy|shares|stocks|bitcoin|crypto|mortgages?|interest rates?|inflation)\b/, '💷'],
+  [/\b(politics|election|parliament|government)\b/, '🏛️'], [/\b(travel|holidays?|flights?|airports?)\b/, '✈️'], [/\b(trains?|railways?|trams?)\b/, '🚆'], [/\b(dogs?|cats?|animals?|wildlife|bees|birds?)\b/, '🐾'], [/\b(schools?|education)\b/, '🎒'], [/\b(climate|environment|energy|solar)\b/, '🌍'], [/\bscience\b/, '🔬'],
+];
+/** @param {string} s */
+const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/** @param {string} topic */
+const pictureOf = (topic) => (PICTURES.find(([words]) => words.test(plain(topic))) || [null, '📰'])[1];
+/** Each topic's colour: the same one every day, unless one before it has that already. @param {string[]} topics @returns {Map<string, string>} */
+function coloursFor(topics) {
+  /** @type {Set<number>} */
+  const used = new Set();
+  return new Map(topics.map((topic) => {
+    let n = Math.abs([...plain(topic)].reduce((sum, c) => (Math.imul(sum, 31) + (c.codePointAt(0) || 0)) | 0, 7)) % COLOURS.length;
+    if (used.size === COLOURS.length) used.clear();
+    while (used.has(n)) n = (n + 1) % COLOURS.length;
+    used.add(n);
+    const [from, to] = COLOURS[n];
+    return [topic, `linear-gradient(135deg, ${from}, color-mix(in srgb, ${to} 62%, ${from}))`];
+  }));
+}
+/** @param {number} n @param {string} one @param {string} [many] */
+const some = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
+/** @param {string} at */
+const timeOf = (at) => formatTime(new Date(at), state.status?.timeFormat || '24h');
+
+/** An article to read on a phone. @param {Source} source */
+function readOnPhone(source) {
+  const code = qrCanvas(source.url, 260);
+  const overlay = /** @type {HTMLElement} */ (document.getElementById('overlay'));
+  overlay.replaceChildren(h('div', { class: 'sheet' }, h('h2', null, source.title || source.from), h('p', { class: 'muted' }, code ? `From ${source.from}. Scan this to read it on a phone.` : `From ${source.from}. Its address is too long to scan.`),
+    code ? h('div', { class: 'row news-code' }, h('div', { class: 'guest-qr' }, code)) : null,
+    h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onClick: closeOverlay }, 'Done'))));
+}
+
+/** @param {HTMLElement} root */
+export function renderNews(root) {
+  const me = state.member;
+  const body = h('div', { class: 'news-body' }, h('p', { class: 'muted' }, 'Loading…'));
+  const bar = h('div', { class: 'topbar' });
+  root.append(h('div', { class: 'screen' }, bar, body));
+  bar.append(h('span', { class: 'title' }, 'Daily news'));
+  if (!me) {
+    body.replaceChildren(empty('🔒', 'Everyone’s news is their own', 'Lock the screen and tap your picture to see yours.'));
+    return undefined;
+  }
+
+  const [asked, reading] = state.part.split(':');
+  let at = Math.max(0, (Number(asked) || 1) - 1);
+  let stopped = false;
+  /** @type {News | null} */
+  let news = null;
+  let again = 0;
+  /** @type {Map<string, string>} */
+  let colours = new Map();
+
+  /** @param {string} icon @param {string} title @param {string} detail @param {(Node | null)[]} [buttons] */
+  function empty(icon, title, detail, buttons = []) {
+    return h('div', { class: 'news-empty' }, h('div', { class: 'news-empty-icon' }, icon), h('h2', null, title), h('p', { class: 'muted' }, detail), h('div', { class: 'row' }, ...buttons));
+  }
+
+  // ---- reading aloud ----
+  const sound = new Audio();
+  /** What's being read: a new one stops the last. */
+  let turn = 0;
+  /** @type {{ page: number, story: number | null } | null} */
+  let playing = null;
+  const quiet = () => { turn++; sound.pause(); playing = null; };
+  /** @param {string} wav @param {number} mine */
+  const play = (wav, mine) => new Promise((done, fail) => {
+    const ends = () => { sound.onended = sound.onpause = sound.onerror = null; };
+    sound.onended = () => { ends(); done(null); };
+    sound.onpause = () => { if (!sound.ended) { ends(); done(null); } };
+    sound.onerror = () => { ends(); fail(new Error('That couldn’t be played.')); };
+    if (mine !== turn) { ends(); done(null); return; }
+    sound.src = `data:audio/wav;base64,${wav}`;
+    sound.play().catch((e) => { ends(); if (mine === turn) fail(e); else done(null); });
+  });
+
+  /** Reads these one after another, turning to each page. @param {{ page: number, story: number | null }[]} what */
+  async function read(what) {
+    quiet();
+    const edition = news?.edition;
+    if (!edition) return;
+    const mine = turn;
+    try {
+      for (const one of what) {
+        playing = one;
+        if (one.page !== at) at = one.page;
+        paint();
+        const ask = (/** @type {number} */ part) => api.speakNews({ edition: edition.id, page: one.page + 1, story: one.story, part });
+        // Once more if one piece fails, so a hiccup doesn't cut the reading short.
+        const get = (/** @type {number} */ part) => ask(part).catch(() => (mine === turn ? ask(part) : { wav: '', parts: 1 }));
+        let next = get(0);
+        for (let part = 0, parts = 1; part < parts; part++) {
+          const said = await next;
+          if (mine !== turn) return;
+          parts = said.parts;
+          // The next piece is made while this one's playing, so there's no gap.
+          if (part + 1 < parts) { next = get(part + 1); next.catch(() => {}); }
+          resetIdle();
+          await play(said.wav, mine);
+          if (mine !== turn) return;
+        }
+      }
+    } catch (e) { if (mine === turn) toast(/** @type {Error} */ (e).message); }
+    if (mine === turn) { playing = null; paint(); }
+  }
+  /** A button that reads something out, or stops it. @param {string} label @param {boolean} on @param {() => { page: number, story: number | null }[]} what @param {string} [kind] */
+  const reader = (label, on, what, kind = 'news-read') => h('button', { class: on ? `${kind} on` : kind, onClick: () => { if (on) { quiet(); paint(); } else read(what()); } }, on ? '⏹ Stop' : `🔊 ${label}`);
+
+  // ---- the pages ----
+  /** @param {number} to */
+  function turnTo(to) {
+    const pages = news?.pages || [];
+    if (to < 0 || to >= pages.length || to === at) return;
+    quiet();
+    const forward = to > at;
+    at = to;
+    paint(forward ? 'next' : 'back');
+  }
+
+  /** @param {Source} s */
+  const source = (s) => h('button', { class: 'news-source', onClick: () => readOnPhone(s) }, s.from || 'Source');
+
+  /** @param {News} now @param {Page[]} pages */
+  function front(now, pages) {
+    const topics = now.edition?.topics || [];
+    const found = topics.filter((t) => t.stories.length);
+    const nothing = topics.filter((t) => !t.stories.length && !t.trouble).map((t) => t.topic);
+    const missed = topics.filter((t) => t.trouble).map((t) => t.topic);
+    return h('div', { class: 'news-front' },
+      h('div', { class: `news-cards${found.length < 3 ? ' few' : ''}` }, ...found.map((t, i) => h('button', { class: i === 0 && found.length > 2 ? 'news-card lead' : 'news-card', style: { background: colours.get(t.topic) || '' }, onClick: () => turnTo(pages.findIndex((p) => p.topic === t.topic)) },
+        h('span', { class: 'news-picture', 'aria-hidden': 'true' }, pictureOf(t.topic)),
+        h('span', { class: 'news-topic' }, t.topic), h('b', null, t.headline), h('small', null, some(t.stories.length, 'story', 'stories'))))),
+      found.length ? null : empty('☕', 'Nothing new today', 'There was nothing new about the things you follow.'),
+      nothing.length && found.length ? h('p', { class: 'muted' }, `Nothing new: ${nothing.join(', ')}`) : null,
+      missed.length ? h('p', { class: 'muted' }, `Couldn’t be checked: ${missed.join(', ')}`) : null);
+  }
+
+  /** @param {Page} page */
+  function section(page) {
+    return h('div', { class: 'news-section' },
+      h('div', { class: 'news-hero', style: { background: colours.get(page.title) || '' } },
+        h('span', { class: 'news-picture', 'aria-hidden': 'true' }, pictureOf(page.title)),
+        h('span', { class: 'news-topic' }, page.first > 1 ? `${page.title}, continued` : page.title), h('b', null, page.headline)),
+      h('div', { class: page.stories.length > 1 ? 'news-stories two' : 'news-stories' }, ...page.stories.map((s, i) => {
+        const on = !!playing && playing.page === at && playing.story === i;
+        return h('article', { class: on ? 'news-story on' : 'news-story' },
+          h('h2', null, s.title), h('p', null, s.summary),
+          h('div', { class: 'news-foot' }, h('div', { class: 'news-sources' }, ...s.sources.slice(0, 4).map(source)), reader('Read this', on, () => [{ page: at, story: i }])));
+      })));
+  }
+
+  /** @param {'next' | 'back' | ''} [way] */
+  function paint(way = '') {
+    if (stopped || !news) return;
+    const now = news;
+    const pages = now.pages || [];
+    at = Math.min(at, Math.max(0, pages.length - 1));
+    const working = now.working;
+    const setUp = h('button', { onClick: () => go('account', 'news') }, '⚙️ What you follow');
+    const day = now.edition ? new Date(now.edition.at) : null;
+    bar.replaceChildren(...[
+      h('span', { class: 'title' }, 'Daily news'),
+      day ? h('span', { class: 'muted news-day' }, `${dateText(day, { weekday: 'long', day: 'numeric', month: 'long' })}, ${timeOf(/** @type {any} */ (now.edition).at)}`) : null,
+      h('span', { class: 'spacer' }),
+      working ? h('span', { class: 'muted' }, `Looking… ${working.done} of ${working.of}`) : null,
+      now.editions.length > 1 ? h('button', { onClick: earlier }, '🗂️ Earlier') : null,
+      setUp].filter((x) => x !== null));
+    if (!now.edition) {
+      body.replaceChildren(working ? empty('🔎', 'Putting your news together', `${working.done} of ${working.of} looked up. This can take a few minutes.`)
+        : now.trouble ? empty('😕', 'Your news isn’t ready', now.trouble, [now.settings.topics?.length ? h('button', { class: 'primary', onClick: start }, 'Try again') : null])
+          : now.settings.topics?.length ? empty('📰', now.settings.on ? `Your first news is due at ${timeText(now.settings.time)}` : 'Daily news is off', now.settings.on ? 'Or get it now: it takes a few minutes.' : 'Turn it on in your account settings, or get it just this once.', [h('button', { class: 'primary', onClick: start }, 'Get it now')])
+            : empty('📰', 'Your own news, every day', 'Say what you want to follow, like a team, a hobby or a place. GrevMind looks it up and sums it up for you.', [h('button', { class: 'primary', onClick: () => go('account', 'news') }, 'Choose what to follow')]));
+      return;
+    }
+    const page = pages[at];
+    const whole = !!playing && playing.story === null && playing.page === at;
+    const sheet = h('div', { class: `news-page ${way}` }, at === 0 ? front(now, pages) : section(page));
+    body.replaceChildren(sheet, h('div', { class: 'news-turn' },
+      h('button', { 'aria-label': 'Page before', disabled: at === 0, onClick: () => turnTo(at - 1) }, '◀'),
+      h('div', { class: 'news-dots' }, ...(pages.length > 12 ? [h('span', { class: 'muted' }, `Page ${at + 1} of ${pages.length}`)]
+        : pages.map((p, i) => h('button', { class: i === at ? 'on' : '', 'aria-label': `Page ${i + 1}: ${p.title}`, onClick: () => turnTo(i) }, h('i'))))),
+      reader(at === 0 ? 'Read the headlines' : 'Read this page', whole, () => [{ page: at, story: null }], 'news-read big'),
+      playing ? null : h('button', { onClick: () => read(pages.map((_, i) => ({ page: i, story: null })).slice(at)) }, at === 0 ? 'Read it all' : 'Read from here'),
+      h('button', { 'aria-label': 'Next page', disabled: at >= pages.length - 1, onClick: () => turnTo(at + 1) }, '▶')));
+  }
+
+  // A swipe turns the page.
+  /** @type {[number, number] | null} */
+  let from = null;
+  body.addEventListener('touchstart', (e) => { from = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+  body.addEventListener('touchend', (e) => {
+    if (!from) return;
+    const [x, y] = [e.changedTouches[0].clientX - from[0], e.changedTouches[0].clientY - from[1]];
+    from = null;
+    if (Math.abs(x) > 90 && Math.abs(x) > Math.abs(y) * 2) turnTo(at + (x < 0 ? 1 : -1));
+  }, { passive: true });
+
+  /** The last week's. */
+  function earlier() {
+    const overlay = /** @type {HTMLElement} */ (document.getElementById('overlay'));
+    overlay.replaceChildren(h('div', { class: 'sheet' }, h('h2', null, 'Earlier news'), h('div', { class: 'news-earlier' }, ...(news?.editions || []).map((e) =>
+      h('button', { class: e.id === news?.edition?.id ? 'choice on' : 'choice', onClick: () => { closeOverlay(); quiet(); at = 0; load(e.id); } }, `${dateText(new Date(e.at), { weekday: 'long', day: 'numeric', month: 'long' })}, ${timeOf(e.at)}`))),
+      h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { onClick: closeOverlay }, 'Close'))));
+  }
+
+  async function start() {
+    try { await api.runNews(); } catch (e) { toast(/** @type {Error} */ (e).message); }
+    load();
+  }
+
+  /** @param {string} [id] */
+  async function load(id) {
+    clearTimeout(again);
+    try {
+      const was = news;
+      const now = /** @type {News} */ (await api.news(id));
+      if (stopped) return;
+      // A new one came while an older one was being looked at: it waits under Earlier.
+      const same = !!was && was.edition?.id === now.edition?.id;
+      news = now;
+      colours = coloursFor((now.edition?.topics || []).filter((t) => t.stories.length).map((t) => t.topic));
+      if (was && !same && !id) { quiet(); at = 0; }
+      if (!same || !playing) paint();
+    } catch (e) { if (!news) body.replaceChildren(empty('😕', 'Your news couldn’t be opened', /** @type {Error} */ (e).message)); }
+    if (!stopped && news?.working) again = window.setTimeout(() => load(id), 4000);
+  }
+
+  load().then(() => {
+    if (stopped || reading !== 'read' || !news?.pages) return;
+    state.part = asked; // coming back to it later doesn't read it out again
+    read([{ page: at, story: null }]);
+  });
+  return () => { stopped = true; clearTimeout(again); quiet(); };
+}
+
+/** @param {string} time HH:mm */
+const timeText = (time) => formatTime(new Date(`2000-01-01T${time}`), state.status?.timeFormat || '24h');
+
+/** Account settings: whether you want it, when, and what about. Saved as it's changed. */
+export function newsCard() {
+  const card = h('div', { class: 'card' }, h('h2', null, 'Daily news'), h('p', { class: 'muted' }, 'Loading…'));
+  /** @type {News} */
+  let news;
+  /** @param {Partial<Settings>} change */
+  const save = async (change) => {
+    try { news.settings = await api.saveNews({ ...news.settings, ...change }); } catch (e) { toast(/** @type {Error} */ (e).message); }
+    paint();
+  };
+  const run = async () => {
+    try { await api.runNews(); go('news'); } catch (e) { toast(/** @type {Error} */ (e).message); }
+  };
+  const paint = () => {
+    const { on, time, topics } = news.settings;
+    const mine = topics || [];
+    const word = textField({ value: '', placeholder: 'Add something, like Arsenal or space', maxLength: 60, onChange: (v) => {
+      // Several at once, with commas between.
+      const more = v.split(',').map((x) => x.trim()).filter(Boolean);
+      if (more.length) save({ topics: [...mine, ...more] });
+    } });
+    card.replaceChildren(...[
+      h('h2', null, 'Daily news'),
+      h('p', { class: 'muted' }, 'GrevMind looks up the things you follow each day and sums up what’s new. Only you see it, once you’ve unlocked.'),
+      news.connected ? null : h('p', { class: 'muted' }, '⚠️ GrevMind isn’t connected, so it can’t be put together yet. An admin can connect it in Settings.'),
+      h('div', { class: 'choices' }, ...[true, false].map((is) => h('button', { class: is === on ? 'choice on' : 'choice', onClick: () => save({ on: is }) }, is ? 'On' : 'Off'))),
+      h('h3', null, 'What you follow'),
+      mine.length ? h('div', { class: 'news-words' }, ...mine.map((t) => h('button', { class: 'choice', 'aria-label': `Stop following ${t}`, onClick: () => save({ topics: mine.filter((x) => x !== t) }) }, `${pictureOf(t)} ${t}  ✕`))) : null,
+      word.el,
+      h('p', { class: 'muted small-text' }, 'A name or a few words works best. What you type here is searched for on the web, so leave out anything private.'),
+      on ? h('h3', null, 'Ready at about') : null,
+      on ? timeField({ title: 'Ready at about', value: time, onChange: (v) => { if (v) { clearTimeout(waiting); news.settings.time = v; waiting = window.setTimeout(() => save({ time: v }), 600); } } }) : null,
+      on ? h('p', { class: 'muted small-text' }, `It starts then, and takes about half a minute for each thing you follow.${mine.length ? '' : ' Add something first.'}`) : null,
+      h('div', { class: 'row' }, h('button', { class: 'primary', disabled: !mine.length || !news.connected, onClick: run }, '🔎 Get it now'), h('button', { onClick: () => go('news') }, '📰 Open my news'))].filter((x) => x !== null));
+  };
+  let waiting = 0;
+  api.news().then((/** @type {News} */ now) => { news = now; paint(); }).catch((e) => { card.replaceChildren(h('h2', null, 'Daily news'), h('p', { class: 'muted' }, e.message)); });
+  return card;
+}

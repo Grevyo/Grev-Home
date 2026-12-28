@@ -537,7 +537,14 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
             (await Client.SendAsync(screen)).EnsureSuccessStatusCode();
         }
         Assert.NotEqual("Who's asking?", (await Ask(third, "what's the shopping list")).GetProperty("say").GetString());
+        // Their own daily news is read to them, a part at a time, and to nobody else.
+        agent.Services.GetRequiredService<GrevOS.Agent.Assistant.DailyNews>().Keep(adminId, new("dot-news", DateTimeOffset.Now, "m", [new("Arsenal", "They won", [new("Late winner", "They won 2-1.", [])])]));
+        Assert.StartsWith("Here's today's news. Arsenal: They won.", (await Ask(third, "read me my news")).GetProperty("say").GetString());
+        Assert.Equal("Arsenal. Late winner. They won 2-1.", (await Ask(third, "next")).GetProperty("say").GetString());
         (await Client.PostAsync("/api/screen", null)).EnsureSuccessStatusCode(); // locked again
+        var (_, guests) = await AddDot("Porch Dot");
+        Assert.Equal("Who's asking?", (await Ask(guests, "read the arsenal section")).GetProperty("say").GetString());
+        Assert.DoesNotContain("2-1", (await Ask(guests, "guest")).GetProperty("say").GetString());
         var (_, fourth) = await AddDot("Garage Dot");
         Assert.Equal("Who's asking?", (await Ask(fourth, "what's the shopping list")).GetProperty("say").GetString());
 

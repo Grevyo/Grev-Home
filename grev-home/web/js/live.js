@@ -99,6 +99,18 @@ export const LIVE = {
       return { icon, text: e ? `${e.allDay ? '' : `${clock(eventStart(e))} `}${e.title}` : 'Nothing planned', on: !!e };
     },
   },
+  news: {
+    every: 300,
+    choices: () => [['tell', 'Underneath', [['', 'The top headline'], ['count', 'How many stories'], ['off', 'What it’s for']]]],
+    now: async ({ tell }) => {
+      if (tell === 'off' || !state.member) return {}; // only ever on their own page
+      const { edition, working } = await api.news();
+      if (working) return { text: 'Putting it together…', on: true };
+      const found = edition ? edition.topics.filter((/** @type {any} */ t) => t.stories.length) : [];
+      if (!found.length) return edition ? { text: 'Nothing new' } : {};
+      return { text: tell === 'count' ? some(found.reduce((/** @type {number} */ n, /** @type {any} */ t) => n + t.stories.length, 0), 'story', 'stories') : found[0].headline };
+    },
+  },
   'week-ahead': {
     every: 600,
     choices: () => [['tell', 'Underneath', [['', 'What it’s for'], ['count', 'Plans in the next week'], ['busy', 'The busiest day'], ['clash', 'Anything that clashes']]]],

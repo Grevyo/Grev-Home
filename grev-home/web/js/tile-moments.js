@@ -119,6 +119,7 @@ const TILES = {
   'week-ahead': { moves: ['turn', 'nod', 'slide'], bits: [['across', 'list'], ['pop', 'sun'], ['hop', 'tick']] },
   'weather-page': { moves: ['float', 'swing', 'jelly'], bits: [['shower', 'drops'], ['across', 'cloud'], ['pop', 'sun']] },
   calendar: { moves: ['turn', 'bounce', 'tilt'], bits: [['pop', 'tick'], ['across', 'list'], ['burst', 'star']] },
+  news: { moves: ['turn', 'float', 'nod'], bits: [['across', 'plane'], ['pop', 'sun'], ['burst', 'star']] },
   today: { moves: ['rise', 'spin', 'beat'], bits: [['pop', 'sun'], ['across', 'cloud'], ['burst', 'flash']] },
   tomorrow: { moves: ['rise', 'swing', 'float'], bits: [['pop', 'crescent'], ['parade', 'star'], ['rise', 'moon']] },
   school: { moves: ['turn', 'nod', 'bounce'], bits: [['swing', 'pencil'], ['across', 'plane'], ['burst', 'star']] },

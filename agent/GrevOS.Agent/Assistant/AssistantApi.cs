@@ -61,7 +61,7 @@ public static partial class AgentHost
             return Results.Ok(request);
         });
 
-        api.MapPost("/ai/ask", async (AiAskRequest request, HttpRequest http, AiAgentService ai, BriefingService briefing, WeekSummaryService week, MemberSessions sessions, CancellationToken ct) =>
+        api.MapPost("/ai/ask", async (AiAskRequest request, HttpRequest http, AiAgentService ai, BriefingService briefing, WeekSummaryService week, NewsReader news, MemberSessions sessions, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(request.Message) || request.Message.Length > 2000) return Problem("Type a question.");
             if (BriefingService.IsAsk(request.Message))
@@ -71,6 +71,8 @@ public static partial class AgentHost
                 return Results.Ok(new AiReply(day.Spoken, "grevos", []));
             }
             if (WeekSummaryService.IsAsk(request.Message)) return Results.Ok(new AiReply(week.Build(DateTime.Now).Spoken, "grevos", []));
+            // Their own daily news: it opens on the page, which reads it out.
+            if (news.Answer(request.Message, sessions.Who(http)) is { } read) return Results.Ok(new AiReply(read.Say, "grevos", [], read.Page is { } page ? new AiShow("news", $"{page}:read", "Daily news") : null));
             return Results.Ok(await ai.AskAsync(request.Message.Trim(), request.History ?? [], request.MemberId, sessions.Who(http), ct));
         });
     }

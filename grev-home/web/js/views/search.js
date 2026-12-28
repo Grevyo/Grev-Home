@@ -14,7 +14,7 @@ import { askLabel, openAssistant } from '../assistant.js';
 
 /** Other words for pages: what someone might call them. @type {Record<string, string>} */
 const ALSO = {
-  lists: 'shopping to do groceries packing', stock: 'food fridge freezer cupboard pantry barcode receipt scan', dinner: 'recipes cooking tea lunch breakfast food', tomorrow: 'dinner ideas what can we make prep',
+  news: 'headlines stories articles keywords topics follow', lists: 'shopping to do groceries packing', stock: 'food fridge freezer cupboard pantry barcode receipt scan', dinner: 'recipes cooking tea lunch breakfast food', tomorrow: 'dinner ideas what can we make prep',
   timers: 'alarm countdown egg', week: 'birthdays christmas', calendar: 'events appointments leave holiday sick work shift', 'weather-page': 'rain forecast temperature', smarthome: 'lights heating plugs home assistant',
   dots: 'alexa echo speaker', whiteboard: 'draw scribble paint', voice: 'record message microphone', feelings: 'mood how are you check in', photos: 'pictures videos', money: 'allowance savings',
   'lock-screen': 'idle photo frame clock background', guests: 'wifi babysitter', school: 'homework lunch menu term', browser: 'web google', notes: 'sticky', contacts: 'phone number doctor plumber', medicines: 'medication tablets pills dose', bins: 'recycling rubbish collection', emergency: '999 111 help doctor', parcels: 'delivery post', plants: 'water garden', info: 'stopcock fuse box how to', bills: 'subscriptions council tax', bags: 'pe kit library swimming', recipes: 'cooking meals', alarms: 'wake up', store: 'apps games install',

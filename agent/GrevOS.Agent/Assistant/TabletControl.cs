@@ -24,7 +24,7 @@ public sealed partial class TabletControl(IServiceProvider services, MemberSessi
     private static partial Regex Kept();
 
     /// <summary>Calls that send a stream or a file rather than an answer: no use to the AI, and a live stream never ends. And how somebody feels is between them and the grown-ups.</summary>
-    [GeneratedRegex(@"^\w+ /api/(stream|files/raw|photos/[^/]+(/video)?$|media/pictures/[^/]+/file|media/local|media/library|notes/media|board$|feelings)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^\w+ /api/(stream|files/raw|photos/[^/]+(/video)?$|media/pictures/[^/]+/file|media/local|media/library|notes/media|board$|feelings|news/speak)", RegexOptions.IgnoreCase)]
     private static partial Regex Streams();
 
     private static bool Refused(string call) => Kept().IsMatch(call) || Streams().IsMatch(call);

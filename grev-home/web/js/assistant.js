@@ -69,7 +69,7 @@ export function openAssistant(asked) {
         status.textContent = '';
         foundVideo(reply.show.part, reply.show.title);
         go(reply.show.screen, reply.show.part);
-        toast(reply.reply);
+        if (reply.show.screen !== 'news') toast(reply.reply); // the page reads that out itself
         return;
       }
     } catch (e) {

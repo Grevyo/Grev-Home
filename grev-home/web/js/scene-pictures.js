@@ -90,6 +90,9 @@ export const SCENES = {
   today: { skies: [['#ff9e6b', '#ffd59a'], ['#5bb7f0', '#ffe2a8'], ['#f07f9b', '#ffc98f']], floor: hills('#7dbb6a', '#4f9a5b'), things: [
     { x: 70, y: 28, size: 78, layers: [[rays('#fff3b080'), 'spin', 60], [C(50, 50, 27, '#ffd447') + C(50, 50, 22, '#ffe27a')], [E(42, 47, 2.6, 4, '#8a5a10') + E(58, 47, 2.6, 4, '#8a5a10') + L('M41 57Q50 65 59 57', '#8a5a10', 3), 'bob', 4]], hero: true }, clouds,
     many(3, bird, 'visit', [7, 11], [18, 30], [0, 0], [64, 86]), put(16, 30, 30, [house('#fff0dc', '#c9584c')]), many(4, flower('#ff9fc6'), 'sway', [8, 12], [2, 4], [30, 98], [20, 28])] },
+  news: { skies: [['#2456a6', '#8ec5ee'], ['#0f6e78', '#a7e3cf'], ['#7a3b8f', '#f2b48f']], floor: hills('#4f7f9c', '#345f7d'), things: [clouds,
+    hero(70, [G('rotate(-5 50 50)', R(14, 10, 72, 82, '#d9d3c2', 4)), 'sway', 5], [R(16, 8, 70, 82, '#fbf8ee', 4) + R(24, 16, 54, 11, '#26344f', 2) + R(24, 34, 26, 22, '#7fb6de', 2) + P('M24 56L34 43L41 50L46 46L50 56Z', '#4f9a5b') + L('M56 37H78M56 45H78M56 53H70M24 65H48M24 73H48M24 81H40M56 65H78M56 73H78M56 81H70', '#9aa3b2', 3), 'sway', 5]),
+    many(4, plane, 'whoosh', [9, 14], [16, 28], [0, 0], [50, 88])] },
   'week-ahead': { skies: [['#3fa0dd', '#a6dcf2'], ['#7d6be0', '#f3b6cf'], ['#1f9e9a', '#b4e8c8']], floor: hills('#5aa36a', '#3b8558'), line: [L('M0 14Q50 38 100 14', '#fff', 2), 44, 50], things: [clouds,
     ...['#ff6b6b', '#ff9f45', '#ffd84d', '#62cf7b', '#4fc3f7', '#7c8cff', '#e07be0'].map((c, i) => ({ ...put(9 + i * 13.7, 58 - Math.sin((i / 6) * Math.PI) * 7, 24, /** @type {Layer} */ ([P('M22 6H78V86L50 66L22 86Z', c) + R(42, 0, 16, 12, '#fff3d6', 3) + C(50, 38, 11, '#ffffffcc'), 'swing', 2.4 + (i % 3) * 0.4, '50% 0'])), delay: -i * 0.35 })),
     many(1, bird, 'visit', [9, 12], [20, 26], [0, 0], [86, 92])] },
