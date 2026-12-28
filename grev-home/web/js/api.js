@@ -453,6 +453,10 @@ export const api = {
   clearDotHeard: (id) => request('POST', '/api/dots/heard/clear', { dot: id }),
   /** Says something on the Dots: all of them, or those chosen. @param {string} text @param {string[]} dots @returns {Promise<{ to: string[] }>} */
   announce: (text, dots) => request('POST', '/api/dots/announce', { text, dots }),
+  /** How the Dots sound: GrevMind's voices, and which is in use. */
+  dotSpeech: () => request('GET', '/api/dots/speech'),
+  /** @param {'try' | 'use' | 'get'} what @param {string} id @param {string} [text] */
+  dotSpeechDo: (what, id, text) => request('POST', `/api/dots/speech/${what}`, { id, text }),
   /** How many sentences each person has taught a Dot, by GrevID. */
   voices: () => request('GET', '/api/voices'),
   /** @param {string} dotId @param {string} grevId */

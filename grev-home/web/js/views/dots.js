@@ -323,7 +323,8 @@ export function renderDots(root) {
             ...members.map((m) => choice(m.name, v.memberId === m.grevId, () => { v.memberId = m.grevId; }))),
           h('p', { class: 'muted small-text' }, v.memberId ? 'For “what have I got on?” and private lists. A Dot in someone’s bedroom can answer as them.'
             : 'Whoever’s unlocked on the screen, or whose voice it knows (Account settings → Your voice). Otherwise it asks who it is: say your name, “guest” or “family”.'),
-          yesNo('Say answers out loud', v.speakAnswers, (on) => { v.speakAnswers = on; })),
+          yesNo('Say answers out loud', v.speakAnswers, (on) => { v.speakAnswers = on; }),
+          h('div', { class: 'dots-setting' }, h('span', null, 'How it sounds'), h('button', { onClick: speech }, '🗣️ Choose the voice'))),
         part('heard', '👂', 'What it heard', 'Each thing it heard, and why it answered',
           h('div', { class: 'row' },
             h('button', { onClick: loadHeard }, '🔄 Refresh'),
@@ -380,8 +381,66 @@ export function renderDots(root) {
     document.body.append(layer);
   }
 
+  /** How the Dots sound: hear GrevMind's voices and choose one, for every Dot. */
+  function speech() {
+    /** @typedef {{ id: string, name: string, group: string, about: string, ready: boolean, getting?: string | null, size?: number }} Speaker */
+    const list = h('div', { class: 'dots-voices' }, h('p', { class: 'muted' }, 'Loading…'));
+    const words = textField({ value: 'Hello. You’ve got the dentist on Tuesday at half past three.', placeholder: 'What to say', maxLength: 200 });
+    const sound = new Audio();
+    let more = false;
+    let top = ''; // the one in use when this opened: first, and it stays put while others are chosen
+    let busy = '';
+    let again = 0;
+    const layer = h('div', { class: 'assistant-layer centre' });
+    const close = () => { clearTimeout(again); sound.pause(); layer.remove(); };
+    /** @param {'try' | 'use' | 'get'} what @param {Speaker} x @param {{ chosen: string, voices: Speaker[] }} got */
+    const go = async (what, x, got) => {
+      if (busy) return;
+      busy = what + x.id;
+      paint(got);
+      try {
+        const said = await api.dotSpeechDo(what, x.id, words.get().trim());
+        if (what === 'try' && layer.isConnected) { sound.src = `data:audio/wav;base64,${said.wav}`; await sound.play(); }
+        if (what === 'use') toast(`The Dots speak as ${x.name} now`);
+      } catch (e) { fail(e); }
+      busy = '';
+      if (what === 'try') paint(got); else await show();
+    };
+    /** @param {{ chosen: string, voices: Speaker[] }} got */
+    const paint = (got) => {
+      /** @param {Speaker} x */
+      const one = (x) => h('div', { class: 'dots-setting' },
+        h('span', null, h('b', null, x.name), h('span', { class: 'muted small-text' }, ` ${x.getting === 'failed' ? 'Didn’t download, try again' : x.about}`)),
+        h('div', { class: 'choices' }, ...(x.ready ? [
+          h('button', { class: 'choice', disabled: !!busy, onClick: () => go('try', x, got) }, busy === `try${x.id}` ? 'One moment…' : '🔊 Hear it'),
+          h('button', { class: x.id === got.chosen ? 'choice on' : 'choice', disabled: !!busy || x.id === got.chosen, onClick: () => go('use', x, got) }, x.id === got.chosen ? 'In use' : busy === `use${x.id}` ? 'Trying it…' : 'Use')]
+          : [h('button', { class: 'choice', disabled: !!busy || x.getting === 'getting', onClick: () => go('get', x, got) }, x.getting === 'getting' ? 'Getting it…' : `Get it (${Math.round((x.size || 0) / 1e6)} MB)`)])));
+      top = top || got.chosen;
+      const ready = got.voices.filter((x) => x.ready || x.getting).sort((a, b) => Number(b.id === top) - Number(a.id === top));
+      const rest = got.voices.filter((x) => !x.ready && !x.getting);
+      list.replaceChildren(...ready.map(one), ...(rest.length ? [h('button', { class: 'ghost', onClick: () => { more = !more; paint(got); } }, more ? 'Fewer voices' : `More voices (${rest.length})`)] : []), ...(more ? rest.map(one) : []));
+    };
+    const show = async () => {
+      try {
+        const got = await api.dotSpeech();
+        if (!layer.isConnected) return;
+        if (!busy) paint(got);
+        clearTimeout(again);
+        if (got.voices.some((/** @type {Speaker} */ x) => x.getting === 'getting')) again = window.setTimeout(show, 3000);
+      } catch (e) { list.replaceChildren(h('p', { class: 'muted' }, /** @type {Error} */ (e).message)); }
+    };
+    layer.append(h('div', { class: 'sheet dots-sheet' },
+      h('h2', null, '🗣️ How the Dots sound'),
+      h('p', { class: 'muted small-text' }, 'Every Dot uses the same voice. “Hear it” plays on this screen. Add your own voices in GrevMind’s Control Centre, on the Voice page.'),
+      words.el, list,
+      h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onClick: close }, 'Done'))));
+    document.body.append(layer);
+    show();
+  }
+
   root.append(h('div', { class: 'screen' },
     h('div', { class: 'topbar' }, h('span', { class: 'title' }, 'GrevDots'), h('span', { class: 'spacer' }),
+      h('button', { onClick: speech }, '🗣️ Voice'),
       h('button', { onClick: announce }, '📢 Announce'),
       h('button', { class: 'primary', onClick: addDot }, '＋ Add a Dot')),
     body));
