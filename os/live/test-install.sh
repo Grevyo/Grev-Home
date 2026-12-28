@@ -169,7 +169,7 @@ check "Firefox is in a frame with a Home button and a keyboard" 'pgrep -u grevho
 check "Firefox is still open, and the launcher knows" 'pgrep -u grevhome -f "firefox-esr --no-remote" && jq -e ".state == \"running\" and .app == \"firefox\"" /run/grevos-kiosk/apps.json'
 osk_visible="echo '$password' | sudo -S -p '' -u grevhome env XDG_RUNTIME_DIR=/run/user/\$(id -u grevhome) busctl --user get-property sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 Visible"
 check "the on-screen keyboard opens by itself for a text box" "$osk_visible | grep -q true"
-touch_vm 82 6 82 6
+touch_vm 48.6 7 48.6 7
 sleep 4
 picture grevos-keyboard
 check "tapping Keyboard hides it" "$osk_visible | grep -q false"
