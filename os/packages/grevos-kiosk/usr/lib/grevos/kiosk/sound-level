@@ -18,14 +18,18 @@ level() { # "40 false", or nothing without a speaker
 
 microphone() { if wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null | grep -q Volume; then echo true; else echo false; fi; }
 
+asked() { jq -r 'select((.volume | type) == "number") | "\(.volume) \(.muted == true)"' "$wanted" 2>/dev/null; }
+
 last=unknown
 while :; do
     now="$(level)"
-    want="$(jq -r 'select((.volume | type) == "number") | "\(.volume) \(.muted == true)"' "$wanted" 2>/dev/null)"
+    want="$(asked)"
+    wait=30
     if [ -n "$now" ] && [ -n "$want" ] && [ "$now" != "$want" ]; then
         wpctl set-volume @DEFAULT_AUDIO_SINK@ "${want% *}%" 2>/dev/null
         if [ "${want#* }" = true ]; then wpctl set-mute @DEFAULT_AUDIO_SINK@ 1 2>/dev/null; else wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 2>/dev/null; fi
         now="$(level)"
+        [ "$now" = "$want" ] || wait=5 # the sound system wasn't ready, so try again soon
     fi
     now="${now:-null false} $(microphone)"
     if [ "$now" != "$last" ]; then
@@ -33,5 +37,6 @@ while :; do
         # shellcheck disable=SC2086 # three words
         printf '{"volume": %s, "muted": %s, "microphone": %s}\n' $now > "$status.tmp" && mv "$status.tmp" "$status"
     fi
-    inotifywait -qq -t 30 -e moved_to /run/grevos-apps >/dev/null 2>&1 || [ -d /run/grevos-apps ] || sleep 30
+    [ "$(asked)" = "$want" ] || continue # changed while this was busy, which inotifywait wouldn't notice
+    inotifywait -qq -t "$wait" -e moved_to /run/grevos-apps >/dev/null 2>&1 || [ -d /run/grevos-apps ] || sleep 30
 done

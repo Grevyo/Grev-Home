@@ -165,18 +165,11 @@ firefox_minimised='for _ in $(seq 1 20); do pgrep -u grevhome -f "firefox-esr --
 check "GrevStore opens Firefox over Grev Home" "$open_firefox"
 sleep 15 # let Firefox draw its window
 picture grevos-firefox
-check "Firefox is in a frame with a Home button and a keyboard" 'pgrep -u grevhome -x sway && pgrep -u grevhome -x waybar && pgrep -u grevhome -x squeekboard'
-# Near the bottom of the picture, the side bar's colour is on the left and the app or its keyboard is beside it.
-if python3 -c "from PIL import Image; import sys; p = Image.open(sys.argv[1]).convert('RGB').getpixel; bar = (10, 12, 31)
-sys.exit(not (all(p((x, 700)) == bar for x in (5, 60, 118)) and p((200, 700)) != bar))" "$work/app.ppm"; then
-    echo "PASS  Grev Home's side bar is beside it"
-else
-    echo "FAIL  Grev Home's side bar is beside it"; status=1
-fi
+check "Firefox is in a frame with a Home button and a keyboard" 'pgrep -u grevhome -x sway && pgrep -u grevhome -f kiosk/app-bars && ! pgrep -u grevhome -x waybar && pgrep -u grevhome -x squeekboard'
 check "Firefox is still open, and the launcher knows" 'pgrep -u grevhome -f "firefox-esr --no-remote" && jq -e ".state == \"running\" and .app == \"firefox\"" /run/grevos-kiosk/apps.json'
 osk_visible="echo '$password' | sudo -S -p '' -u grevhome env XDG_RUNTIME_DIR=/run/user/\$(id -u grevhome) busctl --user get-property sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 Visible"
 check "the on-screen keyboard opens by itself for a text box" "$osk_visible | grep -q true"
-touch_vm 94 3 94 3
+touch_vm 48.6 7 48.6 7
 sleep 4
 picture grevos-keyboard
 check "tapping Keyboard hides it" "$osk_visible | grep -q false"
@@ -216,7 +209,7 @@ who=$(curl -fs -H "X-GrevOS-Token: $t" -H "Content-Type: application/json" -d '{
     http://127.0.0.1:8470/api/setup | jq -r ".grevId | ascii_downcase")
 home=/home/grevhome
 mapfile -d "" -t screen < <(grep -zE "^(WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS)=" "/proc/$(pgrep -u grevhome -f kiosk/app-launcher | head -n1)/environ")
-setsid runuser -u grevhome -- env "${screen[@]}" HOME="$home" GREVOS_APP_KIND=web GREVOS_APP_WHO="$who" /usr/lib/grevos/kiosk/app-frame \
+setsid runuser -u grevhome -- env "${screen[@]}" HOME="$home" GREVOS_APP_KIND=web GREVOS_APP_WHO="$who" GREVOS_APP_NEXT="$home/next" /usr/lib/grevos/kiosk/app-frame \
     firefox-esr --no-remote --profile "$home/.local/share/grevos-apps/firefox/firefox" http://10.0.2.2:9000/ </dev/null >/dev/null 2>&1 &
 VM
 ssh_vm "echo '$password' | sudo -S -p '' bash /tmp/web-app" || true
@@ -229,12 +222,19 @@ web_shows() { # description, what the page asked for, how many times
 }
 web_shows "Firefox can play H.264 video with AAC sound" /first-probably 1
 picture grevos-web-app
+# Its page is white, so the side bar's dark colours near the bottom of the picture show whether it's there.
+if python3 -c "from PIL import Image; import sys; p = Image.open(sys.argv[1]).convert('RGB').getpixel
+sys.exit(not (all(max(p((x, y))) < 60 for x in (3, 112) for y in (450, 700)) and min(p((200, 700))) > 150))" "$work/app.ppm"; then
+    echo "PASS  Grev Home's side bar is beside it"
+else
+    echo "FAIL  Grev Home's side bar is beside it"; status=1
+fi
 touch_vm 50 60 50 60
 web_shows "a link in a web app opens" /second.html 1
 sleep 3
-touch_vm 19 7 19 7
+touch_vm 28 6 28 6
 web_shows "tapping Back goes back a page" /first-probably 2
-touch_vm 5 3 5 3
+touch_vm 19 6 19 6
 check "tapping the logo closes the web app" 'for _ in $(seq 1 20); do pgrep -u grevhome -f "firefox-esr --no-remote" >/dev/null || exit 0; sleep 1; done; exit 1'
 kill "$web_pid" 2>/dev/null || true
 check "Grev Home can start the updater" 't=$(curl -s http://127.0.0.1:8470/ | grep -o "[0-9A-F]\{48\}" | head -n1)

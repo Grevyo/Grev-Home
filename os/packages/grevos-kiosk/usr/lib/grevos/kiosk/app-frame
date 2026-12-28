@@ -1,7 +1,7 @@
 #!/bin/bash
-# Runs one app in a frame with a bar along the top, like Grev Home's own: the Grev Home logo minimises the app, and there
-# are Back and Forward buttons (in web apps) and one for the on-screen keyboard. The keyboard also opens by itself when
-# a text box is tapped. Grev Home's side bar is down the left.
+# Runs one app in a frame with Grev Home's own top and side bars around it (app-bars): the Grev Home logo minimises the
+# app, Back and Forward are the app's (in web apps), and there's a button for the on-screen keyboard. The keyboard also
+# opens by itself when a text box is tapped. If Grev Home's bars don't start, plainer ones like them (waybar) are used.
 #
 #   app-frame <program> [arguments]   runs the app, and ends when it closes. TERM closes the app, then the frame.
 #                                     USR1 minimises it: Grev Home shows again and the app keeps running. USR2 brings it back.
@@ -101,6 +101,7 @@ app=""     # the app's process
 helpers=() # the window manager, bar and keyboard
 keyboard="" # the keyboard's process, while the app is on the screen
 bars=""    # the top and side bars' process
+plain=""   # they are the plainer ones
 scale=1    # how big everything in the frame is
 unit=100   # one of Grev Home's pixels in the frame, in hundredths
 width=0    # the screen's own pixels
@@ -179,6 +180,12 @@ make_side() {
 
 # The top bar and the side bar are one program, so they come and go together. They start again only if they changed.
 start_bars() {
+    if [ -z "$plain" ]; then
+        "${GREVOS_APP_BARS:-$(dirname "$0")/app-bars}" "$scale" >"$frame/bars.log" 2>&1 &
+        bars=$!
+        return
+    fi
+    [ -s "$frame/bar.json" ] || make_bar
     make_side
     jq -s 'map(values)' "$frame/side.json" "$frame/bar.json" > "$frame/bars.new"
     # They're as big as the screen needs from the start, as the window is smaller until it shows.
@@ -206,6 +213,7 @@ minimise() {
     if [ -z "$framed" ] || [ -z "${GREVOS_APP_HIDDEN:-}" ] || [ -z "$screen" ] || ! swaymsg "output $screen unplug" >/dev/null 2>&1; then close_app; return; fi
     kill -KILL "$keyboard" 2>/dev/null
     close_panel
+    if [ -z "$plain" ]; then kill -TERM "$bars" 2>/dev/null; fi # a page takes memory, and only the app on the screen needs one
     : > "$GREVOS_APP_HIDDEN"
 }
 
@@ -230,10 +238,18 @@ show_frame() {
     local i
     rm -f "$frame/drawn" # the top bar, the last to be made, puts it back
     swaymsg "output * mode --custom ${width}x${height} power off; create_output" >/dev/null 2>&1
-    for ((i = 0; i < 30; i++)); do
+    for ((i = 0; i < 80; i++)); do
         [ -e "$frame/drawn" ] && break
+        if [ -n "$plain" ]; then [ "$i" -lt 30 ] || break; elif ! kill -0 "$bars" 2>/dev/null; then break; fi
         sleep 0.1
     done
+    if [ -z "$plain" ] && [ ! -e "$frame/drawn" ]; then
+        log "Grev Home's own bars didn't start: $(tail -n 2 "$frame/bars.log" | tr '\n' ' ')"
+        kill -KILL "$bars" 2>/dev/null
+        plain=1 bars=""
+        start_bars
+        sleep 1
+    fi
     sleep 0.25
     swaymsg 'output * power on' >/dev/null 2>&1
 }
@@ -270,6 +286,7 @@ make_bar() {
 }
 
 start_frame() {
+    local i size
     command -v sway >/dev/null 2>&1 && [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] || return 1
     frame="$(mktemp -d "$XDG_RUNTIME_DIR/grevos-frame.XXXXXX")" || return 1
     export GREVOS_FRAME="$frame" GREVOS_FRAME_PID="$$"
@@ -280,12 +297,15 @@ start_frame() {
     # Grev Home draws itself half as big again on a sharp screen (--zoom in app.css), and the bars match it.
     unit=$((100 / scale))
     if [ "$width" -ge 2000 ]; then unit=$((150 / scale)); fi
+    # Settings → Display → Size of everything
+    size="$(agent GET status | jq -r '.appearance.size // 100' 2>/dev/null)"
+    [[ "$size" =~ ^[0-9]+$ ]] && unit=$((unit * size / 100))
     { cat "$share/sway.conf"; echo "output * scale $scale"; } > "$frame/sway.conf" || return 1
     echo "$unit" > "$frame/unit"
 
     WLR_BACKENDS=wayland WLR_WL_OUTPUTS=0 sway -c "$frame/sway.conf" >"$frame/sway.log" 2>&1 &
     helpers+=("$!")
-    local i=0
+    i=0
     while [ ! -f "$frame/env" ]; do
         if [ "$i" -ge 80 ] || ! kill -0 "${helpers[0]}" 2>/dev/null; then
             log "The app frame didn't start: $(tail -n 2 "$frame/sway.log" | tr '\n' ' ')"
@@ -299,7 +319,6 @@ start_frame() {
     # shellcheck disable=SC1091 # written by --ready above
     . "$frame/env"
 
-    make_bar
     start_bars
     show_frame
     start_keyboard

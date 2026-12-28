@@ -10,6 +10,7 @@ import { askLabel, openAssistant } from './assistant.js';
 import { notifications, onNotifications, seenNotifications, clearNotifications, shownAt } from './notifications.js';
 import { soundCard, brightnessCard } from './views/device-settings.js';
 import { openSettings } from './views/settings.js';
+import { around, inApp, tell } from './in-app.js';
 
 /** @type {{ percent: number, status: string, onCharger: boolean | null } | null} */
 let battery = null;
@@ -30,13 +31,17 @@ const mutedIcon = h('span', { 'aria-label': 'Muted' }, '🔇');
 const bell = h('span');
 const actions = h('span', { class: 'row' });
 const arrow = (/** @type {-1 | 1} */ step, /** @type {string} */ name, /** @type {string} */ sign) =>
-  /** @type {HTMLButtonElement} */ (h('button', { class: 'arrow', 'aria-label': name, onClick: () => travel(step) }, sign));
+  /** @type {HTMLButtonElement} */ (h('button', { class: 'arrow', 'aria-label': name, onClick: () => (inApp ? tell(step < 0 ? 'back' : 'forward') : travel(step)) }, sign));
 const [back, forward] = [arrow(-1, 'Back', '←'), arrow(1, 'Forward', '→')];
-const account = h('button', { class: 'chip', 'aria-label': 'Account settings', onClick: () => go('account') });
-const ask = h('button', { class: 'ask-grev', onClick: () => openAssistant() });
-const find = h('button', { class: 'find', 'aria-label': 'Search', onClick: () => go('search', 'new') }, '🔍');
+const account = h('button', { class: 'chip', 'aria-label': 'Account settings', onClick: () => (inApp ? tell('account') : go('account')) });
+const ask = h('button', { class: 'ask-grev', onClick: () => (inApp ? tell('ask') : openAssistant()) });
+const find = h('button', { class: 'find', 'aria-label': 'Search', onClick: () => (inApp ? tell('search') : go('search', 'new')) }, '🔍');
+/** An app has no keyboard, copy or paste of its own to show, so these join the bar around one. */
+const appTools = [
+  h('button', { class: 'find', 'aria-label': 'Copy and paste', onClick: openEditing }, '✂️'),
+  h('button', { class: 'find', 'aria-label': 'Keyboard', onClick: () => tell('keyboard') }, '⌨️')];
 const bar = h('header', { class: 'status-bar' },
-  h('button', { class: 'logo', 'aria-label': 'Home', onClick: () => go('home') }, h('img', { src: 'assets/grev-home-wordmark.png', alt: '' })), back, forward,
+  h('button', { class: 'logo', 'aria-label': 'Home', onClick: () => (inApp ? tell('home') : go('home')) }, h('img', { src: 'assets/grev-home-wordmark.png', alt: '' })), back, forward,
   h('span', { class: 'spacer' }), mediaControls, actions, find, ask, account,
   h('button', { class: 'status', 'aria-label': 'Notifications and volume', onClick: openPanel }, bell, mutedIcon, wifiIcon, batteryIcon, time));
 
@@ -72,22 +77,37 @@ export function statusBar() {
   account.replaceChildren(who ? avatar(who) : h('span', { class: 'avatar', style: { background: 'linear-gradient(135deg,#2fc7ff,#8b5cf6)' } }, '🏠'), who ? who.name : 'Family');
   ask.textContent = askLabel();
   barActions();
-  back.disabled = !canTravel(-1);
-  forward.disabled = !canTravel(1);
+  back.disabled = inApp ? around().kind !== 'web' : !canTravel(-1);
+  forward.disabled = inApp ? around().kind !== 'web' : !canTravel(1);
+  if (inApp) {
+    actions.replaceChildren(...appTools);
+    for (const el of [find, ask, account]) el.hidden = !around().who; // the terminal and sign-in pages are no one's
+  }
   paint();
   return bar;
 }
 
+/** Copy, paste and so on, for the app: just under the bar, over the app. */
+function openEditing() {
+  const layer = h('div', { class: 'assistant-layer clear' });
+  const close = () => { layer.remove(); tell('lower'); };
+  layer.addEventListener('click', close);
+  layer.append(h('div', { class: 'card edit-menu' }, ...[['selectall', 'Select all'], ['copy', 'Copy'], ['cut', 'Cut'], ['paste', 'Paste']]
+    .map(([what, name]) => h('button', { onClick: () => tell(what) }, name))));
+  document.body.append(layer);
+  tell('raise');
+}
+
 function openPanel() {
   const layer = h('div', { class: 'assistant-layer' });
-  const close = () => layer.remove();
+  const close = () => { layer.remove(); if (inApp) tell('lower'); };
   layer.addEventListener('click', (e) => { if (e.target === layer) close(); });
   const list = h('div', { class: 'card' });
   const paintList = () => {
     const all = notifications();
     list.replaceChildren(
       h('div', { class: 'row' }, h('h2', null, 'Notifications'), h('span', { class: 'spacer' }),
-        all.length ? h('button', { onClick: () => { clearNotifications(); paintList(); } }, 'Clear') : ''),
+        all.length && !inApp ? h('button', { onClick: () => { clearNotifications(); paintList(); } }, 'Clear') : ''),
       ...all.map((n) => h('div', { class: 'list-item' }, h('span', null, n.icon),
         h('div', { style: { flex: '1' } }, h('div', { class: 'medium' }, n.title), h('div', { class: 'muted small-text' }, n.detail)),
         h('span', { class: 'muted small-text' }, shownAt(n)))),
@@ -98,14 +118,15 @@ function openPanel() {
   const network = wifi && wifi.connected ? `📶 ${wifi.ssid || 'Wi-Fi'}` : wifi && wifi.wired ? 'Network cable' : '📶 Not connected';
   layer.append(h('div', { class: 'notification-panel' },
     h('div', { class: 'row' },
-      h('button', { onClick: () => openSettings('wifi') }, network),
+      h('button', { onClick: () => (inApp ? tell('side:settings') : openSettings('wifi')) }, network),
       battery && hasBattery() ? (state.member && state.member.isAdmin
-        ? h('button', { onClick: () => go('admin', 'health') }, `${onBattery() ? '🔋' : '🔌'} ${battery.percent}%`)
+        ? h('button', { onClick: () => (inApp ? tell('side:admin') : go('admin', 'health')) }, `${onBattery() ? '🔋' : '🔌'} ${battery.percent}%`)
         : h('span', { class: 'muted' }, `${onBattery() ? '🔋' : '🔌'} ${battery.percent}%`)) : '',
       h('span', { class: 'spacer' }),
       h('button', { class: 'round', 'aria-label': 'Close', onClick: close }, '✕')),
     list, soundCard(), brightnessCard()));
   document.body.append(layer);
+  if (inApp) tell('raise');
 }
 
 /** The volume, for a moment, after a volume button. @param {{ volume: number, muted: boolean }} sound */
