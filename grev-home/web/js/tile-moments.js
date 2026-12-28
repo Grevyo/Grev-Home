@@ -2,7 +2,10 @@
 // One short animation at a time for a whole page. Don't animate a live value
 // (a timer, balance, count, etc.) as if something had changed.
 // Each tile has a few ways to move and a few drawings to go with them, and takes them in turn.
+// A tile filled by a moving picture (tile-scenes.js) has that instead.
 // Only transform and opacity change, so the tablet's graphics chip does the work and the page isn't laid out again.
+
+import { sceneOn } from './tile-scenes.js';
 
 /** How a tile's own picture moves. @type {Record<string, string[]>} */
 const moves = {
@@ -271,6 +274,11 @@ const turns = new Map();
 /** Play a tile's next animation, in a preview or on a page. @param {HTMLElement} el @returns {(() => void) | undefined} stops it */
 export function playTile(el) {
   if (!motionAllowed() || el.closest('[data-animation="off"], .night')) return;
+  const scene = sceneOn(el);
+  if (scene) {
+    for (const animation of scene.getAnimations({ subtree: true })) animation.currentTime = 0;
+    return () => {};
+  }
   const id = el.dataset.tile || (el.matches('.lock-day') ? 'agenda' : el.dataset.motion || '');
   const icon = el.matches('.weather-symbol') ? el :
     el.querySelector(':scope > .icon:not(.replaced), :scope > .app-icon:not(.replaced), .no-photos > .icon, :scope > span:first-child:not(.replaced, .tile-moment)');
@@ -340,6 +348,7 @@ export function tileMoments(page) {
       if (!(el instanceof HTMLElement) || el.matches('[data-animation="off"], :active')) continue;
       const often = keen || el.dataset.animation === 'often';
       if (!often && !due) continue;
+      if (el.matches('.with-sky') || sceneOn(el)) continue;
       const box = el.getBoundingClientRect();
       if (!box.width || box.top < Math.max(bounds.top, 0) - 1 || box.top >= Math.min(innerHeight, bounds.bottom) - 30) continue;
       const age = now - (played.get(el) ?? -1e6 * Math.random() - 1e6);
