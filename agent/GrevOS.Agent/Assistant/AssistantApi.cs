@@ -72,7 +72,7 @@ public static partial class AgentHost
             }
             if (WeekSummaryService.IsAsk(request.Message)) return Results.Ok(new AiReply(week.Build(DateTime.Now).Spoken, "grevos", []));
             // Their own daily news: it opens on the page, which reads it out.
-            if (news.Answer(request.Message, sessions.Who(http)) is { } read) return Results.Ok(new AiReply(read.Say, "grevos", [], read.Page is { } page ? new AiShow("news", $"{page}:read", "Daily news") : null));
+            if (news.Answer(request.Message, sessions.Who(http)) is { } read) return Results.Ok(new AiReply(read.Say, "grevos", [], read.Page is { } page ? new AiShow("news", $"{page}:read:{read.Edition}", "Daily news") : null));
             return Results.Ok(await ai.AskAsync(request.Message.Trim(), request.History ?? [], request.MemberId, sessions.Who(http), ct));
         });
     }

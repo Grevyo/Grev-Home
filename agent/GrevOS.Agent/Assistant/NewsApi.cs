@@ -8,17 +8,19 @@ public static partial class AgentHost
     {
         const string Whose = "Unlock with your own picture to see your news.";
 
-        api.MapGet("/news", (string? id, HttpRequest http, DailyNews news, GrevMindLink link, MemberSessions sessions) =>
+        // The latest day's, week's or month's, or any one by its id.
+        api.MapGet("/news", (string? id, string? kind, HttpRequest http, DailyNews news, GrevMindLink link, MemberSessions sessions) =>
         {
             if (sessions.Who(http) is not { } me) return Problem(Whose, StatusCodes.Status403Forbidden);
             var all = news.Editions(me);
-            var edition = id is null ? all.FirstOrDefault() : all.FirstOrDefault(e => e.Id == id);
+            var edition = id is null ? all.FirstOrDefault(e => e.Kind == (kind ?? "day")) : all.FirstOrDefault(e => e.Id == id);
             var working = news.Working(me);
             return Results.Ok(new
             {
                 settings = news.Settings(me), connected = link.Address() is not null, trouble = news.Trouble(me),
-                working = working is { } w ? new { done = w.Done, of = w.Of } : null,
-                editions = all.Select(e => new { e.Id, e.At }),
+                working = working is { } w ? new { done = w.Done, of = w.Of, kind = news.WorkingOn(me) } : null,
+                editions = all.Select(e => new { e.Id, e.At, e.Kind, e.About, headline = e.Topics.FirstOrDefault(t => t.Stories.Count > 0)?.Headline }),
+                canLookBack = new { week = news.CanLookBack(me, "week"), month = news.CanLookBack(me, "month") },
                 edition, pages = edition is null ? null : DailyNews.Pages(edition, DateTime.Now),
             });
         });
@@ -29,10 +31,11 @@ public static partial class AgentHost
             return news.Save(me, request) is { } wrong ? Problem(wrong) : Results.Ok(news.Settings(me));
         });
 
-        api.MapPost("/news/run", async (HttpRequest http, DailyNews news, MemberSessions sessions, CancellationToken ct) =>
+        api.MapPost("/news/run", async (NewsRun request, HttpRequest http, DailyNews news, MemberSessions sessions, CancellationToken ct) =>
         {
             if (sessions.Who(http) is not { } me) return Problem(Whose, StatusCodes.Status403Forbidden);
-            return await news.StartAsync(me, ct) is { } wrong ? Problem(wrong) : Results.Ok(new { started = true });
+            if (!DailyNews.Kinds.Contains(request.Kind)) return Problem("Choose day, week or month.");
+            return await news.StartAsync(me, ct, request.Kind) is { } wrong ? Problem(wrong) : Results.Ok(new { started = true });
         });
 
         // One piece of a page, said in the voice the Dots use: the screen plays them one after another.
@@ -53,6 +56,7 @@ public static partial class AgentHost
     }
 }
 
+public sealed record NewsRun(string Kind = "day");
 public sealed record NewsSpeak(string? Edition, int Page, int? Story = null, int Part = 0);
 
 public static class NewsVoice

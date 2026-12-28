@@ -1909,7 +1909,10 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .search-text small { color: var(--muted); font-size: 16px; }
 
 /* ---- daily news ---- */
-.news-day { font-size: 20px; }
+.news-day { font-size: 18px; }
+.news-kinds { flex-wrap: nowrap; gap: 6px; }
+:has(> .news-kinds) > :is(.title, .news-day, button) { white-space: nowrap; }
+.news-kinds .choice { min-height: 52px; padding: 0 18px; font-size: 19px; }
 .news-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
 .news-page { flex: 1; min-height: 0; overflow-y: auto; }
 .news-page.next { animation: news-next 0.22s ease-out; }
