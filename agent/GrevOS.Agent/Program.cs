@@ -201,7 +201,10 @@ public static partial class AgentHost
         builder.Services.AddSingleton<TabletControl>();
         builder.Services.AddSingleton<GrevMindLink>();
         builder.Services.AddSingleton<AiAgentService>();
+        builder.Services.AddSingleton<DailyNews>();
+        builder.Services.AddSingleton<NewsReader>();
         builder.Services.AddHostedService<GrevMindWorker>();
+        builder.Services.AddHostedService<DailyNewsWorker>();
         builder.Services.AddHostedService<CalendarSyncWorker>();
         configureServices?.Invoke(builder.Services);
 
@@ -530,7 +533,7 @@ public static partial class AgentHost
                     ? Results.Ok(new { unlocked = true, session = sessions.Start(grevId) })
                     : Problem(store.GetMember(grevId)?.PinKind == "words" ? "That password is not right." : "That PIN is not right.", StatusCodes.Status403Forbidden));
 
-        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records, GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.PollService polls, GrevOS.Agent.Family.SchoolService school, AppSessionService apps, MemberSessions sessions, GrevDadLinks links, TimeOff timeOff, GrevOS.Agent.Family.FeelingsService feelings) =>
+        api.MapPost("/members/{grevId}/remove", (string grevId, AdminApproval request, HomeStore store, CalendarService calendar, OrganiserService organiser, InventoryService inventory, GrevOS.Agent.Family.RecordsService records, GrevOS.Agent.Family.MoneyService money, GrevOS.Agent.Family.PollService polls, GrevOS.Agent.Family.SchoolService school, AppSessionService apps, MemberSessions sessions, GrevDadLinks links, TimeOff timeOff, GrevOS.Agent.Family.FeelingsService feelings, DailyNews news) =>
         {
             if (!IsAdminApproved(store, request.AdminGrevId, request.AdminPin))
             {
@@ -551,6 +554,7 @@ public static partial class AgentHost
             polls.ForgetMember(grevId);
             school.ForgetMember(grevId);
             feelings.ForgetMember(grevId);
+            news.ForgetMember(grevId);
             apps.ForgetMember(grevId, store.GetMembers().Select(m => m.GrevId)); // their sign-ins in GrevStore apps
             return Results.Ok(new { removed = true });
         });
@@ -697,6 +701,7 @@ public static partial class AgentHost
         MapStoreApi(api);
         MapInventoryApi(api);
         MapAssistantApi(api);
+        MapNewsApi(api);
         MapDotsApi(api, options);
         MapRecordsApi(api);
         MapMoneyApi(api);

@@ -20,6 +20,7 @@ async function openBrowser() {
 export const FEATURES = {
   search: feature('🔍', 'Search', 'Find anything in Grev Home', () => go('search', 'new')),
   today: feature('☀️', 'Today', 'The day at a glance', () => go('today')),
+  news: feature('📰', 'Daily news', 'What’s new in the things you follow', () => go('news')),
   calendar: feature('📅', 'Calendar', 'Family calendar', () => go('calendar')),
   school: feature('📚', 'School', 'Homework, lunches and holidays', () => go('school')),
   'weather-page': feature('🌦️', 'Weather', 'Today and the week ahead', () => go('weather')),

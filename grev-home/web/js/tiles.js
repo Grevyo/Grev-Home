@@ -489,7 +489,7 @@ export function dressOpener(el, look) {
 }
 /** Two alternative symbols for each shortcut, kept with that tile’s layout. @type {Record<string, string[]>} */
 const symbols = {
-  today: ['🌄', '🗓️'], calendar: ['🗓️', '📆'], school: ['🎒', '✏️'], 'weather-page': ['☀️', '🌡️'],
+  today: ['🌄', '🗓️'], news: ['🗞️', '🌍'], calendar: ['🗓️', '📆'], school: ['🎒', '✏️'], 'weather-page': ['☀️', '🌡️'],
   lists: ['📝', '🧺'], stock: ['📦', '🧻'], timers: ['⌛', '🔔'], videos: ['🎥', '🍳'],
   rewards: ['🏅', '⭐'], routines: ['🌙', '✅'], money: ['🪙', '💰'], votes: ['🙋', '✅'],
   hub: ['🏡', '👪'], smarthome: ['🏠', '🔌'], guests: ['🛎️', '🔑'], files: ['📁', '💾'],

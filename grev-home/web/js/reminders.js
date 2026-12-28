@@ -66,6 +66,22 @@ function banner(icon, title, detail, colour, isPrivate, open, answer) {
   if (sleep && sleep.classList.contains('on')) sleep.dispatchEvent(new PointerEvent('pointerdown'));
 }
 
+/** Someone's own daily news is ready: told once, to them alone, and not when it's already open. */
+async function dailyNews() {
+  const me = state.member;
+  if (!me) return;
+  try {
+    const { settings, edition } = await recent(`news:${me.grevId}`, () => api.news());
+    if (!settings.on || !edition || state.member?.grevId !== me.grevId || Date.now() - new Date(edition.at).getTime() > 12 * 60 * 60 * 1000) return;
+    const key = `news:${edition.id}`;
+    if (shown.has(key)) return;
+    shown.add(key);
+    const found = edition.topics.filter((/** @type {any} */ t) => t.stories.length);
+    if (state.screen === 'news' || !found.length) return;
+    banner('📰', 'Your news is ready', found[0].headline, me.colour, true, () => go('news'));
+  } catch { /* the agent's restarting */ }
+}
+
 /** Snoozed alarms: record id → when to ring again. */
 const snoozed = new Map();
 /** @type {string | null} the alarm ringing now */
@@ -161,6 +177,7 @@ async function check() {
   birthdays(status);
   weekAhead(status);
   if (!awayToday()) tomorrowsDinner(status);
+  await dailyNews();
   try {
     const { records } = await recent('reminder', () => api.records('reminder'));
     for (const { record, due } of records) {

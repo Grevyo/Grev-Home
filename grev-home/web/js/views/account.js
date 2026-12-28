@@ -10,10 +10,11 @@ import { leaveCard } from './timeoff.js';
 import { grevDadCard } from './grevdad.js';
 import { editSidePanel } from '../side-panel.js';
 import { voiceCard } from './dots.js';
+import { newsCard } from './news.js';
 
 /** The parts of your account, down the left. */
 const PARTS = /** @type {[string, string, string][]} */ ([['profile', '👤', 'Profile'], ['pin', '🔒', 'PIN and privacy'], ['voice', '🗣️', 'Your voice'],
-  ['routine', '💼', 'Work and school'], ['side', '🧭', 'Side bar'], ['grevdad', '🌐', 'grev.dad']]);
+  ['routine', '💼', 'Work and school'], ['news', '📰', 'Daily news'], ['side', '🧭', 'Side bar'], ['grevdad', '🌐', 'grev.dad']]);
 /** The part that's open, kept while you're on the page. */
 let open = 'profile';
 
@@ -21,6 +22,7 @@ export const LOCK_TIMES = /** @type {[number, string][]} */ ([[1, '1 minute'], [
 
 /** @param {HTMLElement} root */
 export function renderAccount(root) {
+  if (PARTS.some(([id]) => id === state.part)) open = state.part;
   const body = h('div', { class: 'organiser-body' });
   const grevDad = h('div', { class: 'card' }, h('h2', null, 'grev.dad'), h('p', { class: 'muted' }, 'Loading…'));
   const stop = state.member ? grevDadCard(grevDad, state.member.grevId) : undefined;
@@ -101,6 +103,7 @@ export function renderAccount(root) {
           h('p', { class: 'muted' }, 'What you add is shared with the Family account. Mark an event, list, note or your own calendar link as private and only you see it, once you have unlocked.'))],
       voice: () => [voiceCard(me)],
       routine: () => [routinesCard(me, (id, routine, times) => save(() => api.saveRoutine(id, routine, times), times ? 'Saved. It’s on the calendar.' : 'Removed from the calendar')), leaveCard(me)],
+      news: () => [newsCard()],
       side: () => [sideBar()],
       grevdad: () => [grevDad],
     };

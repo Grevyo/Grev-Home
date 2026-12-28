@@ -1907,3 +1907,53 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .search-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .search-text b { font-size: 20px; font-weight: 600; }
 .search-text small { color: var(--muted); font-size: 16px; }
+
+/* ---- daily news ---- */
+.news-day { font-size: 20px; }
+.news-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
+.news-page { flex: 1; min-height: 0; overflow-y: auto; }
+.news-page.next { animation: news-next 0.22s ease-out; }
+.news-page.back { animation: news-back 0.22s ease-out; }
+@keyframes news-next { from { transform: translateX(60px); opacity: 0; } }
+@keyframes news-back { from { transform: translateX(-60px); opacity: 0; } }
+.news-front, .news-section { min-height: 100%; display: flex; flex-direction: column; gap: 14px; }
+.news-front > p { margin: 0; font-size: 18px; }
+.news-cards { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(168px, 1fr); gap: 14px; }
+.news-cards.few { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); max-height: 420px; }
+.news-cards:empty { display: none; }
+.news-card, .news-hero { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; color: #fff; text-align: left; text-shadow: 0 1px 6px rgba(0, 6, 30, 0.45); border: 0; border-radius: var(--radius); }
+.news-card { height: auto; padding: 18px 20px; }
+.news-card.lead { grid-column: span 2; }
+.news-card b { font-size: 21px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.news-card.lead b { font-size: 29px; }
+.news-card small { font-size: 16px; opacity: 0.92; }
+.news-topic { font-size: 16px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.news-picture { position: absolute; right: 14px; top: 10px; font-size: 62px; line-height: 1; opacity: 0.9; }
+.news-card.lead .news-picture { font-size: 96px; }
+.news-card > :not(.news-picture), .news-hero > :not(.news-picture) { position: relative; }
+.news-hero { flex: none; min-height: 150px; padding: 20px 150px 20px 26px; }
+.news-hero b { font-size: 28px; line-height: 1.25; }
+.news-hero .news-picture { font-size: 96px; right: 26px; top: 50%; translate: 0 -50%; }
+.news-stories { flex: 1; display: grid; gap: 14px; align-items: stretch; }
+.news-stories.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.news-story { display: flex; flex-direction: column; gap: 12px; padding: 22px 24px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.news-story.on { border-color: var(--accent); }
+.news-story h2 { margin: 0; font-size: 28px; line-height: 1.25; }
+.news-story p { margin: 0; font-size: 24px; line-height: 1.5; }
+.news-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.news-sources { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.news-source { min-height: 48px; padding: 4px 14px; font-size: 16px; color: var(--muted); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.news-foot .news-read { flex: none; min-height: 52px; padding: 0 18px; font-size: 18px; }
+.news-read.on { border-color: var(--accent); }
+.news-turn { flex: none; display: flex; align-items: center; gap: 12px; }
+.news-dots { flex: 1; display: flex; justify-content: center; }
+.news-dots button { min-height: 48px; padding: 0 10px; border: 0; background: none; }
+.news-dots i { display: block; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); opacity: 0.5; }
+.news-dots .on i { width: 30px; border-radius: 8px; background: var(--accent); opacity: 1; }
+.news-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; }
+.news-empty > * { margin: 0; }
+.news-empty p { max-width: 640px; font-size: 22px; }
+.news-empty-icon { font-size: 88px; line-height: 1.1; }
+.news-words, .news-earlier { display: flex; flex-wrap: wrap; gap: 10px; }
+.news-earlier { flex-direction: column; }
+.news-code { justify-content: center; }
