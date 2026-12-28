@@ -69,6 +69,8 @@ export function renderCalendar(root) {
   view = 'week';
   /** Work View: only who's working, by week or month. */
   let working = false;
+  /** Work View has school in it too. */
+  let schooling = localStorage.getItem('work-view-school') === 'on';
   let anchor = startOfDay(/^\d{4}-\d\d-\d\d$/.test(state.part) ? new Date(`${state.part}T12:00`) : new Date()); // a day found by searching
   /** @type {CalEvent[]} */
   let events = [];
@@ -93,6 +95,11 @@ export function renderCalendar(root) {
     paintNames();
     refresh();
   } }, '💼 Work View');
+  const schoolButton = h('button', { onClick: () => {
+    schooling = !schooling;
+    localStorage.setItem('work-view-school', schooling ? 'on' : 'off');
+    refresh();
+  } }, '🎒 School');
   const photoButton = h('button', { onClick: fromPhoto, 'aria-label': 'Events from a photo' }, '📷 Photo');
   const before = h('button', { onClick: () => move(-1) });
   const after = h('button', { onClick: () => move(1) });
@@ -101,7 +108,7 @@ export function renderCalendar(root) {
   const names = h('div', { class: 'calendar-people' });
   const filterButton = h('button', { onClick: () => { filtering = !filtering; paintNames(); } });
   const toolbar = h('div', { class: 'topbar calendar-bar' },
-    h('div', { class: 'calendar-top' }, names, workButton),
+    h('div', { class: 'calendar-top' }, names, h('div', { class: 'work-buttons' }, workButton, schoolButton)),
     h('div', null, before, h('button', { onClick: () => { anchor = startOfDay(new Date()); refresh(); } }, 'Today'), after),
     h('div', null, viewButtons, photoButton, h('button', { class: 'primary', onClick: () => openEditor(null) }, '+ Add'), filterButton));
   /** Shows or leaves out something. @param {string} id */
@@ -139,7 +146,7 @@ export function renderCalendar(root) {
   /** @param {CalEvent} e */
   const wanted = (e) => {
     const people = eventPeople(e, members);
-    if (working) return routineOf(e) === 'work' && (people.length ? people.some((m) => !withoutPeople.has(m.grevId)) : !withoutPeople.has('family'));
+    if (working) return (routineOf(e) === 'work' || (schooling && routineOf(e) === 'school')) && (people.length ? people.some((m) => !withoutPeople.has(m.grevId)) : !withoutPeople.has('family'));
     return !hidden.has(calendarOf(e)) && (!!routineOf(e) || !hidden.has(`kind:${e.kind || ''}`)) && (people.length ? people.some((m) => !withoutPeople.has(m.grevId)) : !withoutPeople.has('family'));
   };
 
@@ -193,6 +200,9 @@ export function renderCalendar(root) {
   function paintChrome() {
     workButton.className = working ? 'choice on' : 'choice';
     workButton.setAttribute('aria-pressed', String(working));
+    schoolButton.className = schooling ? 'choice on' : 'choice';
+    schoolButton.setAttribute('aria-pressed', String(schooling));
+    schoolButton.hidden = !working;
     photoButton.hidden = filterButton.hidden = working;
     viewButtons.replaceChildren(...VIEWS.filter(([id]) => !working || id === 'week' || id === 'month').map(([id, label]) =>
       h('button', { class: view === id ? 'active' : '', onClick: () => {
@@ -430,7 +440,7 @@ export function renderCalendar(root) {
     const { from } = range();
     // As many weeks as the month needs, so there's more room for each.
     const days = view === 'month' ? (new Date(anchor.getFullYear(), anchor.getMonth() + 1, 1).getTime() - from.getTime()) / 86400000 : 7;
-    return workView({ events, members: members.filter((m) => !withoutPeople.has(m.grevId)), first: from, weeks: Math.ceil(Math.round(days) / 7), month: view === 'month' ? anchor.getMonth() : null, title: rangeLabel, format,
+    return workView({ events, members: members.filter((m) => !withoutPeople.has(m.grevId)), first: from, weeks: Math.ceil(Math.round(days) / 7), month: view === 'month' ? anchor.getMonth() : null, title: rangeLabel, format, school: schooling,
       open: openEvent, openDay: (day) => { working = false; anchor = day; view = 'day'; paintNames(); refresh(); } });
   }
 
