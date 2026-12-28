@@ -2,6 +2,7 @@
 // Lock screen: big clock, date, weather, what is coming up, and the family members to unlock as.
 // During the night hours (Settings → Display) it dims itself and turns the backlight down, and puts it back when
 // unlocked. What's behind the clock, and how it looks, is in lock-scene.js.
+import { tileMoments } from '../tile-moments.js';
 import { api } from '../api.js';
 import { celebrate } from './routines.js';
 import { h, avatar, askPin, toast, formatTime, dateText } from '../ui.js';
@@ -100,7 +101,7 @@ export function renderLock(root) {
       if (!report) { weather.replaceChildren(); return; }
       // The day's top tip (after 7pm, tomorrow's): umbrellas, frost, sun cream, a drying day.
       const tips = new Date().getHours() >= 19 ? report.tomorrowTips : report.tips;
-      weather.replaceChildren(`${report.now.icon}  ${Math.round(report.now.temperature)}°  ${report.now.summary}`,
+      weather.replaceChildren(h('span', { class: 'weather-symbol', 'data-motion': report.now.code <= 1 ? 'rise' : 'pan' }, report.now.icon), `  ${Math.round(report.now.temperature)}°  ${report.now.summary}`,
         tips && tips.length ? h('div', { class: 'weather-tip' }, tips[0]) : '');
     } catch { weather.replaceChildren(); }
   };
@@ -206,8 +207,10 @@ export function renderLock(root) {
   screen.append(...lockLayout(scene.clock, membersRow, upcoming, notesRow));
   screen.append(h('div', { class: 'lock-switch' }, ...BOARDS.map(([id, icon, name]) => h('button', { 'aria-label': name, onClick: () => parts.show(id) }, icon))));
   root.append(screen);
+  const stopMoments = tileMoments(screen);
 
   return () => {
+    stopMoments();
     parts.stop();
     hush();
     scene.stop();
