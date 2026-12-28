@@ -1,6 +1,7 @@
 // @ts-check
 // The home page (a few tiles worth a glance) and the category pages that hold everything else.
 // "Edit" lets each family member (or the family as a whole) choose which tiles are on each page, and their order.
+import { tileMoments } from '../tile-moments.js';
 import { api } from '../api.js';
 import { h, dontTap, toast, zoomOf } from '../ui.js';
 import { state, go } from '../main.js';
@@ -422,5 +423,6 @@ function tilePage(root, page, title, standard) {
   root.append(h('div', { class: 'screen' }, title ? h('h1', null, title) : '', grid));
   paintSaved();
 
-  return tiles.stop;
+  const stopMoments = tileMoments(grid);
+  return () => { stopMoments(); tiles.stop(); };
 }

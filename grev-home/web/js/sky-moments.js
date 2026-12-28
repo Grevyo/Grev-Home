@@ -43,8 +43,101 @@ function blown(layer, w, high, colours, draw) {
   }
 }
 
+// A winding path in the upper sky. Keep it relative to the layer, including
+// in small tiles and on tablets with the interface zoomed in.
+/** @param {HTMLElement} layer @param {number} w @param {number} high
+ * @param {string} art @param {number} duration @param {number} [slope] */
+function glide(layer, w, high, art, duration, slope = 0) {
+  const el = drawing(layer, 80, 64, art);
+  const wings = el.querySelector('.wings');
+  if (wings) {
+    const fold = wings.matches('.butterfly') ? 'scaleX(.28)' : 'scaleY(.32)';
+    const beat = wings.matches('.bee') ? 130 : wings.matches('.butterfly') ? 330 : 750;
+    wings.animate([{ transform: 'none' }, { transform: fold }, { transform: 'none' }],
+      { duration: beat, iterations: duration * 1000 / beat, easing: 'ease-in-out' });
+  }
+  const right = Math.random() > .5;
+  const size = Math.min(1.45, high / 180, w / 300);
+  const base = high * any(.22, .38);
+  const frames = Array.from({ length: 17 }, (_, i) => {
+    const t = i / 16;
+    const x = -80 + (right ? t : 1 - t) * (w + 160);
+    const y = base + high * (slope * (t - .5) + Math.sin(3 * Math.PI * t) * .065);
+    const turn = Math.cos(3 * Math.PI * t) * 9;
+    return { opacity: 1, transform: at(x - 40, y - 32, `scale(${right ? size : -size},${size}) rotate(${turn}deg)`) };
+  });
+  run(el, frames, duration);
+}
+
+/** @param {HTMLElement} layer @param {number} w @param {number} high @param {boolean} night */
+function floatUp(layer, w, high, night) {
+  const x = any(.15, .85) * w;
+  for (let i = 0; i < 5; i++) {
+    const colour = one(night ? ['#ffe693', '#fff6ad', '#cafc87'] : ['#a1fffa', '#ffc7fa', '#faffff']);
+    const art = night
+      ? `<g fill="${colour}"><circle cx="12" cy="12" r="11" opacity=".16"/><circle cx="12" cy="12" r="5" opacity=".32"/><circle cx="12" cy="12" r="2"/></g>`
+      : `<circle cx="12" cy="12" r="10" fill="#fff" fill-opacity=".11" stroke="${colour}"/><path d="M5 11Q6 6 11 5" fill="none" stroke="white" stroke-width="2" stroke-linecap="round"/>`;
+    const el = drawing(layer, 24, 24, art);
+    const start = x + any(-.12, .12) * w;
+    const rise = any(.32, .68);
+    run(el, [0, .15, .3, .45, .6, .75, 1].map((t, j) => ({
+      opacity: t === 0 || t === 1 ? 0 : night && j % 2 ? .25 : .95,
+      transform: at(start + Math.sin(i + t * 8) * 32, high * (.75 - rise * t), `scale(${.5 + i / 7})`),
+    })), any(4, 9), 'ease-in-out');
+  }
+}
+
 /** @type {Record<string, (layer: HTMLElement, w: number, high: number) => void>} */
 const MOMENTS = {
+  kite: (layer, w, high) => glide(layer, w, high, `
+    <path d="M42 41Q35 63 22 51T2 57" stroke="#fff4cf" stroke-width="1.5" fill="none"/>
+    <path d="M13 43l8 12-12-3zM31 48l10 12-12-2z" fill="#ff8674"/>
+    <g transform="rotate(17 47 24)"><path fill="#ff645e" d="M47 1L68 16 47 46 26 16Z"/>
+    <path fill="#ffd455" d="M47 1V16H26ZM47 16H68L47 46Z"/>
+    <path d="M47 1V46M26 16H68" stroke="#fff7cc"/></g>`, 13, -.18),
+  airship: (layer, w, high) => glide(layer, w, high, `
+    <path fill="#d85b53" d="M19 32L3 13v38Z"/><rect x="34" y="40" width="22" height="9" rx="4" fill="#4c5873"/>
+    <ellipse cx="44" cy="30" rx="34" ry="16" fill="#ffdd9e"/><path fill="#f5765b" d="M10 30Q42 14 78 30Q42 46 10 30"/>
+    <path d="M39 45h4m4 0h4" stroke="#fff1b3" stroke-width="3"/>`, 19),
+  glider: (layer, w, high) => glide(layer, w, high, `
+    <path fill="#fff7dc" d="M2 7L78 26 15 48 23 30Z"/><path fill="#9dbddc" d="M23 30L78 26 33 36 30 55Z"/>
+    <path fill="#dfebff" d="M78 26L30 55 33 36Z"/>`, 8, .18),
+  butterfly: (layer, w, high) => glide(layer, w, high, `
+    <g transform="translate(39 33) rotate(-35) scale(.7)" stroke="#4b365a" stroke-width="3">
+      <g class="wings butterfly" style="transform-origin:0 0"><path fill="#ff9d35" d="M0 0C-47 -65 -41 2 -16 1C-44 17 -12 42 0 6C12 42 44 17 16 1C41 2 47 -65 0 0Z"/>
+      <path fill="none" d="M-8 -16Q0 -14 0 10V0Q0 -14 8 -16"/>
+      <g fill="#fff5c2" stroke="none"><circle cx="-20" cy="-12" r="5"/><circle cx="20" cy="-12" r="5"/></g></g>
+    </g>`, 7),
+  bee: (layer, w, high) => glide(layer, w, high, `
+    <g class="wings bee" style="transform-origin:38px 32px" fill="#efffff" opacity=".85"><ellipse cx="29" cy="23" rx="10" ry="13"/><ellipse cx="42" cy="22" rx="8" ry="11"/></g>
+    <ellipse cx="42" cy="36" rx="20" ry="12" fill="#ffca34"/>
+    <path d="M34 25Q28 36 34 47M45 25Q39 36 45 47" fill="none" stroke="#433352" stroke-width="5"/>
+    <circle cx="55" cy="34" r="2.5" fill="#433352"/>`, 6),
+  rocket: (layer, w, high) => glide(layer, w, high, `
+    <g transform="rotate(-23 40 32)"><path d="M27 25L0 32 27 39" fill="#ff9238"/><path d="M29 29L12 32 29 35" fill="#ffe989"/>
+    <path d="M50 32L22 12 27 32 22 52Z" fill="#ff5879"/><path fill="#edf5ff" d="M28 25Q58 12 78 32Q58 52 28 39Z"/>
+    <circle cx="54" cy="32" r="7" stroke="#566895" stroke-width="3" fill="#66dafa"/></g>`, 6, -.36),
+  owl: (layer, w, high) => glide(layer, w, high, `
+    <path class="wings" style="transform-origin:41px 37px" fill="#6b5163" d="M41 31Q18 8 1 18Q16 49 42 40Q67 53 79 18Q61 10 41 31"/>
+    <path fill="#9f7470" d="M25 14L35 21H48L58 14Q64 53 42 53T25 14"/>
+    <g fill="#ffe5a1"><circle cx="35" cy="31" r="8"/><circle cx="49" cy="31" r="8"/></g>
+    <g fill="#24213e"><circle cx="37" cy="31" r="4"/><circle cx="51" cy="31" r="4"/></g><path fill="#ffab50" d="M38 37h8l-4 6z"/>`, 10),
+  lantern(layer, w, high) {
+    const el = drawing(layer, 40, 56, '<path fill="#ff8760" d="M7 47Q-9 1 20 1T33 47Z"/><path fill="#ffce61" d="M15 47Q5 1 20 1T25 47Z"/><ellipse cx="20" cy="47" rx="13" ry="4" fill="#fff7bb"/>');
+    const x = any(.16, .77) * w;
+    run(el, [0,.25,.5,.75,1].map(t => ({ opacity: t === 0 || t === 1 ? 0 : .92,
+      transform: at(x + 45 * t, high * (.68 - .64 * t), `rotate(${6 * Math.sin(t * 8)}deg) scale(${.82 - t * .38})`) })), 12);
+  },
+  constellation(layer, w, high) {
+    const points = [[4,14],[31,18],[57,32],[80,30],[119,17],[114,48],[86,53]];
+    const el = drawing(layer, 125, 60, `<path d="M4 14L31 18 57 32 80 30 119 17 114 48 86 53 80 30" fill="none" stroke="#bbdeff" opacity=".45"/>
+      ${points.map(([x,y]) => `<circle cx="${x}" cy="${y}" r="2.6" fill="#fff8d6"/>`).join('')}`);
+    const x = any(0, Math.max(1, w - 140));
+    run(el, [0,.85,.9,0].map((opacity,i) => ({ opacity, transform: at(x + i * 3, high * .12, `rotate(${i * 3}deg)`) })), 7);
+  },
+  bubbles: (layer, w, high) => floatUp(layer, w, high, false),
+  fireflies: (layer, w, high) => floatUp(layer, w, high, true),
+  flurry: (layer, w, high) => blown(layer, w, high, ['#fff', '#c0edff'], c => `<path stroke="${c}" stroke-width="1.5" stroke-linecap="round" d="M8 1V15M2 4L14 12M2 12L14 4M5 2L8 5 11 2M5 14L8 11 11 14"/>`),
   twinkle(layer, w, high) {
     const size = any(0.45, 1);
     const el = drawing(layer, 20, 20, '<path fill="#fff" d="M10 0l1.3 8.7L20 10l-8.7 1.3L10 20l-1.3-8.7L0 10l8.7-1.3z"/>');
@@ -132,9 +225,17 @@ function possible({ day, kind, dull, arctic }) {
   const date = (now.getMonth() + 1) * 100 + now.getDate();
   const autumn = date >= 915 && date <= 1130;
   if (kind === 'storm') return [['lightning', 1]];
-  if (dull > 0.5) return !day ? [] : kind === 'rain' ? [['rainbow', 1], ['birds', 3]] : kind === 'cloudy' ? [['birds', 4], ['plane', 1], ['leaves', autumn ? 4 : 0]] : [];
-  if (day) return [['birds', 30], ['plane', 13], ['balloon', 14], ['leaves', autumn ? 26 : 0], ['petals', date >= 315 && date < 601 ? 22 : 0], ['seeds', date >= 601 && date < 915 ? 14 : 0]];
-  return [['twinkle', 64], ['shooting', 13], ['satellite', 8], ['nightPlane', 8], ['aurora', arctic ? 22 : 1.5], ['bats', date >= 1015 && date <= 1101 ? 26 : 2],
+  if (kind === 'snow') return [['flurry', 1]];
+  if (dull > 0.5) {
+    if (!day) return kind === 'cloudy' ? [['owl', 2], ['nightPlane', 1]] : [];
+    if (kind === 'rain') return [['rainbow', 1], ['birds', 3]];
+    return kind === 'cloudy' ? [['birds', 4], ['plane', 1], ['leaves', autumn ? 4 : 0], ['kite', 2], ['airship', 2], ['glider', 2]] : [];
+  }
+  if (day) return [['birds', 24], ['plane', 11], ['balloon', 14], ['kite', 12], ['airship', 9], ['glider', 10], ['bubbles', 9],
+    ['butterfly', date >= 301 && date < 1101 ? 12 : 0], ['bee', date >= 401 && date < 1001 ? 10 : 0],
+    ['leaves', autumn ? 26 : 0], ['petals', date >= 315 && date < 601 ? 22 : 0], ['seeds', date >= 601 && date < 915 ? 14 : 0]];
+  return [['twinkle', 32], ['shooting', 13], ['satellite', 8], ['nightPlane', 8], ['aurora', arctic ? 22 : 1.5], ['bats', date >= 1015 && date <= 1101 ? 26 : 2],
+    ['owl', 9], ['rocket', 7], ['lantern', 9], ['constellation', 13], ['fireflies', date >= 501 && date < 1001 ? 12 : 0],
     ['santa', date >= 1218 && date <= 1225 ? 8 : 0], ['firework', [101, 1105, 1231].includes(date) ? 90 : 0]];
 }
 
@@ -142,6 +243,7 @@ function possible({ day, kind, dull, arctic }) {
 export function moments(layer) {
   /** @type {Sky | null} */
   let sky = null;
+  let previous = '';
   let until = 0;
   let timer = 0;
   const wait = () => { timer = window.setTimeout(look, (sky && sky.often ? any(1.5, 6) : any(5, 20)) * 1000); };
@@ -151,13 +253,17 @@ export function moments(layer) {
     const root = document.documentElement.classList;
     const [w, high] = [layer.clientWidth, layer.clientHeight];
     // Not while nobody can see it, it's being changed, or the screen is kept still.
-    if (w && high && Date.now() > next && !document.hidden && !root.contains('reduce-motion') && !root.contains('still') && !layer.closest('.night, .editing') && !document.querySelector('.look-layer')) {
-      const list = possible(sky);
+    if (w && high && Date.now() > next && !document.hidden &&
+        !matchMedia('(prefers-reduced-motion: reduce)').matches && !root.contains('reduce-motion') && !root.contains('still') && !layer.closest('.night, .editing') &&
+        !document.querySelector('.look-layer, #welcome, #sleep.on, #overlay:not(:empty)')) {
+      const choices = possible(sky).filter(([, weight]) => weight > 0);
+      const list = choices.length > 1 ? choices.filter(([name]) => name !== previous) : choices;
       let pick = Math.random() * list.reduce((sum, [, n]) => sum + n, 0);
       const found = list.find(([, n]) => { pick -= n; return pick < 0; });
       if (found) {
         const began = Date.now();
-        MOMENTS[found[0]](layer, w, high);
+        previous = found[0];
+        MOMENTS[previous](layer, w, high);
         // Seven times as long as it took, or straight after if they've asked for lots.
         next = ends + (sky.often ? 1000 : Math.max(12000, (ends - began) * 7));
       }

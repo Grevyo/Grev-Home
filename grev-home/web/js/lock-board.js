@@ -1,6 +1,6 @@
 // @ts-check
 // What the lock screen can show instead of the clock and photos: the family's next days, or the smart home. Looked at again every few
-// minutes (the smart home every half a minute), with nothing moving in between.
+// minutes (the smart home every half a minute).
 import { api } from './api.js';
 import { h, toast, dateText } from './ui.js';
 import { state } from './main.js';
@@ -56,7 +56,8 @@ async function home(el, again) {
       const action = d.domain === 'scene' ? 'turn_on' : d.domain === 'media_player' ? 'media_play_pause' : d.actions.includes('toggle') ? 'toggle' : '';
       const taps = TAPS.includes(d.domain) && action;
       const says = d.temperature !== null && d.temperature !== undefined ? `${Math.round(d.temperature * 10) / 10}°` : d.domain === 'scene' ? 'Tap to run' : `${d.state.charAt(0).toUpperCase()}${d.state.slice(1).replace(/_/g, ' ')}${d.unit ? ` ${d.unit}` : ''}`;
-      return h(taps ? 'button' : 'div', { class: on ? 'lock-device on' : 'lock-device', onClick: taps ? async () => {
+      return h(taps ? 'button' : 'div', { class: on ? 'lock-device on' : 'lock-device',
+        'data-motion': d.domain === 'fan' ? 'spin' : d.domain === 'light' || d.state === 'playing' ? 'beat' : null, onClick: taps ? async () => {
         try { await api.smartHomeAction(d.entityId, action, null, null); setTimeout(again, 800); } catch (e) { toast(/** @type {Error} */ (e).message); }
       } : undefined }, h('span', null, ICONS[d.domain] || '🏠'), h('b', null, d.name), h('small', null, says));
     }));
