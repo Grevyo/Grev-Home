@@ -26,7 +26,9 @@ public sealed record DotSound(int Volume, bool Chime, bool QuietHours, string Qu
 
 /// <summary>The wake word, how easily it wakes (1 to 10), who it answers as and whether it says answers out loud.
 /// MemberId: null works out who's asking (see DotsService.AskAsync), "family" is always the household, or a member's id is always them.</summary>
-public sealed record DotVoice(string WakeWord, int Sensitivity, string? MemberId, bool SpeakAnswers);
+/// StopWord: said while it's listening, it stops at once ("" for none). With something said before it, that's answered;
+/// by itself, nothing is.
+public sealed record DotVoice(string WakeWord, int Sensitivity, string? MemberId, bool SpeakAnswers, string StopWord = "hey_mycroft");
 
 public sealed record DotSettings(string Name, string Room, DotRing Ring, DotSound Sound, DotVoice Voice,
     IReadOnlyDictionary<string, DotAction> Buttons, IReadOnlyList<DotShortcut> Shortcuts);
@@ -80,6 +82,8 @@ public sealed partial class DotsService
     public static readonly string[] ActionKinds = ["default", "listen", "run", "stop", "none"];
     /// <summary>Wake words the server's openWakeWord knows: grevmind is our own model (in its custom-model folder), the rest are built in.</summary>
     public static readonly string[] WakeWords = ["grevmind", "alexa", "hey_jarvis", "hey_mycroft", "hey_rhasspy"];
+    /// <summary>Words that stop it listening: ones the server knows too, that nobody says by accident or in a request.</summary>
+    public static readonly string[] StopListeningWords = ["hey_mycroft", "hey_jarvis"];
     public const int MaxDots = 20;
     public static readonly TimeSpan OnlineFor = TimeSpan.FromSeconds(90);
 
@@ -104,17 +108,19 @@ public sealed partial class DotsService
     private readonly ConcurrentDictionary<string, DotState> _states = new();
     /// <summary>Goes up whenever any Dot's settings change or it has something to do.</summary>
     private readonly SystemServices.PressCounter _changes = new();
-    private readonly SystemServices.PressCounter _shows = new();
-    private DotShow? _lastShow;
+    private readonly ScreenShows _shows;
+    private readonly ScreenActions _screen;
 
     private readonly AppSessionService _apps;
 
-    public DotsService(AgentOptions options, AiAgentService ai, HomeStore store, MemberSessions sessions, VoiceService voices, AppSessionService apps, ILogger<DotsService> logger,
+    public DotsService(AgentOptions options, AiAgentService ai, HomeStore store, MemberSessions sessions, VoiceService voices, AppSessionService apps, ScreenShows shows, ScreenActions screen, ILogger<DotsService> logger,
         IServiceProvider? services = null)
     {
         _services = services;
         _ai = ai;
         _apps = apps;
+        _shows = shows;
+        _screen = screen;
         _store = store;
         _sessions = sessions;
         _voices = voices;
@@ -337,7 +343,8 @@ public sealed partial class DotsService
         return new DotSettings(Text(s.Name, 40) is { Length: > 0 } name ? name : "Dot", Text(s.Room, 40),
             new DotRing(Colour(ring.Colour, "#2FC7FF"), Range(ring.Brightness, 0, 100), ring.Listening, ring.Thinking, ring.Timers, ring.Alerts, ring.NightLight, Colour(ring.NightColour, "#FF9A3C")),
             new DotSound(Range(sound.Volume, 0, 10), sound.Chime, sound.QuietHours, Time(sound.QuietFrom, "21:00"), Time(sound.QuietTo, "07:00"), Range(sound.QuietVolume, 0, 10), MusicPlaces.Contains(sound.MusicOn) ? sound.MusicOn : "dot"),
-            new DotVoice(WakeWords.Contains(voice.WakeWord) ? voice.WakeWord : "alexa", Range(voice.Sensitivity, 1, 10), Text(voice.MemberId, 40) is { Length: > 0 } m ? m : null, voice.SpeakAnswers),
+            new DotVoice(WakeWords.Contains(voice.WakeWord) ? voice.WakeWord : "alexa", Range(voice.Sensitivity, 1, 10), Text(voice.MemberId, 40) is { Length: > 0 } m ? m : null, voice.SpeakAnswers,
+                voice.StopWord is "" || StopListeningWords.Contains(voice.StopWord) && voice.StopWord != voice.WakeWord ? voice.StopWord : StopListeningWords.First(w => w != voice.WakeWord)),
             buttons,
             [.. (s.Shortcuts ?? []).Select(x => new DotShortcut(Text(x.Phrase, 60), Text(x.Run, 600))).Where(x => x.Phrase.Length > 0 && x.Run.Length > 0).Take(30)]);
     }
@@ -481,6 +488,20 @@ public sealed partial class DotsService
             if (wake is not null) Log(id, wake, score, "", "Woke, but heard no words after it", null);
             return new();
         }
+        if (Silenced(text, dot.Settings.Voice.StopWord) is not { } heard)
+        {
+            // Told to stop listening, or it was never talking to it: nothing is said, and nothing is waited for.
+            _asking.TryRemove(id, out _);
+            _started.TryRemove(id, out _);
+            Log(id, wake, score, text.Trim(), "Told to stop listening", null);
+            return new();
+        }
+        if (Noise(heard))
+        {
+            Log(id, wake, score, text.Trim(), "Didn't sound like anyone asking for something, so it was ignored", null);
+            return new();
+        }
+        text = heard;
         var (reply, why, owner) = await AskWhyAsync(dot, text.Trim(), voice, ct);
         Log(id, wake, score, text.Trim(), why, reply, owner);
         return reply;
@@ -501,7 +522,9 @@ public sealed partial class DotsService
             _asking.TryRemove(id, out _);
             return (Stopped(id), "Heard stop or pause", null);
         }
-        if (await ClosedAsync(id, text, ct) is { } closed) return (closed, "Heard close", null);
+        // "Close this and open that" is for the AI, which does both.
+        var several = _ai.Connection is not null && Requests.Several(text);
+        if (!several && await ClosedAsync(id, text, ct) is { } closed) return (closed, "Heard close", null);
 
         if (_asking.TryRemove(id, out var asked) && asked.Until > now)
         {
@@ -529,7 +552,11 @@ public sealed partial class DotsService
             return (await RunAsync(dot, shortcut.Run.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), ct), $"Matched the shortcut \"{shortcut.Phrase}\"", dot.Settings.Voice.MemberId is { } m && m != "family" ? m : null);
 
         var (speaker, because) = Identify(dot, voice);
-        if (speaker is not null) return (await AnswerAsync(dot, text, Remember(id, speaker), ct), $"Answered as {SpeakerName(speaker)}: {because}", Owner(speaker));
+        if (speaker is not null)
+        {
+            var answer = await AnswerAsync(dot, text, Remember(id, speaker), ct);
+            return (answer, answer == new DotReply() ? "Sounded like the telly or people talking, so it said nothing" : $"Answered as {SpeakerName(speaker)}: {because}", Owner(speaker));
+        }
         _asking[id] = (text, 0, now + AnswerWithin);
         return (new(Say: "Who's asking?", Listen: true), "Didn't know whose voice it was, so it asked", null);
     }
@@ -604,9 +631,11 @@ public sealed partial class DotsService
         if (!joined && speaker.Kind != "guest" && await GreetingAsync(dot, question, speaker.GrevId, ct) is { } greeting) return greeting;
         // A conversation: the answer to its question goes with what was said before (the same person, for a little while).
         var history = _talks.TryGetValue(dot.Id, out var talk) && talk.Until > now && talk.Who == speaker.GrevId ? talk.Said : [];
-        var reply = await _ai.AskAsync(question, history, speaker.GrevId, speaker.GrevId, ct, guest: speaker.Kind == "guest");
+        var reply = await _ai.AskAsync(question, history, speaker.GrevId, speaker.GrevId, ct, guest: speaker.Kind == "guest", heard: true);
+        // The AI could tell it was the telly or people talking to each other: nothing is said, and it's no part of the conversation.
+        if (AiAgentService.NotForMe(reply) || history.Count == 0 && AiAgentService.OnlyTalked(reply) && Requests.JustTalk(question)) return new();
         _talks[dot.Id] = (speaker.GrevId, [.. history.TakeLast(8), new AiMessage("user", question), new AiMessage("assistant", reply.Reply)], now + Conversation);
-        var done = Shown(dot, reply.Reply, reply.Show);
+        var done = Shown(dot, reply.Reply, reply.Show, Requests.Several(question));
         // It asked something back: the Dot listens straight away, with no wake word.
         return done.Play is null && done.Show is null && AsksBack(reply.Reply) ? done with { Listen = true } : done;
     }
@@ -649,7 +678,46 @@ public sealed partial class DotsService
         var end = reply.TrimEnd();
         var i = end.Length - 1;
         while (i >= 0 && !char.IsLetterOrDigit(end[i]) && end[i] is not ('?' or '.' or '!')) i--;
-        return i >= 0 && end[i] == '?';
+        if (i < 0 || end[i] != '?') return false;
+        // "What would you like to do today?" isn't waiting for anything, and listening for an answer picks up the room.
+        var from = i == 0 ? 0 : end.LastIndexOfAny(['.', '!', '?'], i - 1) + 1;
+        return !Offer().IsMatch(end[from..(i + 1)]);
+    }
+
+    [GeneratedRegex(@"\b(?:anything|something|what)\b.*\b(?:else|help(?:\s+(?:you|with))?|can\s+i\s+(?:do|get)|specific|(?:would|did)\s+you\s+(?:like|want)\s+to|on\s+your\s+mind)\b|\bhow\s+(?:can|may)\s+i\s+help\b|\bneed\s+any\s+help\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Offer();
+
+    /// <summary>What's left to answer once the words that stop it listening are taken off the end, or null when nothing is.</summary>
+    internal static string? Silenced(string text, string stopWord)
+    {
+        var said = StopHeard(stopWord) is { } word ? word.Replace(text, "").Trim() : text.Trim();
+        return !WordPattern().IsMatch(said) && said.Length < text.Trim().Length || StopListening().IsMatch(said) ? null : said;
+    }
+
+    /// <summary>The word that stops it, as speech to text writes it, with everything after it.</summary>
+    private static Regex? StopHeard(string stopWord) => stopWord switch
+    {
+        "hey_mycroft" => HeyMycroft(), "hey_jarvis" => HeyJarvis(), _ => null,
+    };
+
+    [GeneratedRegex(@"\W*\bhey\W+my\W?c(?:ro|raw)ft\b.*$", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex HeyMycroft();
+    [GeneratedRegex(@"\W*\bhey\W+jarvis\b.*$", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex HeyJarvis();
+
+    // "GrevMind, stop listening." "No, I want you to stop listening to me."
+    [GeneratedRegex(@"(?:^|[.,!?]\s*)\W*(?:(?:no|grev\s?mind|hey|ok|okay|please|just|now|can\s+you|i\s+want\s+you\s+to|i\s+said|you\s+can)[\s,.]+)*stop\s+listening(?:\s+to\s+(?:me|us))?(?:\s+(?:now|please))*\W*$", RegexOptions.IgnoreCase)]
+    private static partial Regex StopListening();
+
+    /// <summary>
+    /// What speech to text makes of a noisy room: no words at all, or the same few over and over ("Close your eyes. Close
+    /// your eyes. Close your eyes."). Someone repeating themselves once is still asking.
+    /// </summary>
+    internal static bool Noise(string text)
+    {
+        if (!WordPattern().IsMatch(text)) return true;
+        var parts = SentenceEnd().Split(text).Select(p => string.Join(' ', WordPattern().Matches(Normalise(p)).Select(m => m.Value))).Where(p => p.Length > 0).ToList();
+        return parts.Count >= 3 && parts.Distinct().Count() == 1;
     }
 
     private static readonly TimeSpan Conversation = TimeSpan.FromMinutes(2);
@@ -717,13 +785,13 @@ public sealed partial class DotsService
     /// the screen), and anything else opens on the screen. What it says is where it really is: nothing opens on the lock
     /// screen, so it says so instead.
     /// </summary>
-    private DotReply Shown(GrevDot dot, string say, AiShow? show)
+    private DotReply Shown(GrevDot dot, string say, AiShow? show, bool several = false)
     {
         if (show is null) return new(Say: say);
         var ids = show.Screen is "music" or "youtube" && show.Part.StartsWith("yt", StringComparison.Ordinal)
             ? show.Part[(show.Part.IndexOf(':') + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries) : [];
         if ((show.Screen == "music" || show.Song) && ids.Length > 0 && dot.Settings.Sound.MusicOn == "dot" && dot.State.Can?.Contains("play") == true)
-            return new(Say: $"Playing {show.Title}.", Play: new DotPlay(ids, show.Title));
+            return new(Say: several ? say : $"Playing {show.Title}.", Play: new DotPlay(ids, show.Title));
         // A timer runs on the tablet whether or not it's locked.
         if (show.Screen == KitchenTimer.Screen) { ShowOnScreen(show, "", dot.Settings.Name); return new(Say: say); }
         if (_sessions.LockedNow)
@@ -739,7 +807,7 @@ public sealed partial class DotsService
         }
         ShowOnScreen(show, say, dot.Settings.Name);
         if (show.Screen is "music" or "youtube") HearOn(dot);
-        return new(Say: show.Screen == "music" ? $"Playing {show.Title} on the screen." : say, Show: show);
+        return new(Say: show.Screen == "music" && !several ? $"Playing {show.Title} on the screen." : say, Show: show);
     }
 
     /// <summary>Opens an answer's page on the screen for something other than a Dot, and says where it really is.</summary>
@@ -795,14 +863,7 @@ public sealed partial class DotsService
         _talks.TryRemove(id, out _);
         ShowOnScreen(new AiShow("close", "", ""), "", "");
         if (closing.Count == 0) return new(Say: wanted.NotOpen is { } name ? $"{name} isn't open." : "No apps are open.", Stop: true);
-        var closed = await _apps.CloseAsync(closing.Select(a => a.Id), ct);
-        var left = closing.Where(a => !closed.Contains(a.Id)).Select(a => a.Name).ToList();
-        var done = closing.Where(a => closed.Contains(a.Id)).Select(a => a.Name).ToList();
-        return new(Say: string.Join(" ", new[]
-        {
-            done.Count > 0 ? $"Closed {string.Join(" and ", done)}." : "",
-            left.Count > 0 ? $"I asked {string.Join(" and ", left)} to close, but {(left.Count == 1 ? "it's" : "they're")} still open." : "",
-        }.Where(x => x.Length > 0)), Stop: true);
+        return new(Say: (await _screen.CloseAsync(closing, ct)).Say, Stop: true);
     }
 
     /// <summary>What "close …" is about. Names: the open apps meant; NotOpen: an app named that isn't open; All: everything.</summary>
@@ -896,16 +957,11 @@ public sealed partial class DotsService
 
     private void ShowOnScreen(AiShow show, string text, string dot)
     {
-        lock (_gate) _lastShow = new DotShow(_shows.Count + 1, show, text, dot);
-        _shows.Add();
+        _shows.Add(show, text, dot);
     }
 
     /// <summary>For the screen: waits for something a Dot wants shown, after the one it last saw.</summary>
-    public async Task<DotShow?> WaitShowAsync(long after, TimeSpan timeout, CancellationToken ct)
-    {
-        await _shows.WaitAsync(after, timeout, ct);
-        lock (_gate) return _lastShow is { } last && last.Id > after ? last : null;
-    }
+    public Task<DotShow?> WaitShowAsync(long after, TimeSpan timeout, CancellationToken ct) => _shows.WaitAsync(after, timeout, ct);
 
     public long Shows => _shows.Count;
 

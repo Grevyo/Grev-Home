@@ -200,6 +200,8 @@ public static partial class AgentHost
         builder.Services.AddSingleton<GrevOS.Agent.Files.FilesService>();
         builder.Services.AddSingleton<TabletControl>();
         builder.Services.AddSingleton<GrevMindLink>();
+        builder.Services.AddSingleton<ScreenShows>();
+        builder.Services.AddSingleton<ScreenActions>();
         builder.Services.AddSingleton<AiAgentService>();
         builder.Services.AddSingleton<DailyNews>();
         builder.Services.AddSingleton<NewsReader>();
@@ -627,7 +629,7 @@ public static partial class AgentHost
                 ct.ThrowIfCancellationRequested();
             }
             var shown = show is { } after ? await dots.WaitShowAsync(after, TimeSpan.Zero, ct) : null;
-            return Results.Ok(new { show = dots.Shows, shown, presses = button.Presses, sound = volume.Get(), data = changes.Data.Count });
+            return Results.Ok(new { show = shown?.Id ?? dots.Shows, shown, presses = button.Presses, sound = volume.Get(), data = changes.Data.Count });
         });
 
         // Long poll: answers when the power button has been tapped more than `after` times (or after 25 s).

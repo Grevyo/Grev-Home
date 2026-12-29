@@ -302,6 +302,7 @@ start_frame() {
     [[ "$size" =~ ^[0-9]+$ ]] && unit=$((unit * size / 100))
     { cat "$share/sway.conf"; echo "output * scale $scale"; } > "$frame/sway.conf" || return 1
     echo "$unit" > "$frame/unit"
+    echo "$$" > "$frame/pid"
 
     WLR_BACKENDS=wayland WLR_WL_OUTPUTS=0 sway -c "$frame/sway.conf" >"$frame/sway.log" 2>&1 &
     helpers+=("$!")

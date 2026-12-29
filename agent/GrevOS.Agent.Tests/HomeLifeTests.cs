@@ -238,7 +238,10 @@ public sealed class HomeLifeTests(AgentFixture agent) : IClassFixture<AgentFixtu
     [InlineData("Which one would you like?", true)]
     [InlineData("Shall I add it? 😊", true)]
     [InlineData("Did you mean the red one?\")", true)]
-    [InlineData("Done. Is there anything else?", true)]
+    [InlineData("Done. Is there anything else?", false)] // an offer isn't waiting for an answer
+    [InlineData("I can't do that. What would you like to check or do today?", false)]
+    [InlineData("Good morning! Are you looking for something specific today?", false)]
+    [InlineData("What time would you like it?", true)]
     [InlineData("Added milk to the list.", false)]
     [InlineData("Is it raining? Yes, a little.", false)]
     public void A_dot_listens_again_only_when_the_answer_ends_with_a_question(string reply, bool listens) =>

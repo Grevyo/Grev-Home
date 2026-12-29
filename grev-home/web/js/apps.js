@@ -108,10 +108,11 @@ async function watchApp() {
  * Opens an app full screen, signed in as whoever unlocked: web apps (YouTube, Facebook, Netflix…) and Firefox keep
  * each person's sign-ins apart, and "Family" has its own shared ones. Most Flathub apps share one set for everyone.
  * @param {StoreApp} app @param {string} [link] a page on the app's own site to open it at
+ * @param {boolean} [asked] asked for by name, so a web app needn't be on the home screen
  * @returns {Promise<boolean>} whether it opened
  */
-export function openApp(app, link) {
-  return launch(() => api.openApp(app.id, state.member ? state.member.grevId : null, sideButtons(app), link));
+export function openApp(app, link, asked = false) {
+  return launch(() => api.openApp(app.id, state.member ? state.member.grevId : null, sideButtons(app), link, asked));
 }
 
 /** Opens the article or video behind a story in this person's news. It closes when they leave it. @param {{ edition: string, page: number, story: number, source: number }} which */
@@ -180,7 +181,8 @@ export async function openAppById(id) {
   try {
     const data = /** @type {StoreData} */ (await api.store());
     const app = data.apps.find((a) => a.id === id);
-    if (app) await openApp(app);
+    for (let i = 0; opening && i < 100; i++) await sleep(100); // several asked for at once: one after another
+    if (app) await openApp(app, undefined, true);
     else toast('That app isn’t in GrevStore.');
   } catch (e) { toast(/** @type {Error} */ (e).message); }
 }

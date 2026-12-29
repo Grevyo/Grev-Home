@@ -209,7 +209,7 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         Assert.DoesNotContain("shoppingList", first["messages"]![0]!["content"]!.GetValue<string>());
         Assert.StartsWith("[", first["messages"]!.AsArray()[^1]!["content"]!.GetValue<string>());
         Assert.False(first["chat_template_kwargs"]!["enable_thinking"]!.GetValue<bool>());
-        Assert.Equal(28, first["tools"]!.AsArray().Count);
+        Assert.Equal(30, first["tools"]!.AsArray().Count);
     }
 
     [Fact]
@@ -463,15 +463,15 @@ public sealed class AiAgentTests(AgentFixture agent) : IClassFixture<AgentFixtur
         agent.Feeds.Responses[search] = (HttpStatusCode.OK, ResultsPage);
 
         var reply = await Ask("play mr brightside on youtube");
-        Assert.Equal("Playing Mr Brightside.", reply.GetProperty("reply").GetString());
+        // What it really found is the answer, without a second trip to the AI.
+        Assert.Equal("Playing \"The Killers - Mr. Brightside (Official Music Video)\" from TheKillersMusic on YouTube.", reply.GetProperty("reply").GetString());
+        queue.Clear();
         var show = reply.GetProperty("show");
         Assert.Equal("youtube", show.GetProperty("screen").GetString());
         Assert.StartsWith("yt:gGdGFtwCNBE", show.GetProperty("part").GetString());
         Assert.True(show.GetProperty("song").GetBoolean()); // so a Dot that plays songs itself still can
         Assert.Matches("^yt:[A-Za-z0-9_-]{11}(,[A-Za-z0-9_-]{11})*$", show.GetProperty("part").GetString());
         Assert.Equal("The Killers - Mr. Brightside (Official Music Video)", show.GetProperty("title").GetString());
-        var told = JsonNode.Parse(agent.Feeds.Seen.Last(s => s.Url == gm + "/chat/completions").Body)!["messages"]!.AsArray()[^1]!;
-        Assert.Contains("from TheKillersMusic", told["content"]!.GetValue<string>());
     }
 
     private const string ResultsPage = """

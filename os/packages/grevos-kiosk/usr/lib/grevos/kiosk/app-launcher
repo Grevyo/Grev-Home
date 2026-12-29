@@ -4,14 +4,15 @@
 # when the app closes or is minimised Grev Home is there again. Several can be open, one of them on the screen. Apps open in
 # a frame with a Home button and a keyboard (app-frame).
 #
-#   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|hide|close|pause|forget|forget-member|terminal|sign-in",
+#   The agent writes  /run/grevos-apps/request.json   {"id": "...", "action": "open|hide|close|pause|resume|next|previous|full-screen|window|forget|forget-member|terminal|sign-in",
 #                                                      "app": "netflix", "profile": "family|gh-0a1b2c3d4e5f", "url": "..."}
 #   ("url", with "open", is a page of a web app's own site to open it at: a song in YouTube Music.)
 #   This writes       /run/grevos-kiosk/apps.json     {"state": "idle|running|failed", "app": ..., "request": ..., "message": ...,
 #                                                      "open": [{"app", "profile"}]}
 #   (state and app say what is on the screen, open is every open app, message says why the last request could not be done)
 # "open" also brings a minimised app back. "hide" minimises the app on the screen, and "close" without an app closes it.
-# "pause" pauses whatever any open app is playing.
+# "pause" pauses whatever any open app is playing. "resume", "next" and "previous" are for the app on the screen, and so are
+# "full-screen" and "window" (a video in a web app, filling the screen or not).
 #
 # Only the agent can write the first and only the kiosk the second. Only apps in GrevStore open:
 # web apps in Firefox (one profile each, so sign-ins stay separate), Firefox itself, and installed Flathub apps.
@@ -104,6 +105,57 @@ pause_players() {
     busctl --user list --no-legend 2>/dev/null | awk '$1 ~ /^org\.mpris\.MediaPlayer2\./ { print $1 }' | while read -r name; do
         busctl --user call "$name" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Pause >/dev/null 2>&1 || true
     done
+}
+
+# The app on the screen: its window manager's settings (from app-frame), or nothing when it has no frame.
+shown_app() {
+    local id
+    for id in "${opened[@]}"; do [ -e "$hidden/$id" ] || printf '%s\n' "$id"; done | tail -n 1
+}
+
+frame_env() { # id
+    local dir
+    for dir in "$XDG_RUNTIME_DIR"/grevos-frame.*/; do
+        [ "$(cat "$dir/pid" 2>/dev/null)" = "${pids[$1]:-none}" ] && [ -f "$dir/env" ] && { cat "$dir/env"; return 0; }
+    done
+    return 1
+}
+
+filled() { swaymsg -t get_tree -r 2>/dev/null | jq -e '[.. | objects | select(.focused == true and .type == "con") | .fullscreen_mode] | any(. == 1)' >/dev/null; }
+
+# Plays again, or skips, in the app on the screen: the one that says it can (paused before playing before stopped).
+player() { # Play|Next|Previous
+    local name state best="" first=9 rank
+    for name in $(busctl --user list --no-legend 2>/dev/null | awk '$1 ~ /^org\.mpris\.MediaPlayer2\./ { print $1 }'); do
+        state="$(busctl --user get-property "$name" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player PlaybackStatus 2>/dev/null)"
+        case "$state" in *Paused*) rank=1 ;; *Playing*) rank=2 ;; *) rank=3 ;; esac
+        if [ "$1" != Play ] && [ "$rank" -lt 3 ]; then rank=$((3 - rank)); fi # skipping: the one that's playing
+        if [ "$rank" -lt "$first" ]; then first="$rank" best="$name"; fi
+    done
+    [ -n "$best" ] && busctl --user call "$best" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player "$1" >/dev/null 2>&1
+}
+
+# Fills the screen with the video in a web app, or puts it back: F, as on YouTube, Netflix and the rest. The window manager
+# says whether it did, so it's never pressed when it's right already.
+fill_screen() { # yes|no
+    local id kind env
+    id="$(shown_app)"
+    [ -n "$id" ] || { refuse "No app is on the screen."; return; }
+    kind="$(jq -r --arg id "$id" 'first(.apps[] | select(.id == $id)).kind // empty' "$catalogue" 2>/dev/null)"
+    if [ "$kind" != web ] && [ "$id" != article ]; then refuse "That app can't be made full screen from here."; return; fi
+    env="$(frame_env "$id")" || { refuse "That app can't be made full screen from here."; return; }
+    if (
+        eval "$env"
+        if [ "$1" = yes ]; then filled; else ! filled; fi && exit 0
+        for _ in 1 2; do
+            wtype f 2>/dev/null
+            for _ in 1 2 3 4 5 6 7 8; do
+                sleep 0.2
+                if [ "$1" = yes ]; then filled; else ! filled; fi && exit 0
+            done
+        done
+        exit 1
+    ); then write_status; else refuse "It didn't change. Tap the video once, then ask again."; fi
 }
 
 # Brings an open app back to the screen.
@@ -356,6 +408,11 @@ while :; do
         open) open_app "$target" "$profile" "$(jq -r '.url // empty' "$requests" 2>/dev/null || true)" ;;
         hide) hide_apps; write_status ;;
         pause) pause_players; write_status ;;
+        resume) if player Play; then write_status; else refuse "There's nothing to play."; fi ;;
+        next) if player Next; then write_status; else refuse "There's nothing to skip."; fi ;;
+        previous) if player Previous; then write_status; else refuse "There's nothing to go back to."; fi ;;
+        full-screen) fill_screen yes ;;
+        window) fill_screen no ;;
         close) if [ -n "$target" ]; then stop_app "$target"; else stop_shown; fi; write_status ;;
         forget) forget_app "$target" ;;
         forget-member) forget_member "$profile" ;;

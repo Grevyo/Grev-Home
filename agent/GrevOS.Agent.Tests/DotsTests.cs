@@ -394,7 +394,7 @@ public sealed class DotsTests(AgentFixture agent) : IClassFixture<AgentFixture>,
         Assert.True(cut.GetProperty("listen").GetBoolean());
         queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "What time is it at?" } } } }));
         var asked = await Ask(dot, "Santa Claus");
-        Assert.EndsWith("Add to the calendar Santa Claus", Last());
+        Assert.Contains("]\nAdd to the calendar Santa Claus\n[", Last());
         // It asked something back: the Dot listens for the answer, which goes with what was said before.
         Assert.True(asked.GetProperty("listen").GetBoolean());
         queue.Enqueue(JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content = "Done." } } } }));
