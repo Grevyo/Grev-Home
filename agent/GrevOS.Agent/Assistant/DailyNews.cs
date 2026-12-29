@@ -331,9 +331,32 @@ public sealed class DailyNews
         Execute("DELETE FROM news_pictures WHERE at < $old", ("$old", (_time.GetUtcNow() - PicturesFor).UtcDateTime.ToString("O", En)));
         // Removed while it was being put together: nothing of theirs is kept.
         if (_store.GetMember(member) is null || !_jobs.TryRemove(member, out _)) { Execute("DELETE FROM news_pictures WHERE member_id = $m AND NOT EXISTS (SELECT 1 FROM news_editions WHERE member_id = $m)", ("$m", member)); return; }
+        // Got again the same day, it adds to what's there already rather than putting it out of sight.
+        var today = Local(_time.GetUtcNow()).Date;
+        var earlier = job.Kind == "day" ? Editions(member).Where(e => e.Kind == "day" && Local(e.At).Date == today).ToList() : [];
+        topics = WithEarlier(earlier, topics);
         Keep(member, new NewsEdition(Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant(), _time.GetUtcNow(), got["model"]?.ToString(), topics, job.Kind, job.About));
+        foreach (var e in earlier) Execute("DELETE FROM news_editions WHERE id = $id", ("$id", e.Id));
         _trouble.TryRemove(member, out _);
         if (job.Due is not null) Mark(member, job.Kind, new Today(job.Due, 0, _time.GetUtcNow(), true));
+    }
+
+    /// <summary>Most of a topic's stories in one day, however often it's asked for.</summary>
+    private const int MostInADay = 40;
+
+    /// <summary>What's new first, then what they've already had today, which becomes part of this one.</summary>
+    private static List<NewsTopic> WithEarlier(List<NewsEdition> earlier, List<NewsTopic> topics)
+    {
+        foreach (var had in earlier.SelectMany(e => e.Topics))
+        {
+            var i = topics.FindIndex(t => t.Topic.Equals(had.Topic, StringComparison.OrdinalIgnoreCase));
+            if (i < 0) { if (had.Stories.Count > 0) topics.Add(had); continue; }
+            var now = topics[i];
+            var known = now.Stories.SelectMany(s => s.Sources).Select(s => s.Url).ToHashSet();
+            var stories = now.Stories.Concat(had.Stories.Where(s => !s.Sources.Any(x => known.Contains(x.Url)))).DistinctBy(s => s.Title).Take(MostInADay).ToList();
+            topics[i] = now with { Stories = stories, Headline = now.Stories.Count > 0 ? now.Headline : had.Headline, Trouble = now.Trouble && stories.Count == 0 };
+        }
+        return topics;
     }
 
     private void Failed(string member, string why) { _jobs.TryRemove(member, out _); _trouble[member] = why; }
