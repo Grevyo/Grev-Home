@@ -1,14 +1,16 @@
 // @ts-check
 // Your daily news: what GrevMind found about the words you follow, summed up. A front page, then a page or more for each
-// of them, turned with a swipe, the arrows or your voice, and read out in the voice the Dots use. Only ever your own.
+// of them, and each story in full when it's opened. Turned with a swipe, the arrows or your voice, and read out in the voice the Dots use. Only ever your own.
 import { api } from '../api.js';
 import { h, toast, textField, openKeyboard, formatTime, dateText, closeOverlay } from '../ui.js';
-import { state, go, resetIdle } from '../main.js';
+import { state, go, resetIdle, onBack } from '../main.js';
 import { timeField } from '../pickers.js';
 import { qrCanvas } from '../qr.js';
+import { openArticle, playOnYouTube, searchYouTube } from '../apps.js';
+import { stopMedia } from '../media-controls.js';
 
 /** @typedef {{ title: string, url: string, from: string }} Source */
-/** @typedef {{ title: string, summary: string, sources: Source[] }} Story */
+/** @typedef {{ title: string, summary: string, sources: Source[], full: string | null, facts: { label: string, text: string }[] | null, brief: boolean }} Story */
 /** @typedef {{ number: number, title: string, topic: string | null, headline: string, stories: Story[], first: number }} Page */
 /** @typedef {{ topic: string, headline: string, stories: Story[], trouble: boolean }} Topic */
 /** @typedef {{ name: string, topics: string[] }} Group */
@@ -18,6 +20,8 @@ import { qrCanvas } from '../qr.js';
 /** @typedef {{ settings: Settings, connected: boolean, trouble: string | null, working: { done: number, of: number, kind: Kind } | null, editions: Listed[], canLookBack: { week: boolean, month: boolean },
  *   edition: { id: string, at: string, kind: Kind, about: string | null, topics: Topic[] } | null, pages: Page[] | null }} News */
 
+/** Stories on a page, as the agent makes them. */
+const PER_PAGE = 2;
 /** The colours a topic's page can have. */
 const COLOURS = [['#1d4ed8', '#38bdf8'], ['#9d174d', '#f472b6'], ['#0f766e', '#34d399'], ['#b45309', '#fbbf24'], ['#5b21b6', '#a78bfa'], ['#b91c1c', '#fb923c'], ['#155e75', '#67e8f9'], ['#3f6212', '#a3e635']];
 /** A picture for a topic, by what's in its name. @type {[RegExp, string][]} */
@@ -56,13 +60,25 @@ const some = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
 /** @param {string} at */
 const timeOf = (at) => formatTime(new Date(at), state.status?.timeFormat || '24h');
 
-/** An article to read on a phone. @param {Source} source */
-function readOnPhone(source) {
+/** The video this is on YouTube, if it is one. @param {string} url */
+function youTubeId(url) {
+  return /^https?:\/\/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/)|youtu\.be\/)([\w-]{11})(?![\w-])/.exec(url)?.[1] || null;
+}
+/** Whether what's behind a story is a video, by where it's from or its address. @param {Source} s */
+const isVideo = (s) => s.from === 'YouTube' || !!youTubeId(s.url) || /\/videos?\/|\/vi-[a-z0-9]+/i.test(s.url);
+
+/** An article or video, to open here or on a phone. @param {Source} source @param {() => void} open */
+function lookFurther(source, open) {
   const code = qrCanvas(source.url, 260);
+  const video = isVideo(source);
   const overlay = /** @type {HTMLElement} */ (document.getElementById('overlay'));
-  overlay.replaceChildren(h('div', { class: 'sheet' }, h('h2', null, source.title || source.from), h('p', { class: 'muted' }, code ? `From ${source.from}. Scan this to read it on a phone.` : `From ${source.from}. Its address is too long to scan.`),
+  overlay.replaceChildren(h('div', { class: 'sheet' }, h('h2', null, source.title || source.from),
+    h('p', { class: 'muted' }, `From ${source.from}. ${code ? `Open it here, or scan this to ${video ? 'watch' : 'read'} it on a phone.` : 'Its address is too long to scan.'}`),
     code ? h('div', { class: 'row news-code' }, h('div', { class: 'guest-qr' }, code)) : null,
-    h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { class: 'primary', onClick: closeOverlay }, 'Done'))));
+    h('div', { class: 'row actions' },
+      video && !youTubeId(source.url) ? h('button', { onClick: () => { closeOverlay(); searchYouTube(source.title); } }, '🔎 Find on YouTube') : null,
+      h('span', { class: 'spacer' }), h('button', { onClick: closeOverlay }, 'Close'),
+      h('button', { class: 'primary', onClick: () => { closeOverlay(); open(); } }, video ? '▶ Watch it here' : '📄 Read it here'))));
 }
 
 /** @param {HTMLElement} root */
@@ -81,6 +97,10 @@ export function renderNews(root) {
   /** @type {Kind} */
   let kind = asked === 'week' || asked === 'month' ? asked : 'day';
   let at = Math.max(0, (Number(asked) || 1) - 1); // NaN for week or month: the front page
+  /** The story that's open: which of its page's it is. @type {number | null} */
+  let open = null;
+  /** Opened straight from the front page, so that's where ← goes. */
+  let fromFront = false;
   let stopped = false;
   /** @type {News | null} */
   let news = null;
@@ -97,9 +117,23 @@ export function renderNews(root) {
   const sound = new Audio();
   /** What's being read: a new one stops the last. */
   let turn = 0;
-  /** @type {{ page: number, story: number | null } | null} */
+  /** @type {{ page: number, story: number | null, full?: boolean } | null} */
   let playing = null;
-  const quiet = () => { turn++; sound.pause(); playing = null; };
+  /** Whether the first words are still being made. */
+  let waiting = false;
+  /** How loud the tablet is, while something's read. @type {{ volume: number, muted: boolean } | null} */
+  let level = null;
+  const quiet = () => { turn++; sound.pause(); playing = null; waiting = false; };
+  /** @param {number} by */
+  const setLevel = (by) => {
+    if (!level) return;
+    level = { volume: Math.min(100, Math.max(0, level.volume + by)), muted: false };
+    api.setSound(level.volume, false).catch((e) => toast(e.message));
+    paint();
+  };
+  /** How loud it is, to turn up or down while it's read. */
+  const loudness = () => (playing && level ? h('div', { class: 'news-loudness' }, h('button', { 'aria-label': 'Quieter', onClick: () => setLevel(-10) }, '🔉'),
+    h('span', { class: level.muted || level.volume < 40 ? 'low' : '' }, level.muted ? 'Muted' : `${level.volume}%`), h('button', { 'aria-label': 'Louder', onClick: () => setLevel(10) }, '🔊')) : null);
   /** @param {string} wav @param {number} mine */
   const play = (wav, mine) => new Promise((done, fail) => {
     const ends = () => { sound.onended = sound.onpause = sound.onerror = null; };
@@ -111,18 +145,25 @@ export function renderNews(root) {
     sound.play().catch((e) => { ends(); if (mine === turn) fail(e); else done(null); });
   });
 
-  /** Reads these one after another, turning to each page. @param {{ page: number, story: number | null }[]} what */
+  /** Reads these one after another, turning to each page. @param {{ page: number, story: number | null, full?: boolean }[]} what */
   async function read(what) {
     quiet();
     const edition = news?.edition;
     if (!edition) return;
     const mine = turn;
+    waiting = true;
+    api.sound().then((s) => {
+      if (mine !== turn) return;
+      if (!s.available) toast('No speaker was found on this screen.');
+      level = s;
+      paint();
+    }).catch(() => {});
     try {
       for (const one of what) {
         playing = one;
-        if (one.page !== at) at = one.page;
+        if (one.page !== at) { at = one.page; open = null; }
         paint();
-        const ask = (/** @type {number} */ part) => api.speakNews({ edition: edition.id, page: one.page + 1, story: one.story, part });
+        const ask = (/** @type {number} */ part) => api.speakNews({ edition: edition.id, page: one.page + 1, story: one.story, part, full: !!one.full });
         // Once more if one piece fails, so a hiccup doesn't cut the reading short.
         const get = (/** @type {number} */ part) => ask(part).catch(() => (mine === turn ? ask(part) : { wav: '', parts: 1 }));
         let next = get(0);
@@ -133,29 +174,91 @@ export function renderNews(root) {
           // The next piece is made while this one's playing, so there's no gap.
           if (part + 1 < parts) { next = get(part + 1); next.catch(() => {}); }
           resetIdle();
+          if (waiting) { waiting = false; paint(); }
           await play(said.wav, mine);
           if (mine !== turn) return;
         }
       }
     } catch (e) { if (mine === turn) toast(/** @type {Error} */ (e).message); }
-    if (mine === turn) { playing = null; paint(); }
+    if (mine === turn) { playing = null; waiting = false; paint(); }
   }
-  /** A button that reads something out, or stops it. @param {string} label @param {boolean} on @param {() => { page: number, story: number | null }[]} what @param {string} [kind] */
-  const reader = (label, on, what, kind = 'news-read') => h('button', { class: on ? `${kind} on` : kind, onClick: () => { if (on) { quiet(); paint(); } else read(what()); } }, on ? '⏹ Stop' : `🔊 ${label}`);
+  /** A button that reads something out, or stops it. @param {string} label @param {boolean} on @param {() => { page: number, story: number | null, full?: boolean }[]} what @param {string} [kind] */
+  const reader = (label, on, what, kind = 'news-read') => h('button', { class: on ? `${kind} on` : kind, onClick: () => { if (on) { quiet(); paint(); } else read(what()); } }, on ? (waiting ? '⏳ Getting ready… (stop)' : '⏹ Stop') : `🔊 ${label}`);
 
   // ---- the pages ----
   /** @param {number} to */
   function turnTo(to) {
     const pages = news?.pages || [];
-    if (to < 0 || to >= pages.length || to === at) return;
+    if (to < 0 || to >= pages.length || (to === at && open === null)) return;
     quiet();
     const forward = to > at;
     at = to;
+    open = null;
+    fromFront = false;
     paint(forward ? 'next' : 'back');
   }
 
-  /** @param {Source} s */
-  const source = (s) => h('button', { class: 'news-source', onClick: () => readOnPhone(s) }, s.from || 'Source');
+  /** Opens a story in full. @param {number} page @param {number} story */
+  function openStory(page, story) {
+    quiet();
+    fromFront = at === 0;
+    at = page;
+    open = story;
+    paint('next');
+  }
+  /** ← goes from a story to where it was opened, from a topic to the front page, and only then to the screen before. */
+  function backOne() {
+    if (stopped || (open === null && at === 0)) return false;
+    quiet();
+    if (open === null || fromFront) at = 0;
+    open = null;
+    fromFront = false;
+    paint('back');
+    return true;
+  }
+  onBack(backOne);
+
+  /** @param {number} page @param {number} story @param {Source} s @param {number} i */
+  const further = (page, story, s, i) => lookFurther(s, () => {
+    quiet();
+    const edition = news?.edition;
+    const id = youTubeId(s.url);
+    if (id) playOnYouTube('youtube', `yt:${id}`);
+    else if (edition) { stopMedia(); openArticle({ edition: edition.id, page: page + 1, story, source: i }); }
+    paint();
+  });
+  /** A story's source. @param {number} page @param {number} story */
+  const source = (page, story) => (/** @type {Source} */ s, /** @type {number} */ i) => h('button', { class: 'news-source', onClick: () => further(page, story, s, i) }, `${isVideo(s) ? '▶' : '📄'} ${s.from || 'Source'}`);
+
+  /** One topic on the front page: its main story, and the others' titles, each to open. @param {Topic} t @param {Page[]} pages @param {number} many @param {boolean} big it has the page's full height */
+  function card(t, pages, many, big) {
+    const first = pages.findIndex((p) => p.topic === t.topic);
+    /** @param {number} n */
+    const show = (n) => openStory(first + Math.floor(n / PER_PAGE), n % PER_PAGE);
+    const [main, ...rest] = t.stories;
+    // A big one has room for the start of the whole story, and for more of the others.
+    const others = rest.slice(0, big ? (many === 1 ? 5 : 4) : 2);
+    return h('section', { class: big ? 'news-card big' : 'news-card', style: { background: colours.get(t.topic) || '' } },
+      h('span', { class: 'news-picture', 'aria-hidden': 'true' }, pictureOf(t.topic)),
+      h('button', { class: 'news-card-top', onClick: () => turnTo(first) }, h('span', { class: 'news-topic' }, t.topic), h('small', null, `${some(t.stories.length, 'story', 'stories')} ›`)),
+      h('button', { class: 'news-main', onClick: () => show(0) }, h('b', null, main.title), h('p', null, (big && main.full) || main.summary)),
+      others.length ? h('div', { class: 'news-others' }, ...others.map((s, i) => h('button', { onClick: () => show(i + 1) }, h('span', null, s.title)))) : null);
+  }
+
+  /** A whole story, with who, where, when and why beside it. @param {Page} page @param {Story} s @param {number} i */
+  function whole(page, s, i) {
+    const on = !!playing && playing.story === i;
+    const said = s.full ? s.full.split('\n') : [s.summary];
+    return h('div', { class: 'news-whole' },
+      h('div', { class: 'news-hero', style: { background: colours.get(page.title) || '' } },
+        h('span', { class: 'news-picture', 'aria-hidden': 'true' }, pictureOf(page.title)), h('span', { class: 'news-topic' }, page.title), h('b', null, s.title)),
+      h('div', { class: 'news-columns' },
+        h('article', { class: on ? 'news-story on' : 'news-story' }, ...said.map((p) => h('p', null, p)),
+          s.brief ? h('p', { class: 'muted small-text' }, 'Only a line or two about this could be found, often because it’s a video. Open the source to see it for yourself.') : null),
+        h('aside', { class: 'news-side' },
+          s.facts?.length ? h('div', { class: 'news-facts' }, ...s.facts.map((f) => h('div', null, h('small', null, f.label), h('span', null, f.text)))) : null,
+          h('div', { class: 'news-facts' }, h('div', null, h('small', null, s.sources.some(isVideo) ? 'Read or watch more' : 'Read more'), h('div', { class: 'news-sources' }, ...s.sources.slice(0, 6).map(source(at, i))))))));
+  }
 
   /** @param {News} now @param {Page[]} pages */
   function front(now, pages) {
@@ -164,9 +267,7 @@ export function renderNews(root) {
     const nothing = topics.filter((t) => !t.stories.length && !t.trouble).map((t) => t.topic);
     const missed = topics.filter((t) => t.trouble).map((t) => t.topic);
     return h('div', { class: 'news-front' },
-      h('div', { class: `news-cards${found.length < 3 ? ' few' : ''}` }, ...found.map((t, i) => h('button', { class: i === 0 && found.length > 2 ? 'news-card lead' : 'news-card', style: { background: colours.get(t.topic) || '' }, onClick: () => turnTo(pages.findIndex((p) => p.topic === t.topic)) },
-        h('span', { class: 'news-picture', 'aria-hidden': 'true' }, pictureOf(t.topic)),
-        h('span', { class: 'news-topic' }, t.topic), h('b', null, t.headline), h('small', null, some(t.stories.length, 'story', 'stories'))))),
+      h('div', { class: `news-cards n${Math.min(found.length, 7)}` }, ...found.map((t, i) => card(t, pages, found.length, found.length < 3 || (found.length === 3 && i === 0)))),
       found.length ? null : empty('☕', now.edition?.kind === 'day' ? 'Nothing new today' : 'Nothing much happened', now.edition?.kind === 'day' ? 'There was nothing new about the things you follow.' : 'There was nothing to look back on.'),
       nothing.length && found.length ? h('p', { class: 'muted' }, `Nothing new: ${nothing.join(', ')}`) : null,
       missed.length ? h('p', { class: 'muted' }, `Couldn’t be checked: ${missed.join(', ')}`) : null);
@@ -181,8 +282,8 @@ export function renderNews(root) {
       h('div', { class: page.stories.length > 1 ? 'news-stories two' : 'news-stories' }, ...page.stories.map((s, i) => {
         const on = !!playing && playing.page === at && playing.story === i;
         return h('article', { class: on ? 'news-story on' : 'news-story' },
-          h('h2', null, s.title), h('p', null, s.summary),
-          h('div', { class: 'news-foot' }, h('div', { class: 'news-sources' }, ...s.sources.slice(0, 4).map(source)), reader('Read this', on, () => [{ page: at, story: i }])));
+          h('button', { class: 'news-open', onClick: () => openStory(at, i) }, h('h2', null, s.title), h('p', null, s.summary), h('span', { class: 'news-more' }, s.full ? 'Read the whole story ›' : 'More about this ›')),
+          h('div', { class: 'news-foot' }, h('div', { class: 'news-sources' }, ...s.sources.slice(0, 4).map(source(at, i))), reader('Read this', on, () => [{ page: at, story: i }])));
       })));
   }
 
@@ -196,7 +297,7 @@ export function renderNews(root) {
     const setUp = h('button', { 'aria-label': 'What you follow', onClick: () => go('account', 'news') }, '⚙️');
     bar.replaceChildren(...[
       h('span', { class: 'title' }, 'Your news'),
-      h('div', { class: 'choices news-kinds' }, ...KINDS.map(([id, label]) => h('button', { class: id === kind ? 'choice on' : 'choice', onClick: () => { if (id === kind && !which) return; quiet(); kind = id; at = 0; news = null; load(); } }, label))),
+      h('div', { class: 'choices news-kinds' }, ...KINDS.map(([id, label]) => h('button', { class: id === kind ? 'choice on' : 'choice', onClick: () => { if (id === kind && !which) return; quiet(); kind = id; at = 0; open = null; news = null; load(); } }, label))),
       now.edition ? h('span', { class: 'muted news-day' }, nameOf(now.edition)) : null,
       h('span', { class: 'spacer' }),
       working ? h('span', { class: 'muted' }, `Looking… ${working.done} of ${working.of}`) : null,
@@ -217,13 +318,23 @@ export function renderNews(root) {
       return;
     }
     const page = pages[at];
-    const whole = !!playing && playing.story === null && playing.page === at;
-    const sheet = h('div', { class: `news-page ${way}` }, at === 0 ? front(now, pages) : section(page));
+    const story = open !== null && at > 0 ? page?.stories[open] : undefined;
+    if (!story) open = null;
+    const shown = open;
+    const all = !!playing && playing.story === null && playing.page === at;
+    const sheet = h('div', { class: `news-page ${way}` }, at === 0 ? front(now, pages) : story && shown !== null ? whole(page, story, shown) : section(page));
+    if (story && shown !== null) {
+      body.replaceChildren(sheet, h('div', { class: 'news-turn' }, h('button', { onClick: backOne }, fromFront ? '← Your news' : `← ${page.title}`), h('span', { class: 'spacer' }), loudness(),
+        story.sources.length ? h('button', { onClick: () => further(at, shown, story.sources[0], 0) }, isVideo(story.sources[0]) ? '▶ Watch the video' : '📄 See the article') : null,
+        reader('Read this story', !!playing && playing.story === shown, () => [{ page: at, story: shown, full: true }], 'news-read big')));
+      return;
+    }
     body.replaceChildren(sheet, h('div', { class: 'news-turn' },
       h('button', { 'aria-label': 'Page before', disabled: at === 0, onClick: () => turnTo(at - 1) }, '◀'),
       h('div', { class: 'news-dots' }, ...(pages.length > 12 ? [h('span', { class: 'muted' }, `Page ${at + 1} of ${pages.length}`)]
         : pages.map((p, i) => h('button', { class: i === at ? 'on' : '', 'aria-label': `Page ${i + 1}: ${p.title}`, onClick: () => turnTo(i) }, h('i'))))),
-      reader(at === 0 ? 'Read the headlines' : 'Read this page', whole, () => [{ page: at, story: null }], 'news-read big'),
+      loudness(),
+      reader(at === 0 ? 'Read the headlines' : 'Read this page', all, () => [{ page: at, story: null }], 'news-read big'),
       playing ? null : h('button', { onClick: () => read(pages.map((_, i) => ({ page: i, story: null })).slice(at)) }, at === 0 ? 'Read it all' : 'Read from here'),
       h('button', { 'aria-label': 'Next page', disabled: at >= pages.length - 1, onClick: () => turnTo(at + 1) }, '▶')));
   }
@@ -236,14 +347,15 @@ export function renderNews(root) {
     if (!from) return;
     const [x, y] = [e.changedTouches[0].clientX - from[0], e.changedTouches[0].clientY - from[1]];
     from = null;
-    if (Math.abs(x) > 90 && Math.abs(x) > Math.abs(y) * 2) turnTo(at + (x < 0 ? 1 : -1));
+    if (Math.abs(x) <= 90 || Math.abs(x) <= Math.abs(y) * 2) return;
+    if (open !== null) { if (x > 0) backOne(); } else turnTo(at + (x < 0 ? 1 : -1));
   }, { passive: true });
 
   /** The others of this kind that are kept. */
   function earlier() {
     const overlay = /** @type {HTMLElement} */ (document.getElementById('overlay'));
     overlay.replaceChildren(h('div', { class: 'sheet' }, h('h2', null, 'Earlier news'), h('div', { class: 'news-earlier' }, ...(news?.editions || []).filter((e) => e.kind === kind).map((e) =>
-      h('button', { class: e.id === news?.edition?.id ? 'choice on' : 'choice', onClick: () => { closeOverlay(); quiet(); at = 0; load(e.id); } }, nameOf(e)))),
+      h('button', { class: e.id === news?.edition?.id ? 'choice on' : 'choice', onClick: () => { closeOverlay(); quiet(); at = 0; open = null; load(e.id); } }, nameOf(e)))),
       h('div', { class: 'row actions' }, h('span', { class: 'spacer' }), h('button', { onClick: closeOverlay }, 'Close'))));
   }
 
@@ -265,7 +377,7 @@ export function renderNews(root) {
       const same = !!was && was.edition?.id === now.edition?.id;
       news = now;
       colours = coloursFor((now.edition?.topics || []).filter((t) => t.stories.length).map((t) => t.topic));
-      if (was && !same && !id) { quiet(); at = 0; }
+      if (was && !same && !id) { quiet(); at = 0; open = null; }
       if (!same || !playing) paint();
     } catch (e) { if (!news) body.replaceChildren(empty('😕', 'Your news couldn’t be opened', /** @type {Error} */ (e).message)); }
     if (!stopped && news?.working) again = window.setTimeout(() => load(id), 4000);
@@ -384,7 +496,7 @@ export function newsCard() {
       on && weekly ? h('div', { class: 'choices' }, ...[1, 2, 3, 4, 5, 6, 0].map((d) => h('button', { class: d === weekDay ? 'choice on' : 'choice', onClick: () => save({ weekDay: d }) }, DAYS[d]))) : null,
       on ? h('h3', null, 'Ready at about') : null,
       on ? timeField({ title: 'Ready at about', value: time, onChange: (v) => { if (v) { clearTimeout(waiting); news.settings.time = v; waiting = window.setTimeout(() => save({ time: v }), 600); } } }) : null,
-      on ? h('p', { class: 'muted small-text' }, `It starts then, and takes about a minute for each group, and for each thing by itself.${follows(news.settings) ? '' : ' Add something first.'}`) : null,
+      on ? h('p', { class: 'muted small-text' }, `It starts then, and takes two or three minutes for each group, and for each thing by itself.${follows(news.settings) ? '' : ' Add something first.'}`) : null,
       h('div', { class: 'row' }, h('button', { class: 'primary', disabled: !follows(news.settings) || !news.connected, onClick: run }, '🔎 Get it now'), h('button', { onClick: () => go('news') }, '📰 Open my news'))].filter((x) => x !== null));
   };
   let waiting = 0;

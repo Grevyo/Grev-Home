@@ -38,6 +38,18 @@ public static partial class AgentHost
             return await news.StartAsync(me, ct, request.Kind) is { } wrong ? Problem(wrong) : Results.Ok(new { started = true });
         });
 
+        // The article or video behind a story, on this screen. Only one from their own news, so this can't open just anything.
+        api.MapPost("/news/open", (NewsOpen request, HttpRequest http, DailyNews news, GrevOS.Agent.Store.AppSessionService apps, MemberSessions sessions) =>
+        {
+            if (sessions.Who(http) is not { } me) return Problem(Whose, StatusCodes.Status403Forbidden);
+            if (news.Editions(me).FirstOrDefault(e => e.Id == request.Edition) is not { } edition) return Problem("That news has gone.");
+            var source = DailyNews.Pages(edition, DateTime.Now).ElementAtOrDefault(request.Page - 1)?.Stories.ElementAtOrDefault(request.Story)?.Sources.ElementAtOrDefault(request.Source);
+            if (source is null) return Problem("That story has gone.");
+            if (request.Side is { } side && !AgentHost.SideIsRight(side)) return Problem("That side bar doesn't look right.");
+            var (opened, error) = apps.OpenArticle(source.Url, me, request.Side);
+            return error is null ? Results.Json(new { request = opened }, statusCode: StatusCodes.Status202Accepted) : Problem(error, StatusCodes.Status409Conflict);
+        });
+
         // One piece of a page, said in the voice the Dots use: the screen plays them one after another.
         api.MapPost("/news/speak", async (NewsSpeak request, HttpRequest http, DailyNews news, NewsReader reader, GrevMindLink link, MemberSessions sessions, CancellationToken ct) =>
         {
@@ -47,7 +59,7 @@ public static partial class AgentHost
             if (request.Page < 1 || request.Page > pages.Count) return Problem("That page has gone.");
             var page = pages[request.Page - 1];
             if (request.Story is { } s && (s < 0 || s >= page.Stories.Count)) return Problem("That story has gone.");
-            var parts = NewsVoice.Parts(request.Story is { } n ? DailyNews.Spoken(page.Stories[n]) : page.Spoken);
+            var parts = NewsVoice.Parts(request.Story is { } n ? request.Full ? DailyNews.SpokenInFull(page.Stories[n]) : DailyNews.Spoken(page.Stories[n]) : page.Spoken);
             if (request.Part < 0 || request.Part >= parts.Count) return Problem("That's the end.");
             if (request.Part == 0) reader.Heard(me, edition.Id, page.Number);
             var said = await link.SayAsync(parts[request.Part], ct);
@@ -56,8 +68,10 @@ public static partial class AgentHost
     }
 }
 
+/// <param name="Source">Which of the story's sources, from 0.</param>
+public sealed record NewsOpen(string? Edition, int Page, int Story, int Source, IReadOnlyList<GrevOS.Agent.Store.SideButton>? Side = null);
 public sealed record NewsRun(string Kind = "day");
-public sealed record NewsSpeak(string? Edition, int Page, int? Story = null, int Part = 0);
+public sealed record NewsSpeak(string? Edition, int Page, int? Story = null, int Part = 0, bool Full = false);
 
 public static class NewsVoice
 {

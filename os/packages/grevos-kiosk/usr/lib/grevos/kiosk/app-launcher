@@ -263,6 +263,24 @@ open_sign_in() { # url
     started sign-in family "$!"
 }
 
+# An article or video behind a story in someone's news, in a browser that forgets everything, with Grev Home's bars. It
+# closes when they leave it. The agent only sends the address of a source in that person's own news.
+open_article() { # url profile
+    local dir="$data/article/firefox"
+    if ! [[ "$1" =~ ^https://([A-Za-z0-9-]+\.)+[A-Za-z]{2,}/[^[:space:][:cntrl:]\"\<\>\\]*$ ]]; then refuse "That page can't be opened."; return; fi
+    if ! [[ "$2" =~ ^(family|gh-[0-9a-f]{12})$ ]]; then refuse "Whose news that is isn't clear."; return; fi
+    stop_app article
+    pause_players
+    hide_apps
+    rm -rf "$data/article"
+    prepare_firefox "$dir" web
+    echo 'user_pref("browser.privatebrowsing.autostart", true);' >> "$dir/user.js"
+    rm -f "$next"
+    GREVOS_APP_KIND=web GREVOS_APP_WHO="$2" GREVOS_APP_NEXT="$next" GREVOS_APP_SIDE="$side" \
+        setsid "$frame" firefox-esr --no-remote --profile "$dir" "$1" </dev/null >/dev/null 2>&1 &
+    started article "$2" "$!"
+}
+
 forget_app() { # id: a removed web app's sign-ins and history
     local id="$1"
     [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || return 0
@@ -342,6 +360,7 @@ while :; do
         forget) forget_app "$target" ;;
         forget-member) forget_member "$profile" ;;
         terminal) open_terminal ;;
+        article) open_article "$(jq -r '.url // empty' "$requests" 2>/dev/null || true)" "$profile" ;;
         sign-in) open_sign_in "$(jq -r '.url // empty' "$requests" 2>/dev/null || true)" ;;
         *) log "Unknown request: $action" ;;
     esac

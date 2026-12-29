@@ -127,6 +127,15 @@ check "a removed member's sign-ins are deleted" sh -c "! test -e /home/grevhome/
 check "the terminal (foot) is installed" sh -c 'test -x /usr/bin/foot'
 request r2e terminal
 check "an admin's terminal opens over Grev Home" sh -c "jq -e '.state == \"running\" and .app == \"terminal\"' $fake/status/apps.json >/dev/null && grep -q '^foot' $fake/args"
+# shellcheck disable=SC2016 # an address that looks like a command must stay an address
+printf '{"id":"r2f","action":"article","profile":"family","url":"https://news.example.com/a,b(1)?x=1&y=$(id)"}' > "$fake/requests/request.tmp"
+mv "$fake/requests/request.tmp" "$fake/requests/request.json"
+for _ in $(seq 1 20); do [ "$(jq -r .request "$fake/status/apps.json")" = r2f ] && break; sleep 0.5; done
+check "an article from the news opens as it's written, and forgets everything" sh -c "jq -e '.state == \"running\" and .app == \"article\"' $fake/status/apps.json >/dev/null && grep -qF 'https://news.example.com/a,b(1)?x=1&y=\$(id)' $fake/args && grep -q privatebrowsing.autostart /home/grevhome/.local/share/grevos-apps/article/firefox/user.js"
+printf '{"id":"r2g","action":"article","profile":"family","url":"http://192.168.1.1/"}' > "$fake/requests/request.tmp"
+mv "$fake/requests/request.tmp" "$fake/requests/request.json"
+for _ in $(seq 1 20); do [ "$(jq -r .request "$fake/status/apps.json")" = r2g ] && break; sleep 0.5; done
+check "a page on the home network isn't opened as an article" sh -c "jq -e '(.message | length > 0)' $fake/status/apps.json >/dev/null"
 request r3 close
 check "closing the app shows Grev Home again" sh -c "jq -e '.state == \"idle\"' $fake/status/apps.json >/dev/null && ! kill -0 \$(cat $fake/pid) 2>/dev/null"
 kill "$launcher" 2>/dev/null || true

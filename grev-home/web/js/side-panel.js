@@ -53,13 +53,13 @@ const items = () => ({
   ...apps,
 });
 
-/** The whole side bar, for the app that's opening. @param {import('./apps.js').StoreApp} opening */
-export function sideButtons(opening) {
+/** The whole side bar, for the app that's opening, or a page that isn't one. @param {import('./apps.js').StoreApp | null} [opening] */
+export function sideButtons(opening = null) {
   const all = items();
   const button = (/** @type {string} */ id, /** @type {{ icon: string, name: string }} */ { icon, name }, active = false) => ({ id, icon, name, active });
   return [button('home', { icon: '🏡', name: 'Home' }),
     ...shown.filter((id) => Object.hasOwn(all, id)).map((id) => button(id, all[id])),
-    ...[opening, ...open.filter((a) => a.id !== opening.id)].map((a) => button(`open:${a.id}`, a, a === opening)),
+    ...(opening ? [opening, ...open.filter((a) => a.id !== opening.id)] : open).map((a) => button(`open:${a.id}`, a, a === opening)),
     ...(state.member && state.member.isAdmin ? [button('admin', { icon: '🛡️', name: 'Admin' })] : []),
     button('settings', { icon: '⚙️', name: 'Settings' }), button('lock', { icon: '🔒', name: 'Lock' })];
 }

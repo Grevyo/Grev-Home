@@ -61,6 +61,10 @@ public static partial class AgentHost
         try { return JsonSerializer.Deserialize<HomeLayout>(json, JsonOptions.Default); } catch (JsonException) { return null; }
     }
 
+    /// <summary>Whether a side bar sent by the screen is one it could have.</summary>
+    internal static bool SideIsRight(IReadOnlyList<GrevOS.Agent.Store.SideButton> side) =>
+        side.Count <= 60 && side.All(b => b.Id is not null && TileIdPattern().IsMatch(b.Id) && b.Icon is { Length: <= 20 } && b.Name is { Length: <= 60 });
+
     [GeneratedRegex(@"^[a-z0-9][A-Za-z0-9:._-]{0,119}$")]
     private static partial Regex TileIdPattern();
 
