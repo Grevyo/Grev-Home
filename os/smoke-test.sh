@@ -127,6 +127,7 @@ check "a removed member's sign-ins are deleted" sh -c "! test -e /home/grevhome/
 check "the terminal (foot) is installed" sh -c 'test -x /usr/bin/foot'
 request r2e terminal
 check "an admin's terminal opens over Grev Home" sh -c "jq -e '.state == \"running\" and .app == \"terminal\"' $fake/status/apps.json >/dev/null && grep -q '^foot' $fake/args"
+# shellcheck disable=SC2016 # an address that looks like a command must stay an address
 printf '{"id":"r2f","action":"article","profile":"family","url":"https://news.example.com/a,b(1)?x=1&y=$(id)"}' > "$fake/requests/request.tmp"
 mv "$fake/requests/request.tmp" "$fake/requests/request.json"
 for _ in $(seq 1 20); do [ "$(jq -r .request "$fake/status/apps.json")" = r2f ] && break; sleep 0.5; done
