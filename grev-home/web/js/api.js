@@ -607,7 +607,7 @@ export const api = {
   saveNews: (settings) => request('PUT', '/api/news/settings', settings),
   /** @param {string} [kind] day, week or month */
   runNews: (kind = 'day') => request('POST', '/api/news/run', { kind }),
-  /** @param {{ edition: string, page: number, story: number | null, part: number }} what */
+  /** @param {{ edition: string, page: number, story: number | null, part: number, full?: boolean }} what */
   speakNews: (what) => request('POST', '/api/news/speak', what),
   mediaLibrary: () => request('GET', '/api/media/library'),
   /** A photo or video in the family's Photos or Videos folder. @param {string} path */

@@ -47,7 +47,7 @@ public static partial class AgentHost
             if (request.Page < 1 || request.Page > pages.Count) return Problem("That page has gone.");
             var page = pages[request.Page - 1];
             if (request.Story is { } s && (s < 0 || s >= page.Stories.Count)) return Problem("That story has gone.");
-            var parts = NewsVoice.Parts(request.Story is { } n ? DailyNews.Spoken(page.Stories[n]) : page.Spoken);
+            var parts = NewsVoice.Parts(request.Story is { } n ? request.Full ? DailyNews.SpokenInFull(page.Stories[n]) : DailyNews.Spoken(page.Stories[n]) : page.Spoken);
             if (request.Part < 0 || request.Part >= parts.Count) return Problem("That's the end.");
             if (request.Part == 0) reader.Heard(me, edition.Id, page.Number);
             var said = await link.SayAsync(parts[request.Part], ct);
@@ -57,7 +57,7 @@ public static partial class AgentHost
 }
 
 public sealed record NewsRun(string Kind = "day");
-public sealed record NewsSpeak(string? Edition, int Page, int? Story = null, int Part = 0);
+public sealed record NewsSpeak(string? Edition, int Page, int? Story = null, int Part = 0, bool Full = false);
 
 public static class NewsVoice
 {

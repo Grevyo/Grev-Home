@@ -190,6 +190,24 @@ public sealed class DailyNewsTests(AgentFixture agent) : IClassFixture<AgentFixt
     }
 
     [Fact]
+    public async Task A_whole_story_and_its_facts_are_kept_and_read_out_in_full()
+    {
+        var news = Make();
+        news.Save(_sam, new(false, "07:00", ["CS2"]));
+        Answers("news/start", new { id = "f" });
+        Answers("news/state", new { state = "done", topics = new[] { new { topic = "CS2", headline = "h", stories = new object[] {
+            new { title = "A player talks", summary = "He talked.", full = "He talked to a site.\nHe said why.", facts = new[] { new { label = "Who", text = "A player" }, new { label = "Where", text = "" } }, brief = false, sources = Array.Empty<object>() },
+            new { title = "A video", summary = "It was short.", brief = true } } } } });
+        await news.StartAsync(_sam, default);
+        await news.TickAsync(default);
+        var stories = news.Latest(_sam)!.Topics[0].Stories;
+        Assert.Equal("Who: A player", string.Join(", ", stories[0].Facts!.Select(f => $"{f.Label}: {f.Text}")));
+        Assert.Equal("A player talks. He talked to a site. He said why.", DailyNews.SpokenInFull(stories[0]));
+        Assert.Equal((false, true), (stories[0].Brief, stories[1].Brief));
+        Assert.Equal("A video. It was short.", DailyNews.SpokenInFull(stories[1]));
+    }
+
+    [Fact]
     public async Task One_that_was_lost_is_started_again_and_off_means_off()
     {
         var news = Make();

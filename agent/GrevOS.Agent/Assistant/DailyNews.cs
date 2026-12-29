@@ -22,7 +22,12 @@ public sealed record NewsSettings(bool On = false, string Time = "07:00", IReadO
 public sealed record NewsGroup(string Name, IReadOnlyList<string>? Topics);
 
 public sealed record NewsSource(string Title, string Url, string From);
-public sealed record NewsStory(string Title, string Summary, IReadOnlyList<NewsSource> Sources);
+/// <summary>Who, Where, When or Why, in a few words.</summary>
+public sealed record NewsFact(string Label, string Text);
+/// <param name="Summary">The short of it: what's read out and what a look back is made from.</param>
+/// <param name="Full">The whole story, a paragraph to a line. Empty when there's no more to tell.</param>
+/// <param name="Brief">Only a line or two could be found, as with a video: there was no article to read.</param>
+public sealed record NewsStory(string Title, string Summary, IReadOnlyList<NewsSource> Sources, string? Full = null, IReadOnlyList<NewsFact>? Facts = null, bool Brief = false);
 
 /// <summary>One word they follow. Trouble: it couldn't be looked up, which isn't the same as nothing new.</summary>
 public sealed record NewsTopic(string Topic, string Headline, IReadOnlyList<NewsStory> Stories, bool Trouble = false);
@@ -148,6 +153,8 @@ public sealed class DailyNews
     }
 
     public static string Spoken(NewsStory s) => $"{Sentence(s.Title)} {s.Summary}";
+    /// <summary>All of a story, for someone who has opened it.</summary>
+    public static string SpokenInFull(NewsStory s) => s.Full is { Length: > 0 } full ? $"{Sentence(s.Title)} {full.Replace('\n', ' ')}" : Spoken(s);
     private static string Sentence(string s) => s.Length > 0 && s[^1] is '.' or '!' or '?' ? s : s + ".";
     internal static string Join(IReadOnlyList<string> items) => items.Count <= 1 ? string.Concat(items) : string.Join(", ", items.Take(items.Count - 1)) + " and " + items[^1];
 
@@ -295,7 +302,8 @@ public sealed class DailyNews
     {
         if (t?["topic"]?.ToString() is not { Length: > 0 } name) return null;
         var stories = (t["stories"] as JsonArray ?? []).Select(s => new NewsStory(s?["title"]?.ToString() ?? "", s?["summary"]?.ToString() ?? "",
-            from is not null ? SourcesOf(s, from.GetValueOrDefault(name)) : [.. (s?["sources"] as JsonArray ?? []).Select(x => new NewsSource(x?["title"]?.ToString() ?? "", x?["url"]?.ToString() ?? "", x?["from"]?.ToString() ?? ""))])).Where(s => s.Title.Length > 0 && s.Summary.Length > 0).ToList();
+            from is not null ? SourcesOf(s, from.GetValueOrDefault(name)) : [.. (s?["sources"] as JsonArray ?? []).Select(x => new NewsSource(x?["title"]?.ToString() ?? "", x?["url"]?.ToString() ?? "", x?["from"]?.ToString() ?? ""))],
+            s?["full"]?.ToString(), [.. (s?["facts"] as JsonArray ?? []).Select(f => new NewsFact(f?["label"]?.ToString() ?? "", f?["text"]?.ToString() ?? "")).Where(f => f.Label.Length > 0 && f.Text.Length > 0)], s?["brief"] is JsonValue b && b.TryGetValue<bool>(out var brief) && brief)).Where(s => s.Title.Length > 0 && s.Summary.Length > 0).ToList();
         return new NewsTopic(name, t["headline"]?.ToString() is { Length: > 0 } h ? h : stories.FirstOrDefault()?.Title ?? "", stories, t["trouble"] is not null);
     }
 
