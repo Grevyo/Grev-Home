@@ -37,6 +37,8 @@ calls out, so nothing on it is opened to the network.
   before it leaves the news. If all that could be found was a line or two, as with a video, it says so.
 - **Reading or watching further.** Each source opens the article or video itself, on the tablet or on a phone by its code. On the tablet it's a private browser
   that forgets everything and closes when it's left. Only addresses in that person's own news can be opened this way. A video that isn't on YouTube can also be looked for there.
+- **Dates and pictures.** Each article says when it came out, by its own page where that says, or else the day the search gives. A story shows the picture its article
+  or video shows of itself. GrevMind fetches it, so the site never sees the tablet. Pictures stay on the tablet for 35 days and are only shown to that person.
 - **Reading aloud.** The tablet's own speaker reads it, in the Dots' voice. The volume shows beside Stop while it reads.
 - **Groups.** Things can be followed together, like "Gaming" or "AI": one section with only its best six stories or fewer, chosen from what's found
   for all of them. The group's name says what's meant, so Claude under "AI" isn't Claude Monet. A whole list can be typed or pasted in one go, and

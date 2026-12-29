@@ -607,6 +607,8 @@ export const api = {
   saveNews: (settings) => request('PUT', '/api/news/settings', settings),
   /** @param {string} [kind] day, week or month */
   runNews: (kind = 'day') => request('POST', '/api/news/run', { kind }),
+  /** A story's picture. @param {string} id */
+  newsPictureSrc: (id) => `/api/news/picture/${encodeURIComponent(id)}?t=${token}`,
   /** @param {{ edition: string, page: number, story: number | null, part: number, full?: boolean }} what */
   speakNews: (what) => request('POST', '/api/news/speak', what),
   /** The article or video behind a story in your own news. @param {{ edition: string, page: number, story: number, source: number, side: any[] }} what @returns {Promise<{ request: string }>} */
