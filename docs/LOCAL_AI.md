@@ -35,6 +35,9 @@ calls out, so nothing on it is opened to the network.
   sent to web search engines. Two months of them are kept.
 - **The whole story.** Opening one gives it in full, with who, where, when and why, and its sources. The arrow at the top goes back to the front page
   before it leaves the news. If all that could be found was a line or two, as with a video, it says so.
+- **Reading or watching further.** Each source opens the article or video itself, on the tablet or on a phone by its code. On the tablet it's a private browser
+  that forgets everything and closes when it's left. Only addresses in that person's own news can be opened this way. A video that isn't on YouTube can also be looked for there.
+- **Reading aloud.** The tablet's own speaker reads it, in the Dots' voice. The volume shows beside Stop while it reads.
 - **Groups.** Things can be followed together, like "Gaming" or "AI": one section with only its best six stories or fewer, chosen from what's found
   for all of them. The group's name says what's meant, so Claude under "AI" isn't Claude Monet. A whole list can be typed or pasted in one go, and
   a line like "Gaming: CS2, Palworld" makes a group. Groups need GrevMind from the same release or newer.

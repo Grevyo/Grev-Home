@@ -256,14 +256,18 @@ public sealed class DailyNewsTests(AgentFixture agent) : IClassFixture<AgentFixt
     {
         var news = agent.Services.GetRequiredService<DailyNews>();
         news.Keep(_sam, Edition with { Id = "sam-" + _sam });
-        foreach (var (method, path, body) in new (HttpMethod, string, object?)[] { (HttpMethod.Get, "/api/news", null), (HttpMethod.Put, "/api/news/settings", new { on = true, time = "07:00", topics = new[] { "space" } }), (HttpMethod.Post, "/api/news/run", new { }), (HttpMethod.Post, "/api/news/speak", new { edition = "sam-" + _sam, page = 1 }) })
+        foreach (var (method, path, body) in new (HttpMethod, string, object?)[] { (HttpMethod.Get, "/api/news", null), (HttpMethod.Put, "/api/news/settings", new { on = true, time = "07:00", topics = new[] { "space" } }), (HttpMethod.Post, "/api/news/run", new { }), (HttpMethod.Post, "/api/news/speak", new { edition = "sam-" + _sam, page = 1 }), (HttpMethod.Post, "/api/news/open", new { edition = "sam-" + _sam, page = 2, story = 0, source = 0 }) })
             Assert.Equal(HttpStatusCode.Forbidden, (await Send(method, path, null, body)).Status);
 
         var admin = await Unlock(_admin, "4321");
         Assert.Equal(JsonValueKind.Null, JsonDocument.Parse((await Send(HttpMethod.Get, "/api/news?id=sam-" + _sam, admin)).Body).RootElement.GetProperty("edition").ValueKind);
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, "/api/news/speak", admin, new { edition = "sam-" + _sam, page = 1 })).Status);
 
+        Assert.Contains("gone", (await Send(HttpMethod.Post, "/api/news/open", admin, new { edition = "sam-" + _sam, page = 2, story = 0, source = 0 })).Body);
+
         var sam = await Unlock(_sam, null);
+        Assert.Contains("story has gone", (await Send(HttpMethod.Post, "/api/news/open", sam, new { edition = "sam-" + _sam, page = 2, story = 0, source = 9 })).Body);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(HttpMethod.Post, "/api/news/open", sam, new { edition = "sam-" + _sam, page = 2, story = 0, source = 0 })).Status); // their own, but there's no screen here to open it
         var mine = JsonDocument.Parse((await Send(HttpMethod.Get, "/api/news", sam)).Body).RootElement;
         Assert.Equal(5, mine.GetProperty("pages").GetArrayLength());
         Answers("voices", new { chosen = "amy", voices = Array.Empty<object>() });

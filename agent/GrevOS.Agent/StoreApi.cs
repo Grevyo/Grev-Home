@@ -64,7 +64,7 @@ public static partial class AgentHost
         {
             var memberId = body?.MemberId;
             if (memberId is not null && home.GetMember(memberId) is null) return Problem("That family member was not found.");
-            if (body?.Side is { } side && (side.Count > 60 || side.Any(b => b.Id is null || !TileIdPattern().IsMatch(b.Id) || b.Icon is not { Length: <= 20 } || b.Name is not { Length: <= 60 })))
+            if (body?.Side is { } side && !SideIsRight(side))
                 return Problem("That side bar doesn't look right.");
             var (request, error) = session.Open(id, memberId, body?.Side, string.IsNullOrWhiteSpace(body?.Link) ? null : body.Link);
             return error is null ? Results.Json(new { request }, statusCode: StatusCodes.Status202Accepted) : Problem(error, StatusCodes.Status409Conflict);

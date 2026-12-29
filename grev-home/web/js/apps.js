@@ -110,7 +110,17 @@ async function watchApp() {
  * @param {StoreApp} app @param {string} [link] a page on the app's own site to open it at
  * @returns {Promise<boolean>} whether it opened
  */
-export async function openApp(app, link) {
+export function openApp(app, link) {
+  return launch(() => api.openApp(app.id, state.member ? state.member.grevId : null, sideButtons(app), link));
+}
+
+/** Opens the article or video behind a story in this person's news. It closes when they leave it. @param {{ edition: string, page: number, story: number, source: number }} which */
+export function openArticle(which) {
+  return launch(() => api.openNews({ ...which, side: sideButtons() }));
+}
+
+/** @param {() => Promise<{ request: string }>} ask @returns {Promise<boolean>} whether it opened */
+async function launch(ask) {
   if (opening) return false;
   opening = true;
   let opened = false;
@@ -118,7 +128,7 @@ export async function openApp(app, link) {
   shareNotifications();
   try {
     await reloadSide(); // so the app's side bar has every open app, even one opened while another was on the screen
-    const { request } = await api.openApp(app.id, state.member ? state.member.grevId : null, sideButtons(app), link);
+    const { request } = await ask();
     watchApp();
     // The kiosk's launcher answers within a second or two.
     for (let i = 0; i < 40; i++) {
@@ -143,6 +153,13 @@ const YOUTUBE = {
   music: { app: /** @type {StoreApp} */ (/** @type {unknown} */ ({ id: 'youtube-music', icon: '🎶', name: 'YouTube Music' })), page: 'https://music.youtube.com/watch?v=' },
   youtube: { app: /** @type {StoreApp} */ (/** @type {unknown} */ ({ id: 'youtube', icon: '▶️', name: 'YouTube' })), page: 'https://www.youtube.com/watch?v=' },
 };
+
+/** Looks for a video in the YouTube app. @param {string} words */
+export function searchYouTube(words) {
+  stopMedia();
+  const plain = words.replace(/[^\p{L}\p{N} -]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return openApp(YOUTUBE.youtube.app, `https://www.youtube.com/results?search_query=${encodeURIComponent(plain)}`);
+}
 
 /**
  * Plays a song found on YouTube Music ("ytm:ID,ID…") or a video found on YouTube ("yt:ID,ID…"), full screen in the

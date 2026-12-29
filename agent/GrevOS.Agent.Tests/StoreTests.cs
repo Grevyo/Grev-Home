@@ -287,6 +287,19 @@ public sealed class StoreApiTests(AgentFixture agent) : IClassFixture<AgentFixtu
     }
 
     [Fact]
+    public void An_article_opens_only_at_a_real_web_address()
+    {
+        var apps = agent.Services.GetRequiredService<AppSessionService>();
+        LauncherSays("idle");
+        Assert.Null(apps.OpenArticle("http://www.example.com/news/a,b?x=1#part", adminId, null).Error);
+        var request = LastRequest();
+        Assert.Equal(("article", "https://www.example.com/news/a,b?x=1"), (request.GetProperty("action").GetString(), request.GetProperty("url").GetString()));
+        Assert.StartsWith("gh-", request.GetProperty("profile").GetString());
+        foreach (var url in new[] { "file:///etc/passwd", "javascript:alert(1)", "https://192.168.1.1/", "http://localhost/", "http://127.0.0.1:8470/", "https://zima/", "https://a:b@example.com/", "https://example.com:8443/", "nonsense" })
+            Assert.NotNull(apps.OpenArticle(url, adminId, null).Error);
+    }
+
+    [Fact]
     public async Task The_terminal_opens_only_for_an_admin()
     {
         LauncherSays("idle");

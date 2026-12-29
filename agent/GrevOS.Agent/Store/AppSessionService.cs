@@ -98,6 +98,20 @@ public sealed class AppSessionService
         return null;
     }
 
+    /// <summary>
+    /// Asks the launcher to open a page behind a story in someone's news, in a browser that forgets everything. Only call
+    /// it with an address from that person's own news. Returns the request id, or an error.
+    /// </summary>
+    public (string? Request, string? Error) OpenArticle(string url, string memberId, IReadOnlyList<SideButton>? side)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var page) || page.Scheme is not ("https" or "http") || !page.IsDefaultPort || page.UserInfo.Length > 0
+            || page.HostNameType != UriHostNameType.Dns || !page.IdnHost.Contains('.') || page.AbsoluteUri.Length > 2000)
+            return (null, "That page can't be opened here. Scan its code to read it on a phone.");
+        if (Status() is null) return (null, "Pages can't open right now. Restart the screen and try again.");
+        lock (gate) WriteFile("side.json", side ?? []);
+        return (Write("article", null, Profile(memberId), $"https://{page.IdnHost}{page.PathAndQuery}"), null);
+    }
+
     /// <summary>Asks the launcher to close an app, or the one on the screen. Returns the request id.</summary>
     public string Close(string? id = null) => Write("close", id);
 

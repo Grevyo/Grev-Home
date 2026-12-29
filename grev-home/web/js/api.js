@@ -609,6 +609,8 @@ export const api = {
   runNews: (kind = 'day') => request('POST', '/api/news/run', { kind }),
   /** @param {{ edition: string, page: number, story: number | null, part: number, full?: boolean }} what */
   speakNews: (what) => request('POST', '/api/news/speak', what),
+  /** The article or video behind a story in your own news. @param {{ edition: string, page: number, story: number, source: number, side: any[] }} what @returns {Promise<{ request: string }>} */
+  openNews: (what) => request('POST', '/api/news/open', what),
   mediaLibrary: () => request('GET', '/api/media/library'),
   /** A photo or video in the family's Photos or Videos folder. @param {string} path */
   localMediaSrc: (path) => `/api/media/local?path=${encodeURIComponent(path)}&t=${token}`,

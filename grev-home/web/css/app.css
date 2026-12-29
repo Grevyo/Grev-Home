@@ -1980,4 +1980,7 @@ body:has(> .look-layer) #app, .lock-trial { visibility: hidden; }
 .news-empty-icon { font-size: 88px; line-height: 1.1; }
 .news-words, .news-earlier { display: flex; flex-wrap: wrap; gap: 10px; }
 .news-earlier { flex-direction: column; }
+.news-loudness { display: flex; align-items: center; gap: 8px; }
+.news-loudness span { min-width: 64px; text-align: center; font-weight: 600; }
+.news-loudness .low { color: #ffb84d; }
 .news-code { justify-content: center; }
