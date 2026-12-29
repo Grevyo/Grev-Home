@@ -238,6 +238,29 @@ public sealed class DailyNewsTests(AgentFixture agent) : IClassFixture<AgentFixt
     }
 
     [Fact]
+    public async Task Getting_it_again_the_same_day_adds_to_what_was_there()
+    {
+        var news = Make();
+        news.Save(_sam, new(false, "07:00", ["CS2", "AI", "Norfolk"]));
+        object Of(string topic, params string[] titles) => new { topic, headline = titles.FirstOrDefault() ?? "", stories = titles.Select(t => new { title = t, summary = "It happened.", sources = new[] { new { title = t, url = "https://a.example/" + t, from = "A" } } }) };
+        async Task Get(params object[] topics)
+        {
+            Answers("news/start", new { id = "x" });
+            Answers("news/state", new { state = "done", topics });
+            await news.StartAsync(_sam, default);
+            await news.TickAsync(default);
+        }
+        news.Keep(_sam, Edition with { Id = "before" + _sam, At = _clock.Now.AddDays(-1) });
+        await Get(Of("CS2", "One", "Two"), Of("AI", "Three"), Of("Gone", "Four"));
+        await Get(Of("CS2", "Five", "Two"), Of("AI"), Of("Norfolk"));
+        var all = news.Editions(_sam);
+        Assert.Equal(2, all.Count); // yesterday's is as it was
+        Assert.Equal(["CS2: Five One Two", "AI: Three", "Norfolk: ", "Gone: Four"], all[0].Topics.Select(t => $"{t.Topic}: {string.Join(' ', t.Stories.Select(s => s.Title).Order())}"));
+        Assert.Equal(("Five", "Three"), (all[0].Topics[0].Headline, all[0].Topics[1].Headline));
+        Assert.Equal("Five", all[0].Topics[0].Stories[0].Title);
+    }
+
+    [Fact]
     public async Task One_that_was_lost_is_started_again_and_off_means_off()
     {
         var news = Make();

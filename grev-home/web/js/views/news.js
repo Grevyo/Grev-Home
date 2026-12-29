@@ -77,6 +77,20 @@ const dated = (s) => { const from = newest(s); return from ? `${cameOut(from.at)
 /** A story's picture, which goes if it can't be shown. @param {Story} s @param {string} kind */
 const pictured = (s, kind) => (s.picture ? h('img', { class: kind, src: api.newsPictureSrc(s.picture), alt: '', loading: 'lazy', decoding: 'async', onError: (/** @type {Event} */ e) => /** @type {HTMLElement} */ (e.target).remove() }) : null);
 
+/** Shows as many whole lines of a tile's story as fit, whatever size it is. */
+const room = new ResizeObserver((all) => all.forEach(({ target, contentRect }) => {
+  if (!target.isConnected) { room.unobserve(target); return; }
+  const words = /** @type {HTMLElement} */ (target.firstElementChild);
+  const line = parseFloat(getComputedStyle(words).lineHeight);
+  if (line) words.style.webkitLineClamp = String(Math.max(1, Math.floor((contentRect.height + 2) / line)));
+}));
+/** As much of a story as there's room for. @param {Story} s */
+function told(s) {
+  const box = h('div', { class: 'news-told' }, h('p', null, (s.full || s.summary).replace(/\n/g, ' ')));
+  room.observe(box);
+  return box;
+}
+
 /** Where a source really is. @param {Source} s */
 const placeOf = (s) => s.link || s.url;
 /** The video this is on YouTube, if it is one. @param {string} url */
@@ -256,12 +270,13 @@ export function renderNews(root) {
     const show = (n) => openStory(first + Math.floor(n / PER_PAGE), n % PER_PAGE);
     const [main, ...rest] = t.stories;
     // A big one has room for the start of the whole story, and for more of the others.
-    const others = rest.slice(0, big ? (many === 1 ? 4 : 3) : 1);
-    return h('section', { class: `news-card${big ? ' big' : ''}${main.picture ? ' pictured' : ''}`, style: { background: colours.get(t.topic) || '' } },
+    const others = rest.slice(0, big ? 5 : 2);
+    return h('div', { class: 'news-cell' }, h('section', { class: `news-card${big ? ' big' : ''}${main.picture ? ' pictured' : ''}`, style: { background: colours.get(t.topic) || '' } },
       h('span', { class: 'news-picture', 'aria-hidden': 'true' }, pictureOf(t.topic)),
       h('button', { class: 'news-card-top', onClick: () => turnTo(first) }, h('span', { class: 'news-topic' }, t.topic), h('small', null, `${some(t.stories.length, 'story', 'stories')} ›`)),
-      h('button', { class: 'news-main', onClick: () => show(0) }, pictured(main, 'news-photo'), h('b', null, main.title), dated(main) ? h('small', { class: 'news-date' }, dated(main)) : null, h('p', null, (big && main.full) || main.summary)),
-      others.length ? h('div', { class: 'news-others' }, ...others.map((s, i) => h('button', { onClick: () => show(i + 1) }, h('span', null, s.title), newest(s) ? h('small', null, cameOut(newest(s)?.at || null).split(',')[0]) : null))) : null);
+      h('button', { class: 'news-main', onClick: () => show(0) }, h('div', { class: 'news-top' }, h('div', null, h('b', null, main.title), dated(main) ? h('small', { class: 'news-date' }, dated(main)) : null), pictured(main, 'news-photo')),
+        told(main)),
+      others.length ? h('div', { class: 'news-others' }, ...others.map((s, i) => h('button', { onClick: () => show(i + 1) }, h('span', null, s.title), newest(s) ? h('small', null, cameOut(newest(s)?.at || null).split(',')[0]) : null))) : null));
   }
 
   /** A whole story, with who, where, when and why beside it. @param {Page} page @param {Story} s @param {number} i */
@@ -302,7 +317,7 @@ export function renderNews(root) {
       h('div', { class: page.stories.length > 1 ? 'news-stories two' : 'news-stories' }, ...page.stories.map((s, i) => {
         const on = !!playing && playing.page === at && playing.story === i;
         return h('article', { class: on ? 'news-story on' : 'news-story' },
-          h('button', { class: 'news-open', onClick: () => openStory(at, i) }, pictured(s, 'news-photo'), h('h2', null, s.title), dated(s) ? h('small', { class: 'news-date muted' }, dated(s)) : null, h('p', null, s.summary), h('span', { class: 'news-more' }, s.full ? 'Read the whole story ›' : 'More about this ›')),
+          h('button', { class: 'news-open', onClick: () => openStory(at, i) }, pictured(s, 'news-photo'), h('h2', null, s.title), dated(s) ? h('small', { class: 'news-date muted' }, dated(s)) : null, told(s), h('span', { class: 'news-more' }, s.full ? 'Read the whole story ›' : 'More about this ›')),
           h('div', { class: 'news-foot' }, h('div', { class: 'news-sources' }, ...s.sources.slice(0, 4).map(source(at, i))), reader('Read this', on, () => [{ page: at, story: i }])));
       })));
   }
@@ -516,7 +531,7 @@ export function newsCard() {
       on && weekly ? h('div', { class: 'choices' }, ...[1, 2, 3, 4, 5, 6, 0].map((d) => h('button', { class: d === weekDay ? 'choice on' : 'choice', onClick: () => save({ weekDay: d }) }, DAYS[d]))) : null,
       on ? h('h3', null, 'Ready at about') : null,
       on ? timeField({ title: 'Ready at about', value: time, onChange: (v) => { if (v) { clearTimeout(waiting); news.settings.time = v; waiting = window.setTimeout(() => save({ time: v }), 600); } } }) : null,
-      on ? h('p', { class: 'muted small-text' }, `It starts then, and takes two or three minutes for each group, and for each thing by itself.${follows(news.settings) ? '' : ' Add something first.'}`) : null,
+      on ? h('p', { class: 'muted small-text' }, `It starts then, and takes about five minutes for each group, and three or four for each thing by itself.${follows(news.settings) ? '' : ' Add something first.'}`) : null,
       h('div', { class: 'row' }, h('button', { class: 'primary', disabled: !follows(news.settings) || !news.connected, onClick: run }, '🔎 Get it now'), h('button', { onClick: () => go('news') }, '📰 Open my news'))].filter((x) => x !== null));
   };
   let waiting = 0;
