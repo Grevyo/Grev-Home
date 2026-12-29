@@ -46,7 +46,7 @@ public sealed record AiShow(string Screen, string Part, string Title, bool Song 
 /// </summary>
 public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory http, HouseholdCommands commands, InventoryService inventory,
     OrganiserService organiser, CalendarService calendar, SmartHome.SmartHomeService smartHome, HomeLookups lookups, VideoService videos,
-    RecipeFinder recipes, CalendarAccountService accounts, TabletControl tablet, GrevOS.Agent.Entertainment.RadioService radio, GrevOS.Agent.Store.StoreService apps, HouseholdActions actions, GrevMindLink hub, ILogger<AiAgentService> logger)
+    RecipeFinder recipes, CalendarAccountService accounts, TabletControl tablet, GrevOS.Agent.Entertainment.RadioService radio, GrevOS.Agent.Store.StoreService apps, HouseholdActions actions, GrevMindLink hub, ScreenActions screen, ILogger<AiAgentService> logger)
 {
     private readonly NearMiss nearMiss = new();
 
@@ -64,6 +64,12 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         /// <summary>A name was probably misheard, so this is asked and nothing is done.</summary>
         public string? DidYouMean { get; set; }
         public bool Doubted { get; set; }
+        /// <summary>How many things they seem to have asked for, and whether the AI has been asked if it did them all.</summary>
+        public int Wanted { get; init; } = 1;
+        public bool Several => Wanted > 1;
+        public bool Reminded { get; set; }
+        /// <summary>What tools that say exactly what they did said, in order, and whether it was done.</summary>
+        public List<(bool Done, string Say, string Call)> Did { get; } = [];
         /// <summary>Something from the web has been read, so nothing may change from here on.</summary>
         public bool FromWeb { get; set; }
         /// <summary>They asked something and wanted nothing changed, so nothing is.</summary>
@@ -83,6 +89,8 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     /// </summary>
     private static readonly HashSet<string> SaysWhatItDid = ["add_to_list", "ran_out_of", "used_stock", "bought_stock", "add_work_shift", "add_calendar_event",
         "move_calendar_event", "remove_calendar_event", "remove_from_shopping_list", "finish_chore"];
+    /// <summary>The same for what's on the screen, but done or not: a "couldn't" is the answer too, never the AI's own version of it.</summary>
+    private static readonly HashSet<string> ScreenTools = ["open_app", "close_app", "screen_control", "play_youtube", "play_radio", "show_on_screen", "set_timer", "smart_home"];
     private const int MaxToolRounds = 8; // finding a call, looking something up, then doing it takes three or four
 
     public AiConnection? Connection
@@ -209,7 +217,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     }
 
     /// <summary>Answers a question or command: household commands first (offline), then the connected agent.</summary>
-    public async Task<AiReply> AskAsync(string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, CancellationToken ct, bool guest = false, AskFor? how = null)
+    public async Task<AiReply> AskAsync(string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, CancellationToken ct, bool guest = false, AskFor? how = null, bool heard = false)
     {
         // Asked through GrevMind: it has the request already, and has looked at what it remembers.
         if (how is not null) return await AnswerAsync(message, history, memberId, viewer, guest, how, how.RequestId, ct);
@@ -217,7 +225,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         if (!guest && hub.Address() is not null && GrevMindLink.CorrectsMemory(message, history)) return await hub.MemoryAsync(message, viewer, ct, history.Last(m => m.Role == "user").Content);
         var id = Guid.NewGuid().ToString("N");
         var began = System.Diagnostics.Stopwatch.StartNew();
-        var reply = await AnswerAsync(message, history, memberId, viewer, guest, new AskFor(Research: !guest && hub.Connected), id, ct);
+        var reply = await AnswerAsync(message, history, memberId, viewer, guest, new AskFor(Research: !guest && hub.Connected, Heard: heard), id, ct);
         hub.Report(id, message, guest ? null : memberId, reply, began.ElapsedMilliseconds);
         return reply;
     }
@@ -244,7 +252,9 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             return await AnswerAsync(request, [.. history.Take(history.Count - 2)], memberId, viewer, guest, how with { Sure = answered.Sure }, requestId, ct);
         }
         var ask = !guest && !how.ReadOnly && !how.Sure;
-        if (!guest && !how.Direct)
+        // Several things at once are for the AI to pick apart: a shortcut that knows one of them would answer for them all.
+        var wanted = Connection is null ? 1 : Requests.Count(message);
+        if (!guest && !how.Direct && wanted <= 1)
         {
             var local = commands.Run(message, memberId, viewer, look: how.ReadOnly, outside: how.Outside, ask: ask);
             if (local.Near.Count > 0)
@@ -265,7 +275,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             if (did is not null)
                 return new AiReply(did.Reply.Length > 0 ? did.Reply : how.Rehearse ? Rehearsed : OnlyLooking, "grevos", did.Changes);
         }
-        if (!how.ReadOnly && !how.Direct && await smartHome.CommandAsync(message, ct) is { } device) return new AiReply(device.Reply, "grevos", device.Change.Length > 0 ? [device.Change] : []);
+        if (!how.ReadOnly && !how.Direct && wanted <= 1 && await smartHome.CommandAsync(message, ct) is { } device) return new AiReply(device.Reply, "grevos", device.Change.Length > 0 ? [device.Change] : []);
 
         if (Connection is not { } connected)
         {
@@ -273,7 +283,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         }
         var turn = new Turn
         {
-            Guest = guest, How = how, RequestId = requestId, JustAsked = OnlyAQuestion(message),
+            Guest = guest, How = how, RequestId = requestId, JustAsked = OnlyAQuestion(message), Wanted = wanted,
             Said = message, Before = [.. history.TakeLast(6).Select(h => h.Content)],
             Remembered = how.Remembered ?? (guest ? [] : await hub.RememberedAsync(viewer, message, ct)),
         };
@@ -387,14 +397,14 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
 
     private async Task<string> OpenAiAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, Turn turn, CancellationToken ct)
     {
-        var messages = Conversation(c, message, history, memberId, turn.Remembered);
+        var messages = Conversation(c, message, history, memberId, turn.Remembered, turn.How.Heard);
         using var client = Client(store.GetSetting("ai.key"));
         if (turn.RequestId is { } id && hub.Connected) client.DefaultRequestHeaders.TryAddWithoutValidation(GrevMindLink.RequestHeader, id);
         for (var round = 0; ; round++)
         {
             // Thinking off: small models that think (Qwen, DeepSeek) answer in a second instead of ten. Servers that don't know it ignore it.
             var request = new JsonObject { ["model"] = c.Model, ["messages"] = messages.DeepClone(), ["stream"] = false, ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false } };
-            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools(c.ShareHousehold, !turn.Guest && (!turn.How.ReadOnly || turn.How.Rehearse), turn.How);
+            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Offered(c, turn);
             var body = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/chat/completions", request, ct);
             var reply = body?["choices"]?[0]?["message"] ?? throw new InvalidOperationException("The agent sent an answer GrevOS doesn't understand.");
             var calls = reply["tool_calls"]?.AsArray();
@@ -404,7 +414,8 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 // Some small models write a tool call as text instead (Qwen's XML form): do it, as if they'd asked properly.
                 if (!WrittenCalls(text, out var written))
                 {
-                    if (!c.AllowActions || !Unfounded(text, turn)) return Finished(text);
+                    if (LeftOver(text, turn, messages)) continue;
+                    if (!c.AllowActions || !Unfounded(text, turn)) return Ending(Finished(text), turn);
                     // A tool was tried and said why not: that's the answer.
                     if (turn.How is { ReadOnly: true, Rehearse: false }) return OnlyLooking;
                     if (!turn.FromWeb && turn.Actions.LastOrDefault() is { } tried && !Looks.Contains(tried.Tool) && tried.Tool != Checked) return tried.Result;
@@ -425,10 +436,10 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 var argsText = call?["function"]?["arguments"]?.GetValue<string>() ?? "{}";
                 var result = await RunToolAsync(name, ParseArgs(argsText), memberId, viewer, turn, ct);
                 messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = call?["id"]?.GetValue<string>() ?? name, ["content"] = result });
-                if (SaysWhatItDid.Contains(name) && turn.Changes.Count > before) done.Add(result);
+                if (ScreenTools.Contains(name) ? turn.Did is [.., { Done: true } last] && last.Say == result : SaysWhatItDid.Contains(name) && turn.Changes.Count > before) done.Add(result);
             }
             if (turn.Confirm is not null || turn.DidYouMean is not null) return "";
-            if (round == 0 && calls.Count > 0 && done.Count == calls.Count) return string.Join(" ", done);
+            if (round == 0 && calls.Count >= turn.Wanted && done.Count == calls.Count) return string.Join(" ", done);
         }
     }
 
@@ -476,8 +487,44 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:add|put|remind|book|move|change|remove|delete|take|cross|tick|mark|set|cancel|make|get|buy|order|record|note|pop|stick|chuck|if\s+not|else|otherwise|then|and)\b|[.;!]\s+\w", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex Wanting();
 
+    private JsonArray Offered(AiConnection c, Turn turn)
+    {
+        var tools = Tools(c.ShareHousehold, !turn.Guest && (!turn.How.ReadOnly || turn.How.Rehearse), turn.How);
+        if (!smartHome.Connected && tools.FirstOrDefault(t => t?["function"]?["name"]?.ToString() == "smart_home") is { } none) tools.Remove(none);
+        return tools;
+    }
+
+    /// <summary>
+    /// Asked for several things, it's about to answer having done fewer: it's asked once whether any are left. Not when it's
+    /// asking them something, or a web page has been read (nothing may be done after that).
+    /// </summary>
+    private static bool LeftOver(string text, Turn turn, JsonArray messages)
+    {
+        if (!turn.Several || turn.Reminded || turn.FromWeb || turn.How.ReadOnly || turn.Guest || text.TrimEnd().EndsWith('?') || turn.Actions.Count(a => a.Tool != Checked) >= turn.Wanted) return false;
+        turn.Reminded = true;
+        messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = text });
+        var done = turn.Did.Count > 0 ? "So far: " + string.Join(" ", turn.Did.Select(d => d.Say)) : "Nothing has been done yet.";
+        messages.Add(new JsonObject { ["role"] = "user", ["content"] = $"{done} I asked for more than one thing: \"{turn.Said}\" Do whatever is left now, with the right tool for each, in the order I said. Don't repeat anything. If nothing's left, just answer." });
+        return true;
+    }
+
+    /// <summary>
+    /// The answer when tools have done things to the screen: what they said, as they looked and the AI didn't. With looking
+    /// things up as well, it's the AI's answer, and what couldn't be done is added if it says otherwise.
+    /// </summary>
+    private static string Ending(string text, Turn turn)
+    {
+        if (!turn.Actions.Any(a => ScreenTools.Contains(a.Tool)) || turn.Did.Count == 0) return text;
+        var done = turn.Did.Where(d => d.Done).Select(d => d.Say).Distinct().ToList();
+        var not = turn.Did.Where(d => !d.Done).Select(d => d.Say).Distinct().ToList();
+        // Something else worked instead: how it got there doesn't matter.
+        if (!turn.Several && done.Count > 0) not = [];
+        if (turn.Actions.All(a => a.Tool == Checked || ScreenTools.Contains(a.Tool) || SaysWhatItDid.Contains(a.Tool)) && !text.TrimEnd().EndsWith('?')) return string.Join(" ", done.Concat(not));
+        return not.Count > 0 && ClaimsAChange(text) ? $"{text} {string.Join(" ", not)}" : text;
+    }
+
     private static bool Unfounded(string text, Turn turn) =>
-        turn.Changes.Count == 0 && turn.Confirm is null && turn.DidYouMean is null && !turn.How.Rehearse && (turn.Show is null ? ClaimsAChange(text) : Switched().IsMatch(text));
+        turn.Changes.Count == 0 && turn.Did.Count == 0 && turn.Confirm is null && turn.DidYouMean is null && !turn.How.Rehearse && (turn.Show is null ? ClaimsAChange(text) : Switched().IsMatch(text));
 
     // Something at home is said to be on or off now. Opening a page about it isn't doing it.
     [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:lamp|lights?|heating|heater|plug|socket|switch|fan|tv|telly|kettle|oven|alarm|door|blinds?|curtains?)\b[^.?!]{0,30}\b(?:is|are|has\s+been|have\s+been)\s+(?:now\s+)?(?:turned\s+|switched\s+)?(?:off|on|locked|unlocked|open|closed)\b|\bi(?:'ve|\s+have)\s+(?:now\s+|just\s+)?(?:turned|switched)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
@@ -518,6 +565,18 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             : "Nothing has been changed yet: you didn't use a tool. Use the right tool now to do what I asked, or say plainly that it isn't done." });
     }
 
+    /// <summary>What the AI answers with when what was heard wasn't said to it.</summary>
+    internal static bool NotForMe(AiReply reply) => reply.Source == "agent" && reply.Changes.Count == 0 && reply.Show is null && (reply.Actions ?? []).All(a => Looks.Contains(a.Tool) || a.Tool == Checked) && NotForMePattern().IsMatch(reply.Reply);
+
+    /// <summary>Whether the AI only talked: nothing was looked up, done or opened.</summary>
+    internal static bool OnlyTalked(AiReply reply) => reply.Source == "agent" && reply.Changes.Count == 0 && reply.Show is null && (reply.Actions ?? []).All(a => a.Tool == Checked);
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?:^|[.!?]\s*)\W*not\s+for\s+me\W*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex NotForMePattern();
+
+    /// <summary>Goes with what a Dot heard: it can wake by itself, and small models only keep to this right beside the words.</summary>
+    private const string Overheard = "Those words came from a microphone that sometimes switches on by itself. If they ask or tell a home assistant something, do it or answer it as usual. " +
+        "If they're a piece of a TV programme, a song or people chatting to each other, with nothing for you to do, reply with exactly: Not for me.";
+
     /// <summary>A reply with no tool-call text left in it.</summary>
     internal static string Finished(string text) =>
         text.Contains("<tool_call>", StringComparison.Ordinal) || text.Contains("<function=", StringComparison.Ordinal) ? "I couldn't finish that. Try asking in a simpler way." : text;
@@ -526,20 +585,21 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
 
     private async Task<string> OllamaAsync(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, string? viewer, Turn turn, CancellationToken ct)
     {
-        var messages = Conversation(c, message, history, memberId, turn.Remembered);
+        var messages = Conversation(c, message, history, memberId, turn.Remembered, turn.How.Heard);
         using var client = Client(store.GetSetting("ai.key"));
         if (turn.RequestId is { } id && hub.Connected) client.DefaultRequestHeaders.TryAddWithoutValidation(GrevMindLink.RequestHeader, id);
         for (var round = 0; ; round++)
         {
             var request = new JsonObject { ["model"] = c.Model, ["messages"] = messages.DeepClone(), ["stream"] = false };
-            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Tools(c.ShareHousehold, !turn.Guest && (!turn.How.ReadOnly || turn.How.Rehearse), turn.How);
+            if (c.AllowActions && round < MaxToolRounds) request["tools"] = Offered(c, turn);
             var body = await PostJsonAsync(client, c.Url.TrimEnd('/') + "/api/chat", request, ct);
             var reply = body?["message"] ?? throw new InvalidOperationException("The agent sent an answer GrevOS doesn't understand.");
             var calls = reply["tool_calls"]?.AsArray();
             if (calls is null || calls.Count == 0)
             {
                 var text = reply["content"]?.GetValue<string>() ?? "";
-                if (!c.AllowActions || !Unfounded(text, turn)) return Finished(text);
+                if (LeftOver(text, turn, messages)) continue;
+                if (!c.AllowActions || !Unfounded(text, turn)) return Ending(Finished(text), turn);
                 // A tool was tried and said why not: that's the answer.
                     if (turn.How is { ReadOnly: true, Rehearse: false }) return OnlyLooking;
                     if (!turn.FromWeb && turn.Actions.LastOrDefault() is { } tried && !Looks.Contains(tried.Tool) && tried.Tool != Checked) return tried.Result;
@@ -556,10 +616,10 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 var args = call?["function"]?["arguments"] is JsonObject o ? o : ParseArgs(call?["function"]?["arguments"]?.ToString() ?? "{}");
                 var result = await RunToolAsync(name, args, memberId, viewer, turn, ct);
                 messages.Add(new JsonObject { ["role"] = "tool", ["content"] = result });
-                if (SaysWhatItDid.Contains(name) && turn.Changes.Count > before) done.Add(result);
+                if (ScreenTools.Contains(name) ? turn.Did is [.., { Done: true } last] && last.Say == result : SaysWhatItDid.Contains(name) && turn.Changes.Count > before) done.Add(result);
             }
             if (turn.Confirm is not null || turn.DidYouMean is not null) return "";
-            if (round == 0 && calls.Count > 0 && done.Count == calls.Count) return string.Join(" ", done);
+            if (round == 0 && calls.Count >= turn.Wanted && done.Count == calls.Count) return string.Join(" ", done);
         }
     }
 
@@ -578,7 +638,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             ["history"] = new JsonArray(history.TakeLast(20).Select(m => (JsonNode)new JsonObject { ["role"] = m.Role, ["content"] = m.Content }).ToArray()),
             ["memberId"] = memberId,
             ["household"] = c.ShareHousehold ? HouseholdContext() : null,
-            ["tools"] = c.AllowActions ? Tools(c.ShareHousehold, !turn.Guest && (!turn.How.ReadOnly || turn.How.Rehearse), turn.How) : new JsonArray(),
+            ["tools"] = c.AllowActions ? Offered(c, turn) : new JsonArray(),
             ["source"] = "grev-home",
         };
         using var content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json");
@@ -621,7 +681,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     /// With tools, the instructions never change, so the AI server keeps them worked out between questions and answers
     /// quicker; the time and who's asking go with the question. Without tools, the household goes in the instructions.
     /// </summary>
-    private JsonArray Conversation(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, IReadOnlyList<string>? remembered = null)
+    private JsonArray Conversation(AiConnection c, string message, IReadOnlyList<AiMessage> history, string? memberId, IReadOnlyList<string>? remembered = null, bool heard = false)
     {
         var system = new StringBuilder();
         system.Append("You are the assistant on a family's Grev Home touchscreen in their kitchen. Answer briefly and warmly, ")
@@ -630,8 +690,10 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         {
             system.Append(" Use the tools to look things up and to do what's asked. Never make up what's in the house, recipes, events or videos: ")
                   .Append("if a tool finds nothing, say so. When a tool plays or opens something, just say what's playing or open. Say what you changed. ")
+                  .Append("If they ask for more than one thing (\"close this and open Netflix\", \"turn it up, then add milk to the list\"), work out each one and do every one, in the order they said, with its own tool call. ")
+                  .Append("\"Open\" and \"close\" are usually an app: open_app and close_app. Volume, pausing and full screen are screen_control. ")
                   .Append("Only say something is done if a tool did it and said so: if no tool can do it, or a tool says it couldn't, say that plainly. ")
-                  .Append("If something you need is missing, ask one short question and stop; their answer comes next. ")
+                  .Append("If something you need is missing, ask one short question and stop; their answer comes next. Otherwise never end with a question or an offer of more help. ")
                   .Append("The shopping list (what to buy) and the home supplies (what's in the house) are separate: never mix them up. ")
                   .Append("A shift (\"add Sam's shift on Friday\", \"Sam shift tomorrow\") is one add_work_shift call: give times only if they said them, never guess them. ")
                   .Append("Answer general knowledge (facts, sums, how to cook something) yourself, straight away and with real numbers. ")
@@ -647,6 +709,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             // The coming week's dates, so "next Tuesday" is the same day whenever it's worked out.
             var week = string.Join(", ", Enumerable.Range(1, 7).Select(d => DateTime.Today.AddDays(d).ToString("ddd yyyy-MM-dd", CultureInfo.InvariantCulture)));
             message = $"[{DateTime.Now.ToString("dddd d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture)}. Coming days: {week}.{who}{Known(remembered)}]\n{message}";
+            if (heard) message += "\n[" + Overheard + "]";
         }
         var messages = new JsonArray { new JsonObject { ["role"] = "system", ["content"] = system.ToString() } };
         foreach (var m in history.TakeLast(20).Where(m => m.Role is "user" or "assistant" && !string.IsNullOrWhiteSpace(m.Content)))
@@ -730,7 +793,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         [
             Tool("get_weather", "The weather forecast for one day.", new JsonObject { ["day"] = Str("In their own words, e.g. 'tomorrow' or 'Saturday' (default today)") }),
             Tool("set_timer", "Start a kitchen timer on the tablet.", new JsonObject { ["minutes"] = Num("How many minutes, e.g. 10 or 0.5"), ["label"] = Str("What it's for, only if they said, e.g. 'Pasta'") }, "minutes"),
-            Tool("play_youtube", "Play a song or a video on the screen.", new JsonObject
+            Tool("play_youtube", "Play a song or a video on the screen, or put music on (search for a kind of music if they didn't say which).", new JsonObject
             {
                 ["search"] = Str("The song and artist, or the video, e.g. 'Mr Brightside The Killers'"),
                 ["what"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("song", "video"), ["description"] = "song for music, video for anything else" },
@@ -772,7 +835,14 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 new JsonObject { ["title"] = Str("Its title, e.g. 'Haircut'"), ["date"] = Str("Only if they said it: the day it's on, yyyy-mm-dd") }, "title"),
             Tool("play_radio", "Play a radio station on the screen, e.g. 'BBC Radio 2'.", new JsonObject { ["station"] = Str("The station's name") }, "station"),
             Tool("open_app", "Open an app full screen, e.g. Netflix, YouTube, Spotify, Discord, Firefox.", new JsonObject { ["app"] = Str("The app's name") }, "app"),
-            Tool("tablet_actions", "Everything else the tablet can do (chores, lists, meals, money, school, rewards, votes, smart home, settings, sound, apps, files, Dots…): " +
+            Tool("close_app", "Close an app that's open on the screen.", new JsonObject { ["app"] = Str("The app's name, 'this' for the one on the screen, or 'everything'") }, "app"),
+            Tool("screen_control", "Change the volume, pause or resume what's playing, skip, make a video full screen, or go back to the home page.", new JsonObject
+            {
+                ["action"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray([.. ScreenActions.Controls.Select(a => (JsonNode)JsonValue.Create(a)!)]) },
+                ["level"] = Num("Only with a number they said: the volume for set_volume (0 to 100), or how much to change it by"),
+            }, "action"),
+            Tool("smart_home", "Switch a light, plug or other device at home on or off.", new JsonObject { ["command"] = Str("e.g. 'turn off the kitchen lights'") }, "command"),
+            Tool("tablet_actions", "Everything else the tablet can do (chores, lists, meals, money, school, rewards, votes, settings, files, Dots…): " +
                 "lists the calls in one area for tablet_do. Call it with no area to see the areas.", new JsonObject { ["area"] = Str("An area, e.g. 'chores' or 'sound'") }),
             Tool("tablet_do", "Make one call that tablet_actions listed, to look something up (GET) or change it. Fill in {ids} from what GET calls returned.",
                 new JsonObject
@@ -838,6 +908,9 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
     private async Task<string> RunToolAsync(string name, JsonObject args, string? memberId, string? viewer, Turn turn, CancellationToken ct)
     {
         var before = turn.Changes.Count;
+        var asked = name + args.ToJsonString();
+        // Going through several things, a small AI can do the first one again.
+        if (turn.Several && turn.Did.Any(d => d.Done && d.Call == asked)) return "That's done already. Do the next thing they asked for, or answer.";
         var call = name == "tablet_do" ? $"{args["method"]?.ToString().Trim().ToUpperInvariant()} {args["path"]?.ToString().Trim()}" : "";
         string result;
         if (name == "remove_calendar_event" && (args["date"]?.ToString() ?? "").Trim().Length == 0 && OnlyDay(args["title"]?.ToString() ?? "", viewer) is { } only) (args["title"], args["date"]) = (only.Title, only.Day);
@@ -855,7 +928,14 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
         }
         else if (turn.DidYouMean is not null || Misheard(name, args, viewer, turn) is { } near && (turn.DidYouMean = nearMiss.Question(turn.Said, near)) is not null)
             result = $"They've been asked: {turn.DidYouMean} Nothing was done.";
-        else result = await RunAsync(name, args, memberId, viewer, turn, ct);
+        else
+        {
+            var opened = turn.Show;
+            result = await RunAsync(name, args, memberId, viewer, turn, ct);
+            if (ScreenTools.Contains(name) && turn.Did.LastOrDefault().Say != result) turn.Did.Add((turn.Show != opened, result, asked));
+            else if (SaysWhatItDid.Contains(name)) turn.Did.Add((turn.Changes.Count > before, result, asked));
+            else if (turn.Did.Count > 0 && turn.Did[^1] is { Call: "" } mine) turn.Did[^1] = mine with { Call = asked };
+        }
         turn.Actions.Add(new AiAction(name, (JsonObject)args.DeepClone(), result, turn.Changes.Count > before));
         return result;
     }
@@ -912,7 +992,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 return found;
             case "set_timer":
                 if (!double.TryParse(Arg("minutes"), NumberStyles.Float, CultureInfo.InvariantCulture, out var minutes) || KitchenTimer.Start(minutes, Arg("label")) is not { } timer) return "Timers can be from a second to 24 hours. Nothing was started.";
-                turn.Show = timer.Show;
+                Put(turn, timer.Show);
                 return timer.Reply;
             case "play_youtube":
                 if (Arg("search") is not { Length: > 0 and <= 120 } song) return "Say what to play.";
@@ -923,20 +1003,21 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 if (results.FirstOrDefault() is not { } video) return "YouTube didn't find it, or can't be reached.";
                 // The rest come too: some videos (often official music videos) won't play outside YouTube, and the player tries the next.
                 var ids = string.Join(',', results.Select(r => r.YoutubeId));
-                turn.Show = songs.Count > 0
+                Put(turn, songs.Count > 0
                     ? new AiShow("music", "ytm:" + ids, video.Channel is { } by ? $"{video.Title} · {by}" : video.Title, Song: true)
-                    : new AiShow("youtube", "yt:" + ids, video.Title, Song: wantsMusic || Arg("what") == "song");
+                    : new AiShow("youtube", "yt:" + ids, video.Title, Song: wantsMusic || Arg("what") == "song"));
                 return $"Playing \"{video.Title}\"{(video.Channel is null ? "" : $" from {video.Channel}")} on {(songs.Count > 0 ? "YouTube Music" : wantsMusic ? "YouTube, as YouTube Music didn't have it" : "YouTube")}.";
             case "find_recipes_online":
                 if (Arg("search") is not { Length: > 0 and <= 120 } dish) return "Say what to look for.";
                 var search = await recipes.SearchAsync(dish, ct);
                 if (!search.Reached) return "The recipe websites can't be reached.";
                 if (search.Recipes.Count == 0) return "No recipes found.";
-                turn.Show = new AiShow("meals", "find:" + dish, $"Recipes for {dish}");
+                Put(turn, new AiShow("meals", "find:" + dish, $"Recipes for {dish}"));
                 return "On the screen now: " + string.Join("; ", search.Recipes.Take(5).Select(r => $"{r.Title} ({r.Site})")) + ".";
             case "show_on_screen":
                 if (!Screens.TryGetValue(Arg("page").ToLowerInvariant(), out var page)) return "There's no such page.";
-                turn.Show = new AiShow(page.Screen, page.Part, page.Title);
+                screen.Uncover();
+                Put(turn, new AiShow(page.Screen, page.Part, page.Title));
                 return $"{page.Title} is open on the screen.";
         }
         if (turn.Guest) return "Guests can't change the family's lists, supplies or calendar.";
@@ -976,7 +1057,7 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             if (Arg("station").Length is 0 or > 80) return "Say which station.";
             var (stations, error) = await radio.SearchAsync(new GrevOS.Agent.Entertainment.RadioSearch(Arg("station"), null, null, null, null, 0), ct);
             if (stations.FirstOrDefault(s => !string.IsNullOrEmpty(s.Url)) is not { } station) return error ?? $"No station called '{Arg("station")}' was found. Nothing is playing.";
-            turn.Show = new AiShow("radio", JsonSerializer.Serialize(station, WebJson), station.Name);
+            Put(turn, new AiShow("radio", JsonSerializer.Serialize(station, WebJson), station.Name));
             return $"Playing {station.Name}.";
         }
         if (name == "open_app")
@@ -987,8 +1068,30 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
                 ?? all.FirstOrDefault(a => a.Name.Contains(wanted, StringComparison.OrdinalIgnoreCase) && wanted.Length >= 3);
             if (app is null) return $"There's no app called '{wanted}' in GrevStore. Nothing was opened.";
             if (app.State != "installed" && app.Kind != "web") return $"{app.Name} isn't installed yet: add it in GrevStore. Nothing was opened.";
-            turn.Show = new AiShow("app", app.Id, app.Name);
-            return $"Opening {app.Name}.";
+            if (!screen.CanCheck)
+            {
+                Put(turn, new AiShow("app", app.Id, app.Name));
+                return $"Opening {app.Name}.";
+            }
+            Flush(turn);
+            return Told(turn, await screen.OpenAsync(app, ct));
+        }
+        if (name == "close_app")
+        {
+            Flush(turn);
+            return Told(turn, await screen.CloseAsync(Arg("app"), ct));
+        }
+        if (name == "screen_control")
+        {
+            var by = double.TryParse(Arg("level"), NumberStyles.Float, CultureInfo.InvariantCulture, out var level) ? level : (double?)null;
+            if (Arg("action") is "full_screen" or "leave_full_screen" or "go_home" or "resume") Flush(turn);
+            return Told(turn, await screen.ControlAsync(Arg("action"), by, ct));
+        }
+        if (name == "smart_home")
+        {
+            if (Arg("command") is not { Length: > 0 and <= 120 } command || await smartHome.CommandAsync(command, ct) is not { } device) return "No device at home matches that. Nothing was switched.";
+            if (device.Change.Length > 0) changes.Add(device.Change);
+            return Told(turn, (device.Change.Length > 0, device.Reply));
         }
         if (name is "tablet_actions" or "tablet_do" && !household) return "Sharing the household with the AI is off in Settings → Local AI, so it can't use the tablet.";
         if (name == "tablet_actions") return tablet.Actions(Arg("area"));
@@ -1001,6 +1104,27 @@ public sealed partial class AiAgentService(HomeStore store, IHttpClientFactory h
             return ok ? (method == "GET" ? text : $"Done ({status}). {text}") : $"It didn't work ({status}), so nothing changed: {text}";
         }
         return $"Unknown or incomplete action: {name}";
+    }
+
+    /// <summary>Notes what really happened, for the answer.</summary>
+    private static string Told(Turn turn, (bool Done, string Say) what)
+    {
+        turn.Did.Add((what.Done, what.Say, ""));
+        return what.Say;
+    }
+
+    /// <summary>One answer opens one thing: with several asked for, what was to be opened before goes to the screen now.</summary>
+    private void Put(Turn turn, AiShow show)
+    {
+        Flush(turn);
+        turn.Show = show;
+    }
+
+    private void Flush(Turn turn)
+    {
+        if (turn.Show is not { } waiting) return;
+        screen.Show(waiting);
+        turn.Show = null;
     }
 
     /// <summary>

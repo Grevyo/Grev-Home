@@ -16,6 +16,7 @@ public static partial class AgentHost
             dots = dots.List(),
             address = remote.Get().Address is { } at && options.DotsPort > 0 ? $"{at}:{options.DotsPort}" : null,
             wakeWords = DotsService.WakeWords,
+            stopWords = DotsService.StopListeningWords,
         }));
 
         // Where the tablet's sound comes out: its own speaker (dot null) or a Dot.

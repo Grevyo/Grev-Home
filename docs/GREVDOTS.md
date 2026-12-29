@@ -41,9 +41,14 @@ play the tablet's sound (see [The tablet's speaker](#the-tablets-speaker)). Unti
 ## Buttons and questions
 
 - `POST /dots/me/press` `{ button: action|up|down|mute, hold }`.
-- `POST /dots/me/ask` `{ text, voice }`:
+- `POST /dots/me/ask` `{ text, voice, wake, score }`:
   - `text` is what Whisper heard.
   - `voice` is the Voice ID embedding of the same audio. It's optional, but without it Grev Home can't tell who's talking.
+  - `wake` is what woke it (`grevmind`, or `button`; leave it out after `listen: true`) and `score` how sure the wake service was (0 to 1). They're
+    for the list of what each Dot heard. Woken by its word with nothing said, send `text` empty, so a Dot that wakes by itself shows up.
+  - Several things in one go ("close this and open YouTube Music") are all done, in order. Each is only said to be done once it is.
+  - What sounds like the television or people talking, a phrase repeated three times, or no words at all gets an empty answer: say nothing, and
+    go back to waiting.
 
 Both answer `{ say, listen, stop, own, show, play }`:
 
@@ -98,6 +103,13 @@ These make talking to a Dot feel natural:
   half a second or more: a quarter-second gap is never the end), or after
   about 5 seconds if nobody has started talking (so "Who's asking?" gets its answer even after a moment's thought).
   Never stop before 1.5 seconds, and stop at 15 seconds at the most.
+- Once someone has spoken, anything well below their own voice (under about a third) is quiet too, so music that starts up doesn't hold the
+  recording open for the full 15 seconds.
+- **The stop word (`settings.voice.stopWord`, `hey_mycroft` unless changed, empty for none).** While recording, send the same audio to the wake
+  service too, listening for that word. When it's heard, stop at once. With nothing said before it, send nothing and go back to waiting; otherwise
+  carry on as if the person had finished. Grev Home takes the word itself off the end of `text`.
+- `settings.voice.sensitivity` (1 to 10) is how easily it wakes: ask the wake service for a score of 0.5 in two 80 ms frames in a row at 5, more
+  below it and less above.
 - Judge quiet against the room's own noise (measured just before listening), not a fixed level, so a quiet voice or a
   noisy kitchen doesn't cut someone off.
 - Send the whole recording to Whisper, then the text and the voice ID embedding to `/dots/me/ask`.

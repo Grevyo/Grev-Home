@@ -17,7 +17,7 @@ const ANNOUNCEMENTS = ['Tea’s ready!', 'Time for bed', 'Shoes on, we’re leav
  * @typedef {{ name: string, room: string,
  *   ring: { colour: string, brightness: number, listening: boolean, thinking: boolean, timers: boolean, alerts: boolean, nightLight: boolean, nightColour: string },
  *   sound: { volume: number, chime: boolean, quietHours: boolean, quietFrom: string, quietTo: string, quietVolume: number, musicOn: 'dot' | 'screen' },
- *   voice: { wakeWord: string, sensitivity: number, memberId: string | null, speakAnswers: boolean },
+ *   voice: { wakeWord: string, sensitivity: number, memberId: string | null, speakAnswers: boolean, stopWord?: string },
  *   buttons: Record<string, DotAction>, shortcuts: DotShortcut[] }} DotSettings
  * @typedef {{ id: string, settings: DotSettings, revision: number, added: string, lastSeen: string | null, online: boolean,
  *   state: { volume: number | null, muted: boolean | null, version: string | null, address: string | null, model: string | null } }} GrevDot
@@ -73,6 +73,8 @@ export function voiceCard(me) {
 const ROOMS = ['Kitchen', 'Living room', 'Dining room', 'Bedroom', 'Kids’ room', 'Hall', 'Office', 'Bathroom'];
 const BUTTONS = /** @type {[string, string, string][]} */ ([['action', '●', 'Action button'], ['up', '＋', 'Volume up'], ['down', '−', 'Volume down'], ['mute', '🎙️', 'Microphone off']]);
 const WAKE = /** @type {Record<string, string>} */ ({ grevmind: 'GrevMind', alexa: 'Alexa', hey_jarvis: 'Hey Jarvis', hey_mycroft: 'Hey Mycroft', hey_rhasspy: 'Hey Rhasspy' });
+/** Said while it's listening, these stop it: words nobody says by accident. */
+const STOP = /** @type {Record<string, string>} */ ({ hey_mycroft: 'Hey Mycroft', hey_jarvis: 'Hey Jarvis' });
 const KINDS = /** @type {[DotAction['kind'], string][]} */ ([['default', 'Its usual job'], ['listen', 'Listen'], ['run', 'Do something'], ['stop', 'Stop talking'], ['none', 'Nothing']]);
 /** What a button does when nobody's changed it. */
 const USUAL = /** @type {Record<string, string>} */ ({ action: 'listen', up: 'turn it up', down: 'turn it down', mute: 'turn the microphone off and on' });
@@ -315,6 +317,10 @@ export function renderDots(root) {
         part('voice', '🗣️', 'Voice', `${WAKE[v.wakeWord] || v.wakeWord}${who ? `, as ${who.name}` : v.memberId === 'family' ? ', as the household' : ''}`,
           h('label', null, 'Wake word'),
           h('div', { class: 'choices' }, ...Object.entries(WAKE).map(([id, label]) => choice(label, v.wakeWord === id, () => { v.wakeWord = id; }))),
+          h('label', null, 'Say this to stop it listening'),
+          h('div', { class: 'choices' }, ...['hey_mycroft', 'hey_jarvis'].filter((id) => id !== v.wakeWord)
+            .map((id) => choice(STOP[id], (v.stopWord ?? 'hey_mycroft') === id, () => { v.stopWord = id; })), choice('Nothing', v.stopWord === '', () => { v.stopWord = ''; })),
+          h('p', { class: 'muted small-text' }, 'After a question, it stops listening and starts thinking. By itself (if it woke for no reason), it stops and says nothing.'),
           h('label', null, 'How easily it wakes'),
           numberField({ title: 'How easily it wakes', value: v.sensitivity, min: 1, max: 10, unit: (n) => (n <= 3 ? `${n}: only when it’s sure` : n >= 8 ? `${n}: very easily` : String(n)), onChange: (n) => { v.sensitivity = n ?? 5; paint(); } }),
           h('label', null, 'It answers as'),

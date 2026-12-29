@@ -383,8 +383,8 @@ export const api = {
   setDefaultBrowser: (id, approval) => request('POST', `/api/store/${encodeURIComponent(id)}/default-browser`, approval),
   /** Opens an app with one member's sign-ins (null: the family's shared ones). @param {string} id @param {string | null} memberId
    * @param {{ id: string, icon: string, name: string, active: boolean }[]} side the side bar, which the app has too
-   * @param {string} [link] a page on the app's own site to open it at */
-  openApp: (id, memberId, side, link) => request('POST', `/api/apps/${encodeURIComponent(id)}/open`, { memberId, side, link }),
+   * @param {string} [link] a page on the app's own site to open it at @param {boolean} [asked] asked for by name, not tapped */
+  openApp: (id, memberId, side, link, asked = false) => request('POST', `/api/apps/${encodeURIComponent(id)}/open`, { memberId, side, link, asked }),
   /** @param {string} id */
   closeApp: (id) => request('POST', `/api/apps/${id}/close`, {}),
   /** @param {{ adminGrevId: string, adminPin: string | null }} approval */

@@ -67,9 +67,9 @@ public sealed class AppSessionService
     /// Asks the launcher to open an app, signed in as one family member (each keeps their own web sign-ins) or, with no
     /// member, the family's shared sign-ins. Returns the request id, or an error.
     /// With a link (a page on a web app's own site, like a song in YouTube Music), it opens there, even if the app isn't
-    /// on the home screen: a web app needs nothing installed.
+    /// on the home screen: a web app needs nothing installed. Asked: they asked for it by name, which opens a web app too.
     /// </summary>
-    public (string? Request, string? Error) Open(string id, string? memberId = null, IReadOnlyList<SideButton>? side = null, string? link = null)
+    public (string? Request, string? Error) Open(string id, string? memberId = null, IReadOnlyList<SideButton>? side = null, string? link = null, bool asked = false)
     {
         if (store.Find(id) is not { } app) return (null, "That app is not in GrevStore.");
         if (link is not null && (app.Kind != "web" || !Uri.TryCreate(link, UriKind.Absolute, out var page) || !Uri.TryCreate(app.Url, UriKind.Absolute, out var site)
@@ -78,7 +78,7 @@ public sealed class AppSessionService
         // A web app opened at a link (a song asked for) can come back from the side bar without one while it's open.
         if (Status() is not { } status) return (null, "Apps can't open right now. Restart the screen and try again.");
         var open = status.Open?.Any(o => o.App == id && o.Profile == Profile(memberId)) == true;
-        if (!store.CanOpen(id) && !(link is not null && app.Kind == "web") && !open) return (null, $"{app.Name} isn't on this screen yet. Add it in GrevStore.");
+        if (!store.CanOpen(id) && !((link is not null || asked) && app.Kind == "web") && !open) return (null, $"{app.Name} isn't on this screen yet. Add it in GrevStore.");
         lock (gate) WriteFile("side.json", side ?? []);
         return (Write("open", id, Profile(memberId), link), null);
     }
@@ -141,6 +141,9 @@ public sealed class AppSessionService
     {
         if (Status() is not null) Write("pause", null);
     }
+
+    /// <summary>Asks the launcher for something it does to the app on the screen or what's playing (resume, next, previous, full-screen, window). Returns the request id.</summary>
+    public string Ask(string action) => Write(action, null);
 
     /// <summary>The open apps with their names, oldest first, and the one on the screen (if any).</summary>
     public (IReadOnlyList<(string Id, string Name)> Open, string? Shown) OpenNamed()

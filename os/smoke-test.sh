@@ -136,6 +136,10 @@ printf '{"id":"r2g","action":"article","profile":"family","url":"http://192.168.
 mv "$fake/requests/request.tmp" "$fake/requests/request.json"
 for _ in $(seq 1 20); do [ "$(jq -r .request "$fake/status/apps.json")" = r2g ] && break; sleep 0.5; done
 check "a page on the home network isn't opened as an article" sh -c "jq -e '(.message | length > 0)' $fake/status/apps.json >/dev/null"
+request r2h full-screen
+check "full screen says why when it can't (there is no screen here)" sh -c "jq -e '.request == \"r2h\" and (.message | length > 0)' $fake/status/apps.json >/dev/null"
+request r2i resume
+check "playing again says so when nothing is playing" sh -c "jq -e '.request == \"r2i\" and (.message | length > 0)' $fake/status/apps.json >/dev/null"
 request r3 close
 check "closing the app shows Grev Home again" sh -c "jq -e '.state == \"idle\"' $fake/status/apps.json >/dev/null && ! kill -0 \$(cat $fake/pid) 2>/dev/null"
 kill "$launcher" 2>/dev/null || true

@@ -66,7 +66,7 @@ public static partial class AgentHost
             if (memberId is not null && home.GetMember(memberId) is null) return Problem("That family member was not found.");
             if (body?.Side is { } side && !SideIsRight(side))
                 return Problem("That side bar doesn't look right.");
-            var (request, error) = session.Open(id, memberId, body?.Side, string.IsNullOrWhiteSpace(body?.Link) ? null : body.Link);
+            var (request, error) = session.Open(id, memberId, body?.Side, string.IsNullOrWhiteSpace(body?.Link) ? null : body.Link, body?.Asked == true);
             return error is null ? Results.Json(new { request }, statusCode: StatusCodes.Status202Accepted) : Problem(error, StatusCodes.Status409Conflict);
         });
 
@@ -94,5 +94,5 @@ public static partial class AgentHost
     }
 }
 
-/// <summary>Link: a page on a web app's own site to open it at (a song in YouTube Music).</summary>
-public sealed record OpenAppRequest(string? MemberId, IReadOnlyList<SideButton>? Side = null, string? Link = null);
+/// <summary>Link: a page on a web app's own site to open it at (a song in YouTube Music). Asked: asked for by name, not tapped, so a web app needn't be on the home screen.</summary>
+public sealed record OpenAppRequest(string? MemberId, IReadOnlyList<SideButton>? Side = null, string? Link = null, bool Asked = false);
