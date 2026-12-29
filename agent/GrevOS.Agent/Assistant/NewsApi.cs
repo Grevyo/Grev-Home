@@ -25,6 +25,14 @@ public static partial class AgentHost
             });
         });
 
+        api.MapGet("/news/picture/{id}", (string id, HttpContext http, DailyNews news) =>
+        {
+            if (news.Picture(id) is not { } picture) return Results.NotFound();
+            http.Response.Headers.CacheControl = "private, max-age=604800, immutable";
+            http.Response.Headers.XContentTypeOptions = "nosniff";
+            return Results.File(picture.Data, picture.Mime);
+        });
+
         api.MapPut("/news/settings", (NewsSettings request, HttpRequest http, DailyNews news, MemberSessions sessions) =>
         {
             if (sessions.Who(http) is not { } me) return Problem(Whose, StatusCodes.Status403Forbidden);
@@ -46,7 +54,7 @@ public static partial class AgentHost
             var source = DailyNews.Pages(edition, DateTime.Now).ElementAtOrDefault(request.Page - 1)?.Stories.ElementAtOrDefault(request.Story)?.Sources.ElementAtOrDefault(request.Source);
             if (source is null) return Problem("That story has gone.");
             if (request.Side is { } side && !AgentHost.SideIsRight(side)) return Problem("That side bar doesn't look right.");
-            var (opened, error) = apps.OpenArticle(source.Url, me, request.Side);
+            var (opened, error) = apps.OpenArticle(source.Link ?? source.Url, me, request.Side);
             return error is null ? Results.Json(new { request = opened }, statusCode: StatusCodes.Status202Accepted) : Problem(error, StatusCodes.Status409Conflict);
         });
 

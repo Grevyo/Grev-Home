@@ -9,8 +9,8 @@ import { qrCanvas } from '../qr.js';
 import { openArticle, playOnYouTube, searchYouTube } from '../apps.js';
 import { stopMedia } from '../media-controls.js';
 
-/** @typedef {{ title: string, url: string, from: string }} Source */
-/** @typedef {{ title: string, summary: string, sources: Source[], full: string | null, facts: { label: string, text: string }[] | null, brief: boolean }} Story */
+/** @typedef {{ title: string, url: string, from: string, at: string | null, link: string | null }} Source */
+/** @typedef {{ title: string, summary: string, sources: Source[], full: string | null, facts: { label: string, text: string }[] | null, brief: boolean, picture: string | null, pictureFrom: string | null }} Story */
 /** @typedef {{ number: number, title: string, topic: string | null, headline: string, stories: Story[], first: number }} Page */
 /** @typedef {{ topic: string, headline: string, stories: Story[], trouble: boolean }} Topic */
 /** @typedef {{ name: string, topics: string[] }} Group */
@@ -60,23 +60,42 @@ const some = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
 /** @param {string} at */
 const timeOf = (at) => formatTime(new Date(at), state.status?.timeFormat || '24h');
 
+/** When something came out: "Today, 08:15", "Yesterday" or "Sunday 27 December". Only the day, when that's all that's known. @param {string | null} at */
+function cameOut(at) {
+  if (!at) return '';
+  const whole = at.length > 10;
+  const date = new Date(whole ? at : `${at}T12:00`);
+  if (Number.isNaN(date.getTime())) return '';
+  const days = Math.round((new Date().setHours(12, 0, 0, 0) - new Date(date).setHours(12, 0, 0, 0)) / 86400000);
+  const day = days === 0 ? 'Today' : days === 1 ? 'Yesterday' : dateText(date, days < 300 ? { weekday: 'long', day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long', year: 'numeric' });
+  return whole ? `${day}, ${formatTime(date, state.status.timeFormat)}` : day;
+}
+/** The newest of a story's articles that says when it came out. @param {Story} s */
+const newest = (s) => s.sources.filter((x) => x.at).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0] || null;
+/** When and where a story came out. @param {Story} s */
+const dated = (s) => { const from = newest(s); return from ? `${cameOut(from.at)} · ${from.from}` : ''; };
+/** A story's picture, which goes if it can't be shown. @param {Story} s @param {string} kind */
+const pictured = (s, kind) => (s.picture ? h('img', { class: kind, src: api.newsPictureSrc(s.picture), alt: '', loading: 'lazy', decoding: 'async', onError: (/** @type {Event} */ e) => /** @type {HTMLElement} */ (e.target).remove() }) : null);
+
+/** Where a source really is. @param {Source} s */
+const placeOf = (s) => s.link || s.url;
 /** The video this is on YouTube, if it is one. @param {string} url */
 function youTubeId(url) {
   return /^https?:\/\/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/)|youtu\.be\/)([\w-]{11})(?![\w-])/.exec(url)?.[1] || null;
 }
 /** Whether what's behind a story is a video, by where it's from or its address. @param {Source} s */
-const isVideo = (s) => s.from === 'YouTube' || !!youTubeId(s.url) || /\/videos?\/|\/vi-[a-z0-9]+/i.test(s.url);
+const isVideo = (s) => s.from === 'YouTube' || !!youTubeId(placeOf(s)) || /\/videos?\/|\/vi-[a-z0-9]+/i.test(s.url);
 
 /** An article or video, to open here or on a phone. @param {Source} source @param {() => void} open */
 function lookFurther(source, open) {
-  const code = qrCanvas(source.url, 260);
+  const code = qrCanvas(placeOf(source), 260);
   const video = isVideo(source);
   const overlay = /** @type {HTMLElement} */ (document.getElementById('overlay'));
   overlay.replaceChildren(h('div', { class: 'sheet' }, h('h2', null, source.title || source.from),
-    h('p', { class: 'muted' }, `From ${source.from}. ${code ? `Open it here, or scan this to ${video ? 'watch' : 'read'} it on a phone.` : 'Its address is too long to scan.'}`),
+    h('p', { class: 'muted' }, `${[source.from, cameOut(source.at)].filter(Boolean).join(' · ')}. ${code ? `Open it here, or scan this to ${video ? 'watch' : 'read'} it on a phone.` : 'Its address is too long to scan.'}`),
     code ? h('div', { class: 'row news-code' }, h('div', { class: 'guest-qr' }, code)) : null,
     h('div', { class: 'row actions' },
-      video && !youTubeId(source.url) ? h('button', { onClick: () => { closeOverlay(); searchYouTube(source.title); } }, '🔎 Find on YouTube') : null,
+      video && !youTubeId(placeOf(source)) ? h('button', { onClick: () => { closeOverlay(); searchYouTube(source.title); } }, '🔎 Find on YouTube') : null,
       h('span', { class: 'spacer' }), h('button', { onClick: closeOverlay }, 'Close'),
       h('button', { class: 'primary', onClick: () => { closeOverlay(); open(); } }, video ? '▶ Watch it here' : '📄 Read it here'))));
 }
@@ -222,13 +241,13 @@ export function renderNews(root) {
   const further = (page, story, s, i) => lookFurther(s, () => {
     quiet();
     const edition = news?.edition;
-    const id = youTubeId(s.url);
+    const id = youTubeId(placeOf(s));
     if (id) playOnYouTube('youtube', `yt:${id}`);
     else if (edition) { stopMedia(); openArticle({ edition: edition.id, page: page + 1, story, source: i }); }
     paint();
   });
   /** A story's source. @param {number} page @param {number} story */
-  const source = (page, story) => (/** @type {Source} */ s, /** @type {number} */ i) => h('button', { class: 'news-source', onClick: () => further(page, story, s, i) }, `${isVideo(s) ? '▶' : '📄'} ${s.from || 'Source'}`);
+  const source = (page, story) => (/** @type {Source} */ s, /** @type {number} */ i) => h('button', { class: 'news-source', onClick: () => further(page, story, s, i) }, h('span', null, `${isVideo(s) ? '▶' : '📄'} ${s.from || 'Source'}`), s.at ? h('small', null, cameOut(s.at)) : null);
 
   /** One topic on the front page: its main story, and the others' titles, each to open. @param {Topic} t @param {Page[]} pages @param {number} many @param {boolean} big it has the page's full height */
   function card(t, pages, many, big) {
@@ -237,12 +256,12 @@ export function renderNews(root) {
     const show = (n) => openStory(first + Math.floor(n / PER_PAGE), n % PER_PAGE);
     const [main, ...rest] = t.stories;
     // A big one has room for the start of the whole story, and for more of the others.
-    const others = rest.slice(0, big ? (many === 1 ? 5 : 4) : 2);
-    return h('section', { class: big ? 'news-card big' : 'news-card', style: { background: colours.get(t.topic) || '' } },
+    const others = rest.slice(0, big ? (many === 1 ? 4 : 3) : 1);
+    return h('section', { class: `news-card${big ? ' big' : ''}${main.picture ? ' pictured' : ''}`, style: { background: colours.get(t.topic) || '' } },
       h('span', { class: 'news-picture', 'aria-hidden': 'true' }, pictureOf(t.topic)),
       h('button', { class: 'news-card-top', onClick: () => turnTo(first) }, h('span', { class: 'news-topic' }, t.topic), h('small', null, `${some(t.stories.length, 'story', 'stories')} ›`)),
-      h('button', { class: 'news-main', onClick: () => show(0) }, h('b', null, main.title), h('p', null, (big && main.full) || main.summary)),
-      others.length ? h('div', { class: 'news-others' }, ...others.map((s, i) => h('button', { onClick: () => show(i + 1) }, h('span', null, s.title)))) : null);
+      h('button', { class: 'news-main', onClick: () => show(0) }, pictured(main, 'news-photo'), h('b', null, main.title), dated(main) ? h('small', { class: 'news-date' }, dated(main)) : null, h('p', null, (big && main.full) || main.summary)),
+      others.length ? h('div', { class: 'news-others' }, ...others.map((s, i) => h('button', { onClick: () => show(i + 1) }, h('span', null, s.title), newest(s) ? h('small', null, cameOut(newest(s)?.at || null).split(',')[0]) : null))) : null);
   }
 
   /** A whole story, with who, where, when and why beside it. @param {Page} page @param {Story} s @param {number} i */
@@ -250,8 +269,9 @@ export function renderNews(root) {
     const on = !!playing && playing.story === i;
     const said = s.full ? s.full.split('\n') : [s.summary];
     return h('div', { class: 'news-whole' },
-      h('div', { class: 'news-hero', style: { background: colours.get(page.title) || '' } },
-        h('span', { class: 'news-picture', 'aria-hidden': 'true' }, pictureOf(page.title)), h('span', { class: 'news-topic' }, page.title), h('b', null, s.title)),
+      h('div', { class: s.picture ? 'news-hero pictured' : 'news-hero', style: { background: colours.get(page.title) || '' } },
+        h('span', { class: 'news-picture', 'aria-hidden': 'true' }, pictureOf(page.title)), pictured(s, 'news-photo'), h('span', { class: 'news-topic' }, page.title), h('b', null, s.title),
+        dated(s) ? h('small', { class: 'news-date' }, dated(s)) : null, s.picture && s.pictureFrom ? h('small', { class: 'news-credit' }, `Picture: ${s.pictureFrom}`) : null),
       h('div', { class: 'news-columns' },
         h('article', { class: on ? 'news-story on' : 'news-story' }, ...said.map((p) => h('p', null, p)),
           s.brief ? h('p', { class: 'muted small-text' }, 'Only a line or two about this could be found, often because it’s a video. Open the source to see it for yourself.') : null),
@@ -282,7 +302,7 @@ export function renderNews(root) {
       h('div', { class: page.stories.length > 1 ? 'news-stories two' : 'news-stories' }, ...page.stories.map((s, i) => {
         const on = !!playing && playing.page === at && playing.story === i;
         return h('article', { class: on ? 'news-story on' : 'news-story' },
-          h('button', { class: 'news-open', onClick: () => openStory(at, i) }, h('h2', null, s.title), h('p', null, s.summary), h('span', { class: 'news-more' }, s.full ? 'Read the whole story ›' : 'More about this ›')),
+          h('button', { class: 'news-open', onClick: () => openStory(at, i) }, pictured(s, 'news-photo'), h('h2', null, s.title), dated(s) ? h('small', { class: 'news-date muted' }, dated(s)) : null, h('p', null, s.summary), h('span', { class: 'news-more' }, s.full ? 'Read the whole story ›' : 'More about this ›')),
           h('div', { class: 'news-foot' }, h('div', { class: 'news-sources' }, ...s.sources.slice(0, 4).map(source(at, i))), reader('Read this', on, () => [{ page: at, story: i }])));
       })));
   }

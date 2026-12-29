@@ -21,13 +21,16 @@ public sealed record NewsSettings(bool On = false, string Time = "07:00", IReadO
 /// <summary>Things followed together, like Gaming: one section, with only the best of what's found for any of them.</summary>
 public sealed record NewsGroup(string Name, IReadOnlyList<string>? Topics);
 
-public sealed record NewsSource(string Title, string Url, string From);
+/// <param name="At">When it came out: a time ("2026-12-28T18:35Z"), or only the day when that's all that's known.</param>
+/// <param name="Link">Where it really is, when it was found on a page that shows other people's, like a YouTube video on MSN.</param>
+public sealed record NewsSource(string Title, string Url, string From, string? At = null, string? Link = null);
 /// <summary>Who, Where, When or Why, in a few words.</summary>
 public sealed record NewsFact(string Label, string Text);
 /// <param name="Summary">The short of it: what's read out and what a look back is made from.</param>
 /// <param name="Full">The whole story, a paragraph to a line. Empty when there's no more to tell.</param>
+/// <param name="Picture">The id of the picture its article shows, or the video's still, kept here. PictureFrom says whose it is.</param>
 /// <param name="Brief">Only a line or two could be found, as with a video: there was no article to read.</param>
-public sealed record NewsStory(string Title, string Summary, IReadOnlyList<NewsSource> Sources, string? Full = null, IReadOnlyList<NewsFact>? Facts = null, bool Brief = false);
+public sealed record NewsStory(string Title, string Summary, IReadOnlyList<NewsSource> Sources, string? Full = null, IReadOnlyList<NewsFact>? Facts = null, bool Brief = false, string? Picture = null, string? PictureFrom = null);
 
 /// <summary>One word they follow. Trouble: it couldn't be looked up, which isn't the same as nothing new.</summary>
 public sealed record NewsTopic(string Topic, string Headline, IReadOnlyList<NewsStory> Stories, bool Trouble = false);
@@ -48,6 +51,9 @@ public sealed class DailyNews
     public static readonly IReadOnlyList<string> Kinds = ["day", "week", "month"];
     /// <summary>How many of each kind are kept: enough days for a whole month's look back.</summary>
     private static int KeptOf(string kind) => kind switch { "week" => 8, "month" => 12, _ => 62 };
+    /// <summary>Pictures are kept long enough for a month's look back. After that, a story shows its topic's colour.</summary>
+    private static readonly TimeSpan PicturesFor = TimeSpan.FromDays(35);
+    private const int LargestPicture = 1_200_000;
     private const int Tries = 3;
     private static readonly TimeSpan Again = TimeSpan.FromMinutes(15), GiveUp = TimeSpan.FromHours(6);
     private static readonly CultureInfo En = CultureInfo.InvariantCulture;
@@ -68,6 +74,7 @@ public sealed class DailyNews
         Directory.CreateDirectory(options.DataDirectory);
         _connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(options.DataDirectory, "grevos.db"), Pooling = true }.ToString();
         Execute("CREATE TABLE IF NOT EXISTS news_editions (id TEXT PRIMARY KEY, member_id TEXT NOT NULL, at TEXT NOT NULL, edition TEXT NOT NULL)");
+        Execute("CREATE TABLE IF NOT EXISTS news_pictures (id TEXT PRIMARY KEY, member_id TEXT NOT NULL, at TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL)");
     }
 
     // ---- settings
@@ -103,6 +110,7 @@ public sealed class DailyNews
         _jobs.TryRemove(member, out _);
         _trouble.TryRemove(member, out _);
         Execute("DELETE FROM news_editions WHERE member_id = $m", ("$m", member));
+        Execute("DELETE FROM news_pictures WHERE member_id = $m", ("$m", member));
     }
 
     // ---- editions
@@ -127,6 +135,33 @@ public sealed class DailyNews
         Execute("INSERT INTO news_editions(id, member_id, at, edition) VALUES ($id, $m, $at, $e)",
             ("$id", edition.Id), ("$m", member), ("$at", edition.At.UtcDateTime.ToString("O", En)), ("$e", JsonSerializer.Serialize(edition, JsonOptions.Default)));
         foreach (var old in Editions(member).Where(e => e.Kind == edition.Kind).Skip(KeptOf(edition.Kind))) Execute("DELETE FROM news_editions WHERE id = $id", ("$id", old.Id));
+    }
+
+    /// <summary>A story's picture, by an id that only its owner's news gives.</summary>
+    public (string Mime, byte[] Data)? Picture(string id)
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT mime, data FROM news_pictures WHERE id = $id";
+        command.Parameters.AddWithValue("$id", id);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? (reader.GetString(0), (byte[])reader.GetValue(1)) : null;
+    }
+
+    /// <summary>Fetches a story's picture from GrevMind and keeps it. One that can't be had is only a story without a picture.</summary>
+    private async Task<NewsStory> IllustrateAsync(string member, string job, NewsStory story, CancellationToken ct)
+    {
+        if (story.Picture is null) return story;
+        var without = story with { Picture = null, PictureFrom = null };
+        if (await _link.PostAsync("news/picture", new JsonObject { ["id"] = job, ["picture"] = story.Picture }, TimeSpan.FromSeconds(15), ct) is not (_, { } got)
+            || got["mime"]?.ToString() is not ("image/jpeg" or "image/png" or "image/webp") || got["data"]?.ToString() is not { Length: > 0 and < LargestPicture * 4 / 3 } text) return without;
+        byte[] data;
+        try { data = Convert.FromBase64String(text); }
+        catch (FormatException) { return without; }
+        var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+        Execute("INSERT INTO news_pictures(id, member_id, at, mime, data) VALUES ($id, $m, $at, $mime, $data)", ("$id", id), ("$m", member), ("$at", _time.GetUtcNow().UtcDateTime.ToString("O", En)), ("$mime", got["mime"]!.ToString()), ("$data", data));
+        return story with { Picture = id };
     }
 
     /// <summary>An edition as pages, numbered as they're shown and asked for.</summary>
@@ -286,8 +321,16 @@ public sealed class DailyNews
         }
         if (state != "done") { Failed(member, state == "gone" ? "GrevMind was restarted part way through." : "The web couldn't be searched, or the AI model didn't answer."); return; }
         var topics = (got!["topics"] as JsonArray ?? []).Select(t => Topic(t, job.From)).OfType<NewsTopic>().ToList();
+        if (job.From is null)
+            for (var i = 0; i < topics.Count; i++)
+            {
+                var stories = new List<NewsStory>();
+                foreach (var s in topics[i].Stories) stories.Add(await IllustrateAsync(member, job.Id, s, ct));
+                topics[i] = topics[i] with { Stories = stories };
+            }
+        Execute("DELETE FROM news_pictures WHERE at < $old", ("$old", (_time.GetUtcNow() - PicturesFor).UtcDateTime.ToString("O", En)));
         // Removed while it was being put together: nothing of theirs is kept.
-        if (_store.GetMember(member) is null || !_jobs.TryRemove(member, out _)) return;
+        if (_store.GetMember(member) is null || !_jobs.TryRemove(member, out _)) { Execute("DELETE FROM news_pictures WHERE member_id = $m AND NOT EXISTS (SELECT 1 FROM news_editions WHERE member_id = $m)", ("$m", member)); return; }
         Keep(member, new NewsEdition(Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant(), _time.GetUtcNow(), got["model"]?.ToString(), topics, job.Kind, job.About));
         _trouble.TryRemove(member, out _);
         if (job.Due is not null) Mark(member, job.Kind, new Today(job.Due, 0, _time.GetUtcNow(), true));
@@ -302,13 +345,19 @@ public sealed class DailyNews
     {
         if (t?["topic"]?.ToString() is not { Length: > 0 } name) return null;
         var stories = (t["stories"] as JsonArray ?? []).Select(s => new NewsStory(s?["title"]?.ToString() ?? "", s?["summary"]?.ToString() ?? "",
-            from is not null ? SourcesOf(s, from.GetValueOrDefault(name)) : [.. (s?["sources"] as JsonArray ?? []).Select(x => new NewsSource(x?["title"]?.ToString() ?? "", x?["url"]?.ToString() ?? "", x?["from"]?.ToString() ?? ""))],
-            s?["full"]?.ToString(), [.. (s?["facts"] as JsonArray ?? []).Select(f => new NewsFact(f?["label"]?.ToString() ?? "", f?["text"]?.ToString() ?? "")).Where(f => f.Label.Length > 0 && f.Text.Length > 0)], s?["brief"] is JsonValue b && b.TryGetValue<bool>(out var brief) && brief)).Where(s => s.Title.Length > 0 && s.Summary.Length > 0).ToList();
+            from is not null ? SourcesOf(s, from.GetValueOrDefault(name)) : [.. (s?["sources"] as JsonArray ?? []).Select(x => new NewsSource(x?["title"]?.ToString() ?? "", x?["url"]?.ToString() ?? "", x?["from"]?.ToString() ?? "", Some(x?["at"]), Some(x?["link"])))],
+            s?["full"]?.ToString(), [.. (s?["facts"] as JsonArray ?? []).Select(f => new NewsFact(f?["label"]?.ToString() ?? "", f?["text"]?.ToString() ?? "")).Where(f => f.Label.Length > 0 && f.Text.Length > 0)], s?["brief"] is JsonValue b && b.TryGetValue<bool>(out var brief) && brief,
+            from is not null ? PictureOf(s, from.GetValueOrDefault(name))?.Picture : Some(s?["picture"]?["id"]), from is not null ? PictureOf(s, from.GetValueOrDefault(name))?.PictureFrom : Some(s?["picture"]?["from"]))).Where(s => s.Title.Length > 0 && s.Summary.Length > 0).ToList();
         return new NewsTopic(name, t["headline"]?.ToString() is { Length: > 0 } h ? h : stories.FirstOrDefault()?.Title ?? "", stories, t["trouble"] is not null);
     }
 
     private static IReadOnlyList<NewsSource> SourcesOf(JsonNode? story, List<NewsStory>? had) =>
         [.. (story?["of"] as JsonArray ?? []).Select(Number).Where(n => had is not null && n >= 0 && n < had.Count).SelectMany(n => had![n].Sources).DistinctBy(x => x.Url).TakeLast(6)];
+
+    /// <summary>A look back's picture is the newest of the stories it was made from.</summary>
+    private static NewsStory? PictureOf(JsonNode? story, List<NewsStory>? had) =>
+        (story?["of"] as JsonArray ?? []).Select(Number).Where(n => had is not null && n >= 0 && n < had.Count).Select(n => had![n]).LastOrDefault(s => s.Picture is not null);
+    private static string? Some(JsonNode? n) => n?.ToString() is { Length: > 0 } s ? s : null;
 
     private T? Read<T>(string key) where T : class
     {

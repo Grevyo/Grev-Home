@@ -208,6 +208,36 @@ public sealed class DailyNewsTests(AgentFixture agent) : IClassFixture<AgentFixt
     }
 
     [Fact]
+    public async Task A_story_keeps_its_picture_its_dates_and_where_it_really_is()
+    {
+        var news = Make();
+        news.Save(_sam, new(false, "07:00", ["CS2"]));
+        object Told(string title, string picture) => new { title, summary = "He talked.", picture = new { id = picture, from = "A Channel" }, sources = new[] { new { title, url = "https://msn.example/" + picture, from = "A Channel", at = "2026-12-28T18:35Z", link = "https://www.youtube.com/shorts/abcdefghijk" } } };
+        Answers("news/start", new { id = "p" });
+        Answers("news/state", new { state = "done", topics = new[] { new { topic = "CS2", headline = "h", stories = new[] { Told("One", "p1"), Told("Two", "p2"), Told("Three", "p3") } } } });
+        Answers("news/picture", new { mime = "image/jpeg", data = Convert.ToBase64String([0xFF, 0xD8, 0xFF, 1]) });
+        Answers("news/picture", new { mime = "image/svg+xml", data = "PHN2Zz4=" });
+        Answers("news/picture", new { });
+        await news.StartAsync(_sam, default);
+        await news.TickAsync(default);
+        var stories = news.Latest(_sam)!.Topics[0].Stories;
+        Assert.Equal(["p1", "p2", "p3"], Sent("news/picture").Select(s => s["picture"]!.ToString()));
+        Assert.Equal((null, null, null), (stories[1].Picture, stories[1].PictureFrom, stories[2].Picture)); // not a kind that's safe, and none at all
+        Assert.Equal(("2026-12-28T18:35Z", "https://www.youtube.com/shorts/abcdefghijk", "A Channel"), (stories[0].Sources[0].At, stories[0].Sources[0].Link, stories[0].PictureFrom));
+        Assert.NotEqual("p1", stories[0].Picture);
+        Assert.Equal("image/jpeg", news.Picture(stories[0].Picture!)!.Value.Mime);
+
+        var token = agent.Client.DefaultRequestHeaders.GetValues("X-GrevOS-Token").Single();
+        using var plain = new HttpRequestMessage(HttpMethod.Get, $"/api/news/picture/{stories[0].Picture}?t={token}");
+        using var answer = await agent.Client.SendAsync(plain);
+        Assert.Equal(("image/jpeg", 4), (answer.Content.Headers.ContentType!.MediaType, (await answer.Content.ReadAsByteArrayAsync()).Length));
+        Assert.Equal(HttpStatusCode.NotFound, (await agent.Client.GetAsync("/api/news/picture/nothing")).StatusCode);
+
+        news.ForgetMember(_sam);
+        Assert.Null(news.Picture(stories[0].Picture!));
+    }
+
+    [Fact]
     public async Task One_that_was_lost_is_started_again_and_off_means_off()
     {
         var news = Make();
