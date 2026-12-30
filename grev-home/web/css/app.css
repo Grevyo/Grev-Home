@@ -590,6 +590,7 @@ input[type=range] { width: 100%; height: 60px; accent-color: var(--accent); }
 .pinpad .dots { display: flex; gap: calc(var(--key) * 0.17); height: calc(var(--key) * 0.3); align-items: center; }
 .pinpad .dots i { width: calc(var(--key) * 0.23); height: calc(var(--key) * 0.23); border-radius: 50%; border: 2px solid var(--muted); }
 .pinpad .dots i.on { background: var(--accent); border-color: var(--accent); }
+.pinpad .grid, .keyboard .keys { touch-action: none; } /* a finger that slides a little still types */
 .pinpad .grid { display: grid; grid-template-columns: repeat(3, var(--key)); gap: calc(var(--key) * 0.15); }
 .pinpad .grid button { height: var(--key); font-size: calc(var(--key) * 0.36); padding: 0; border-radius: 50%; }
 .pinpad > button { min-height: calc(var(--key) * 0.6); padding: 0 calc(var(--key) * 0.3); font-size: calc(var(--key) * 0.22); }
