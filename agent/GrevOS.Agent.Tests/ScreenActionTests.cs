@@ -15,7 +15,7 @@ public sealed class ScreenActionTests(AgentFixture agent) : IClassFixture<AgentF
     private string Kiosk => Path.Combine(agent.SysRoot, "run", "grevos-kiosk", "apps.json");
     private string Requests => Path.Combine(agent.SysRoot, "run", "grevos-apps", "request.json");
     private readonly CancellationTokenSource _stop = new();
-    private readonly List<string> _asked = [];
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _asked = []; // the screen adds to it while a test looks
     private readonly List<string> _open = [];
     private string? _refuse;
     private Task _screen = Task.CompletedTask;
@@ -65,7 +65,7 @@ public sealed class ScreenActionTests(AgentFixture agent) : IClassFixture<AgentF
                 {
                     after = show.Id;
                     if (show.Show.Screen == "app") apps.Open(show.Show.Part, asked: true);
-                    else _asked.Add($"show {show.Show.Screen} {show.Show.Part}".Trim());
+                    else _asked.Enqueue($"show {show.Show.Screen} {show.Show.Part}".Trim());
                 }
                 JsonNode? request = null;
                 try { request = File.Exists(Requests) ? JsonNode.Parse(File.ReadAllText(Requests)) : null; } catch (IOException) { }
@@ -73,7 +73,7 @@ public sealed class ScreenActionTests(AgentFixture agent) : IClassFixture<AgentF
                 {
                     handled = id;
                     var (action, app) = (request["action"]!.ToString(), request["app"]?.ToString());
-                    _asked.Add($"{action} {app}".Trim());
+                    _asked.Enqueue($"{action} {app}".Trim());
                     if (_refuse is not null) { Report(id, _refuse); continue; }
                     if (action == "open") { _open.Remove(app!); _open.Add(app!); }
                     if (action == "close") _open.Remove(app!);

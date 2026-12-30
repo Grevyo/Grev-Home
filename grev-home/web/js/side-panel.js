@@ -2,7 +2,7 @@
 // The side bar, down the left of every screen after unlocking. Home, Settings and Lock are always on it, and Admin for admins. Each family
 // member (or the family) chooses the rest: the categories, and any feature or app.
 import { api } from './api.js';
-import { h, toast } from './ui.js';
+import { h, dontTap, toast } from './ui.js';
 import { state, go, lock } from './main.js';
 import { FEATURES, arrange } from './features.js';
 import { inApp, tell } from './in-app.js';
@@ -89,7 +89,7 @@ function openAppButton(app) {
   const stop = () => { clearTimeout(timer); button.classList.remove('holding'); };
   button.addEventListener('pointerdown', () => {
     button.classList.add('holding');
-    timer = window.setTimeout(() => { stop(); open = open.filter((a) => a !== app); paint(); closeApp(app); toast(`${app.name} closed`); }, 1200);
+    timer = window.setTimeout(() => { stop(); dontTap(); open = open.filter((a) => a !== app); paint(); closeApp(app); toast(`${app.name} closed`); }, 1200);
   });
   button.addEventListener('pointerup', stop);
   button.addEventListener('pointerleave', stop);

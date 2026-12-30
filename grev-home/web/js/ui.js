@@ -28,43 +28,121 @@ export function h(tag, attrs, ...children) {
   return el;
 }
 
-// Scrolling never taps. The touchscreen can lose a finger for a moment at the end of a scroll, and what's left of the
-// touch would open whatever is under it: so a touch that moved or scrolled taps nothing, nor does one that starts just
-// after it, nor the same finger still resting there. (While it scrolls, the browser hardly says where the finger is.)
-const touch = { x: 0, y: 0, moved: false, resting: false, taps: true, scrolled: -5000, lifted: -5000 };
+// What counts as a tap. The browser gives up on one when a finger moves 15 px, which on the tablet's sharp screen is
+// under 1.5 mm, when it's held for half a second, and when two fingers overlap while typing. The button had lit up by
+// then, but nothing happened. So taps on buttons are worked out here, from the size of the screen.
+//
+// Scrolling never taps. The touchscreen can lose a finger for a moment during a scroll, and either half of the touch
+// would open whatever is under it: so a quick touch waits a moment to see whether it carries on, and one that starts
+// just after a scroll, where that ended, taps nothing. Times are when the finger did it, not when a busy page noticed.
+const TAPPABLE = 'button, a, [data-press]';
+const KEYS = '.pinpad .grid, .keyboard .keys';
+const LISTEN = { capture: true, passive: true };
+const share = (/** @type {number} */ part, /** @type {number} */ least) => Math.min(60, Math.max(least, Math.min(screen.width, screen.height) * part));
+/** How far a finger may move and still tap: about 5 mm, or 3 mm once the page has moved with it. */
+const slop = () => share(0.03, 15);
+const slopScrolled = () => share(0.016, 12);
+const HOLD_MS = 1500; // longer isn't a tap, except on keys
+const BREAK_MS = 70; // a finger lost for less than this never left
+/** @typedef {{ x: number, y: number, lastX: number, lastY: number, at: number, target: Element | null, button: HTMLElement | null, key: boolean, far: number, scrolled: boolean, off: boolean, typed: boolean }} Finger */
+/** @type {Map<number, Finger>} */
+const fingers = new Map();
+/** The end of the last scroll, and whether the browser's own clicks count. */
+const touch = { x: 0, y: 0, lifted: -5000, rolling: -5000, taps: true };
+/** @type {{ finger: Finger, at: number, timer: number } | null} */
+let waiting = null;
 /** How much bigger something is drawn than its own sizes say (see --zoom in app.css): places on the screen are divided by it. @param {Element} el @returns {number} */
 export const zoomOf = (el) => /** @type {any} */ (el).currentCSSZoom || 1;
-const apart = (/** @type {{ clientX: number, clientY: number }} */ p) => Math.hypot(p.clientX - touch.x, p.clientY - touch.y);
-const listening = { capture: true, passive: true };
-window.addEventListener('pointerdown', (e) => {
-  if (!e.isPrimary) return;
-  const now = performance.now();
-  touch.resting = now - touch.scrolled < 300 || (now - touch.lifted < 500 && now - touch.scrolled < 2500 && apart(e) < 150);
-  Object.assign(touch, { x: e.clientX, y: e.clientY, moved: false, taps: e.pointerType === 'mouse' || !touch.resting });
-}, listening);
-window.addEventListener('pointercancel', (e) => { if (e.isPrimary && e.pointerType === 'touch') { touch.moved = true; touch.taps = false; } }, listening); // it scrolls
-window.addEventListener('touchmove', (e) => {
-  if (apart(e.touches[0]) > 25) touch.taps = false;
-  if (apart(e.touches[0]) > 40) touch.moved = true;
-}, listening);
-for (const end of /** @type {const} */ (['touchend', 'touchcancel'])) {
-  window.addEventListener(end, (e) => {
-    const last = e.changedTouches[0];
-    if (last && apart(last) > 25) touch.taps = false;
-    if (touch.moved || (last && apart(last) > 40)) touch.scrolled = touch.lifted = performance.now();
-    else if (touch.resting) touch.lifted = performance.now();
-    if (last) Object.assign(touch, { x: last.clientX, y: last.clientY });
-  }, listening);
+
+/** @param {Finger} finger */
+function tap(finger) {
+  const { x: clientX, y: clientY } = finger;
+  // Something redrawn while the finger was on it: what's there now is what was meant. (A key is still that key.)
+  const target = finger.target && (finger.key || finger.target.isConnected) ? finger.target : document.elementFromPoint(clientX, clientY);
+  if (!target) return;
+  const typing = document.activeElement;
+  if (typing instanceof HTMLElement && typing.matches('input, textarea') && !typing.contains(target)) typing.blur();
+  touch.taps = true;
+  target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, view: window, detail: 1, clientX, clientY }));
 }
-window.addEventListener('scroll', () => { if (performance.now() - touch.scrolled < 150) touch.scrolled = performance.now(); }, listening); // still rolling
+
+window.addEventListener('pointerdown', () => { touch.taps = true; }, LISTEN); // a mouse, or a touch until it's looked at just below
+window.addEventListener('touchstart', (e) => {
+  const now = e.timeStamp;
+  if (e.touches.length === e.changedTouches.length) fingers.clear(); // none were down: forget any that were lost
+  for (const t of e.changedTouches) {
+    const target = t.target instanceof Element ? t.target : null;
+    const button = /** @type {HTMLElement | null} */ (target && target.closest(TAPPABLE));
+    /** @type {Finger} */
+    let finger = { x: t.clientX, y: t.clientY, lastX: t.clientX, lastY: t.clientY, at: now, target, button, key: !!button && !!button.closest(KEYS), far: 0, scrolled: false, typed: false,
+      off: now - touch.rolling < 200 || (now - touch.lifted < 250 && Math.hypot(t.clientX - touch.x, t.clientY - touch.y) < 150) };
+    if (waiting) {
+      const { finger: before, at, timer } = waiting;
+      const back = now - at < BREAK_MS && Math.hypot(t.clientX - before.lastX, t.clientY - before.lastY) < 250;
+      clearTimeout(timer);
+      waiting = null;
+      if (back) finger = Object.assign(before, { lastX: t.clientX, lastY: t.clientY, far: Math.max(before.far, Math.hypot(t.clientX - before.x, t.clientY - before.y)) });
+      else tap(before);
+    }
+    // Typing fast, the next key goes down before the last one's let go: that one counts now, so they stay in order.
+    if (finger.key) for (const f of fingers.values()) if (f.key && !f.off && !f.typed) { f.typed = true; tap(f); }
+    fingers.set(t.identifier, finger);
+  }
+  // Two fingers together zoom, unless they're typing.
+  if (fingers.size > 1 && ![...fingers.values()].every((f) => f.key)) for (const f of fingers.values()) f.off = true;
+  touch.taps = [...fingers.values()].every((f) => !f.off || f.key);
+}, LISTEN);
+
+/** @param {TouchEvent} e */
+function follow(e) {
+  for (const t of e.changedTouches) {
+    const f = fingers.get(t.identifier);
+    if (f) Object.assign(f, { lastX: t.clientX, lastY: t.clientY, far: Math.max(f.far, Math.hypot(t.clientX - f.x, t.clientY - f.y)) });
+  }
+}
+window.addEventListener('touchmove', follow, LISTEN);
+window.addEventListener('scroll', (e) => {
+  const on = [...fingers.values()].filter((f) => e.target instanceof Node && f.target && e.target.contains(f.target));
+  for (const f of on) f.scrolled = true;
+  if (on.length || e.timeStamp - touch.rolling < 200) touch.rolling = e.timeStamp; // still rolling after it's let go
+}, LISTEN);
+
+window.addEventListener('touchend', (e) => {
+  follow(e);
+  for (const t of e.changedTouches) {
+    const f = fingers.get(t.identifier);
+    if (!f) continue;
+    fingers.delete(t.identifier);
+    if (f.typed) { if (e.cancelable) e.preventDefault(); continue; } // it's counted already
+    const box = f.key && f.button ? f.button.getBoundingClientRect() : null;
+    const onKey = !!box && f.lastX >= box.left && f.lastX <= box.right && f.lastY >= box.top && f.lastY <= box.bottom;
+    const still = onKey || f.far <= (f.scrolled ? slopScrolled() : slop());
+    if (!still || f.scrolled) Object.assign(touch, { x: f.lastX, y: f.lastY, lifted: e.timeStamp, rolling: f.scrolled ? e.timeStamp : touch.rolling });
+    else if (f.off) Object.assign(touch, { x: f.lastX, y: f.lastY, lifted: e.timeStamp });
+    const taps = still && !f.off && (f.key || e.timeStamp - f.at < HOLD_MS);
+    if (!taps) touch.taps = false;
+    if (taps && !f.button) continue; // the browser sees to anything that isn't a button
+    if (e.cancelable) e.preventDefault(); // it's tapped here, or not at all
+    if (!taps || (f.button instanceof HTMLButtonElement && f.button.disabled)) continue;
+    if (f.key || e.timeStamp - f.at > 150) tap(f); // nothing to wait for
+    else waiting = { finger: f, at: e.timeStamp, timer: window.setTimeout(() => {
+      waiting = null;
+      if (!f.scrolled || touch.rolling - e.timeStamp < 30) tap(f); // a short flick leaves the page rolling
+    }, BREAK_MS) };
+  }
+}, { capture: true, passive: false });
+window.addEventListener('touchcancel', (e) => { for (const t of e.changedTouches) fingers.delete(t.identifier); touch.taps = false; }, LISTEN);
 window.addEventListener('click', (e) => { if (!touch.taps && e.detail) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
 // A soft tick for a real tap (the scrolls stopped just above never get here). Minimising makes its own sound.
 window.addEventListener('click', (e) => {
-  const hit = e.detail && e.target instanceof Element ? e.target.closest('button, a, [data-press]') : null;
+  const hit = e.detail && e.target instanceof Element ? e.target.closest(TAPPABLE) : null;
   if (hit && !(hit instanceof HTMLButtonElement && hit.disabled)) feel.tap();
 }, true);
 /** For something that was held: letting go of it doesn't tap what's there. */
-export function dontTap() { touch.taps = false; }
+export function dontTap() {
+  touch.taps = false;
+  for (const f of fingers.values()) f.off = true;
+}
 
 // Touch feedback: whatever is pressed lights up straight away and stays lit long enough to see, even on a quick
 // tap (the browser's own :active state is too brief on a touchscreen).
