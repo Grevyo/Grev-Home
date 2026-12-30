@@ -44,7 +44,7 @@ const slop = () => share(0.03, 15);
 const slopScrolled = () => share(0.016, 12);
 const HOLD_MS = 1500; // longer isn't a tap, except on keys
 const BREAK_MS = 70; // a finger lost for less than this never left
-/** @typedef {{ x: number, y: number, lastX: number, lastY: number, at: number, target: Element | null, button: HTMLElement | null, key: boolean, far: number, scrolled: boolean, off: boolean }} Finger */
+/** @typedef {{ x: number, y: number, lastX: number, lastY: number, at: number, target: Element | null, button: HTMLElement | null, key: boolean, far: number, scrolled: boolean, off: boolean, typed: boolean }} Finger */
 /** @type {Map<number, Finger>} */
 const fingers = new Map();
 /** The end of the last scroll, and whether the browser's own clicks count. */
@@ -74,7 +74,7 @@ window.addEventListener('touchstart', (e) => {
     const target = t.target instanceof Element ? t.target : null;
     const button = /** @type {HTMLElement | null} */ (target && target.closest(TAPPABLE));
     /** @type {Finger} */
-    let finger = { x: t.clientX, y: t.clientY, lastX: t.clientX, lastY: t.clientY, at: now, target, button, key: !!button && !!button.closest(KEYS), far: 0, scrolled: false,
+    let finger = { x: t.clientX, y: t.clientY, lastX: t.clientX, lastY: t.clientY, at: now, target, button, key: !!button && !!button.closest(KEYS), far: 0, scrolled: false, typed: false,
       off: now - touch.rolling < 200 || (now - touch.lifted < 250 && Math.hypot(t.clientX - touch.x, t.clientY - touch.y) < 150) };
     if (waiting) {
       const { finger: before, at, timer } = waiting;
@@ -85,7 +85,7 @@ window.addEventListener('touchstart', (e) => {
       else tap(before);
     }
     // Typing fast, the next key goes down before the last one's let go: that one counts now, so they stay in order.
-    if (finger.key) for (const f of fingers.values()) if (f.key && !f.off) { f.off = true; tap(f); }
+    if (finger.key) for (const f of fingers.values()) if (f.key && !f.off && !f.typed) { f.typed = true; tap(f); }
     fingers.set(t.identifier, finger);
   }
   // Two fingers together zoom, unless they're typing.
@@ -113,6 +113,7 @@ window.addEventListener('touchend', (e) => {
     const f = fingers.get(t.identifier);
     if (!f) continue;
     fingers.delete(t.identifier);
+    if (f.typed) { if (e.cancelable) e.preventDefault(); continue; } // it's counted already
     const box = f.key && f.button ? f.button.getBoundingClientRect() : null;
     const onKey = !!box && f.lastX >= box.left && f.lastX <= box.right && f.lastY >= box.top && f.lastY <= box.bottom;
     const still = onKey || f.far <= (f.scrolled ? slopScrolled() : slop());
